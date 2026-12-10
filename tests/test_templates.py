@@ -1,0 +1,459 @@
+"""Program templates: a form in, a checked Lua program out.
+
+What these tests pin is the promise in the name. A template that produced a
+program without solving its targets, or handed out Lua after a failed check,
+or wrote a spray output that no stop would switch off, would still "work" in
+a demo -- so each of those is a test here. Everything runs against the
+simulated controller; nothing is loaded or run on it.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fws import app as app_mod
+from fws import config as config_mod
+from fws.lua_lint import fatal, lint_text
+from fws.pathcheck import parse
+from fws.poses import Pose
+from fws.templates import Context, build, build_plan, list_templates
+from fws.templates import lua as lua_writer
+from fws.testing import kinematics
+
+ORI = [0.0, 90.0, 0.0]
+GUN = [{"kind": "digital", "index": 3, "safe_value": 0, "name": "spray gun"},
+       {"kind": "digital", "index": 4, "safe_value": 0, "name": "air"}]
+
+
+def _pose(name, xyz, tool=1):
+    tcp = [*xyz, *ORI]
+    return Pose(name, kinematics.inverse(tcp), tcp, tool=tool)
+
+
+@pytest.fixture
+def client(fake, tmp_path):
+    def make(**over):
+        app_mod.create_app(config_mod.load(**{
+            "robot.ip": fake.host,
+            "robot.rpc_port": fake.rpc_port,
+            "robot.telemetry_port": fake.stream_port,
+            "robot.upload_port": fake.upload_port,
+            "robot.download_port": fake.download_port,
+            "server.data_dir": str(tmp_path),
+            "features.enable_movel": True,
+            "safety.safe_outputs": GUN,
+            "limits.z_floor_mm": 50.0,
+            **over,
+        }))
+        app_mod.control._leases.clear()
+        for p in (_pose("safe", [350, 0, 400]),
+                  _pose("a", [450, -150, 300]), _pose("b", [450, 150, 300]),
+                  _pose("c", [450, -150, 500]),
+                  _pose("pick", [400, -200, 150]),
+                  _pose("place", [400, 200, 150])):
+            app_mod.poses.save(p, overwrite=True)
+        return TestClient(app_mod.app)
+    return make
+
+
+def _ctx():
+    return Context(driver=app_mod.driver, settings=app_mod.settings,
+                   poses=app_mod.poses)
+
+
+PAINT = {"tool": 1, "safe_pose": "safe", "corner_a": "a", "corner_b": "b",
+         "corner_c": "c", "fan_width_mm": 200, "overlap_pct": 50,
+         "spray_do": 3, "air_do": 4}
+PICK = {"tool": 1, "safe_pose": "safe", "pick": "pick", "place": "place",
+        "gripper_do": 5, "grip_ok_di": 2}
+
+
+def _failed(result, name=None):
+    return [c for c in result["checks"] if not c["ok"]
+            and (name is None or c["name"] == name)]
+
+
+class TestTheList:
+    def test_every_field_can_be_drawn_as_a_form(self):
+        """The console and a model both fill the form from this alone."""
+        for t in list_templates():
+            assert t["fields"] and t["before_first_run"]
+            for f in t["fields"]:
+                assert f["kind"] in ("number", "integer", "bool", "choice",
+                                     "text", "pose")
+                assert f["label"] and f["group"]
+                if f["kind"] == "choice":
+                    assert f["choices"]
+
+    def test_painting_and_pick_and_place_are_there(self, client):
+        r = client().get("/api/v1/templates").json()
+        assert {t["id"] for t in r["templates"]} >= {"paint_rows",
+                                                     "pick_place"}
+        assert r["straight_moves_enabled"] is True
+        assert r["safe_outputs"][0]["index"] == 3
+
+    def test_an_unknown_template_is_a_404(self, client):
+        assert client().get("/api/v1/templates/weld").status_code == 404
+
+
+class TestPainting:
+    def test_a_filled_form_gives_a_program_that_passes_every_check(
+            self, client):
+        r = client().post("/api/v1/templates/paint_rows/build",
+                          json={"params": PAINT}).json()
+        assert r["ok"], _failed(r)
+        assert r["errors"] == 0 and r["lua"] and len(r["sha256"]) == 64
+        assert not fatal(lint_text(r["lua"]))
+        # 200 mm face, 200 mm fan, 50 percent overlap: strokes 100 mm apart.
+        assert r["facts"]["strokes"] == 3
+        assert r["facts"]["stroke_pitch_mm"] == 100.0
+
+    def test_the_gun_only_opens_off_the_part(self, client):
+        """Every stroke starts and ends past the taught edge, and the gun
+        is switched there, standing still."""
+        client()
+        r = build("paint_rows", PAINT, _ctx())
+        moves_while_on, on = [], False
+        prev = None
+        for s in r["plan"]:
+            if s["op"] == "set_do" and s["role"] == "spray":
+                on = bool(s["value"])
+                if on:
+                    assert prev["pose"][1] in (-200.0, 200.0)
+            elif s["op"] in ("move_j", "move_l"):
+                if on:
+                    moves_while_on.append(s)
+                prev = s
+        assert len(moves_while_on) == 3
+        assert all(m["op"] == "move_l" and m["pose"][1] in (-200.0, 200.0)
+                   for m in moves_while_on)
+
+    def test_the_program_starts_and_ends_with_the_gun_closed(self, client):
+        client()
+        r = build("paint_rows", PAINT, _ctx())
+        writes = [ln for ln in r["lua"].splitlines()
+                  if ln.startswith("SetDO(3,")]
+        assert writes[0].startswith("SetDO(3, 0") \
+            and writes[-1].startswith("SetDO(3, 0")
+        assert r["lua"].count("SetDO(3, 1") == 3
+
+    def test_a_gun_that_no_stop_would_close_is_refused(self, client):
+        """The site's own finding: a stop that leaves the gun on. A template
+        must not write a spray output the stop routine does not know."""
+        r = client(**{"safety.safe_outputs": []}).post(
+            "/api/v1/templates/paint_rows/build", json={"params": PAINT}
+        ).json()
+        assert not r["ok"] and r["lua"] is None and r["sha256"] is None
+        assert _failed(r, "outputs.stop_switches_it_off")
+
+    def test_a_dry_run_switches_nothing_and_goes_slowly(self, client):
+        r = client(**{"safety.safe_outputs": []}).post(
+            "/api/v1/templates/paint_rows/build",
+            json={"params": PAINT, "dry_run": True}).json()
+        assert r["ok"], _failed(r)
+        live = [ln for ln in r["lua"].splitlines()
+                if ln.lstrip().startswith("SetDO(")]
+        assert not live
+        assert "-- dry run, not switched: SetDO(3, 1, 0, 0)" in r["lua"]
+        targets, _ = parse(r["lua"])
+        assert targets and all(
+            s["speed_pct"] <= 10 for s in r["plan"]
+            if s["op"] in ("move_j", "move_l"))
+
+    def test_straight_moves_stay_off_until_the_gateway_says_so(self, client):
+        r = client(**{"features.enable_movel": False}).post(
+            "/api/v1/templates/paint_rows/build", json={"params": PAINT}
+        ).json()
+        assert not r["ok"] and r["lua"] is None
+        assert _failed(r, "straight_moves")
+
+    def test_a_face_out_of_reach_is_refused_with_the_step(self, client):
+        c = client()
+        app_mod.poses.save(Pose("far", [0] * 6, [850, 300, 300, *ORI],
+                                tool=1), overwrite=True)
+        r = c.post("/api/v1/templates/paint_rows/build",
+                   json={"params": {**PAINT, "corner_b": "far"}}).json()
+        assert not r["ok"] and r["lua"] is None
+        assert any(c["step"] for c in _failed(r)
+                   if c["name"].startswith("reach"))
+
+    def test_a_stroke_below_the_floor_is_refused(self, client):
+        r = client(**{"limits.z_floor_mm": 350.0}).post(
+            "/api/v1/templates/paint_rows/build", json={"params": PAINT}
+        ).json()
+        assert not r["ok"] and _failed(r, "reach.floor")
+
+    def test_a_pose_taught_with_another_tool_is_refused(self, client):
+        c = client()
+        app_mod.poses.save(_pose("a", [450, -150, 300], tool=2),
+                           overwrite=True)
+        r = c.post("/api/v1/templates/paint_rows/build",
+                   json={"params": PAINT}).json()
+        assert not r["ok"]
+        assert "taught with tool 2" in _failed(r)[0]["text"]
+
+    def test_a_tool_that_is_not_active_is_refused(self, client):
+        """The controller solves reach for its active tool (1 on the
+        simulator). A plan for tool 2 would be checked for the wrong arm."""
+        c = client()
+        for n, xyz in (("safe", [350, 0, 400]), ("a", [450, -150, 300]),
+                       ("b", [450, 150, 300]), ("c", [450, -150, 500])):
+            app_mod.poses.save(_pose(n, xyz, tool=2), overwrite=True)
+        r = c.post("/api/v1/templates/paint_rows/build",
+                   json={"params": {**PAINT, "tool": 2}}).json()
+        assert not r["ok"] and _failed(r, "frames.active_tool")
+
+    def test_every_form_error_is_reported_at_once(self, client):
+        r = client().post("/api/v1/templates/paint_rows/build", json={
+            "params": {**PAINT, "overlap_pct": 95, "overtravel_mm": 5,
+                       "spray_do": None, "colour": "red"}}).json()
+        names = {c["name"] for c in _failed(r)}
+        assert names == {"field.overlap_pct", "field.overtravel_mm",
+                         "field.spray_do", "field.colour"}
+        assert r["plan"] is None and r["lua"] is None
+
+    def test_thin_overlap_is_a_warning_a_person_reads(self, client):
+        r = client().post("/api/v1/templates/paint_rows/build", json={
+            "params": {**PAINT, "fan_width_mm": 110, "overlap_pct": 5}}
+        ).json()
+        assert r["ok"] and r["warnings"] >= 1
+        assert _failed(r, "paint.overlap")[0]["severity"] == "warning"
+
+    def test_coats_are_a_loop_and_the_last_flash_off_is_skipped(
+            self, client):
+        client()
+        r = build("paint_rows", {**PAINT, "passes": 3, "flash_off_s": 90},
+                  _ctx())
+        assert r["ok"], _failed(r)
+        assert "for fws_i1 = 1, 3 do" in r["lua"]
+        assert "if fws_i1 < 3 then" in r["lua"]
+        # 90 s is written as waits no longer than 60 s each.
+        assert "WaitMs(60000)" in r["lua"] and "WaitMs(30000)" in r["lua"]
+        assert not fatal(lint_text(r["lua"]))
+
+    def test_the_recipe_and_the_program_hash_go_into_the_record(
+            self, client):
+        client()
+        r = build("paint_rows", {**PAINT, "paint": "RAL 7016 2K",
+                                 "batch": "B-118", "target_dft_um": 60},
+                  _ctx())
+        rec = r["record"]
+        assert rec["recipe"] == {"paint": "RAL 7016 2K", "batch": "B-118",
+                                 "target_dft_um": 60}
+        assert rec["program_sha256"] == r["sha256"]
+        assert rec["template"] == "paint_rows" and rec["params"]["tool"] == 1
+
+    def test_the_same_form_gives_the_same_program(self, client):
+        client()
+        assert build("paint_rows", PAINT, _ctx())["sha256"] == \
+            build("paint_rows", PAINT, _ctx())["sha256"]
+
+
+class TestPickAndPlace:
+    def test_a_filled_form_gives_a_checked_program(self, client):
+        r = client().post("/api/v1/templates/pick_place/build",
+                          json={"params": PICK}).json()
+        assert r["ok"], _failed(r)
+        lua = r["lua"]
+        assert lua.index("SetDO(5, 1, 0, 0)") < lua.index("WaitDI(2, 1,")
+        assert "WaitDI(2, 1, 2000, 0)" in lua
+        assert not fatal(lint_text(lua))
+
+    def test_the_arm_goes_straight_down_and_straight_up(self, client):
+        client()
+        r = build("pick_place", PICK, _ctx())
+        moves = [s for s in r["plan"] if s["op"] in ("move_j", "move_l")]
+        kinds = [(s["op"], s["pose"][2]) for s in moves[1:-1]]
+        assert kinds == [("move_j", 250.0), ("move_l", 150.0),
+                         ("move_l", 250.0), ("move_j", 250.0),
+                         ("move_l", 150.0), ("move_l", 250.0)]
+
+    def test_no_grip_sensor_is_said_out_loud(self, client):
+        client()
+        r = build("pick_place", {**PICK, "grip_ok_di": None}, _ctx())
+        assert r["ok"]
+        assert _failed(r, "pick_place.no_grip_confirm")
+        assert "WaitDI" not in r["lua"]
+
+    def test_many_cycles_wait_for_a_part_each_time(self, client):
+        client()
+        r = build("pick_place", {**PICK, "cycles": 25, "part_ready_di": 1},
+                  _ctx())
+        assert r["ok"], _failed(r)
+        assert "for fws_i1 = 1, 25 do" in r["lua"]
+        assert "  WaitDI(1, 1, 30000, 0)" in r["lua"]
+
+    def test_a_tool_flange_gripper_uses_the_tool_output(self, client):
+        client()
+        r = build("pick_place", {**PICK, "gripper_where": "tool",
+                                 "gripper_do": 1}, _ctx())
+        assert r["ok"], _failed(r)
+        assert "SetToolDO(1, 1, 0, 0)" in r["lua"]
+
+    def test_a_gripper_in_the_safe_outputs_is_a_warning(self, client):
+        client(**{"safety.safe_outputs": [
+            {"kind": "digital", "index": 5, "safe_value": 0}]})
+        r = build("pick_place", PICK, _ctx())
+        assert r["ok"] and _failed(r, "outputs.stop_releases_part")
+
+
+class TestAPlanWithoutATemplate:
+    PLAN = (
+        {"op": "move_j", "pose": [350, 0, 400, *ORI], "speed_pct": 20},
+        {"op": "move_l", "pose": [450, 0, 400, *ORI], "speed_pct": 10},
+        {"op": "set_do", "id": 6, "value": 1, "role": "signal"},
+        {"op": "wait_ms", "ms": 200},
+        {"op": "set_do", "id": 6, "value": 0, "role": "signal"},
+    )
+
+    def test_it_gets_the_same_checks_and_the_same_writer(self, client):
+        r = client().post("/api/v1/templates/plan/build",
+                          json={"steps": list(self.PLAN), "tool": 1}).json()
+        assert r["ok"], _failed(r)
+        assert {"reach", "lint", "run_gate", "frames.active_tool"} <= \
+            {c["name"] for c in r["checks"]}
+        targets, unresolved = parse(r["lua"])
+        assert len(targets) == 2 and not unresolved
+
+    def test_a_first_move_in_a_straight_line_is_refused(self, client):
+        client()
+        r = build_plan(list(self.PLAN[1:]), _ctx(), tool=1)
+        assert not r["ok"] and _failed(r, "reach.first_move")
+
+    def test_a_malformed_step_names_itself(self, client):
+        client()
+        r = build_plan([*self.PLAN, {"op": "move_c"}], _ctx(), tool=1)
+        assert not r["ok"] and "step 6" in r["checks"][0]["text"]
+
+    def test_a_program_that_would_carry_on_without_its_signal_is_refused(
+            self, client):
+        client()
+        r = build_plan([*self.PLAN, {"op": "wait_di", "id": 1, "value": 1,
+                                     "timeout_ms": 500,
+                                     "on_timeout": "continue"}],
+                       _ctx(), tool=1)
+        assert not r["ok"] and "on_timeout" in r["checks"][0]["text"]
+
+    def test_a_line_that_leaves_reach_in_the_middle_is_caught(self, client):
+        """Both ends are reachable and the straight line between them
+        passes too close to the base. Checking only the ends would miss it."""
+        client()
+        r = build_plan([
+            {"op": "move_j", "pose": [0, -300, 300, *ORI], "speed_pct": 20},
+            {"op": "move_l", "pose": [0, 300, 300, *ORI], "speed_pct": 10},
+        ], _ctx(), tool=1)
+        assert not r["ok"]
+        assert any("along the line" in c["text"] for c in _failed(r))
+
+    def test_a_work_frame_is_refused_until_it_can_be_checked(self, client):
+        client()
+        r = build_plan(list(self.PLAN), _ctx(), tool=1, wobj=2)
+        assert not r["ok"] and _failed(r, "frames.base_only")
+
+    def test_a_firmware_nobody_measured_is_a_warning_not_a_pass(
+            self, client):
+        client()
+        ctx = _ctx()
+        ctx.software = "V9.9.9"
+        r = build_plan(list(self.PLAN), ctx, tool=1)
+        assert r["ok"] and _failed(r, "firmware")[0]["severity"] == "warning"
+
+    def test_one_output_cannot_have_two_jobs(self, client):
+        client()
+        r = build_plan([*self.PLAN, {"op": "set_do", "id": 6, "value": 0,
+                                     "role": "gripper"}], _ctx(), tool=1)
+        assert not r["ok"] and _failed(r, "outputs.one_role")
+
+
+class TestTheWriter:
+    def test_argument_counts_are_what_this_firmware_takes(self):
+        j, p = [1.0] * 6, [2.0] * 6
+        assert lua_writer.movej(j, p, 1, 0, 20).count(",") + 1 == 29
+        assert lua_writer.movel(j, p, 1, 0, 20, 5).count(",") + 1 == 33
+
+    def test_speed_is_percent_and_never_the_mm_s_mode(self):
+        """The last MoveL argument is velAccParamMode. Nobody has measured
+        what this firmware does with 1, so it is always 0."""
+        call = lua_writer.movel([0.0] * 6, [0.0] * 6, 1, 0, 35)
+        args = [a.strip() for a in call[6:-1].split(",")]
+        assert args[14] == "35" and args[32] == "0"
+
+    def test_comments_are_forced_to_ascii(self):
+        assert lua_writer.ascii_text("Düse 80µm") == "D?se 80?m"
+
+
+class TestDeploy:
+    def _lease(self, c, domain="program"):
+        r = c.post("/api/v1/control",
+                   json={"client_id": "test", "domains": [domain]})
+        assert r.status_code == 201, r.text
+        return {"X-FWS-Control-Token": r.json()["token"]}
+
+    def test_it_uploads_what_it_built_and_runs_nothing(self, client, fake,
+                                                       tmp_path):
+        c = client()
+        r = c.post("/api/v1/templates/paint_rows/deploy",
+                   json={"params": PAINT, "name": "door_front.lua"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert fake.files["door_front.lua"].decode().startswith(
+            "-- generated by FWS: paint_rows v1")
+        names = [n for n, _ in fake.calls]
+        assert "ProgramRun" not in names and "ProgramLoad" not in names
+        assert "MoveL" not in names and "SetDO" not in names
+        log = [json.loads(ln) for ln in
+               (tmp_path / "template_builds.jsonl").read_text().splitlines()]
+        assert log[0]["name"] == "door_front.lua"
+        assert log[0]["program_sha256"] == body["sha256"]
+        listed = c.get("/api/v1/templates/builds").json()["builds"]
+        assert listed[0]["template"] == "paint_rows"
+        index = c.get("/api/v1/programs").json()["programs"]
+        assert index[0]["template"] == "paint_rows"
+
+    def test_a_failed_check_uploads_nothing(self, client, fake):
+        c = client(**{"safety.safe_outputs": []})
+        r = c.post("/api/v1/templates/paint_rows/deploy",
+                   json={"params": PAINT, "name": "door_front.lua"})
+        assert r.status_code == 422
+        assert "door_front.lua" not in fake.files
+        assert r.json()["detail"]["checks"]
+
+    def test_warnings_need_a_person_to_accept_them(self, client, fake):
+        c = client()
+        body = {"params": {**PICK, "grip_ok_di": None}, "name": "pp.lua"}
+        r = c.post("/api/v1/templates/pick_place/deploy", json=body)
+        assert r.status_code == 409 and "pp.lua" not in fake.files
+        r = c.post("/api/v1/templates/pick_place/deploy",
+                   json={**body, "accept_warnings": True})
+        assert r.status_code == 200, r.text
+        assert "pp.lua" in fake.files
+
+    def test_it_needs_the_program_lease(self, client, fake):
+        c = client(**{"safety.require_lease_for_writes": True})
+        try:
+            body = {"params": PAINT, "name": "door_front.lua"}
+            r = c.post("/api/v1/templates/paint_rows/deploy", json=body)
+            assert r.status_code == 428
+            assert "door_front.lua" not in fake.files
+            r = c.post("/api/v1/templates/paint_rows/deploy", json=body,
+                       headers=self._lease(c))
+            assert r.status_code == 200, r.text
+        finally:
+            app_mod.control.require_lease = False
+
+    def test_an_existing_name_is_not_overwritten_by_accident(self, client):
+        c = client()
+        body = {"params": PAINT, "name": "door_front.lua"}
+        assert c.post("/api/v1/templates/paint_rows/deploy",
+                      json=body).status_code == 200
+        assert c.post("/api/v1/templates/paint_rows/deploy",
+                      json=body).status_code == 409
+        assert c.post("/api/v1/templates/paint_rows/deploy",
+                      json={**body, "overwrite": True}).status_code == 200
+
+    def test_a_path_in_the_name_is_refused(self, client):
+        r = client().post("/api/v1/templates/paint_rows/deploy",
+                          json={"params": PAINT, "name": "../x.lua"})
+        assert r.status_code == 422

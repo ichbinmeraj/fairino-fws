@@ -59,6 +59,7 @@ from .services_api import build as build_services_api
 from .stopping import safe_stop
 from .system_api import build as build_system_api
 from .telemetry import Telemetry
+from .templates_api import build_router as build_templates_api
 
 
 # Module-level settings so `uvicorn fws.app:app` keeps working with defaults.
@@ -999,6 +1000,11 @@ app.include_router(build_move_api(
 app.include_router(build_recorder_api(lambda: recorder, _audit))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
+))
+# Program templates: a form in, a checked Lua program out. Building sends
+# no motion; deploying uploads under the program lease and never runs.
+app.include_router(build_templates_api(
+    lambda: driver, lambda: settings, lambda: poses, lambda: control, _audit,
 ))
 # Controller QNX base services (FTP/telnet/qconn/8060). Each route is dark
 # unless its feature flag is on; privileged ones require auth (enforced at

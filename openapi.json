@@ -51,6 +51,27 @@
         "title": "AnalogOutputRequest",
         "type": "object"
       },
+      "BuildBody": {
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "write the program with process outputs (spray, sander, blast, dispense) not switched and every move capped at 10 percent speed",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "field values, by field name. A pose is the name of a stored pose or {\"tcp\": [x, y, z, rx, ry, rz]}",
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "params"
+        ],
+        "title": "BuildBody",
+        "type": "object"
+      },
       "CaptureBody": {
         "properties": {
           "note": {
@@ -89,6 +110,44 @@
           }
         },
         "title": "CaptureBody",
+        "type": "object"
+      },
+      "DeployBody": {
+        "properties": {
+          "accept_warnings": {
+            "default": false,
+            "description": "required when the build has warnings: a person has read them",
+            "title": "Accept Warnings",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "write the program with process outputs (spray, sander, blast, dispense) not switched and every move capped at 10 percent speed",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "program name on the controller, ending in .lua",
+            "title": "Name",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "field values, by field name. A pose is the name of a stored pose or {\"tcp\": [x, y, z, rx, ry, rz]}",
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "params",
+          "name"
+        ],
+        "title": "DeployBody",
         "type": "object"
       },
       "DigitalOutputRequest": {
@@ -393,6 +452,49 @@
           "pose"
         ],
         "title": "MoveRequest",
+        "type": "object"
+      },
+      "PlanBody": {
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "move_j, move_l, set_do, wait_ms, wait_di, repeat and comment steps",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "default": "plan",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          },
+          "tool": {
+            "default": 0,
+            "maximum": 14.0,
+            "minimum": 0.0,
+            "title": "Tool",
+            "type": "integer"
+          },
+          "wobj": {
+            "default": 0,
+            "maximum": 14.0,
+            "minimum": 0.0,
+            "title": "Wobj",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "PlanBody",
         "type": "object"
       },
       "PointTableRestore": {
@@ -1045,7 +1147,7 @@
     }
   },
   "info": {
-    "description": "REST + WebSocket gateway for Fairino collaborative robots. NOTE: no endpoint here is an emergency stop. The physical E-stop is hardware only. /motion/stop is a functional stop of jog motion.",
+    "description": "REST + WebSocket gateway for Fairino collaborative robots. NOTE: no endpoint here is an emergency stop. The physical E-stop is hardware only. /motion/stop and /safety/stop are operational stops: safe outputs first, then the program, then motion.",
     "title": "Fairino Web Services"
   },
   "openapi": "3.1.0",
@@ -1515,7 +1617,7 @@
     },
     "/api/v1/control/{domain}": {
       "delete": {
-        "description": "Force-release a lease (administrative override); does not fire the watchdog.",
+        "description": "Force-release a lease (administrative override).\n\nBreaking a lease that was driving motion or a program runs the stop\nroutine, exactly as if the holder had lapsed: otherwise the arm keeps\nmoving with nobody supervising it, and the watchdog that would have\nstopped it has just been switched off.",
         "operationId": "control_break_api_v1_control__domain__delete",
         "parameters": [
           {
@@ -4467,7 +4569,7 @@
     },
     "/api/v1/motion/stop": {
       "post": {
-        "description": "Functional stop of gateway-initiated motion. NOT an emergency or protective stop.\n\nStops jogs (ImmStopJOG), program-space moves (StopMotion) and path runners.\nDoes not stop pendant motion, controller Lua programs, other LAN clients,\nor passthrough commands. Always returns 200.",
+        "description": "Operational stop. NOT an emergency or protective stop.\n\nRuns the same routine as POST /safety/stop and the lease watchdog: the\nconfigured safe outputs (spray off) first, then the controller program,\nthen jogs and program-space moves, then gateway path runners. Needs no\nkey and no lease. Does not stop pendant motion. Always returns 200; read\n`ok` and `failed` for what got through, and `confirmed` for what the\ntelemetry saw (null = unknown, never assumed).",
         "operationId": "stop_api_v1_motion_stop_post",
         "responses": {
           "200": {
@@ -5890,7 +5992,7 @@
     },
     "/api/v1/safety/stop": {
       "post": {
-        "description": "Stop everything, in the order that limits damage.\n\nThis is the stop an application should call. The two narrower stops\nremain: POST /motion/stop halts jogs and moves, POST /execution/stop\nhalts the program. Neither touches the tool, and neither on its own is\nthe whole answer.\n\nTHE ORDER IS THE POINT. Configured safe outputs go first\n(config: [safety] safe_outputs), because an arm that has come to rest\nwith the tool still firing is not stopped in any sense the operator\ncares about -- on a spray cell it is a ruined part and a continuing\nrelease. Then the program, so it cannot issue another move into the\ngap; then motion; then jogs.\n\nEvery step runs even if an earlier one fails. A controller that refuses\none call may honour the next, and abandoning the sequence at the first\nerror would leave the arm moving.\n\nNOT gated by the control lease and NOT confirmable: a stop that can be\ndeclined because someone else holds the lock is a defect, not a safety\nfeature. Always answers 200 with the per-step outcome; read `ok` to\nfind out whether it all got through.\n\nIt IS refused in read-only mode, like every other write here. That is\ndeliberate and long-standing: a gateway configured to observe must not\nbe able to halt a run someone else started. If you need stop, do not\nrun read-only.\n\nNOT an emergency stop. This is a functional stop over a network to a\ncontroller that has to be listening. The physical E-stop is hardware\nand nothing here substitutes for it.",
+        "description": "Stop everything, in the order that limits damage.\n\nThe same routine as POST /motion/stop and the lease watchdog\n(fws/stopping.py); this route adds a `reason` to the audit line. It\nneeds no API key, like /motion/stop.\n\nTHE ORDER IS THE POINT. Configured safe outputs go first\n(config: [safety] safe_outputs), because an arm that has come to rest\nwith the tool still firing is not stopped in any sense the operator\ncares about -- on a spray cell it is a ruined part and a continuing\nrelease. Then the program, so it cannot issue another move into the\ngap; then jogs and motion; then the safe outputs again, because the\nprogram could have switched them back on before it was stopped.\n\nEvery step runs even if an earlier one fails. A controller that refuses\none call may honour the next, and abandoning the sequence at the first\nerror would leave the arm moving.\n\nNOT gated by the control lease and NOT confirmable: a stop that can be\ndeclined because someone else holds the lock is a defect, not a safety\nfeature. Always answers 200 with the per-step outcome; read `ok` to\nfind out whether it all got through.\n\nIt IS refused in read-only mode, like every other write here. That is\ndeliberate and long-standing: a gateway configured to observe must not\nbe able to halt a run someone else started. If you need stop, do not\nrun read-only.\n\nNOT an emergency stop. This is a functional stop over a network to a\ncontroller that has to be listening. The physical E-stop is hardware\nand nothing here substitutes for it.",
         "operationId": "safety_stop_api_v1_safety_stop_post",
         "parameters": [
           {
@@ -6094,6 +6196,265 @@
           }
         },
         "summary": "Version"
+      }
+    },
+    "/api/v1/templates": {
+      "get": {
+        "operationId": "templates_api_v1_templates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Templates",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/builds": {
+      "get": {
+        "description": "Programs deployed from a template: form values, recipe and the\nhash of the exact text, newest first.",
+        "operationId": "builds_api_v1_templates_builds_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Builds",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/plan/build": {
+      "post": {
+        "description": "Check a plan that did not come from a template, and write its\nLua if nothing blocks. The same checks as a template build.",
+        "operationId": "build_a_plan_api_v1_templates_plan_build_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build A Plan",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/{template_id}": {
+      "get": {
+        "operationId": "template_api_v1_templates__template_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Template",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/{template_id}/build": {
+      "post": {
+        "description": "Fill a template and check the result. Nothing is uploaded and\nnothing moves. `lua` is null while any check fails.",
+        "operationId": "build_one_api_v1_templates__template_id__build_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build One",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/{template_id}/deploy": {
+      "post": {
+        "description": "Build from the form values again, here, and upload the result.\n\nThe program text is never taken from the caller, so what lands on\nthe controller is what the checks saw. Uploading does not load or\nrun anything.",
+        "operationId": "deploy_api_v1_templates__template_id__deploy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeployBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deploy",
+        "tags": [
+          "templates"
+        ]
       }
     }
   }

@@ -24,6 +24,18 @@
 - Health warns when `safe_outputs` is empty or leases are not required.
 
 ### Added
+- **Program templates** (`fws/templates/`, `docs/templates.md`): one checked
+  program per job type, filled in by a form. `GET /api/v1/templates` lists the
+  templates and their fields, `POST /templates/{id}/build` returns the plan,
+  the checks and the Lua and uploads nothing, `POST /templates/plan/build`
+  checks a plan that has no template, and `POST /templates/{id}/deploy`
+  builds again on the gateway and uploads under the `program` lease. Nothing
+  loads or runs a program. First two templates: `paint_rows` (strokes over a
+  flat face from three taught corners, gun switched off the part) and
+  `pick_place` (gripper on one output, optional grip-confirm and part-ready
+  inputs, counted cycles). A process output is only written when it is in
+  `[safety] safe_outputs`; targets and points along every straight move are
+  solved through the controller; `lua` is null while any check fails.
 - `POST /api/v1/safety/stop` — the stop an application should call. Drives the
   outputs named in `[safety] safe_outputs` to their safe value FIRST, then
   stops the program, then motion, then jogs. An arm at rest with the tool still
