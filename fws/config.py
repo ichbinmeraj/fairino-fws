@@ -104,6 +104,46 @@ class LimitSettings(BaseModel):
     )
 
 
+class ZoneSettings(BaseModel):
+    """Keep-out and keep-in zones (fws/zones.py). An operational guard in the
+    gateway, never a safety function; the zones themselves are data, edited
+    through /api/v1/zones and kept in server.data_dir/zones.json."""
+
+    enabled: bool = Field(
+        default=True,
+        description="Check typed motion against the stored zones. With no "
+                    "zones stored this costs nothing and changes nothing.")
+    model: Literal["auto", "fr5", "fr20", "sim"] = Field(
+        default="auto",
+        description="Which arm's geometry to check with. 'auto' reads the "
+                    "controller's model string; an arm the gateway has no "
+                    "geometry for refuses motion while zones exist.")
+    margin_mm: float = Field(
+        default=30.0, ge=0, le=500,
+        description="Standoff kept between the arm's body and every zone.")
+    tool_radius_mm: float = Field(
+        default=60.0, ge=0, le=1000,
+        description="Radius of the capsule drawn from the flange to the "
+                    "TCP. Set it to cover the widest part of the tool.")
+    body_padding_mm: float | None = Field(
+        default=None, ge=0, le=300,
+        description="Extra radius on every link. Unset means 0 for a body "
+                    "fitted to the real shell and 30 for an estimated one.")
+    stale_after_s: float = Field(
+        default=1.0, gt=0, le=10,
+        description="Joint angles older than this cannot start a check.")
+    monitor: bool = Field(
+        default=True,
+        description="Watch the live arm against the zones and publish "
+                    "zone.entered / zone.left events.")
+    monitor_period_s: float = Field(default=0.2, ge=0.05, le=5)
+    stop_on_entry: bool = Field(
+        default=False,
+        description="When the monitor sees the moving arm cross into a zone, "
+                    "issue the gateway's functional stop. Late by design "
+                    "(the arm is already inside) and NOT a protective stop.")
+
+
 class SafeOutput(BaseModel):
     """One output that must be driven to a safe value when everything stops.
 
@@ -375,6 +415,7 @@ class Settings(BaseSettings):
     server: ServerSettings = Field(default_factory=ServerSettings)
     limits: LimitSettings = Field(default_factory=LimitSettings)
     safety: SafetySettings = Field(default_factory=SafetySettings)
+    zones: ZoneSettings = Field(default_factory=ZoneSettings)
     features: FeatureSettings = Field(default_factory=FeatureSettings)
     services: ControllerServicesSettings = Field(
         default_factory=ControllerServicesSettings)

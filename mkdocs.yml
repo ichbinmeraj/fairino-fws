@@ -62,6 +62,7 @@ nav:
   - Quickstart: quickstart.md
   - Guides:
       - Moving the arm: motion.md
+      - Zones: zones.md
       - The Python client: python-client.md
       - Testing your code: testing.md
       - Events, recordings & metrics: events-and-observability.md

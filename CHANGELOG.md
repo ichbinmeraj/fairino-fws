@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Added (zones)
+- **Keep-out and keep-in zones** (`fws/zones.py`, `/api/v1/zones`,
+  [docs/zones.md](docs/zones.md)). Boxes, vertical cylinders and planes in the
+  robot base frame, stored in `server.data_dir/zones.json`. Joint jogs,
+  Cartesian jogs and absolute moves are refused (409, naming the zone and the
+  link) when any part of the arm or the tool would come within
+  `zones.margin_mm` of a zone anywhere along the path; program validation
+  checks each literal target and the path between targets. Backing out of a
+  zone the arm is already in is allowed. A move that cannot be checked (stale
+  joints, no body geometry for the model, an unreadable zone file) is refused
+  while enabled zones exist.
+- `POST /api/v1/zones/check` (dry run), `GET /api/v1/zones/status` (live
+  clearance and the body's capsules), and `zone.entered` / `zone.left` events
+  from a live monitor; `zones.stop_on_entry` optionally issues the functional
+  stop.
+- **FR20 kinematic chain** in `fws/model.py`, and forward kinematics for both
+  measured chains.
+- This is an operational guard in the gateway, not a safety function, and it
+  does not see the pendant, a running program or other clients. The
+  controller-side layer is described beside it in `GET /api/v1/zones` and the
+  docs.
+
 ### Changed (stop path, 26 Nov 2026)
 - **One stop routine** (`fws/stopping.py`) for `POST /motion/stop`,
   `POST /safety/stop`, the lease watchdog and a lease break: safe outputs,
