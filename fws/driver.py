@@ -470,6 +470,11 @@ class RobotDriver:
         """Drive a control-box DO to its safe value on the stop path."""
         self._ok(self.stop_call("SetDO", int(index), int(value), 0, 0), "SetDO")
 
+    def set_safe_tool_digital(self, index: int, value: int) -> None:
+        """Drive a tool-flange DO to its safe value on the stop path."""
+        self._ok(self.stop_call("SetToolDO", int(index), int(value), 0, 0),
+                 "SetToolDO")
+
     def set_safe_analog(self, index: int, percent: float) -> None:
         """Drive a control-box AO to its safe value on the stop path. The
         wire takes a 12-bit DAC count, so 100 % is 4095."""

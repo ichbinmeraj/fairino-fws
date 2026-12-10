@@ -50,6 +50,8 @@ def _drive_outputs(driver, safe_outputs) -> list[dict[str, Any]]:
         try:
             if out.kind == "digital":
                 driver.set_safe_digital(out.index, int(out.safe_value))
+            elif out.kind == "tool_digital":
+                driver.set_safe_tool_digital(out.index, int(out.safe_value))
             else:
                 driver.set_safe_analog(out.index, out.safe_value)
             results.append({"output": label, "commanded": out.safe_value,
@@ -174,13 +176,14 @@ def _read_back(snap, out, new: bool, frames) -> dict[str, Any]:
     if not new:
         row["why"] = "no status frame arrived after the stop was issued"
         return row
-    key = "digital_out" if out.kind == "digital" else "analog_out"
+    key = {"digital": "digital_out", "tool_digital": "tool_do"}.get(
+        out.kind, "analog_out")
     level = (snap.get("trust") or {}).get(key)
     raw = (snap.get("status") or {}).get(key)
     if level is None or raw is None:
         row["why"] = "this firmware's status frame does not carry it"
         return row
-    if out.kind == "digital":
+    if out.kind in ("digital", "tool_digital"):
         read = (raw >> out.index) & 1
         safe = read == int(out.safe_value)
     else:

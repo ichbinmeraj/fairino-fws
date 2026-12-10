@@ -224,5 +224,8 @@ class FieldTrust:
             elif method == "SetDO" and len(args) >= 2 and 0 <= int(args[0]) <= 15:
                 self.expect("digital_out", 1 if int(args[1]) else 0,
                             bit=int(args[0]))
+            elif method == "SetToolDO" and len(args) >= 2 and 0 <= int(args[0]) <= 1:
+                self.expect("tool_do", 1 if int(args[1]) else 0,
+                            bit=int(args[0]))
         except (TypeError, ValueError, IndexError):
             pass

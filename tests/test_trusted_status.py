@@ -535,6 +535,31 @@ class TestTheStopSaysWhetherTheSanderIsOff:
         assert ev["outputs_confirmed"] is True
 
 
+class TestASanderOnTheToolFlange:
+    def test_a_tool_output_is_switched_first_and_read_back(self):
+        tool = [{"kind": "tool_digital", "index": 1, "safe_value": 0,
+                 "name": "sander"}]
+        with FakeController(frame_len=429) as fake:
+            time.sleep(0.15)
+            app_mod.create_app(_settings(fake, **{"safety.safe_outputs": tool}))
+            with TestClient(app_mod.app) as c:
+                assert _wait(lambda: app_mod.telemetry.snapshot()["fresh"])
+                trust = app_mod.telemetry.trust
+                for v in (1, 0):
+                    trust.observe_command("SetToolDO", (1, v, 0, 0), 0)
+                    fake.state.tool_do[1] = v
+                    time.sleep(0.3)
+                assert trust.level(429, "tool_do") == "confirmed"
+                fake.state.tool_do[1] = 1
+                fake.calls.clear()
+                d = c.post("/api/v1/motion/stop").json()
+                assert fake.calls[0] == ("SetToolDO", (1, 0))
+                assert d["outputs_confirmed"] is True
+                row = c.get(STATUS).json()["safe_outputs"][0]
+                assert (row["kind"], row["value"], row["safe"]) == (
+                    "tool_digital", 0, True)
+
+
 class TestTheGatewayGoingAway:
     def test_a_clean_shutdown_with_a_lease_stops_the_cell(self, robot):
         app_mod.create_app(_settings(robot))
