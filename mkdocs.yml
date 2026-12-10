@@ -63,6 +63,7 @@ nav:
   - Guides:
       - Moving the arm: motion.md
       - The Python client: python-client.md
+      - Sanding: sanding.md
       - Testing your code: testing.md
       - Events, recordings & metrics: events-and-observability.md
   - Concepts:

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added (sanding)
+- Sanding (`/api/v1/sanding`, page at `/ui/sanding`): a hardware profile for
+  the compliance device and the sander, recipes with physical checks against
+  it, a removal index that follows pressure x speed x time, a coverage preview
+  for flat panels, a disc wear counter, a force-signal verdict that calls a
+  flat reading dead instead of 0 N, trace scoring, and a readiness list.
+  Nothing here moves the arm. See `docs/sanding.md`.
+- `POST /api/v1/sanding/sander/on` and `/sander/off`: switch the sander and
+  select its speed (presets on digital outputs, or an analog output). Start is
+  refused unless the sander's output is in `[safety] safe_outputs`, the motion
+  lease is held and, where mapped, dust extraction reads on. Stop is never
+  gated.
+
 ### Changed (stop path, 26 Nov 2026)
 - **One stop routine** (`fws/stopping.py`) for `POST /motion/stop`,
   `POST /safety/stop`, the lease watchdog and a lease break: safe outputs,

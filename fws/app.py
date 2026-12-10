@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import capabilities as caps_mod
 from . import config as config_mod
 from .access import full_access, set_full_access
-from .auth import KeyStore, is_open_path
+from .auth import KeyStore, is_open_path, register_open_path
 from .backup_api import build as build_backup_api
 from .capabilities import Capabilities
 from .commands_api import build_router
@@ -55,6 +55,10 @@ from .programs_api import build as build_programs_api
 from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .runners import AbortRegistry
+from .sanding import STORE_FILENAME as SANDING_FILENAME
+from .sanding import SandingStore
+from .sanding_api import UI_PATH as SANDING_UI_PATH
+from .sanding_api import build as build_sanding_api
 from .services_api import build as build_services_api
 from .stopping import safe_stop
 from .system_api import build as build_system_api
@@ -151,6 +155,7 @@ audit.on_record = bus.publish
 abortables = AbortRegistry()
 poses = PoseStore(settings.server.data_dir / "poses.json")
 recorder = FlightRecorder(settings.server.data_dir)
+sanding = SandingStore(settings.server.data_dir / SANDING_FILENAME)
 
 
 def _on_lease_lapse(reason: str, lease) -> None:
@@ -192,7 +197,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     Route handlers read these globals at call time, so rebinding is sufficient.
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
-    global poses, recorder
+    global poses, recorder, sanding
     if new_settings is not None:
         settings = new_settings
         # Latch the developer switch before anything can consult it.
@@ -215,6 +220,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         audit.path = settings.audit_file()
         poses = PoseStore(settings.server.data_dir / "poses.json")
         recorder = FlightRecorder(settings.server.data_dir)
+        sanding = SandingStore(
+            settings.server.data_dir / SANDING_FILENAME)
     return app
 
 
@@ -963,6 +970,17 @@ app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,
 ))
 app.include_router(lua_router)
+# Sanding: hardware profile, recipes, coverage, disc life and the sander's
+# own output. The page is static and holds no key, so it loads without one;
+# every number on it comes from the API above.
+app.include_router(build_sanding_api(
+    lambda: driver, lambda: telemetry, lambda: settings, lambda: sanding,
+    lambda: recorder, lambda: control, _audit,
+    lambda ts: any(e["ts"] >= ts and e["action"].endswith("stop")
+                   and not e["action"].startswith("sanding.")
+                   for e in audit.recent(200)),
+))
+register_open_path(SANDING_UI_PATH)
 # Generic invoker and controller file manager. fws/invoke.py owns the gating
 # matrix; TYPED_ROUTE_OWNED keeps bounded commands reachable only via the typed
 # routes.
