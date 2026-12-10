@@ -375,3 +375,16 @@ class TestInterfaceQuality:
         ui = (WEB / "js" / "ui.js").read_text()
         assert "export const esc" in ui, "ui.js has no escape helper"
         assert "esc(r.it.label)" in ui and "esc(r.it.group)" in ui
+
+    def test_the_templates_panel_sends_form_values_never_program_text(self):
+        """The gateway builds from the form values again on deploy, so what
+        lands on the controller is what the checks saw. A panel that posted
+        its own copy of the Lua would undo that. It also never loads or runs
+        a program: that stays on the Programs tab with its confirmation."""
+        src = (WEB / "js" / "templates.js").read_text()
+        assert "/api/v1/templates" in src and "/deploy" in src
+        assert "content:" not in src and "/api/v1/programs" not in src
+        assert "/execution" not in src and "/load" not in src
+        main = (WEB / "js" / "main.js").read_text()
+        assert "TEMPLATE_PANELS" in main
+
