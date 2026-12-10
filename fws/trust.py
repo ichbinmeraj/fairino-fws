@@ -10,7 +10,7 @@ running system and decides whether the controller agrees:
 * A field the controller also answers over RPC (joints, TCP, fault codes) is
   CONFIRMED after repeated matches on values that carry information. Zero
   fault codes matching zero is not information.
-* A field only a person can exercise (the emergency stop) is CONFIRMED when
+* A field only a person can exercise (the physical E-stop) is CONFIRMED when
   someone at the cell attests that the display followed the button.
 
 Three misses or mismatches in a row make a field CONTRADICTED, whatever it

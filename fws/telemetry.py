@@ -11,7 +11,7 @@ What a consumer may rely on:
   when their position in the frame is trusted on this firmware (checked on
   site or confirmed at run time, see fws/trust.py). Otherwise they are None.
   Never a guess.
-* `status` holds the other documented fields (mode, emergency stop, I/O,
+* `status` holds the other documented fields (mode, physical E-stop state, I/O,
   fault codes) as read, and `trust` says how far each can be believed. A
   guard must look at `trust` before it uses a value from `status`.
 * `age_s` and `fresh` are computed at the moment of the snapshot. A value in
