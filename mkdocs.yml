@@ -62,6 +62,7 @@ nav:
   - Quickstart: quickstart.md
   - Guides:
       - Moving the arm: motion.md
+      - Program templates: templates.md
       - The Python client: python-client.md
       - Programs from a prompt: prompt.md
       - Testing your code: testing.md

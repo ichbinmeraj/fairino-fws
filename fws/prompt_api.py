@@ -58,6 +58,7 @@ ANSWER_SCHEMA: dict[str, Any] = {
         "template": {"type": "string", "maxLength": 64},
         "params": {"type": "object"},
         "name": {"type": "string", "maxLength": 80},
+        "tool": {"type": "integer", "minimum": 0, "maximum": 14},
         "steps": {"type": "array", "maxItems": 500,
                   "items": {"type": "object"}},
         "reason": {"type": "string", "maxLength": 500},
@@ -120,14 +121,93 @@ class Builder(Protocol):
         """Templates (id, summary, field schema) and the step types of a flat
         plan. Sent to the model verbatim."""
 
-    def build(self, answer: dict[str, Any]) -> Built:
+    def build(self, answer: dict[str, Any], dry_run: bool) -> Built:
         """Check one answer of kind 'template' or 'plan' and write its
-        program. Sends no motion."""
+        program. Sends no motion. dry_run: process outputs not switched and
+        speed capped, the program for a first supervised run."""
+
+
+PLAN_RULES = {
+    "steps": {
+        "move_j": {"pose": "[x, y, z, rx, ry, rz] in the robot base frame",
+                   "speed_pct": "above 0, up to 100",
+                   "joints": "optional: six taught joint angles"},
+        "move_l": {"pose": "[x, y, z, rx, ry, rz] in the robot base frame",
+                   "speed_pct": "above 0, up to 100",
+                   "blend_mm": "optional: -1 stops at the point"},
+        "set_do": {"where": "box or tool", "id": "output number",
+                   "value": "0 or 1",
+                   "role": "spray, atomising_air, paint_valve, sander, "
+                           "blast, dispense, gripper, vacuum or signal"},
+        "wait_ms": {"ms": "milliseconds"},
+        "wait_di": {"where": "box or tool", "id": "input number",
+                    "value": "0 or 1", "timeout_ms": "the program stops when "
+                                                     "the signal does not come"},
+        "repeat": {"count": "times", "steps": "steps; no repeat inside"},
+        "comment": {"text": "a note in the program"},
+    },
+    "rules": [
+        "Every step has an \"op\" naming its type and may have a \"label\".",
+        "The first move must be move_j.",
+        "A plan answer may carry \"tool\": the controller tool number its "
+        "poses are for.",
+        "A pose field of a template is the name of a saved pose, or "
+        "{\"tcp\": [x, y, z, rx, ry, rz]}.",
+    ],
+}
+
+
+class TemplateBuilder:
+    """The Builder backed by fws/templates."""
+
+    def __init__(self, driver: Any, settings: Any, poses: Any) -> None:
+        self.driver, self.settings, self.poses = driver, settings, poses
+
+    def reference(self) -> dict[str, Any]:
+        from .templates import list_templates
+        return {"templates": list_templates(), "plan": PLAN_RULES}
+
+    def build(self, answer: dict[str, Any], dry_run: bool) -> Built:
+        from .templates import Context, TemplateError, build, build_plan
+        ctx = Context(driver=self.driver, settings=self.settings,
+                      poses=self.poses)
+        try:
+            if answer["kind"] == "template":
+                r = build(answer["template"], answer["params"], ctx,
+                          dry_run=dry_run)
+            else:
+                tool = answer.get("tool", 0)
+                if isinstance(tool, bool) or not isinstance(tool, int) \
+                        or not 0 <= tool <= 14:
+                    raise TemplateError("tool must be a controller tool "
+                                        "number, 0 to 14")
+                r = build_plan(answer["steps"], ctx, tool=tool,
+                               dry_run=dry_run,
+                               title=str(answer.get("name") or "plan")[:80])
+        except TemplateError as e:
+            return Built(ok=False, checks=[{
+                "name": "plan", "ok": False, "severity": "error",
+                "step": None, "text": str(e)}])
+        notes = list(r.get("not_proven") or [])
+        notes += list(r.get("before_first_run") or [])
+        if r.get("dry_run"):
+            notes.insert(0, "Dry run: process outputs are not switched and "
+                            "every move is capped at 10 percent speed.")
+        return Built(ok=bool(r.get("ok")) and bool(r.get("lua")),
+                     plan=r.get("plan"), lua=r.get("lua"),
+                     sha256=r.get("sha256"), checks=list(r.get("checks") or []),
+                     notes=notes)
+
+
+_DRY = ("true (default): process outputs are not switched and speed is "
+        "capped, the program for a first supervised run. false: the real "
+        "program, which needs every process output in [safety] safe_outputs")
 
 
 class PromptRequest(BaseModel):
     prompt: str = Field(min_length=3,
                         description="what the program should do, in plain words")
+    dry_run: bool = Field(default=True, description=_DRY)
 
 
 class HandRequest(BaseModel):
@@ -138,6 +218,7 @@ class HandRequest(BaseModel):
                         description="the request it answers, if another "
                                     "system's model wrote it")
     model: str = Field(default="", max_length=200)
+    dry_run: bool = Field(default=True, description=_DRY)
 
 
 class DeployRequest(BaseModel):
@@ -242,9 +323,9 @@ def shape_problem(answer: dict[str, Any]) -> str | None:
 
 
 def build(get_driver, get_settings, get_control, get_poses, audit,
-          get_builder=None, on_deploy=None) -> APIRouter:
-    """get_builder() returns the Builder, or None when fws/templates is not
-    installed. on_deploy(name, sha256, draft_id) lets the release gate learn
+          get_builder, on_deploy=None) -> APIRouter:
+    """get_builder() returns the Builder (TemplateBuilder outside tests).
+    on_deploy(name, sha256, draft_id) lets the release gate learn
     that these bytes came from a model."""
     router = APIRouter(prefix=PREFIX, tags=["prompt"])
     busy = threading.Lock()
@@ -255,31 +336,26 @@ def build(get_driver, get_settings, get_control, get_poses, audit,
                           keep=s.prompt.keep_drafts)
 
     def builder() -> Builder:
-        b = get_builder() if get_builder else None
-        if b is None:
-            raise HTTPException(503, (
-                "the template engine (fws/templates) is not part of this "
-                "build, so there is nothing to check an answer or write a "
-                "program with"))
-        return b
+        return get_builder()
 
     def who(request: Request) -> str:
         return getattr(request.state, "api_key_label", None) or "local"
 
-    def judge(b: Builder, answer: dict[str, Any]) -> Built:
+    def judge(b: Builder, answer: dict[str, Any], dry_run: bool) -> Built:
         problem = shape_problem(answer)
         if problem:
             return Built(ok=False, checks=[{
                 "name": "answer shape", "ok": False, "severity": "error",
                 "step": None, "text": problem}])
         try:
-            return b.build(answer)
+            return b.build(answer, dry_run)
         except RobotError as e:
             raise HTTPException(503, (
                 f"the controller did not answer the kinematics queries the "
                 f"checks need, so nothing was checked: {e}")) from e
 
-    def finish(*, origin: dict[str, Any], prompt: str, attempts: list[dict],
+    def finish(*, origin: dict[str, Any], prompt: str, dry_run: bool,
+               attempts: list[dict],
                answer: dict[str, Any] | None, built: Built | None) -> dict:
         if answer is not None and answer.get("kind") == "cannot":
             state = "cannot"
@@ -288,7 +364,7 @@ def build(get_driver, get_settings, get_control, get_poses, audit,
         else:
             state = "failed"
         draft = store().create(
-            state=state, origin=origin, prompt=prompt,
+            state=state, origin=origin, prompt=prompt, dry_run=dry_run,
             summary=(answer or {}).get("summary", ""),
             answer=answer, attempts=attempts,
             plan=built.plan if built else None,
@@ -305,12 +381,10 @@ def build(get_driver, get_settings, get_control, get_poses, audit,
     @router.get("/prompt")
     def status():
         s = get_settings().prompt
-        b = get_builder() if get_builder else None
         return {
             "enabled": s.enabled,
             "model": s.llm_model or None,
             "model_is_local": s.llm_host_is_local() if s.llm_url else None,
-            "template_engine": b is not None,
             "max_repairs": s.max_repairs,
             "drafts": len(store().list(limit=10_000)),
             "note": ("The model answers with template parameters or a flat "
@@ -374,7 +448,7 @@ def build(get_driver, get_settings, get_control, get_poses, audit,
                 answer = reply.data
                 built = (None if answer.get("kind") == "cannot"
                          and shape_problem(answer) is None
-                         else judge(b, answer))
+                         else judge(b, answer, req.dry_run))
                 attempts.append({
                     "n": n + 1, "answer": answer,
                     "seconds": round(time.time() - started, 1),
@@ -388,7 +462,8 @@ def build(get_driver, get_settings, get_control, get_poses, audit,
             return finish(
                 origin={"kind": "model", "model": s.llm_model,
                         "by": who(request)},
-                prompt=req.prompt, attempts=attempts, answer=answer,
+                prompt=req.prompt, dry_run=req.dry_run, attempts=attempts,
+                answer=answer,
                 built=built)
         finally:
             busy.release()
@@ -402,11 +477,11 @@ def build(get_driver, get_settings, get_control, get_poses, audit,
         b = builder()
         built = (None if req.answer.get("kind") == "cannot"
                  and shape_problem(req.answer) is None
-                 else judge(b, req.answer))
+                 else judge(b, req.answer, req.dry_run))
         return finish(
             origin={"kind": "external_model" if req.model else "hand",
                     "model": req.model or None, "by": who(request)},
-            prompt=req.prompt,
+            prompt=req.prompt, dry_run=req.dry_run,
             attempts=[{"n": 1, "answer": req.answer,
                        "ok": built.ok if built else None,
                        "failed_checks": built.failures() if built else []}],
@@ -457,7 +532,8 @@ def build(get_driver, get_settings, get_control, get_poses, audit,
             raise HTTPException(409, "the draft's program text does not match "
                                      "its recorded hash; make a new draft")
 
-        again = judge(builder(), draft["answer"])
+        again = judge(builder(), draft["answer"],
+                      bool(draft.get("dry_run", True)))
         if not again.ok or again.sha256 != draft["sha256"]:
             raise HTTPException(409, {
                 "message": (

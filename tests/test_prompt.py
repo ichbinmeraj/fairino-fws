@@ -20,8 +20,10 @@ from fastapi.testclient import TestClient
 from fws import app as app_mod
 from fws import config as config_mod
 from fws.llm import LLMError, parse_object
+from fws.poses import Pose
 from fws.prompt_api import Built, cell_context, messages_for, shape_problem
 from fws.prompt_store import DraftError, DraftStore
+from fws.testing import kinematics
 
 
 class FakeModel:
@@ -71,6 +73,7 @@ class FakeBuilder:
 
     def __init__(self):
         self.built: list[dict] = []
+        self.dry_runs: list[bool] = []
         self.salt = ""
 
     def reference(self):
@@ -78,8 +81,9 @@ class FakeBuilder:
                                "fields": {"pose": "string", "speed_pct": "number"}}],
                 "steps": {"move_j": "joint move to pose"}}
 
-    def build(self, answer):
+    def build(self, answer, dry_run):
         self.built.append(answer)
+        self.dry_runs.append(dry_run)
         speed = (answer.get("params") or {}).get("speed_pct", 10)
         if speed > 30:
             return Built(ok=False, checks=[{
@@ -257,13 +261,6 @@ class TestSwitches:
         assert r.status_code == 403 and "/prompt/drafts" in r.text
         assert client.get("/api/v1/prompt").json()["enabled"] is False
 
-    def test_without_the_template_engine_nothing_is_judged(self, rig, model):
-        client, _ = rig()
-        app_mod.prompt_builder = None
-        model.answers = [GOOD]
-        r = client.post("/api/v1/prompt", json={"prompt": "go home"})
-        assert r.status_code == 503 and model.requests == []
-
     def test_a_model_on_a_public_address_is_refused_at_startup(self):
         s = config_mod.load(**{"prompt.enabled": True,
                                "prompt.llm_url": "https://8.8.8.8/v1",
@@ -434,3 +431,153 @@ class TestThePieces:
             store.get("../../etc/passwd")
         with pytest.raises(DraftError):
             store.create(state="approved")
+
+
+# ---------------------------------------------------------------------------
+# With the real template engine. The model is still canned; everything after
+# it is the code that runs on a cell.
+
+
+ORI = [0.0, 90.0, 0.0]
+GUN = [{"kind": "digital", "index": 3, "safe_value": 0, "name": "spray gun"},
+       {"kind": "digital", "index": 4, "safe_value": 0, "name": "air"}]
+PAINT = {"kind": "template", "summary": "Paint the door face in rows.",
+         "template": "paint_rows",
+         "params": {"tool": 1, "safe_pose": "safe", "corner_a": "a",
+                    "corner_b": "b", "corner_c": "c", "fan_width_mm": 200,
+                    "overlap_pct": 50, "spray_do": 3, "air_do": 4}}
+PLAN = {"kind": "plan", "summary": "Go above the table and back.",
+        "name": "table visit", "tool": 1, "steps": [
+            {"op": "move_j", "pose": [350, 0, 400, *ORI], "speed_pct": 20},
+            {"op": "move_l", "pose": [450, 0, 400, *ORI], "speed_pct": 10},
+            {"op": "wait_ms", "ms": 500},
+            {"op": "move_l", "pose": [350, 0, 400, *ORI], "speed_pct": 10}]}
+
+
+@pytest.fixture
+def cell(fake, tmp_path, model):
+    def make(**over):
+        app_mod.prompt_builder = None
+        app_mod.create_app(config_mod.load(**{
+            "robot.ip": fake.host, "robot.rpc_port": fake.rpc_port,
+            "robot.telemetry_port": fake.stream_port,
+            "robot.upload_port": fake.upload_port,
+            "robot.download_port": fake.download_port,
+            "server.data_dir": str(tmp_path),
+            "features.enable_movel": True, "safety.safe_outputs": GUN,
+            "limits.z_floor_mm": 50.0,
+            "prompt.enabled": True, "prompt.llm_url": model.url,
+            "prompt.llm_model": "test-model", **over}))
+        app_mod.control._leases.clear()
+        for name, xyz in (("safe", [350, 0, 400]), ("a", [450, -150, 300]),
+                          ("b", [450, 150, 300]), ("c", [450, -150, 500])):
+            tcp = [*xyz, *ORI]
+            app_mod.poses.save(Pose(name, kinematics.inverse(tcp), tcp, tool=1),
+                               overwrite=True)
+        return TestClient(app_mod.app)
+    return make
+
+
+class TestWithTheRealEngine:
+    def test_the_model_sees_the_templates_and_the_step_types(self, cell, model):
+        client = cell()
+        model.answers = [PAINT]
+        client.post("/api/v1/prompt", json={"prompt": "paint the door"})
+        system = model.requests[0]["body"]["messages"][0]["content"]
+        for word in ("paint_rows", "pick_place", "corner_a", "move_j",
+                     "wait_di", "spray gun", '"name": "safe"'):
+            assert word in system, word
+
+    def test_a_template_answer_is_dry_unless_the_person_says_otherwise(
+            self, cell, model):
+        client = cell()
+        model.answers = [PAINT, PAINT]
+        dry = client.post("/api/v1/prompt",
+                          json={"prompt": "paint the door"}).json()
+        assert dry["state"] == "ready" and dry["dry_run"] is True
+        assert "SetDO(" not in "\n".join(
+            ln for ln in dry["lua"].splitlines()
+            if not ln.lstrip().startswith("--"))
+        assert dry["notes"][0].startswith("Dry run")
+        wet = client.post("/api/v1/prompt", json={
+            "prompt": "paint the door", "dry_run": False}).json()
+        assert wet["state"] == "ready" and "SetDO(3" in wet["lua"]
+        assert wet["sha256"] != dry["sha256"]
+
+    def test_the_model_cannot_ask_for_the_real_run_itself(self, cell, model):
+        client = cell(**{"prompt.max_repairs": 0})
+        model.answers = [{**PAINT, "dry_run": False}]
+        d = client.post("/api/v1/prompt", json={"prompt": "paint"}).json()
+        assert d["state"] == "failed"
+        assert "unknown key" in d["checks"][0]["text"]
+
+    def test_a_gun_no_stop_would_close_fails_the_real_run(self, cell, model):
+        client = cell(**{"safety.safe_outputs": [], "prompt.max_repairs": 0})
+        model.answers = [PAINT]
+        d = client.post("/api/v1/prompt", json={
+            "prompt": "paint the door", "dry_run": False}).json()
+        assert d["state"] == "failed" and d["lua"] is None
+        assert any(c["name"] == "outputs.stop_switches_it_off"
+                   for c in d["attempts"][0]["failed_checks"])
+
+    def test_a_free_plan_is_solved_checked_and_written_by_the_gateway(
+            self, cell, model):
+        client = cell()
+        model.answers = [PLAN]
+        d = client.post("/api/v1/prompt", json={"prompt": "visit"}).json()
+        assert d["state"] == "ready", d["checks"]
+        code = [ln for ln in d["lua"].splitlines()
+                if ln and not ln.lstrip().startswith("--")]
+        assert sum(ln.startswith("MoveJ(") for ln in code) == 1
+        assert sum(ln.startswith("MoveL(") for ln in code) == 2
+        assert code[0].count(",") + 1 == 29
+
+    def test_a_target_out_of_reach_goes_back_to_the_model_with_its_step(
+            self, cell, model):
+        client = cell()
+        far = json.loads(json.dumps(PLAN))
+        far["steps"][1]["pose"][0] = 2450
+        model.answers = [far, PLAN]
+        d = client.post("/api/v1/prompt", json={"prompt": "visit"}).json()
+        assert d["state"] == "ready"
+        failed = d["attempts"][0]["failed_checks"]
+        assert failed and failed[0]["name"].startswith("reach")
+        assert "step" in model.requests[1]["body"]["messages"][-1]["content"]
+
+    def test_a_malformed_plan_and_an_unknown_template_are_failed_checks(
+            self, cell):
+        client = cell()
+        for answer in ({**PLAN, "steps": [{"op": "run_lua", "text": "x"}]},
+                       {**PAINT, "template": "weld_seam"},
+                       {**PLAN, "tool": 99}):
+            d = client.post("/api/v1/prompt/drafts",
+                            json={"answer": answer}).json()
+            assert d["state"] == "failed" and d["lua"] is None, answer
+
+    def test_straight_moves_stay_off_until_the_gateway_says_so(self, cell):
+        client = cell(**{"features.enable_movel": False})
+        d = client.post("/api/v1/prompt/drafts", json={"answer": PLAN}).json()
+        assert d["state"] == "failed"
+        assert any(c["name"] == "straight_moves" and not c["ok"]
+                   for c in d["checks"])
+
+    def test_deploy_uploads_the_checked_text_and_a_retaught_pose_blocks_it(
+            self, cell, model, fake):
+        client = cell()
+        model.answers = [PAINT, PAINT]
+        one = client.post("/api/v1/prompt", json={"prompt": "paint"}).json()
+        two = client.post("/api/v1/prompt", json={"prompt": "paint"}).json()
+        assert one["sha256"] == two["sha256"], "same answer, same program"
+        r = client.post(f"/api/v1/prompt/drafts/{one['id']}/deploy",
+                        json={"name": "gen_door.lua"})
+        assert r.status_code == 200, r.text
+        assert fake.files["gen_door.lua"] == one["lua"].encode()
+        assert "ProgramRun" not in _commands(fake)
+
+        tcp = [450, -150, 320, *ORI]
+        app_mod.poses.save(Pose("a", kinematics.inverse(tcp), tcp, tool=1),
+                           overwrite=True)
+        r = client.post(f"/api/v1/prompt/drafts/{two['id']}/deploy",
+                        json={"name": "gen_door2.lua"})
+        assert r.status_code == 409 and "NOT deployed" in r.text
+        assert "gen_door2.lua" not in fake.files

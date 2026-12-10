@@ -52,6 +52,7 @@ from .move_api import build as build_move_api
 from .poses import PoseStore
 from .poses_api import build as build_poses_api
 from .programs_api import build as build_programs_api
+from .prompt_api import TemplateBuilder
 from .prompt_api import build as build_prompt_api
 from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
@@ -60,6 +61,7 @@ from .services_api import build as build_services_api
 from .stopping import safe_stop
 from .system_api import build as build_system_api
 from .telemetry import Telemetry
+from .templates_api import build_router as build_templates_api
 
 
 # Module-level settings so `uvicorn fws.app:app` keeps working with defaults.
@@ -1001,14 +1003,21 @@ app.include_router(build_recorder_api(lambda: recorder, _audit))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
 ))
-# Programs from a prompt. The model's answer is judged and turned into Lua by
-# the template engine; this router only carries it there, keeps the draft, and
-# uploads on request. `prompt_builder` stays None until that engine is wired.
+# Program templates: a form in, a checked Lua program out. Building sends
+# no motion; deploying uploads under the program lease and never runs.
+app.include_router(build_templates_api(
+    lambda: driver, lambda: settings, lambda: poses, lambda: control, _audit,
+))
+# Programs from a prompt. A local model answers with template values or a
+# plan; the template engine above judges it and writes the Lua. This router
+# carries the answer there, keeps the draft, and uploads on request.
+# `prompt_builder` replaces the engine in tests; `prompt_on_deploy` is where a
+# release gate learns that uploaded bytes came from a model.
 prompt_builder = None
 prompt_on_deploy = None
 app.include_router(build_prompt_api(
     lambda: driver, lambda: settings, lambda: control, lambda: poses, _audit,
-    lambda: prompt_builder,
+    lambda: prompt_builder or TemplateBuilder(driver, settings, poses),
     lambda name, sha256, draft: (prompt_on_deploy(name, sha256, draft)
                                  if prompt_on_deploy else None),
 ))

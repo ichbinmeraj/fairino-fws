@@ -51,6 +51,27 @@
         "title": "AnalogOutputRequest",
         "type": "object"
       },
+      "BuildBody": {
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "write the program with process outputs (spray, sander, blast, dispense) not switched and every move capped at 10 percent speed",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "field values, by field name. A pose is the name of a stored pose or {\"tcp\": [x, y, z, rx, ry, rz]}",
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "params"
+        ],
+        "title": "BuildBody",
+        "type": "object"
+      },
       "CaptureBody": {
         "properties": {
           "note": {
@@ -89,6 +110,44 @@
           }
         },
         "title": "CaptureBody",
+        "type": "object"
+      },
+      "DeployBody": {
+        "properties": {
+          "accept_warnings": {
+            "default": false,
+            "description": "required when the build has warnings: a person has read them",
+            "title": "Accept Warnings",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "write the program with process outputs (spray, sander, blast, dispense) not switched and every move capped at 10 percent speed",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "program name on the controller, ending in .lua",
+            "title": "Name",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "field values, by field name. A pose is the name of a stored pose or {\"tcp\": [x, y, z, rx, ry, rz]}",
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "params",
+          "name"
+        ],
+        "title": "DeployBody",
         "type": "object"
       },
       "DeployRequest": {
@@ -253,6 +312,12 @@
             "description": "a template answer or a flat plan, in the same shape the model answers with",
             "title": "Answer",
             "type": "object"
+          },
+          "dry_run": {
+            "default": true,
+            "description": "true (default): process outputs are not switched and speed is capped, the program for a first supervised run. false: the real program, which needs every process output in [safety] safe_outputs",
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "model": {
             "default": "",
@@ -442,6 +507,49 @@
         "title": "MoveRequest",
         "type": "object"
       },
+      "PlanBody": {
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "move_j, move_l, set_do, wait_ms, wait_di, repeat and comment steps",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "default": "plan",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          },
+          "tool": {
+            "default": 0,
+            "maximum": 14.0,
+            "minimum": 0.0,
+            "title": "Tool",
+            "type": "integer"
+          },
+          "wobj": {
+            "default": 0,
+            "maximum": 14.0,
+            "minimum": 0.0,
+            "title": "Wobj",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "PlanBody",
+        "type": "object"
+      },
       "PointTableRestore": {
         "properties": {
           "confirm": {
@@ -561,6 +669,12 @@
       },
       "PromptRequest": {
         "properties": {
+          "dry_run": {
+            "default": true,
+            "description": "true (default): process outputs are not switched and speed is capped, the program for a first supervised run. false: the real program, which needs every process output in [safety] safe_outputs",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
           "prompt": {
             "description": "what the program should do, in plain words",
             "minLength": 3,
@@ -6399,6 +6513,265 @@
           }
         },
         "summary": "Version"
+      }
+    },
+    "/api/v1/templates": {
+      "get": {
+        "operationId": "templates_api_v1_templates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Templates",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/builds": {
+      "get": {
+        "description": "Programs deployed from a template: form values, recipe and the\nhash of the exact text, newest first.",
+        "operationId": "builds_api_v1_templates_builds_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Builds",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/plan/build": {
+      "post": {
+        "description": "Check a plan that did not come from a template, and write its\nLua if nothing blocks. The same checks as a template build.",
+        "operationId": "build_a_plan_api_v1_templates_plan_build_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build A Plan",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/{template_id}": {
+      "get": {
+        "operationId": "template_api_v1_templates__template_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Template",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/{template_id}/build": {
+      "post": {
+        "description": "Fill a template and check the result. Nothing is uploaded and\nnothing moves. `lua` is null while any check fails.",
+        "operationId": "build_one_api_v1_templates__template_id__build_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build One",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/api/v1/templates/{template_id}/deploy": {
+      "post": {
+        "description": "Build from the form values again, here, and upload the result.\n\nThe program text is never taken from the caller, so what lands on\nthe controller is what the checks saw. Uploading does not load or\nrun anything.",
+        "operationId": "deploy_api_v1_templates__template_id__deploy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeployBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deploy",
+        "tags": [
+          "templates"
+        ]
       }
     }
   }

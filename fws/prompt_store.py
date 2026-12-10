@@ -105,7 +105,7 @@ class DraftStore:
                 d = self.get(draft_id)
                 out.append({k: d.get(k) for k in (
                     "id", "created_at", "state", "origin", "prompt", "summary",
-                    "sha256", "deployed")})
+                    "dry_run", "sha256", "deployed")})
         return out
 
     def _prune(self) -> None:

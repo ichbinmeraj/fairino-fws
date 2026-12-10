@@ -37,9 +37,20 @@ When a check fails, its message goes back to the model and it may answer
 again, at most `max_repairs` times (default 2). After that the draft is kept
 as `failed`, with the failed checks, and has no program.
 
+## Dry by default
+
+A draft is built as a dry run unless the request says `"dry_run": false`: the
+same path, process outputs not switched, every move capped at 10 percent
+speed. That is the program for a first supervised run. Whether a run is dry is
+the requester's choice and part of the draft; the model cannot set it, and an
+answer that tries is refused. The real program needs every process output it
+switches to be in `[safety] safe_outputs`, so that a stop switches it off
+(see [Program templates](templates.md)).
+
 ## What the model is given
 
-Only what exists on this gateway: saved poses, the speed limit and floor
+The templates with their form fields, the step types of a plan, and only
+the cell data that exists on this gateway: saved poses, the speed limit and floor
 height, the outputs a stop switches off, and, when their files exist in the
 data directory, tools and frames (`cell.json`), zones (`zones.json`) and named
 signals (`io.json`). A section whose file is missing is left out, not sent
