@@ -92,6 +92,54 @@ Each feature is reported in one of three states:
     again", not "unsupported": check the link and
     `POST /api/v1/capabilities/refresh`.
 
+Each feature also carries `since`: the first robot software release whose
+vendor SDK sends that call, or `null` when no release does. It is context for
+an `absent` verdict ("arrived in 3.8.6, this controller runs 3.8.1.1"), never a
+verdict of its own.
+
+### Firmware: which release this is, and what it expects
+
+FWS sends raw XML-RPC, so every call has a shape the controller must agree
+with, and Fairino changes shapes between robot software releases. `MoveL` took
+twelve arguments up to 3.8.1, thirteen by 3.8.4, and one flat list of 33 values
+from 3.8.5. FWS reads the controller's version (`GetSoftwareVersion`) and
+checks what it is about to send against a table of all published releases
+(3.7.6 to 4.0.2), generated from the SDK Fairino tags for each one.
+
+- `GET /api/v1/system/firmware` — the version, how well FWS knows it, whether
+  the 8083 status frame has the length that version should send, and every
+  call the gateway sends next to the shape this firmware expects.
+  `?refresh=true` reads the version again.
+
+| `level` | Meaning |
+|---|---|
+| `verified` | This exact version has run against FWS on a robot (v3.8.5.1 on an FR5, v3.8.1.1 on an FR20). |
+| `documented` | Fairino published an SDK for this release; shapes come from it and were not measured here. |
+| `between` | Inside the published range but not a tagged release; a call is known only if both neighbouring releases agree. |
+| `newer`, `older` | Outside the table; a call is known only if its shape has never changed. |
+| `unknown` | The version could not be read. Treated like the strictest case, never assumed. |
+
+What FWS does with it:
+
+- **A call whose shape is known and does not match is not sent.** This applies
+  to anything that moves or changes configuration.
+- **A motion call whose shape is not known for this firmware, and has changed
+  before, is not sent.** After a firmware upgrade to a release newer than the
+  table, `MoveL` is refused until the table is regenerated
+  (`tools/gen_firmware_wire.py`) or `robot.trust_unlisted_firmware = true`
+  accepts the newest known shape. Calls that have never changed shape (jog,
+  program run) keep working.
+- **Stops and reads are never held back.** A stop is sent whatever the
+  firmware is, without waiting for the version to be read.
+- `MoveL` is built in the shape the detected firmware takes. Only the 33-value
+  list has run on a robot; make the first linear move on any other release a
+  short one at low speed.
+
+The table is what the vendor's SDK *sends*, which is evidence and not a
+measurement. The capability probe above stays the authority on what a
+controller answers; where the two disagree, the report lists it under
+`probe_differences`.
+
 The response groups features by domain and counts the states. Note that the
 legacy `unavailable` count sums `absent` and `unknown`, which are two different
 things — read the per-state counts instead:

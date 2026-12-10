@@ -58,7 +58,7 @@ jobs:
         run: ruff check fws tools tests
       - name: mypy (protocol layer only)
         # Type-checked where it reaches the wire.
-        run: mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py
+        run: mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py
 
   guards:
     name: safety and licence guards
@@ -82,7 +82,8 @@ jobs:
         # The wire layer must stay usable without a web framework.
         run: |
           if grep -rnE '^\s*(import|from)\s+(fastapi|pydantic|uvicorn|starlette)' \
-              fws/protocol fws/driver.py fws/telemetry.py fws/files.py; then
+              fws/protocol fws/driver.py fws/telemetry.py fws/files.py \
+              fws/firmware.py; then
             echo "::error::protocol layer must depend only on the stdlib"; exit 1
           fi
           echo "OK: protocol layer is stdlib-only"

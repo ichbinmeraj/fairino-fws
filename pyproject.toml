@@ -64,7 +64,8 @@ target-version = "py311"
 # generator's formatter, not about the code.
 extend-exclude = ["fws/protocol/commands.py", "fws/protocol/error_codes.py",
                   "fws/protocol/lua_functions.py",
-                  "fws/protocol/lua_firmware.py"]
+                  "fws/protocol/lua_firmware.py",
+                  "fws/protocol/firmware_wire.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
@@ -75,7 +76,8 @@ warn_unused_configs = true
 
 # Type-checked only where it reaches the wire.
 [[tool.mypy.overrides]]
-module = ["fws.protocol.*", "fws.driver", "fws.telemetry", "fws.files"]
+module = ["fws.protocol.*", "fws.driver", "fws.telemetry", "fws.files",
+          "fws.firmware"]
 strict = true
 
 [tool.pytest.ini_options]

@@ -42,6 +42,8 @@ from .driver import (
 from .eventbus import EdgeDetector, EventBus
 from .events import AuditLog
 from .files_api import build as build_files_api
+from .firmware_api import build as build_firmware_api
+from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
 from .gripper_api import build as build_gripper_api
 from .invoke_api import build as build_invoke_api
@@ -138,7 +140,9 @@ driver = RobotDriver(settings.robot.ip,
                      port=settings.robot.rpc_port,
                      upload_port=settings.robot.upload_port,
                      download_port=settings.robot.download_port,
-                     offline_after_failures=settings.robot.offline_after_failures)
+                     offline_after_failures=settings.robot.offline_after_failures,
+                     trust_unlisted_firmware=(
+                         settings.robot.trust_unlisted_firmware))
 telemetry = Telemetry(settings.robot.ip, port=settings.robot.telemetry_port)
 keys = KeyStore(settings.auth.api_keys_file)
 capabilities = Capabilities(driver)
@@ -203,7 +207,9 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
                              upload_port=settings.robot.upload_port,
                              download_port=settings.robot.download_port,
                              offline_after_failures=(
-                                 settings.robot.offline_after_failures))
+                                 settings.robot.offline_after_failures),
+                             trust_unlisted_firmware=(
+                                 settings.robot.trust_unlisted_firmware))
         telemetry = Telemetry(settings.robot.ip,
                               port=settings.robot.telemetry_port)
         keys = KeyStore(settings.auth.api_keys_file)
@@ -280,6 +286,8 @@ def _error_poller():
         except RobotError as e:
             _errors.update(ok=False, msg=str(e))
         snap = telemetry.snapshot()
+        # Evidence about the status frame belongs to one firmware version.
+        tie_frame_to_firmware(driver, telemetry)
         edges.stream(bool(snap.get("connected")))
         edges.program_state(snap.get("program_state"))
         time.sleep(0.5)
@@ -997,6 +1005,8 @@ app.include_router(build_move_api(
 ))
 # Telemetry recordings, and the dump taken automatically on a fault.
 app.include_router(build_recorder_api(lambda: recorder, _audit))
+app.include_router(build_firmware_api(
+    lambda: driver, lambda: telemetry, lambda: capabilities))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
 ))
