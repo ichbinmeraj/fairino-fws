@@ -52,6 +52,7 @@ from .move_api import build as build_move_api
 from .poses import PoseStore
 from .poses_api import build as build_poses_api
 from .programs_api import build as build_programs_api
+from .prompt_api import build as build_prompt_api
 from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .runners import AbortRegistry
@@ -999,6 +1000,17 @@ app.include_router(build_move_api(
 app.include_router(build_recorder_api(lambda: recorder, _audit))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
+))
+# Programs from a prompt. The model's answer is judged and turned into Lua by
+# the template engine; this router only carries it there, keeps the draft, and
+# uploads on request. `prompt_builder` stays None until that engine is wired.
+prompt_builder = None
+prompt_on_deploy = None
+app.include_router(build_prompt_api(
+    lambda: driver, lambda: settings, lambda: control, lambda: poses, _audit,
+    lambda: prompt_builder,
+    lambda name, sha256, draft: (prompt_on_deploy(name, sha256, draft)
+                                 if prompt_on_deploy else None),
 ))
 # Controller QNX base services (FTP/telnet/qconn/8060). Each route is dark
 # unless its feature flag is on; privileged ones require auth (enforced at

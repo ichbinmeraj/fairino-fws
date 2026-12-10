@@ -91,6 +91,25 @@
         "title": "CaptureBody",
         "type": "object"
       },
+      "DeployRequest": {
+        "properties": {
+          "name": {
+            "description": "program name on the controller, ending in .lua",
+            "title": "Name",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DeployRequest",
+        "type": "object"
+      },
       "DigitalOutputRequest": {
         "properties": {
           "confirm": {
@@ -225,6 +244,34 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HandRequest": {
+        "properties": {
+          "answer": {
+            "additionalProperties": true,
+            "description": "a template answer or a flat plan, in the same shape the model answers with",
+            "title": "Answer",
+            "type": "object"
+          },
+          "model": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Model",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "description": "the request it answers, if another system's model wrote it",
+            "maxLength": 20000,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "HandRequest",
         "type": "object"
       },
       "JogRequest": {
@@ -510,6 +557,21 @@
           "poses"
         ],
         "title": "ProgramBody",
+        "type": "object"
+      },
+      "PromptRequest": {
+        "properties": {
+          "prompt": {
+            "description": "what the program should do, in plain words",
+            "minLength": 3,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "PromptRequest",
         "type": "object"
       },
       "RebootRequest": {
@@ -1045,7 +1107,7 @@
     }
   },
   "info": {
-    "description": "REST + WebSocket gateway for Fairino collaborative robots. NOTE: no endpoint here is an emergency stop. The physical E-stop is hardware only. /motion/stop is a functional stop of jog motion.",
+    "description": "REST + WebSocket gateway for Fairino collaborative robots. NOTE: no endpoint here is an emergency stop. The physical E-stop is hardware only. /motion/stop and /safety/stop are operational stops: safe outputs first, then the program, then motion.",
     "title": "Fairino Web Services"
   },
   "openapi": "3.1.0",
@@ -1515,7 +1577,7 @@
     },
     "/api/v1/control/{domain}": {
       "delete": {
-        "description": "Force-release a lease (administrative override); does not fire the watchdog.",
+        "description": "Force-release a lease (administrative override).\n\nBreaking a lease that was driving motion or a program runs the stop\nroutine, exactly as if the holder had lapsed: otherwise the arm keeps\nmoving with nobody supervising it, and the watchdog that would have\nstopped it has just been switched off.",
         "operationId": "control_break_api_v1_control__domain__delete",
         "parameters": [
           {
@@ -4467,7 +4529,7 @@
     },
     "/api/v1/motion/stop": {
       "post": {
-        "description": "Functional stop of gateway-initiated motion. NOT an emergency or protective stop.\n\nStops jogs (ImmStopJOG), program-space moves (StopMotion) and path runners.\nDoes not stop pendant motion, controller Lua programs, other LAN clients,\nor passthrough commands. Always returns 200.",
+        "description": "Operational stop. NOT an emergency or protective stop.\n\nRuns the same routine as POST /safety/stop and the lease watchdog: the\nconfigured safe outputs (spray off) first, then the controller program,\nthen jogs and program-space moves, then gateway path runners. Needs no\nkey and no lease. Does not stop pendant motion. Always returns 200; read\n`ok` and `failed` for what got through, and `confirmed` for what the\ntelemetry saw (null = unknown, never assumed).",
         "operationId": "stop_api_v1_motion_stop_post",
         "responses": {
           "200": {
@@ -5341,6 +5403,249 @@
         ]
       }
     },
+    "/api/v1/prompt": {
+      "get": {
+        "operationId": "status_api_v1_prompt_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "prompt"
+        ]
+      },
+      "post": {
+        "description": "Turn a request in plain words into a checked draft.\n\nReturns 201 with the draft whatever its state: `ready` (checks passed,\nprogram text inside), `failed` (the last attempt's failed checks\ninside) or `cannot` (the model's reason inside). Read `checks` and\n`notes` before deploying a ready draft.",
+        "operationId": "ask_api_v1_prompt_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "prompt"
+        ]
+      }
+    },
+    "/api/v1/prompt/drafts": {
+      "get": {
+        "operationId": "list_drafts_api_v1_prompt_drafts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Drafts",
+        "tags": [
+          "prompt"
+        ]
+      },
+      "post": {
+        "description": "Check an answer that did not come from this gateway's model: one a\nperson wrote, or one another system's model wrote. Same build, same\nchecks, same draft. Works with prompt.enabled off, since no model is\nasked.",
+        "operationId": "check_by_hand_api_v1_prompt_drafts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check By Hand",
+        "tags": [
+          "prompt"
+        ]
+      }
+    },
+    "/api/v1/prompt/drafts/{draft_id}": {
+      "get": {
+        "operationId": "get_draft_api_v1_prompt_drafts__draft_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Draft",
+        "tags": [
+          "prompt"
+        ]
+      }
+    },
+    "/api/v1/prompt/drafts/{draft_id}/deploy": {
+      "post": {
+        "description": "Upload a ready draft's program text under a name. Never runs it.\n\nThe answer is built again first and must give the same bytes: poses,\ntools, zones or the firmware may have changed since the draft was\nmade, and a program checked against yesterday's cell is not checked.",
+        "operationId": "deploy_api_v1_prompt_drafts__draft_id__deploy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deploy",
+        "tags": [
+          "prompt"
+        ]
+      }
+    },
     "/api/v1/recordings": {
       "get": {
         "operationId": "list_recordings_api_v1_recordings_get",
@@ -5890,7 +6195,7 @@
     },
     "/api/v1/safety/stop": {
       "post": {
-        "description": "Stop everything, in the order that limits damage.\n\nThis is the stop an application should call. The two narrower stops\nremain: POST /motion/stop halts jogs and moves, POST /execution/stop\nhalts the program. Neither touches the tool, and neither on its own is\nthe whole answer.\n\nTHE ORDER IS THE POINT. Configured safe outputs go first\n(config: [safety] safe_outputs), because an arm that has come to rest\nwith the tool still firing is not stopped in any sense the operator\ncares about -- on a spray cell it is a ruined part and a continuing\nrelease. Then the program, so it cannot issue another move into the\ngap; then motion; then jogs.\n\nEvery step runs even if an earlier one fails. A controller that refuses\none call may honour the next, and abandoning the sequence at the first\nerror would leave the arm moving.\n\nNOT gated by the control lease and NOT confirmable: a stop that can be\ndeclined because someone else holds the lock is a defect, not a safety\nfeature. Always answers 200 with the per-step outcome; read `ok` to\nfind out whether it all got through.\n\nIt IS refused in read-only mode, like every other write here. That is\ndeliberate and long-standing: a gateway configured to observe must not\nbe able to halt a run someone else started. If you need stop, do not\nrun read-only.\n\nNOT an emergency stop. This is a functional stop over a network to a\ncontroller that has to be listening. The physical E-stop is hardware\nand nothing here substitutes for it.",
+        "description": "Stop everything, in the order that limits damage.\n\nThe same routine as POST /motion/stop and the lease watchdog\n(fws/stopping.py); this route adds a `reason` to the audit line. It\nneeds no API key, like /motion/stop.\n\nTHE ORDER IS THE POINT. Configured safe outputs go first\n(config: [safety] safe_outputs), because an arm that has come to rest\nwith the tool still firing is not stopped in any sense the operator\ncares about -- on a spray cell it is a ruined part and a continuing\nrelease. Then the program, so it cannot issue another move into the\ngap; then jogs and motion; then the safe outputs again, because the\nprogram could have switched them back on before it was stopped.\n\nEvery step runs even if an earlier one fails. A controller that refuses\none call may honour the next, and abandoning the sequence at the first\nerror would leave the arm moving.\n\nNOT gated by the control lease and NOT confirmable: a stop that can be\ndeclined because someone else holds the lock is a defect, not a safety\nfeature. Always answers 200 with the per-step outcome; read `ok` to\nfind out whether it all got through.\n\nIt IS refused in read-only mode, like every other write here. That is\ndeliberate and long-standing: a gateway configured to observe must not\nbe able to halt a run someone else started. If you need stop, do not\nrun read-only.\n\nNOT an emergency stop. This is a functional stop over a network to a\ncontroller that has to be listening. The physical E-stop is hardware\nand nothing here substitutes for it.",
         "operationId": "safety_stop_api_v1_safety_stop_post",
         "parameters": [
           {

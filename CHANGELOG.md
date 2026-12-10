@@ -24,6 +24,16 @@
 - Health warns when `safe_outputs` is empty or leases are not required.
 
 ### Added
+- **Programs from a prompt** (`[prompt]`, off by default; `docs/prompt.md`).
+  `POST /api/v1/prompt` sends a request in plain words to a local
+  OpenAI-compatible model, which answers with template parameters, a flat plan
+  or "cannot", never Lua. The template build checks the answer and writes the
+  program; failed checks go back to the model a bounded number of times. Every
+  request leaves a draft (`/api/v1/prompt/drafts`) with the request, each
+  attempt, the checks and the program hash. `.../drafts/{id}/deploy` rebuilds,
+  requires the same bytes, uploads with the program lease and never runs. The
+  model address must be this machine or a private one unless
+  `allow_remote_llm` is set.
 - `POST /api/v1/safety/stop` — the stop an application should call. Drives the
   outputs named in `[safety] safe_outputs` to their safe value FIRST, then
   stops the program, then motion, then jogs. An arm at rest with the tool still
