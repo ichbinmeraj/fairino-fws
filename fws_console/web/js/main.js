@@ -16,7 +16,7 @@ import {
 
 const api = new Api('');            // same origin: the gateway serves this page
 const lease = new Lease(api);
-const stream = new Stream(api.wsOrigin);
+const stream = new Stream(api.wsOrigin, () => api.apiKey);
 const events = new Events(api.wsOrigin, () => api.apiKey);
 const $ = (id) => document.getElementById(id);
 
