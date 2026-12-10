@@ -1,10 +1,10 @@
 """Program templates: one checked program per job type, filled in by a form.
 
     GET  /api/v1/templates                 the templates and their fields
-    GET  /api/v1/templates/{id}            one template
-    POST /api/v1/templates/{id}/build      form values in; plan, checks, Lua out
+    GET  /api/v1/templates/{template_id}            one template
+    POST /api/v1/templates/{template_id}/build      form values in; plan, checks, Lua out
     POST /api/v1/templates/plan/build      a plan in; the same checks, Lua out
-    POST /api/v1/templates/{id}/deploy     build again here, then upload
+    POST /api/v1/templates/{template_id}/deploy     build again here, then upload
     GET  /api/v1/templates/builds          what was deployed, newest first
 
 `build` uploads nothing and is open to any reader: it asks the controller for
@@ -125,7 +125,7 @@ def build_router(get_driver, get_settings, get_poses, get_control,
                 for o in s.safety.safe_outputs],
             "plan_ops": ["move_j", "move_l", "set_do", "wait_ms", "wait_di",
                          "repeat", "comment"],
-            "note": ("Fill a template with POST /templates/{id}/build. "
+            "note": ("Fill a template with POST /templates/{template_id}/build. "
                      "Building sends no motion and uploads nothing."),
         }
 
