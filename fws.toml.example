@@ -61,3 +61,17 @@ warn_insecure_robot_ports = true
 [auth]
 # One API key per line. Required for any non-loopback bind.
 # api_keys_file = "/etc/fws/api-keys"
+
+[records]
+# Alarm history and command history, kept in data_dir/records.sqlite3.
+# Always on. Alarm rows are never dropped; the oldest events are.
+# max_events = 200000
+
+[backup]
+# Kept, hashed backups in data_dir/backups. Taking one only reads the
+# controller. Off by default; skipped while a program runs.
+# enabled = true
+# every_hours = 24
+# keep = 30                 # stored versions, not nights: only changes are stored
+# restore_enabled = true    # each restore still needs a plan and the approval
+#                           # code written on this host

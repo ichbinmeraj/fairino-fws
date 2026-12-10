@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import re
 import socket
 import socketserver
@@ -717,7 +718,12 @@ class FakeController:
                     # simulator exactly as against hardware.
                     payload = self._build_user_data()
                 if payload is None:
-                    payload = b"fake bundle for " + name.encode()
+                    # A real (if tiny) archive, so a client that opens what
+                    # it downloads -- as the snapshot store does -- gets a
+                    # file tree rather than a parse error. What the real
+                    # bundle contains is not documented; this member is a
+                    # placeholder, not a claim about it.
+                    payload = self._build_data_source()
                 self._pending_download = payload
                 self._prepared_backup = None
                 self._open_transfer_port(upload=False)
@@ -1198,6 +1204,15 @@ class FakeController:
                 add("root/web/file/user/" + name, body)
             for name, body in sorted(self.point_tables.items()):
                 add("root/web/file/points/point_table/" + name, body)
+        return buf.getvalue()
+
+    def _build_data_source(self) -> bytes:
+        buf = io.BytesIO()
+        body = json.dumps({"simulated": True}).encode()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            info = tarfile.TarInfo("datasource/simulated.json")
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
         return buf.getvalue()
 
     def _build_rblog(self) -> bytes:

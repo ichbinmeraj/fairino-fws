@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+### Added (history and backups)
+- **Alarm history** (`GET /api/v1/alarms`, `/alarms/summary`, `/alarms/{id}`).
+  Every latched fault is one durable row: code and meaning, when it latched and
+  cleared, how it was cleared, the arm's pose and program at that moment, the
+  commands of the 30 s before, and the flight-recorder dump. A fault already
+  latched at start-up is recorded; one that cleared while the gateway was down
+  is closed. Codes missing from the shipped table are kept with their raw
+  numbers.
+- **Command and motion history** (`GET /api/v1/history`, `/history/motion`).
+  The audit trail and the bus's edges in one sequence in
+  `data_dir/records.sqlite3`, read by a cursor that survives restarts. Rows
+  for commands that can move the arm carry the pose they started from. It no
+  longer takes `[audit] file` for the trail to outlive the process.
+- **Kept backups** (`/api/v1/backups`). Each backup is a directory with a
+  manifest hashing every stored file and every file inside the controller's
+  archives, so two backups can be compared by program. Unchanged controllers
+  store nothing new. `[backup] enabled` takes them on a schedule, skipping
+  while a program runs. Taking a backup only reads the controller.
+- **Approved restore** (`POST /api/v1/backups/{id}/restore/plan`, then
+  `.../restore`). Programs and point tables only. The plan shows what would be
+  overwritten; the apply needs the plan, a one-time code written only on the
+  gateway host, who approved it and why, both control locks and an idle
+  controller. The current state is backed up and pinned first, and everything
+  is read back.
+- `EventBus.on_publish`: a hook that sees every event, for consumers that
+  cannot accept a subscription's drop-oldest backpressure.
+- Health reports `records` and `backups`, and warns when history rows were
+  dropped or the last good backup is older than twice the schedule.
+
+### Changed
+- Simulator: the configuration bundle (`alldatasource.tar.gz`) is now a real
+  archive with a placeholder member, so code that opens what it downloads works
+  against it. Its contents are not a claim about the real bundle.
+
 ### Changed (stop path, 26 Nov 2026)
 - **One stop routine** (`fws/stopping.py`) for `POST /motion/stop`,
   `POST /safety/stop`, the lease watchdog and a lease break: safe outputs,
