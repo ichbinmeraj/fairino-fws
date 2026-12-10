@@ -56,7 +56,9 @@ class TestTheDocumentedFields:
             assert field in frame, f"WEBSOCKETS.md lists {field}; frame lacks it"
 
     def test_joints_tcp_force_are_six_long(self, fake):
-        frame = _first_frame(fake)
+        # About the populated shape, so wait past the frame a connect can
+        # send before the reader has delivered one (see _first_frame).
+        frame = _first_frame(fake, require_ts=True)
         assert len(frame["joints"]) == 6
         assert len(frame["tcp"]) == 6
         assert len(frame["force"]) == 6
