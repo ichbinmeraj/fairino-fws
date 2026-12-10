@@ -4,6 +4,7 @@ import { Api, ApiError, Lease } from './api.js';
 import { Events, Stream } from './stream.js';
 import { View3D } from './view3d.js';
 import { MODELS, agreement, modelFor, verdict } from './kin.js';
+import { initZones } from './zones.js';
 import { PANELS } from './panels.js';
 import { DEV_PANELS } from './devpanels.js';
 import { WB_PANELS } from './workbench.js';
@@ -558,6 +559,15 @@ function syncControls() {
 
 const view = new View3D($('view'));
 
+// Zones: the cell's tables, columns and walls, drawn in the stage and edited
+// from its drawer. The gateway enforces them; this only shows and edits.
+let liveTcp = null;
+const zonesUi = initZones({
+  api, view, toast, log,
+  tcp: () => liveTcp,
+  canEdit: () => !readOnly,
+});
+
 for (const b of document.querySelectorAll('#seg-view button')) {
   b.onclick = () => {
     view.preset(b.dataset.view);
@@ -623,6 +633,7 @@ stream.onStatus = (s) => {
 // nearly nothing; when another panel is selected, the heavy Operate
 // rendering is skipped while annunciators and the fault banner stay live.
 stream.onFrame = (f) => {
+  if (f && f.tcp) liveTcp = f.tcp;
   frames++;
   pendingFrame = f;
   if (f.limits) lastLimits = f.limits;
@@ -1152,6 +1163,8 @@ registerPalette(() => [
   { group: 'Action', label: 'Switch to MANUAL mode',
     run: () => modeSeg.querySelector('[data-mode="manual"]')?.click() },
   { group: 'Action', label: 'Fit the 3D view', run: () => view.fit() },
+  { group: 'Action', label: 'Edit zones (tables, columns, walls)',
+    run: () => { selectTab('operate'); zonesUi?.open(); } },
   { group: 'Action', label: 'Clear the TCP trail', run: () => view.clearTrail() },
   { group: 'Action', label: 'Cycle the theme', run: () => $('btn-theme').click() },
   { group: 'Action', label: 'Set the API key', run: () => $('btn-key').click() },

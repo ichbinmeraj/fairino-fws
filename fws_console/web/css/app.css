@@ -1093,3 +1093,70 @@ kbd {
   padding: 6px 12px; overflow-x: auto;
   background: var(--surface); border-bottom: 1px solid var(--line);
 }
+
+/* ------------------------------------------------------------------ zones
+ * The zone editor is a drawer over the left of the 3D stage, so a zone can
+ * be typed, seen and taught with the TCP without leaving the jog controls.
+ */
+.zones-drawer {
+  position: absolute; top: 52px; left: 12px; bottom: 92px;
+  width: min(340px, calc(100% - 24px));
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px; overflow-y: auto;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--line-2); border-radius: 10px;
+  font-size: var(--fs-sm);
+  z-index: 3;
+}
+.zones-drawer[hidden] { display: none; }
+.zones-drawer header { display: flex; align-items: center; gap: 8px; }
+.zones-drawer h2 { font-size: var(--fs-md, 15px); margin: 0 auto 0 0; }
+.zones-drawer h3 { font-size: var(--fs-sm); margin: 0; }
+.zones-drawer h4 {
+  font-size: var(--fs-xs); font-weight: 500; color: var(--dim);
+  margin: 6px 0 2px; text-transform: none;
+}
+.z-note { margin: 0 0 6px; color: var(--dim); line-height: 1.45; }
+.z-note b { color: var(--text); }
+.z-note.warn { color: var(--warn); }
+.z-note.bad { color: var(--danger); }
+.z-note.bad b, .z-note.warn b { color: inherit; }
+.z-details summary { cursor: pointer; color: var(--dim); margin: 2px 0 6px; }
+.z-ul { margin: 0 0 6px; padding-left: 18px; color: var(--dim); line-height: 1.45; }
+.z-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.z-add span { color: var(--dim); }
+.z-empty { color: var(--dim); margin: 0; line-height: 1.45; }
+.z-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 0; border-top: 1px solid var(--line);
+}
+.z-row.sel .z-pick b { color: var(--accent); }
+.z-pick {
+  flex: 1; min-width: 0; text-align: left; background: none; border: 0;
+  padding: 4px 0; cursor: pointer; display: flex; flex-direction: column;
+}
+.z-pick span {
+  color: var(--dim); font-size: var(--fs-xs);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.z-pick:hover b { text-decoration: underline; }
+.z-row .tag { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.z-editor {
+  display: flex; flex-direction: column; gap: 6px;
+  border-top: 1px solid var(--line-2); padding-top: 10px;
+}
+.z-editor[hidden] { display: none; }
+.z-vec { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.z-vec label, .z-one {
+  display: flex; flex-direction: column; gap: 2px;
+  color: var(--dim); font-size: var(--fs-xs);
+}
+.z-vec input, .z-vec select, .z-one input { width: 100%; min-width: 0; }
+.z-one { max-width: 60%; }
+.z-one.wide { max-width: none; }
+.z-teach, .z-actions, .z-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.z-links label { display: flex; align-items: center; gap: 4px; color: var(--dim); }
+.z-actions { margin-top: 6px; align-items: center; }
+#btn-zones { width: auto; padding: 0 12px; font-size: var(--fs-sm); }
+#btn-zones[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
