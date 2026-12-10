@@ -1047,6 +1047,26 @@ kbd {
 .teach-vec label { display: flex; flex-direction: column; gap: 2px; }
 .teach-vec input { width: 100%; }
 
+/* ---------------------------------------------------------------- setup */
+
+.setup-steps { margin: 10px 0 8px; padding-left: 18px; line-height: 1.5; }
+.setup-steps li { margin: 2px 0; }
+.setup-fit { margin-top: 10px; }
+.setup-fit .kv { margin-bottom: 6px; }
+section[data-tab="setup"] td input { height: 28px; padding: 0 6px; }
+section[data-tab="setup"] details > summary { cursor: pointer; color: var(--dim); }
+
+/* Capture bar: lets a point be captured from the tab the jog controls are
+   on, so teaching is not a tab switch per point. */
+.setup-bar {
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+  z-index: 40; display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; border-radius: var(--r-l);
+  background: var(--surface); border: 1px solid var(--accent);
+  box-shadow: var(--shadow); font-size: var(--fs-md);
+}
+.setup-bar[hidden] { display: none; }
+
 @media (max-width: 1150px) {
   .wb { display: flex; flex-direction: column; height: auto; }
   .wb-edwrap { min-height: 300px; }
