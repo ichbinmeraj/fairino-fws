@@ -29,6 +29,8 @@ from .access import full_access, set_full_access
 from .auth import KeyStore, is_open_path
 from .backup_api import build as build_backup_api
 from .capabilities import Capabilities
+from .cell import STORE_FILENAME as CELL_FILENAME
+from .cell import CellStore
 from .commands_api import build_router
 from .control import DOMAINS, MAX_TTL_S, Conflict, ControlLock, LeaseRefused
 from .control_api import build as build_control_api
@@ -56,6 +58,7 @@ from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .runners import AbortRegistry
 from .services_api import build as build_services_api
+from .setup_api import build as build_setup_api
 from .stopping import safe_stop
 from .system_api import build as build_system_api
 from .telemetry import Telemetry
@@ -150,6 +153,7 @@ edges = EdgeDetector(bus)
 audit.on_record = bus.publish
 abortables = AbortRegistry()
 poses = PoseStore(settings.server.data_dir / "poses.json")
+cell = CellStore(settings.server.data_dir / CELL_FILENAME)
 recorder = FlightRecorder(settings.server.data_dir)
 
 
@@ -192,7 +196,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     Route handlers read these globals at call time, so rebinding is sufficient.
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
-    global poses, recorder
+    global poses, recorder, cell
     if new_settings is not None:
         settings = new_settings
         # Latch the developer switch before anything can consult it.
@@ -214,6 +218,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         # every trail died with the process.
         audit.path = settings.audit_file()
         poses = PoseStore(settings.server.data_dir / "poses.json")
+        cell = CellStore(settings.server.data_dir / CELL_FILENAME)
         recorder = FlightRecorder(settings.server.data_dir)
     return app
 
@@ -999,6 +1004,12 @@ app.include_router(build_move_api(
 app.include_router(build_recorder_api(lambda: recorder, _audit))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
+))
+# Tool, work-frame and payload setup, saved to the cell model: the one file
+# per robot that the console, the preview and a planner all read.
+app.include_router(build_setup_api(
+    lambda: driver, lambda: telemetry, lambda: capabilities, lambda: cell,
+    lambda: control, _audit,
 ))
 # Controller QNX base services (FTP/telnet/qconn/8060). Each route is dark
 # unless its feature flag is on; privileged ones require auth (enforced at
