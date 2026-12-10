@@ -62,6 +62,7 @@ nav:
   - Quickstart: quickstart.md
   - Guides:
       - Moving the arm: motion.md
+      - Signals, Modbus & the gripper: io.md
       - The Python client: python-client.md
       - Testing your code: testing.md
       - Events, recordings & metrics: events-and-observability.md

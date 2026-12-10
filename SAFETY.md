@@ -26,6 +26,29 @@ moves, and its own path runners. It does **not** stop motion started from the
 teach pendant, a Lua program already running on the controller, or another
 client on the robot network. That limit is a property of the system, not a bug.
 
+## Signals, grippers and other machines
+
+FWS can read and write the cell's inputs and outputs by name, drive a gripper
+and talk Modbus TCP to a machine or a tool controller (`docs/io.md`). None of
+that is a safety function:
+
+- A door switch, light curtain or enabling signal that protects a person must
+  be wired to the controller's safety inputs or a safety relay. Reading it
+  through FWS shows it; it does not protect anyone.
+- Every stop drives the outputs that carry a safe value, including tool and
+  Modbus outputs. They are commanded, never confirmed, and a Modbus device
+  that does not answer is reported as failed without delaying the motion
+  stop. An output that must be off for a person to be safe needs a hardwired
+  interlock as well.
+- A stop does not open the gripper. A gripper that must release, or must not
+  release, on loss of power or air is a property of the gripper and its valve,
+  not of this software.
+- "Grip confirmed" is a sensor reading taken over a network a few times a
+  second. A program that carries a part checks the sensor itself.
+- Writes go by name, to signals marked writable, on devices named in the
+  config file. FWS will not write a Modbus address chosen through the API and
+  will not treat the controller's own address as a Modbus device.
+
 ## What FWS refuses to do
 
 These refusals are enforced in code, in the driver, below the API:

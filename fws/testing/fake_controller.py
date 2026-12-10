@@ -224,6 +224,11 @@ class RobotState:
     do: dict = field(default_factory=dict)
     ai: dict = field(default_factory=dict)
     ao: dict = field(default_factory=dict)
+    # Tool-flange I/O: 2 DI, 2 DO, 1 AI, 1 AO.
+    tool_di: dict = field(default_factory=dict)
+    tool_do: dict = field(default_factory=dict)
+    tool_ai: dict = field(default_factory=dict)
+    tool_ao: dict = field(default_factory=dict)
     # Controller system variables, 1..20. See SetSysVarValue.
     sysvars: dict = field(default_factory=dict)
     # The line the loaded program is executing; 0 when nothing is running.
@@ -264,6 +269,9 @@ class FakeController:
         self.shut_down = False                       # ShutDownRobotOS reached
         self._corrupt_frames = 0                     # corrupt_next_frame()
         self.gripper_position = 0                    # MoveGripper
+        # A part between the jaws: closing stops at this position instead of
+        # the commanded one. None = nothing in the gripper. See hold_part().
+        self.gripper_part_at: int | None = None
         self._frame_counter = 0
         self._stream_client_connected = False
         self._pending_upload: str | None = None
@@ -432,6 +440,27 @@ class FakeController:
             raise ValueError(f"six force/torque values required, got {len(vals)}")
         with self._lock:
             self.state.ft = vals
+
+    def set_input(self, kind: str, index: int, value: float) -> None:
+        """Set an input as the wiring would: kind is "di", "ai", "tool_di"
+        or "tool_ai". Analog values are percent, 0-100."""
+        table = {"di": self.state.di, "ai": self.state.ai,
+                 "tool_di": self.state.tool_di,
+                 "tool_ai": self.state.tool_ai}.get(kind)
+        if table is None:
+            raise ValueError(f"unknown input kind {kind!r}")
+        with self._lock:
+            table[int(index)] = int(value) if "di" in kind else float(value)
+
+    def hold_part(self, at_position: int | None) -> None:
+        """Put a part between the gripper jaws: a close command stops at
+        `at_position` (percent) instead of where it was sent. None removes
+        the part, as if it was dropped."""
+        with self._lock:
+            self.gripper_part_at = at_position
+            if at_position is None and self.gripper_position:
+                # Jaws that were resting on the part travel on to closed.
+                self.gripper_position = 100
 
     def corrupt_next_frame(self, count: int = 1) -> None:
         """Send `count` telemetry frames with a deliberately wrong checksum.
@@ -840,10 +869,21 @@ class FakeController:
             return ok(self.state.ai.get(int(index), 0.0))
 
         def GetToolDI(index, flag):
-            return ok(0)
+            return ok(self.state.tool_di.get(int(index), 0))
 
         def GetToolAI(index, flag):
-            return ok(0.0)
+            return ok(self.state.tool_ai.get(int(index), 0.0))
+
+        def SetToolDO(index, value, smooth, block):
+            self._record("SetToolDO", index, value)
+            self.state.tool_do[int(index)] = int(value)
+            return 0
+
+        def SetToolAO(index, value, block):
+            """A 12-bit DAC count on the wire, like SetAO."""
+            self._record("SetToolAO", index, value)
+            self.state.tool_ao[int(index)] = float(value)
+            return 0
 
         def SetDO(index, value, smooth, block):
             self._record("SetDO", index, value)
@@ -921,7 +961,9 @@ class FakeController:
             against an arm holding a part."""
             self._record("MoveGripper", index, pos, vel, force, maxtime,
                          block, gtype, rot_num, rot_vel, rot_torque)
-            self.gripper_position = int(pos)
+            part = self.gripper_part_at
+            self.gripper_position = (min(int(pos), part)
+                                     if part is not None else int(pos))
             return 0
 
         def ActGripper(index, action):
@@ -951,7 +993,10 @@ class FakeController:
             return ok(0)
 
         def GetGripperCurPosition():
-            return ok(1, 0)
+            return ok(1, self.gripper_position)
+
+        def GetGripperMotionDone():
+            return ok(0, 1)
 
         def GetGripperCurSpeed():
             return ok(1, 0)
@@ -999,7 +1044,8 @@ class FakeController:
                    GetForceAndTorqueDragState, AxleSensorConfigGet,
                    GetJointTorques, FileUpload, FileDownload,
                    LuaUpLoadUpdate, GetDI, GetAI, GetToolDI, GetToolAI,
-                   SetDO, SetAO, GetActualTCPNum, GetTCPOffset,
+                   SetDO, SetAO, SetToolDO, SetToolAO, GetGripperMotionDone,
+                   GetActualTCPNum, GetTCPOffset,
                    GetActualWObjNum, GetWObjOffset,
                    GetActualToolFlangePose, GetTargetPayload, ActGripper,
                    GetActualTCPSpeed, GetTargetTCPSpeed,
@@ -1093,6 +1139,7 @@ class FakeController:
                          *[t * TORQUE_SCALE
                            for t in self.state.joint_torque])
         struct.pack_into("<6d", buf, FT_OFF, *self.state.ft)
+        self._pack_io(buf)
         checksum = sum(buf[:5 + DATA_LEN]) & 0xFFFF
         if self._corrupt_frames > 0:
             # Deliberately wrong, for corrupt_next_frame(). The DATA is left
@@ -1103,6 +1150,41 @@ class FakeController:
         struct.pack_into("<H", buf, 5 + DATA_LEN, checksum)
         self._frame_counter += 1
         return bytes(buf)
+
+    def _pack_io(self, buf: bytearray) -> None:
+        """The I/O and gripper bytes, at the offsets the vendor field list
+        gives for this frame length (fws/frames.py)."""
+        from .. import frames
+        at = frames.LAYOUTS[FRAME_LEN].fields
+        st = self.state
+
+        def bits(table: dict, lo: int, hi: int) -> int:
+            return sum(1 << (i - lo) for i in range(lo, hi)
+                       if table.get(i))
+
+        def counts(table: dict, i: int, already_counts: bool) -> int:
+            v = float(table.get(i, 0.0))
+            return max(0, min(4095, round(v if already_counts
+                                          else v * 40.95)))
+
+        buf[at["do_high"].offset] = bits(st.do, 8, 16)
+        buf[at["do_low"].offset] = bits(st.do, 0, 8)
+        buf[at["tool_do"].offset] = bits(st.tool_do, 0, 2)
+        buf[at["di_high"].offset] = bits(st.di, 8, 16)
+        buf[at["di_low"].offset] = bits(st.di, 0, 8)
+        buf[at["tool_di"].offset] = bits(st.tool_di, 0, 2)
+        # Inputs are held as percent; outputs as the DAC count they were sent.
+        struct.pack_into("<2H", buf, at["analog_in"].offset,
+                         counts(st.ai, 0, False), counts(st.ai, 1, False))
+        struct.pack_into("<H", buf, at["tool_analog_in"].offset,
+                         counts(st.tool_ai, 0, False))
+        struct.pack_into("<2H", buf, at["analog_out"].offset,
+                         counts(st.ao, 0, True), counts(st.ao, 1, True))
+        struct.pack_into("<H", buf, at["tool_analog_out"].offset,
+                         counts(st.tool_ao, 0, True))
+        buf[at["gripper_motion_done"].offset] = 1
+        buf[at["gripper_position"].offset] = (
+            max(0, min(100, int(self.gripper_position))))
 
     def _serve_stream(self) -> None:
         """Port 8083 serves exactly one client; a second connection is accepted
