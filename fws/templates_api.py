@@ -1,11 +1,11 @@
 """Program templates: one checked program per job type, filled in by a form.
 
-    GET  /api/v1/templates                 the templates and their fields
-    GET  /api/v1/templates/{template_id}            one template
-    POST /api/v1/templates/{template_id}/build      form values in; plan, checks, Lua out
-    POST /api/v1/templates/plan/build      a plan in; the same checks, Lua out
-    POST /api/v1/templates/{template_id}/deploy     build again here, then upload
-    GET  /api/v1/templates/builds          what was deployed, newest first
+    GET  /api/v1/templates                        the templates and their fields
+    GET  /api/v1/templates/{template_id}          one template
+    POST /api/v1/templates/{template_id}/build    form values in; plan, checks, Lua
+    POST /api/v1/templates/plan/build             a plan in; the same checks
+    POST /api/v1/templates/{template_id}/deploy   build again here, then upload
+    GET  /api/v1/templates/builds                 what was deployed, newest first
 
 `build` uploads nothing and is open to any reader: it asks the controller for
 inverse kinematics, soft limits and the active tool, and sends no motion and
