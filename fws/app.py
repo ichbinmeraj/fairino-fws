@@ -975,7 +975,7 @@ app.include_router(lua_router)
 # every number on it comes from the API above.
 app.include_router(build_sanding_api(
     lambda: driver, lambda: telemetry, lambda: settings, lambda: sanding,
-    lambda: recorder, lambda: control, _audit,
+    lambda: control, _audit,
     lambda ts: any(e["ts"] >= ts and e["action"].endswith("stop")
                    and not e["action"].startswith("sanding.")
                    for e in audit.recent(200)),

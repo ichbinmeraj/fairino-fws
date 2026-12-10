@@ -13,8 +13,10 @@ gated.
 """
 from __future__ import annotations
 
+import collections
 import contextlib
 import pathlib
+import threading
 import time
 from typing import Any
 
@@ -38,8 +40,9 @@ from .sanding import (
 PREFIX = "/api/v1/sanding"
 UI_PATH = "/ui/sanding"
 _UI_FILE = pathlib.Path(__file__).parent / "ui" / "sanding.html"
-# How much of the flight recorder's ring is read to judge the force signal.
+# The force signal is judged over this window, sampled at this period.
 SIGNAL_WINDOW_S = 5.0
+SIGNAL_PERIOD_S = 0.2
 
 
 class Reasoned(BaseModel):
@@ -109,7 +112,7 @@ class SanderStartBody(BaseModel):
         description="required: this starts a rotating tool")
 
 
-def build(get_driver, get_telemetry, get_settings, get_store, get_recorder,
+def build(get_driver, get_telemetry, get_settings, get_store,
           get_control, audit, stopped_since=lambda ts: False) -> APIRouter:
     router = APIRouter()
     api = APIRouter(prefix=PREFIX, tags=["sanding"])
@@ -365,18 +368,35 @@ def build(get_driver, get_telemetry, get_settings, get_store, get_recorder,
         return _disc_view()
 
     # --------------------------------------------------------------- force
+    # Own samples at a fixed rate rather than the flight recorder's ring:
+    # that ring is sized in frames, so anything feeding it faster than 10 Hz
+    # shortens the time it spans, and this verdict needs seconds, not frames.
+    watch: collections.deque[tuple[float, list[float]]] = collections.deque(
+        maxlen=int(2 * SIGNAL_WINDOW_S / SIGNAL_PERIOD_S))
+    watching = threading.Event()
+
+    def _watch_force() -> None:
+        while True:
+            with contextlib.suppress(Exception):
+                snap = get_telemetry().snapshot()
+                ft = snap.get("ft")
+                if ft is not None and snap.get("fresh", True):
+                    watch.append((time.time(), list(ft)))
+            time.sleep(SIGNAL_PERIOD_S)
+
     def _signal() -> dict[str, Any]:
-        """Judge the force signal from the flight recorder's last seconds."""
-        rec = get_recorder()
-        with rec._lock:
-            rows = list(rec._ring)
+        """Judge the force signal from the last few seconds of samples."""
+        if not watching.is_set():
+            watching.set()
+            threading.Thread(target=_watch_force, daemon=True,
+                             name="sanding-force-watch").start()
         cut = time.time() - SIGNAL_WINDOW_S
-        recent = [r for r in rows if r.get("ts", 0) >= cut and r.get("ft")]
+        recent = [(ts, ft) for ts, ft in list(watch) if ts >= cut]
         if not recent:
             return {"state": "unknown",
-                    "detail": "no force samples in the recorder yet"}
-        span = recent[-1]["ts"] - recent[0]["ts"]
-        return model.signal_state([list(r["ft"]) for r in recent], span)
+                    "detail": "no fresh force samples yet"}
+        span = recent[-1][0] - recent[0][0]
+        return model.signal_state([ft for _, ft in recent], span)
 
     @api.get("/force")
     def live_force():
