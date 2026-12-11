@@ -26,11 +26,11 @@ from fastapi.testclient import TestClient
 from fws import app as app_mod
 from fws import config as config_mod
 from fws import release, sequences
-from fws.iomap import IoMap, IoMapError, stop_coverage
 from fws.poses import Pose, PoseError
 from fws.poses_api import _movej
 from fws.release import ReleaseError, ReleaseStore
 from fws.sequences import SequenceError, SequenceStore
+from fws.signals import Signal, SignalStore
 
 API = "/api/v1"
 SAFE_LUA = "-- no motion\nlocal x = 1\n"
@@ -653,77 +653,69 @@ class TestGoto:
         assert r.status_code == 409 and "no home pose" in r.json()["detail"]
 
 
-# ----------------------------------------------------------------- I/O map
-class TestIoMap:
-    def test_names_are_unique_and_only_outputs_are_hazards(self, tmp_path):
-        m = IoMap(tmp_path / "io_map.json")
-        m.put("do", 3, name="spray_valve", hazard=True)
-        with pytest.raises(IoMapError, match="already names"):
-            m.put("do", 4, name="spray_valve")
-        with pytest.raises(IoMapError, match="only an output"):
-            m.put("di", 1, name="door", hazard=True)
-        assert IoMap(tmp_path / "io_map.json").by_name(
-            "spray_valve")["index"] == 3
+# ------------------------------------------------- names on the signal map
+def _sig(name, kind, index, **kw):
+    return Signal(name=name, kind=kind, index=index, **kw)
 
-    def test_a_hazard_missing_from_the_stop_list_is_reported(self):
-        chans = [{"kind": "do", "index": 3, "name": "spray_valve",
-                  "hazard": True, "safe_value": 0.0},
-                 {"kind": "tool_do", "index": 0, "name": "sander",
-                  "hazard": True, "safe_value": 0.0}]
-        gaps = stop_coverage(chans, ())
-        assert {g["name"] for g in gaps} == {"spray_valve", "sander"}
-        covered = (config_mod.SafeOutput(kind="digital", index=3,
-                                         safe_value=0),)
-        assert {g["name"] for g in stop_coverage(chans, covered)} == {"sander"}
-        both = (*covered, config_mod.SafeOutput(kind="tool_digital", index=0,
-                                                safe_value=0))
-        assert stop_coverage(chans, both) == []
 
-    def test_forcing_a_hazard_output_needs_a_reason(self, client, fake):
-        r = client.put(f"{API}/io/map/do/3", json={
-            "name": "spray_valve", "hazard": True})
-        assert r.status_code == 400                 # who and why
-        r = client.put(f"{API}/io/map/do/3", json={
-            "name": "spray_valve", "hazard": True, "by": "Meri",
-            "reason": "opens the paint gun"})
-        assert r.status_code == 200
-        assert client.get(f"{API}/io/map").json()["stop_gaps"][0][
-            "name"] == "spray_valve"
+def _lease_headers(client):
+    tok = client.post(f"{API}/control", json={
+        "client_id": "t", "domains": ["motion", "config", "program"],
+    }).json()["token"]
+    return {"X-FWS-Control-Token": tok}
 
-        r = client.put(f"{API}/io/named/spray_valve", json={"value": 1})
-        assert r.status_code == 400 and "HAZARD" in r.json()["detail"]
-        r = client.put(f"{API}/io/named/spray_valve",
-                       json={"value": 1, "confirm": True})
-        assert r.status_code == 400 and "reason" in r.json()["detail"]
-        assert not any(c[0] == "SetDO" for c in fake.calls)
 
-        r = client.put(f"{API}/io/named/spray_valve", json={
-            "value": 1, "confirm": True, "reason": "purging the line"})
-        assert r.status_code == 200
-        assert ("SetDO", (3, 1)) in [
-            (c[0], tuple(c[1])[:2]) for c in fake.calls]
+class TestSignalNames:
+    def test_a_hazard_no_stop_makes_safe_is_reported(self, tmp_path):
+        store = SignalStore(tmp_path / "io.json")
+        store.replace([
+            _sig("spray_valve", "do", 3, writable=True, hazard=True),
+            _sig("sander", "tool_do", 0, writable=True, hazard=True),
+            _sig("clamp", "do", 5, writable=True, hazard=True, safe_value=0),
+            _sig("lamp", "do", 6, writable=True),
+        ])
+        assert {g["name"] for g in store.stop_gaps(())} == {
+            "spray_valve", "sander"}
+        listed = (config_mod.SafeOutput(kind="digital", index=3,
+                                        safe_value=0),
+                  config_mod.SafeOutput(kind="tool_digital", index=0,
+                                        safe_value=0))
+        assert store.stop_gaps(listed) == []
 
-    def test_switching_a_hazard_to_its_safe_value_needs_no_reason(
-            self, client):
-        client.put(f"{API}/io/map/do/3", json={
-            "name": "spray_valve", "hazard": True, "by": "Meri",
-            "reason": "opens the paint gun"})
-        r = client.put(f"{API}/io/named/spray_valve",
-                       json={"value": 0, "confirm": True})
-        assert r.status_code == 200
+    def test_two_safe_values_that_disagree_are_reported(self, tmp_path):
+        store = SignalStore(tmp_path / "io.json")
+        store.replace([_sig("clamp", "do", 5, writable=True, hazard=True,
+                            safe_value=0)])
+        listed = (config_mod.SafeOutput(kind="digital", index=5,
+                                        safe_value=1),)
+        gaps = store.stop_gaps(listed)
+        assert gaps[0]["name"] == "clamp" and "wire" in gaps[0]["problem"]
 
-    def test_an_input_cannot_be_set_and_unknown_names_are_404(self, client):
-        client.put(f"{API}/io/map/di/2", json={"name": "part_present"})
-        assert client.put(f"{API}/io/named/part_present",
-                          json={"value": 1, "confirm": True}
-                          ).status_code == 422
-        assert client.put(f"{API}/io/named/nothing",
-                          json={"value": 1, "confirm": True}
-                          ).status_code == 404
+    def test_the_map_answers_with_its_stop_gaps(self, client):
+        h = _lease_headers(client)
+        r = client.put(f"{API}/io/signals", headers=h, json={
+            "signals": [{"name": "spray_valve", "kind": "do", "index": 3,
+                         "writable": True, "hazard": True}],
+            "reason": "opens the paint gun", "confirm": True})
+        assert r.status_code == 200, r.text
+        assert r.json()["stop_gaps"][0]["name"] == "spray_valve"
+        assert client.get(f"{API}/io/signals").json()["stop_gaps"][0][
+            "kind"] == "do"
 
-    def test_an_untrusted_value_is_null_not_off(self, client):
-        client.put(f"{API}/io/map/do/3", json={"name": "clamp"})
-        body = client.get(f"{API}/io/map").json()
-        ch = body["channels"][0]
-        if "do" not in body["live_kinds"]:
-            assert ch["value"] is None
+    def test_a_generated_program_carries_the_signal_names(self, client):
+        h = _lease_headers(client)
+        client.put(f"{API}/io/signals", headers=h, json={
+            "signals": [{"name": "spray_valve", "kind": "do", "index": 3,
+                         "writable": True}],
+            "reason": "paint gun", "confirm": True})
+        assert client.post(f"{API}/poses/p1/capture", headers=h,
+                           json={}).status_code == 201
+        r = client.put(f"{API}/sequences/cycle", headers=h, json={"steps": [
+            {"kind": "move", "pose": "p1", "speed": 10},
+            {"kind": "output", "target": "box", "index": 3, "value": 1}]})
+        assert r.status_code in (200, 201), r.text
+        r = client.post(f"{API}/sequences/cycle/program", headers=h, json={})
+        assert r.status_code == 200, r.text
+        assert "spray_valve" in r.json()["source"]
+
+

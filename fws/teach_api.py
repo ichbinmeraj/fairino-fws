@@ -44,7 +44,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from . import frames, iomap, programs_api, sequences, workflow
+from . import frames, programs_api, sequences, workflow
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -95,7 +95,7 @@ class HomeBody(BaseModel):
 
 def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
           audit, get_limits=None, get_margin=None,
-          get_zone_guard=None) -> APIRouter:
+          get_zone_guard=None, get_signals=None) -> APIRouter:
     router = APIRouter(prefix=PREFIX, tags=["teach"])
 
     def data_dir():
@@ -199,7 +199,8 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
                 allow_linear=(get_settings().features.enable_movel
                               or full_access()),
                 step_mode=body.step_mode, software=_software(),
-                io_names=iomap.io_map(data_dir()).lua_labels())
+                io_names=(get_signals().io_names()
+                          if get_signals is not None else None))
         except sequences.SequenceError as e:
             raise HTTPException(422, str(e)) from e
         findings = fatal(lint_text(out["source"]))

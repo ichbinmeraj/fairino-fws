@@ -388,6 +388,44 @@ class SignalStore:
                        and s.kind == kind and s.index == index
                        for s in self._signals.values())
 
+    def stop_gaps(self, safe_outputs=()) -> list[dict[str, Any]]:
+        """Hazard outputs that no stop makes safe.
+
+        A stop drives two lists: the signals here that carry a safe_value,
+        and [safety] safe_outputs in fws.toml. A hazard output in neither
+        stays as it is when the arm stops. One in both with two different
+        values is reported too, because the last one driven wins.
+        """
+        config_kind = {"do": "digital", "ao": "analog",
+                       "tool_do": "tool_digital"}
+        listed = {(o.kind, o.index): float(o.safe_value)
+                  for o in safe_outputs}
+        gaps = []
+        with self._lock:
+            signals = list(self._signals.values())
+        for s in signals:
+            if not (s.hazard and s.is_output):
+                continue
+            in_config = None
+            if s.on_controller and s.kind in config_kind:
+                in_config = listed.get((config_kind[s.kind], s.index))
+            ref = {"name": s.name, "source": s.source, "kind": s.kind,
+                   "index": s.index}
+            if s.safe_value is None and in_config is None:
+                gaps.append({**ref, "problem": (
+                    "has no safe_value and is not in [safety] safe_outputs, "
+                    "so a stop leaves it as it is")})
+            elif (s.digital and s.safe_value is not None
+                  and in_config is not None
+                  and s.to_raw(s.safe_value) != in_config):
+                # Compared on the wire, so an inverted signal is judged by
+                # what the output really does. Analog is left alone: the two
+                # lists do not share a unit.
+                gaps.append({**ref, "problem": (
+                    f"its safe_value puts {s.to_raw(s.safe_value):g} on the "
+                    f"wire but [safety] safe_outputs drives {in_config:g}")})
+        return gaps
+
     def io_names(self) -> dict[tuple[str, int], str]:
         """Controller digital I/O names keyed the way the program generator
         asks for them: ("box" | "tool" | "box_in" | "tool_in", index)."""

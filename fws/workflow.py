@@ -6,7 +6,6 @@ Everything a person teaches or decides lives here as ordinary files in
     sequences.json   ordered waypoint lists (fws/sequences.py)
     releases.json    what was checked and approved, per program hash
                      (fws/release.py)
-    io_map.json      names for inputs and outputs (fws/iomap.py)
     workflow.json    the policy below
 
 They are plain data on purpose: backed up with the deployment, diffable, and

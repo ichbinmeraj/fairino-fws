@@ -154,21 +154,22 @@ released.
 
 ## Names for inputs and outputs
 
-`PUT /io/map/{kind}/{index}` names a channel (`di`, `do`, `tool_di`,
-`tool_do`, `ai`, `ao`, `tool_ai`, `tool_ao`). An output can be marked
-`hazard` with its `safe_value`.
+There is one name map for the cell: `io.json`, served at
+`GET /api/v1/io/signals` (see the signals page). This workflow uses it in
+two ways:
 
-- `GET /io/map` returns the names, live values and `stop_gaps`: hazard
-  outputs that are not in `[safety] safe_outputs`, so a stop would leave them
-  on.
-- A value is `null` when that field of the status frame is not trusted on
-  this firmware or the frame is stale. Null means unknown, never off.
-- `PUT /io/named/{name}` switches an output by name. It needs the motion lease
-  and `confirm: true`. Forcing a hazard output away from its safe value also
-  needs a written `reason`.
-- Generated programs carry the names as comments.
+- `GET /io/signals` and `PUT /io/signals` answer with `stop_gaps`: outputs
+  marked `hazard` that no stop makes safe, because they have no `safe_value`
+  in the map and are not in `[safety] safe_outputs`; and digital outputs for
+  which the two lists disagree.
+- Generated programs carry the signal names as comments next to the output
+  and input calls.
+
+Switching an output by name is `PUT /api/v1/signals/{name}`. A hazard output
+needs a written `reason` to leave its safe value.
 
 ## Files
 
 All of this is plain JSON in `server.data_dir`, next to `poses.json`:
-`sequences.json`, `releases.json`, `io_map.json`, `workflow.json`.
+`sequences.json`, `releases.json`, `workflow.json`. Signal names live in
+`io.json`.
