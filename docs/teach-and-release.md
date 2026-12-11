@@ -104,6 +104,8 @@ refused:
 - when the last status frame is stale;
 - above `goto_max_speed_pct` (default 10 %);
 - when the target is outside the soft limits or fails the path check;
+- when the swept arm or tool would enter a keep-out zone, or zones exist and
+  the move cannot be checked (no fresh position, no body geometry);
 - without `confirm: true`. That refusal lists how far each joint will travel.
 
 The move does not use the RPC move that once went 300 mm wrong. It is a

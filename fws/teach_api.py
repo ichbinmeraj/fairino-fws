@@ -94,7 +94,8 @@ class HomeBody(BaseModel):
 
 
 def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
-          audit, get_limits=None, get_margin=None) -> APIRouter:
+          audit, get_limits=None, get_margin=None,
+          get_zone_guard=None) -> APIRouter:
     router = APIRouter(prefix=PREFIX, tags=["teach"])
 
     def data_dir():
@@ -380,6 +381,14 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
                         f"blocked: {pose.name} has J{i + 1} at "
                         f"{pose.joints[i]:.2f} deg, outside its safe band "
                         f"[{lo + margin:.1f}, {hi - margin:.1f}]"))
+        # Keep-out zones, asked before the confirmation so nobody is invited
+        # to confirm a move that would be refused. The guard takes its own
+        # fresh frame and refuses (409) when the swept arm or tool enters a
+        # zone, or when zones exist and the move cannot be checked.
+        zone_verdict = None
+        if get_zone_guard is not None:
+            zone_verdict = get_zone_guard().preflight(
+                pose.joints, path="joint", what=f"the move to {pose.name}")
         travel = [round(pose.joints[i] - joints[i], 2) for i in range(6)]
 
         if not (confirm or full_access()):
@@ -438,6 +447,7 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
             "joint_travel_deg": travel,
             "loaded_program": GOTO_PROGRAM,
             "previous_program": previous,
+            "zones": zone_verdict.as_dict() if zone_verdict else None,
             "note": (f"{GOTO_PROGRAM} is now the loaded program. Load "
                      f"{previous or 'your program'} again before the next "
                      f"run. Watch GET /api/v1/execution for the end of the "

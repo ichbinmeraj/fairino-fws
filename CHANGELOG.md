@@ -22,7 +22,8 @@
   payload in use; leaving is never refused.
 - **Go to a pose / return home** (`/api/v1/teach/goto`,
   `/api/v1/teach/return-home`): off by default; a checked one-line `MoveJ`
-  program, AUTO mode only, speed capped.
+  program, AUTO mode only, speed capped, and refused when the move would
+  enter a keep-out zone.
 - **Step copy** (`POST /api/v1/teach/stepped`): `Pause(0)` after each motion
   line, because the RPC interface has no single-step command.
 - **I/O names** (`/api/v1/io/map`, `PUT /io/named/{name}`): names, hazard
