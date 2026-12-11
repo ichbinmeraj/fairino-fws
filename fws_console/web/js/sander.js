@@ -44,10 +44,10 @@ export function sanderCard(host, api, log, toast) {
       <button class="btn btn-primary" id="sd-on" data-cmd="1">Start</button>
       <button class="btn btn-danger" id="sd-off">Stop</button>
     </div>
-    <div id="sd-why" class="small" style="margin-top:6px"></div>
-    <div class="small faint" style="margin-top:6px">Every gateway stop also
-      stops the sander. That is not a safety function, and the E-stop does
-      not cut the sander's own power supply.</div>`;
+    <div id="sd-why" class="small"></div>
+    <div class="small faint" style="margin-top:6px"
+      title="Every gateway stop also stops the sander. That is not a safety function, and the E-stop does not cut the sander's own power supply.">The
+      E-stop does not cut the sander's power.</div>`;
   const $ = (s) => host.querySelector(s);
   let last = null;
   let busy = false;
@@ -106,7 +106,8 @@ export function sanderCard(host, api, log, toast) {
       why.push('Dust extraction is not proven running. Start is refused.');
     }
     $('#sd-sub').textContent = bits.join(' · ');
-    $('#sd-why').innerHTML = why.map((w) => `<div>${esc(w)}</div>`).join('');
+    $('#sd-why').innerHTML = why.map((w) =>
+      `<div style="margin-top:6px">${esc(w)}</div>`).join('');
     document.dispatchEvent(new CustomEvent('fws-sync'));
   };
 
@@ -131,7 +132,9 @@ export function sanderCard(host, api, log, toast) {
     if (!speed) { toast('Choose a speed first.', 'warn'); return; }
     if (!(await confirmGateway(
       `This starts the sander at ${rpm(speed)}. The disc spins at once. `
-      + 'Keep people and loose items clear, and keep the E-stop within reach.', {
+      + 'Keep people and loose items clear. Every gateway stop also stops '
+      + 'the sander, but that is not a safety function, and the E-stop does '
+      + 'not cut the sander\'s own power supply.', {
         title: 'Start the sander?', confirmLabel: `Start at ${rpm(speed)}` }))) return;
     busy = true;
     try {

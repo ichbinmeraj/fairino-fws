@@ -696,7 +696,13 @@ body[data-stream]:not([data-stream="live"]) #tbl-tcp {
 .side-zone {
   grid-area: side; display: flex; flex-direction: column; gap: 12px;
   min-height: 0;
+  /* The column scrolls as one piece. No card in it may shrink: a card that
+     appears later (the sander) must never squeeze the jog pad shut. */
+  overflow-y: auto; overflow-x: hidden;
+  scrollbar-gutter: stable;
 }
+.side-zone > .panel { flex: none; }
+.side-zone > .jog-panel { flex: 1 0 auto; }
 .deck-zone {
   grid-area: deck; display: flex; gap: 12px; min-height: 0;
 }
@@ -1079,6 +1085,7 @@ section[data-tab="setup"] details > summary { cursor: pointer; color: var(--dim)
     height: auto; display: flex; flex-direction: column;
   }
   .stage-zone { min-height: 380px; }
+  .side-zone { overflow: visible; }      /* the page scrolls here instead */
   .deck-zone { flex-wrap: wrap; }
   .deck-panel { min-width: 240px; }
   .deck-panel > :last-child { max-height: 200px; }
