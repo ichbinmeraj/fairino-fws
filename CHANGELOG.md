@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed (one I/O name map)
+- The separate I/O name map (`/api/v1/io/map`, `PUT /io/named/{name}`,
+  `io_map.json`) is gone. Names, hazard marking and writes by name live in
+  the signal map only (`/api/v1/io/signals`, `PUT /signals/{name}`,
+  `io.json`). An existing `io_map.json` is not read; enter its names in the
+  signal map.
+- `GET` and `PUT /io/signals` report `stop_gaps`: hazard outputs that no stop
+  makes safe.
+- Generated sequence programs take their I/O name comments from the signal
+  map.
+
 ### Fixed
 - Two archive transfers started together (a file listing during a backup, two
   backup downloads) could each prepare an archive and then collide on the
@@ -70,12 +81,10 @@
   payload in use; leaving is never refused.
 - **Go to a pose / return home** (`/api/v1/teach/goto`,
   `/api/v1/teach/return-home`): off by default; a checked one-line `MoveJ`
-  program, AUTO mode only, speed capped.
+  program, AUTO mode only, speed capped, and refused when the move would
+  enter a keep-out zone.
 - **Step copy** (`POST /api/v1/teach/stepped`): `Pause(0)` after each motion
   line, because the RPC interface has no single-step command.
-- **I/O names** (`/api/v1/io/map`, `PUT /io/named/{name}`): names, hazard
-  marking, live values with trust, forcing a hazard output needs a reason,
-  and a report of hazard outputs the stop routine does not cover.
 - `fws/programs_api.py`: `RUN_GATES` and `HOOKS["check_path"]` for other
   routers.
 

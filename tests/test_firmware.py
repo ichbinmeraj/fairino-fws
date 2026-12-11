@@ -227,9 +227,21 @@ def _calls_in_source() -> dict[str, set[str]]:
     return found
 
 
+# Calls whose method name is chosen at run time, which the scan above cannot
+# see. fws/signals.py SignalIO._send picks SetAO or SetToolAO by signal kind.
+INDIRECT_CALLS = {"SetToolAO": {"3"}}
+
+
 class TestTheGatewaysOwnCalls:
+    def test_the_indirect_calls_are_still_in_the_source(self):
+        text = (pathlib.Path(fw.__file__).parent / "signals.py").read_text()
+        for method in INDIRECT_CALLS:
+            assert f'"{method}"' in text, method
+
     def test_the_list_matches_the_source(self):
         source = _calls_in_source()
+        for method, shapes in INDIRECT_CALLS.items():
+            source.setdefault(method, set()).update(shapes)
         assert set(source) == set(GATEWAY_SENDS)
         for method, shapes in source.items():
             assert shapes - {"*"} <= set(GATEWAY_SENDS[method]), method

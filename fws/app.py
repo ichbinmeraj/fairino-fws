@@ -53,7 +53,6 @@ from .gripper_api import build as build_gripper_api
 from .grippers import Gripper
 from .invoke_api import build as build_invoke_api
 from .io_api import build as build_io_api
-from .iomap_api import build as build_iomap_api
 from .lua_api import router as lua_router
 from .metrics import render as render_metrics
 from .modbus import ModbusPool
@@ -1437,6 +1436,7 @@ app.include_router(build_gripper_api(
 # controller or on a Modbus device, with writes by name only.
 app.include_router(build_io_api(
     lambda: signal_io, lambda: gripper, lambda: control, _audit,
+    lambda: settings,
 ))
 # Absolute moves. Off unless features.enable_movel is set: the wire
 # layout once produced an unintended ~300 mm motion on this firmware.
@@ -1476,13 +1476,10 @@ app.include_router(build_setup_api(
 app.include_router(build_teach_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: settings,
     lambda: control, _audit, _limits, lambda: LIMIT_MARGIN,
+    lambda: zone_guard, lambda: signals,
 ))
 app.include_router(build_release_api(
     lambda: driver, lambda: settings, lambda: control, _audit,
-))
-app.include_router(build_iomap_api(
-    lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
-    _audit,
 ))
 # Programs from a prompt. A local model answers with template values or a
 # plan; the template engine above judges it and writes the Lua. This router

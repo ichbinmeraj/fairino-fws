@@ -80,7 +80,8 @@ def raise_http(e: Exception) -> None:
     raise e
 
 
-def build(get_io, get_gripper, get_control, audit) -> APIRouter:
+def build(get_io, get_gripper, get_control, audit,
+          get_settings=None) -> APIRouter:
     router = APIRouter(prefix=PREFIX, tags=["signals"])
 
     def _lock(domain: str, token: str | None) -> None:
@@ -88,6 +89,10 @@ def build(get_io, get_gripper, get_control, audit) -> APIRouter:
             get_control().gate(domain, token)
         except LeaseRefused as e:
             raise HTTPException(e.status, str(e)) from e
+
+    def _stop_gaps(io) -> list[dict[str, Any]]:
+        safe = get_settings().safety.safe_outputs if get_settings else ()
+        return io.store.stop_gaps(safe)
 
     # ----------------------------------------------------------------- view
     @router.get("/io")
@@ -108,6 +113,7 @@ def build(get_io, get_gripper, get_control, audit) -> APIRouter:
         doc = io.store.document()
         doc["load_error"] = io.store.load_error
         doc["modbus_devices"] = io.pool.names()
+        doc["stop_gaps"] = _stop_gaps(io)
         return doc
 
     @router.put("/io/signals")
@@ -152,7 +158,9 @@ def build(get_io, get_gripper, get_control, audit) -> APIRouter:
               removed=sorted(set(before) - set(after)),
               changed=sorted(n for n in set(after) & set(before)
                              if after[n] != before[n]))
-        return io.store.document()
+        doc = io.store.document()
+        doc["stop_gaps"] = _stop_gaps(io)
+        return doc
 
     # --------------------------------------------------------------- values
     @router.get("/signals")
