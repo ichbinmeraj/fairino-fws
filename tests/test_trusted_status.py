@@ -569,6 +569,7 @@ class TestTheGatewayGoingAway:
         with TestClient(app_mod.app):
             app_mod.control.acquire("panel", ["motion"])
             robot.state.do[3] = 1
+            assert _wait(lambda: app_mod.capabilities.probed_at is not None)
             robot.calls.clear()
         names = [n for n, _ in robot.calls]
         assert robot.calls[0] == ("SetDO", (3, 0))
