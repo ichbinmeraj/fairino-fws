@@ -261,6 +261,52 @@ class TestDeveloperPanels:
         assert not missing, f"no panel touches these domains: {missing}"
 
 
+class TestSetupPanel:
+    """Tool, frame and payload setup. The properties below are the ones that
+    would be dangerous or dishonest to lose in a refactor."""
+
+    SRC = (WEB / "js" / "setup.js")
+
+    def test_it_ships_and_is_registered(self):
+        main = (WEB / "js" / "main.js").read_text()
+        assert "SETUP_PANELS" in main and "['setup', 'Setup'" in main
+        assert 'data-tab="setup"' in (WEB / "index.html").read_text()
+
+    def test_it_never_sends_a_motion_command(self):
+        """Teaching is jogging plus Capture. This panel only reads where the
+        flange is; it must not grow a way to move the arm."""
+        src = self.SRC.read_text()
+        for path in ("/motion/", "/execution", "/robot/enable", "/invoke",
+                     "/move"):
+            assert path not in src, f"setup.js reaches {path}"
+
+    def test_the_gateway_does_the_arithmetic(self):
+        """The fit shown is the gateway's answer, so what is displayed and
+        what would be saved cannot differ."""
+        src = self.SRC.read_text()
+        assert "/api/v1/setup/tool/solve" in src
+        assert "/api/v1/setup/frame/solve" in src
+        assert "/api/v1/setup/payload/combine" in src
+        assert "Math.sin" not in src and "Math.cos" not in src
+
+    def test_writing_to_the_robot_is_always_confirmed_with_a_reason(self):
+        """confirm:true is only ever sent from the one function that has
+        just shown the dialog, and that dialog collects the reason."""
+        src = self.SRC.read_text()
+        assert src.count("confirm: true") == 1
+        fn = src[src.index("const writeToRobot"):src.index("const table")]
+        assert "confirm: true" in fn and "await dialog(" in fn
+        assert "danger: true" in fn and "input:" in fn
+        assert fn.index("await dialog(") < fn.index("/apply")
+
+    def test_saved_data_is_not_kept_in_the_browser(self):
+        """Only points in progress may live in the tab; saved setup data
+        lives on the gateway."""
+        src = self.SRC.read_text()
+        assert "localStorage" not in src
+        assert "sessionStorage" in src
+
+
 class TestInterfaceQuality:
     """UX properties that are cheap to regress and expensive to notice."""
 
@@ -388,3 +434,48 @@ class TestInterfaceQuality:
         main = (WEB / "js" / "main.js").read_text()
         assert "TEMPLATE_PANELS" in main
 
+
+class TestZones:
+    """The zone editor edits gateway data and never claims more than that."""
+
+    js = WEB / "js"
+
+    def test_the_editor_and_the_painter_ship_and_are_wired(self):
+        assert (self.js / "zones.js").is_file()
+        assert (self.js / "zonedraw.js").is_file()
+        assert "zones.js" in (self.js / "main.js").read_text()
+        # Both renderers paint zones from the same module, so the worker and
+        # the fallback cannot draw different cells.
+        for name in ("stage-worker.js", "view3d.js"):
+            assert "zonedraw.js" in (self.js / name).read_text(), name
+
+    def test_zones_live_on_the_gateway_not_in_the_browser(self):
+        src = (self.js / "zones.js").read_text()
+        assert "/api/v1/zones" in src
+        assert "localStorage" not in src and "sessionStorage" not in src
+
+    def test_the_drawer_says_what_the_check_is_not(self):
+        src = (self.js / "zones.js").read_text()
+        assert "not a safety function" in src
+        assert "Controller-side layer" in src
+        # An estimated body, full access and a switched-off check are each
+        # surfaced; a zone that is drawn but not enforced must say so.
+        assert "estimated" in src and "full_access" in src
+        assert "not enforced" in src
+
+    def test_removing_protection_asks_for_a_reason(self):
+        src = (self.js / "zones.js").read_text()
+        # the definition, then change, delete and switch off
+        assert src.count("askReason(") >= 4
+        assert "overwrite = true" in src and "confirm=true" in src
+
+    def test_the_console_never_decides_a_move_itself(self):
+        """Refusals come from the gateway's answer to the jog, not from a
+        check re-implemented in the page."""
+        src = (self.js / "zones.js").read_text()
+        assert "/motion/" not in src
+
+    def test_the_drawer_and_its_button_are_on_the_stage(self):
+        html = (WEB / "index.html").read_text()
+        assert 'id="zones-drawer"' in html and 'id="btn-zones"' in html
+        assert 'id="zones-chip"' in html

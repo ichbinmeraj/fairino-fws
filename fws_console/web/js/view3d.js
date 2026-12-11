@@ -4,6 +4,8 @@
 // an orbiting camera over five line segments does not need a scene graph.
 // Everything here is a projection, a depth sort and a stroke.
 
+import { drawZones, zonesSig } from './zonedraw.js';
+
 const RAD = Math.PI / 180;
 const AXIS_COLORS = ['#ff5d5d', '#54d17a', '#5aa2ff'];
 
@@ -334,6 +336,17 @@ export class View3D {
     this.draw();
   }
 
+  /**
+   * Zones and the collision body to draw over the scene:
+   * {zones, inside, selected, draft, capsules}, as the gateway reports them
+   * (robot base frame, mm). null clears.
+   */
+  setZones(state) {
+    this._zones = state || null;
+    if (this.worker) { this._post({ type: 'zones', state: this._zones }); return; }
+    this.draw();
+  }
+
   /** Tint the link (and ring the joint) a jog control is about to drive;
    * -1 clears. */
   highlightJoint(i) {
@@ -461,6 +474,10 @@ export class View3D {
         text: this._css('--text', '#e5e8ec'),
         accent: this._css('--accent', '#3f9fe8'),
         data: this._css('--data', '#0ca3be'),
+        ok: this._css('--ok', '#43c07a'),
+        warn: this._css('--warn', '#e0af3b'),
+        danger: this._css('--danger', '#e9504d'),
+        surface: this._css('--surface', '#13191f'),
       },
     });
   }
@@ -483,6 +500,9 @@ export class View3D {
       accent: this._css('--accent', '#3f9fe8'),
       data: this._css('--data', '#0ca3be'),
       ok: this._css('--ok', '#43c07a'),
+      warn: this._css('--warn', '#e0af3b'),
+      danger: this._css('--danger', '#e9504d'),
+      surface: this._css('--surface', '#13191f'),
     };
     return this._pal;
   }
@@ -515,7 +535,8 @@ export class View3D {
     const sig = `${this.yaw},${this.pitch},${this.dist},${this.zc.toFixed(1)},${this.w},`
       + `${this.h},${!this.points},${ph},${this.trail.length},`
       + `${this.meshes ? 1 : 0},${this._isDark()},${this._hl ?? -1},`
-      + `${this._ghost ? this._ghost[this._ghost.length - 1].map(Math.round) : 'g0'}`;
+      + `${this._ghost ? this._ghost[this._ghost.length - 1].map(Math.round) : 'g0'},`
+      + zonesSig(this._zones);
     if (sig === this._sig) return;
     this._sig = sig;
 
@@ -546,6 +567,12 @@ export class View3D {
       this._drawSkeleton(g, line2, dim, text, accent, data);
     }
 
+    if (this._zones) {
+      const f = Math.min(this.w, this.h) * 2.2;
+      drawZones(g, this._zones, (p) => this.project(p),
+        (p) => this._clipped(p), this._theme(),
+        (p) => f / Math.max(80, this.dist + p[2]));
+    }
     this._drawGhost(g, accent);
     this._tcpMarkers(g, dim);
     this._ring(g, accent);

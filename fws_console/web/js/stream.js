@@ -16,8 +16,12 @@ const FIELDS = [
 ];
 
 export class Stream {
-  constructor(wsOrigin) {
-    this.url = `${wsOrigin}/ws/state`;
+  constructor(wsOrigin, getKey = () => null) {
+    // Like Events below: the key is read at CONNECT time, because it is typed
+    // in after boot. Without it a keyed gateway refuses this socket and the
+    // console shows "gateway offline" while every HTTP call works.
+    this.wsOrigin = wsOrigin;
+    this.getKey = getKey;
     this.ws = null;
     this.frame = null;
     this.socketOpen = false;
@@ -51,7 +55,9 @@ export class Stream {
     this.closed = false;
     let ws;
     try {
-      ws = new WebSocket(this.url);
+      const key = this.getKey();
+      ws = new WebSocket(`${this.wsOrigin}/ws/state`
+        + (key ? `?key=${encodeURIComponent(key)}` : ''));
     } catch {
       return this._retry();
     }

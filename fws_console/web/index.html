@@ -44,6 +44,7 @@
     <g id="i-api"><path d="M6.2 4 3 8.5 6.2 13M10.8 4 14 8.5 10.8 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
     <g id="i-develop"><path d="M5.4 5.2 2.6 8.5l2.8 3.3M11.6 5.2l2.8 3.3-2.8 3.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.6 3.6 7.4 13.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></g>
     <g id="i-teach"><circle cx="8.5" cy="8.5" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8.5" cy="8.5" r="1.7" fill="currentColor"/><path d="M8.5 1.4v2.4M8.5 13.2v2.4M1.4 8.5h2.4M13.2 8.5h2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></g>
+    <g id="i-setup"><path d="M4 13.2V3.6M4 13.2h9.6M4 13.2l5.2-5.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="11.4" cy="5.6" r="1.9" fill="currentColor"/></g>
     <g id="i-cmd"><rect x="2.4" y="3.4" width="12.2" height="10.2" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 7l2 1.6L5 10.2M8.6 10.8h3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></g>
     <g id="i-lua"><circle cx="8.5" cy="8.5" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="11" cy="6" r="1.5" fill="currentColor"/></g>
     <g id="i-files"><path d="M2.8 5.2a1.4 1.4 0 0 1 1.4-1.4h2.6l1.4 1.6h4.6a1.4 1.4 0 0 1 1.4 1.4v5.6a1.4 1.4 0 0 1-1.4 1.4H4.2a1.4 1.4 0 0 1-1.4-1.4Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></g>
@@ -99,6 +100,7 @@
         <div class="stage-overlay">
           <div class="stage-top">
             <span class="tag" id="model-badge">no comparison yet</span>
+            <span class="tag" id="zones-chip" hidden></span>
             <span class="stage-note" id="model-note"></span>
             <span class="spacer"></span>
             <div class="stage-tools">
@@ -110,6 +112,8 @@
                 <button data-view="right" aria-pressed="false">RIGHT</button>
                 <button data-view="top" aria-pressed="false">TOP</button>
               </span>
+              <button class="btn" id="btn-zones" aria-pressed="false"
+                      title="Zones: tables, columns and walls the arm must stay out of">Zones</button>
               <button class="btn" id="btn-view-fit" title="Fullscreen 3D view"
                       aria-pressed="false">
                 <svg viewBox="0 0 17 17"><use href="#i-fit"/></svg></button>
@@ -127,6 +131,28 @@
             <span class="stage-note">drag to orbit · wheel to zoom · views snap</span>
           </div>
         </div>
+        <aside id="zones-drawer" class="zones-drawer" hidden
+               aria-label="Zones">
+          <header>
+            <h2>Zones</h2>
+            <button class="btn btn-sm" data-act="body" aria-pressed="false"
+                    title="Draw the capsules the gateway checks with">Show body</button>
+            <button class="btn btn-ghost btn-sm" data-act="close"
+                    aria-label="Close zones">✕</button>
+          </header>
+          <div data-z="head"></div>
+          <div class="z-add">
+            <span>Add</span>
+            <button class="btn btn-sm" data-act="add" data-preset="table">Table</button>
+            <button class="btn btn-sm" data-act="add" data-preset="column">Column</button>
+            <button class="btn btn-sm" data-act="add" data-preset="wall">Wall</button>
+            <button class="btn btn-sm" data-act="add" data-preset="floor">Floor</button>
+            <button class="btn btn-sm" data-act="add" data-preset="box">Box</button>
+            <button class="btn btn-sm" data-act="add" data-preset="cell">Stay-inside box</button>
+          </div>
+          <div data-z="list"></div>
+          <div data-z="editor" class="z-editor" hidden></div>
+        </aside>
       </div>
 
       <div class="zone side-zone">
@@ -216,6 +242,7 @@
     <section data-tab="develop" hidden></section>
     <section data-tab="teach" hidden></section>
     <section data-tab="templates" hidden></section>
+    <section data-tab="setup" hidden></section>
     <section data-tab="config" hidden></section>
     <section data-tab="commands" hidden></section>
     <section data-tab="lua" hidden></section>
