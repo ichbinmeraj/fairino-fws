@@ -132,19 +132,20 @@ def stop_coverage(channels: list[dict[str, Any]],
 
     The stop routine drives `[safety] safe_outputs` and nothing else. A hazard
     output that is named here but missing there stays on when the arm stops.
-    Tool outputs cannot be listed in safe_outputs at all today, so they are
-    always reported.
+    Tool analog outputs cannot be listed in safe_outputs, so they are always
+    reported.
     """
     covered = {(o.kind, o.index): o.safe_value for o in safe_outputs}
     gaps = []
     for c in channels:
         if not c.get("hazard"):
             continue
-        kind = {"do": "digital", "ao": "analog"}.get(c["kind"])
+        kind = {"do": "digital", "ao": "analog",
+                "tool_do": "tool_digital"}.get(c["kind"])
         if kind is None:
             gaps.append({**_ref(c), "problem": (
-                "tool outputs cannot be put in [safety] safe_outputs, so a "
-                "stop does not switch this off")})
+                "tool analog outputs cannot be put in [safety] safe_outputs, "
+                "so a stop does not change this")})
         elif (kind, c["index"]) not in covered:
             gaps.append({**_ref(c), "problem": (
                 "not in [safety] safe_outputs, so a stop leaves it as it is")})

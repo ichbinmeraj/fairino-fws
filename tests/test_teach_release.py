@@ -654,6 +654,9 @@ class TestIoMap:
         covered = (config_mod.SafeOutput(kind="digital", index=3,
                                          safe_value=0),)
         assert {g["name"] for g in stop_coverage(chans, covered)} == {"sander"}
+        both = (*covered, config_mod.SafeOutput(kind="tool_digital", index=0,
+                                                safe_value=0))
+        assert stop_coverage(chans, both) == []
 
     def test_forcing_a_hazard_output_needs_a_reason(self, client, fake):
         r = client.put(f"{API}/io/map/do/3", json={

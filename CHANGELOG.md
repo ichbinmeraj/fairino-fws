@@ -30,6 +30,7 @@
   and a report of hazard outputs the stop routine does not cover.
 - `fws/programs_api.py`: `RUN_GATES` and `HOOKS["check_path"]` for other
   routers.
+
 ### Added (trusted status, 10 Dec 2026)
 - **Status frame layouts from one field list** (`fws/frames.py`): 433 bytes
   (v3.8.5.1), 429 bytes (v3.8.1.1) and 657 bytes (the vendor's V3.9.0
