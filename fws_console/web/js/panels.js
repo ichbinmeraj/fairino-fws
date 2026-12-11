@@ -6,6 +6,7 @@
 // wish it returned.
 
 import { ApiError } from './api.js';
+import { ioNamesCard, releaseCard } from './release.js';
 import { confirmGateway, skeleton } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
@@ -142,8 +143,26 @@ async function programs(root, api, log, toast) {
           bound — jog limits and IK pre-flight do not apply. Clear the cell;
           the gateway will ask for confirmation.</span>
         </div>
+        <div id="prog-release" style="margin-top:12px"></div>
       </div>
     </div>`;
+
+  // The release record and run monitor (release.js): what was checked and
+  // approved for the exact bytes on the controller.
+  const rel = releaseCard(root.querySelector('#prog-release'), api, log, toast);
+  const showExecution = async () => {
+    const x = await api.get('/api/v1/execution');
+    root.querySelector('#exec-state').innerHTML = `
+      <dt>State</dt><dd><span class="tag ${x.state === 'running' ? 'ok' : ''}">${esc(x.state ?? 'unknown')}</span></dd>
+      <dt>Loaded</dt><dd class="mono">${esc(x.loaded || '—')}</dd>
+      <dt>Line</dt><dd>${esc(x.current_line ?? '—')}</dd>`;
+    rel.onExecution(x);
+    return x;
+  };
+  // Follow a running program line by line, only while this tab is showing.
+  setInterval(() => {
+    if (!root.hidden && !document.hidden) showExecution().catch(() => {});
+  }, 2000);
 
   // Two listings: what is actually ON the controller (the real directory,
   // read over FTP -- the controller's own GetLuaList RPC is quarantined
@@ -178,6 +197,7 @@ async function programs(root, api, log, toast) {
           <button class="btn btn-sm btn-ghost" data-dl="${esc(p.name)}">download</button>
           <button class="btn btn-sm" data-cmd="1" data-load="${esc(p.name)}">load</button>
           <button class="btn btn-sm" data-cmd="1" data-sel="${esc(p.name)}">select</button>
+          <button class="btn btn-sm btn-ghost" data-rel="${esc(p.name)}">release</button>
           ${source === 'gateway' ? `
           <button class="btn btn-sm btn-ghost" data-val="${esc(p.name)}">validate</button>
           <button class="btn btn-sm btn-ghost" data-cmd="1" data-del="${esc(p.name)}">delete</button>`
@@ -204,6 +224,9 @@ async function programs(root, api, log, toast) {
       for (const b of root.querySelectorAll('[data-sel]')) {
         b.onclick = () => api.post(`/api/v1/programs/${encodeURIComponent(b.dataset.sel)}/select`, {})
           .then(() => log(`selected ${b.dataset.sel}`, 'ok'), (e) => fail(log, toast, e.message));
+      }
+      for (const b of root.querySelectorAll('[data-rel]')) {
+        b.onclick = () => rel.show(b.dataset.rel);
       }
       for (const b of root.querySelectorAll('[data-load]')) {
         b.onclick = () => api.post(`/api/v1/programs/${encodeURIComponent(b.dataset.load)}/load`, {})
@@ -238,11 +261,7 @@ async function programs(root, api, log, toast) {
     }
 
     try {
-      const x = await api.get('/api/v1/execution');
-      root.querySelector('#exec-state').innerHTML = `
-        <dt>State</dt><dd><span class="tag ${x.state === 'running' ? 'ok' : ''}">${esc(x.state)}</span></dd>
-        <dt>Loaded</dt><dd class="mono">${esc(x.loaded || '—')}</dd>
-        <dt>Line</dt><dd>${x.current_line}</dd>`;
+      await showExecution();
     } catch (e) {
       root.querySelector('#exec-state').innerHTML = `<dt>State</dt><dd>${esc(e.message)}</dd>`;
     }
@@ -304,7 +323,10 @@ async function programs(root, api, log, toast) {
           return;
         } catch (e2) { fail(log, toast, `run: ${e2.message}`); return; }
       }
-      fail(log, toast, `${label}: ${e.message}`);
+      const d = e && e.body && e.body.detail;
+      fail(log, toast, `${label}: ${d && d.message
+        ? `${d.message}${d.missing ? ` — ${d.missing.join('; ')}` : ''}`
+        : e.message}`);
     }
   };
   root.querySelector('#ex-run').onclick = exec('run', '/api/v1/execution/run');
@@ -348,7 +370,9 @@ async function io(root, api, log, toast) {
           <input id="ao-val" type="number" value="0" step="0.1" style="width:84px">
           <button class="btn btn-sm" id="ao-write" data-cmd="1">write</button>
         </div>`)}
-    </div>`;
+    </div>
+    <div id="io-names"></div>`;
+  ioNamesCard(root.querySelector('#io-names'), api, log, toast);
 
   // A whole read family can be unavailable for two different reasons, and the
   // panel must not paint N identical red "?" tags — a wall of red reads as a

@@ -23,6 +23,7 @@
 // deleting a table. The panel never pretends otherwise.
 
 import { ApiError } from './api.js';
+import { changePolicy, freedrive, goTo, sequenceCard } from './release.js';
 import { confirmGateway, dialog, skeleton } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
@@ -113,7 +114,19 @@ export async function teach(root, api, log, toast) {
           <span class="small faint">Sim run animates a ghost through the
             points in the 3D view — the robot does not move</span>
         </div>
+        <div class="field-row">
+          <label>go-to speed %</label>
+          <input id="tp-goto-speed" type="number" value="5" min="1" max="30" style="width:64px">
+          <button class="btn btn-sm" id="tp-home" data-cmd="1">Return home</button>
+          <span class="small dim" id="tp-goto-state"></span>
+          <button class="btn btn-sm btn-ghost" id="tp-goto-switch" data-cmd="1">change</button>
+        </div>
+        <div class="small faint">A go-to is ONE joint move from where the arm
+          is to the point. It does not go around anything, and it replaces
+          the loaded program. Someone must be at the E-stop.</div>
       </div>
+
+      <div class="card" style="grid-column:1 / -1" id="tp-sequences"></div>
 
       <div class="card">
         <h2>Controller point lookup</h2>
@@ -192,15 +205,16 @@ export async function teach(root, api, log, toast) {
         <h2>Drag teach <span class="tag warn">experimental</span></h2>
         <div class="field-row" style="margin-top:0">
           <button class="btn btn-sm" id="dt-on" data-cmd="1">Enter drag teach</button>
-          <button class="btn btn-sm" id="dt-off" data-cmd="1">Exit</button>
+          <button class="btn btn-sm" id="dt-off">Exit</button>
           <span id="dt-state" class="small dim">state unknown</span>
         </div>
         <div class="banner warn" style="margin-top:10px">
           <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
           <span class="small">Hand-guide mode: the arm goes compliant and can
-          be moved by hand, then poses captured above. This command is NOT
-          verified on this hardware — the true state is polled below; trust
-          it, not the button you pressed.</span>
+          be moved by hand, then poses captured above. If the payload set on
+          the controller is wrong, the arm drifts or drops: hold it before
+          you enter. This command is NOT verified on this hardware — the true
+          state is polled; trust it, not the button you pressed.</span>
         </div>
       </div>
     </div>`;
@@ -233,6 +247,34 @@ export async function teach(root, api, log, toast) {
   // rather than what this tab believes.
   let points = [];
 
+  // Go-to and return home: off until someone switches them on in the
+  // gateway's workflow policy, with a name and a reason.
+  let homePose = null;
+  let gotoOn = false;
+  const gotoSpeed = () => Number($id('#tp-goto-speed').value) || 5;
+  const applyPolicy = (p) => {
+    homePose = p.home_pose;
+    gotoOn = !!p.goto_enabled;
+    $id('#tp-goto-state').innerHTML = gotoOn
+      ? `go-to is <b>on</b>, up to ${p.goto_max_speed_pct}% · home: ${
+        esc(homePose || 'not set')}`
+      : `go-to is <b>off</b> · home: ${esc(homePose || 'not set')}`;
+  };
+  api.get('/api/v1/workflow/policy').then((p) => { applyPolicy(p); renderPoints(); })
+    .catch(() => { $id('#tp-goto-state').textContent = 'go-to: not on this gateway'; });
+  $id('#tp-home').onclick = () => goTo(api, log, toast, null, gotoSpeed());
+  $id('#tp-goto-switch').onclick = async () => {
+    const p = await changePolicy(api, log, toast,
+      gotoOn ? 'Switch go-to off?' : 'Switch go-to on?',
+      { goto_enabled: !gotoOn }, gotoOn ? '' :
+        'Go-to sends the arm to an absolute target in one move. Switch it on '
+        + 'only when someone can watch the arm with a hand on the E-stop, '
+        + 'and make the first move small and slow.');
+    if (p) applyPolicy(p);
+  };
+  const seq = sequenceCard($id('#tp-sequences'), api, log, toast,
+    () => points.map((p) => p.name));
+
   const refreshPoints = async () => {
     try {
       points = (await api.get('/api/v1/poses')).poses || [];
@@ -250,15 +292,38 @@ export async function teach(root, api, log, toast) {
       <td style="text-align:left" class="mono small dim">${p.joints.map((v) => v.toFixed(1)).join(' ')}</td>
       <td style="text-align:left" class="mono small dim">${p.tcp.map((v) => v.toFixed(1)).join(' ')}</td>
       <td style="text-align:right;white-space:nowrap">
+        <button class="btn btn-sm" data-cmd="1" data-goto="${esc(p.name)}">go to</button>
+        <button class="btn btn-sm btn-ghost" data-cmd="1" data-sethome="${esc(p.name)}">${
+          p.name === homePose ? 'home ✓' : 'set home'}</button>
         <button class="btn btn-sm btn-ghost" data-lua="${i}">lua</button>
         <button class="btn btn-sm btn-ghost" data-del="${esc(p.name)}">delete</button>
       </td></tr>`).join('')
       || '<tr><td colspan="4"><span class="small faint">no points yet — jog the arm, name the pose, capture</span></td></tr>';
 
+    for (const b of root.querySelectorAll('[data-goto]')) {
+      b.onclick = () => goTo(api, log, toast, b.dataset.goto, gotoSpeed());
+    }
+    for (const b of root.querySelectorAll('[data-sethome]')) {
+      b.onclick = async () => {
+        const p = await changePolicy(api, log, toast,
+          `Make ${b.dataset.sethome} the home point?`,
+          { home_pose: b.dataset.sethome },
+          'Return home will move the arm to this point.');
+        if (p) { applyPolicy(p); renderPoints(); }
+      };
+    }
+    document.dispatchEvent(new CustomEvent('fws-sync'));
     for (const b of root.querySelectorAll('[data-del]')) {
       b.onclick = async () => {
         try {
-          await api.delete(`/api/v1/poses/${encodeURIComponent(b.dataset.del)}`);
+          const use = await api.get(
+            `/api/v1/poses/${encodeURIComponent(b.dataset.del)}/usage`);
+          if ((use.sequences.length || use.home) && !(await confirmGateway(
+            `${b.dataset.del} is used by `
+            + [...use.sequences, ...(use.home ? ['the home point'] : [])].join(', ')
+            + '. Those will stop generating until it is taught again.',
+            { title: `Delete ${b.dataset.del}?`, confirmLabel: 'Delete' }))) return;
+          await api.del(`/api/v1/poses/${encodeURIComponent(b.dataset.del)}`);
           log(`deleted ${b.dataset.del}`, 'ok');
         } catch (e) { toast(e.message, 'err'); }
         await refreshPoints();
@@ -538,25 +603,18 @@ export async function teach(root, api, log, toast) {
   const dtState = $id('#dt-state');
   const pollDrag = async () => {
     try {
-      const r = await api.post('/api/v1/invoke/IsInDragTeach', { args: [] });
-      const v = Array.isArray(r.result) ? r.result[r.result.length - 1] : r.result;
-      dtState.innerHTML = `state: <b>${v ? 'IN drag teach' : 'normal'}</b>`;
+      const r = await api.get('/api/v1/teach/freedrive');
+      const mass = r.payload && r.payload.mass_kg;
+      dtState.innerHTML = (r.active == null ? 'state unknown'
+        : `state: <b>${r.active ? 'IN drag teach' : 'normal'}</b>`)
+        + ` · payload ${mass == null ? 'not readable' : `${mass} kg`}`;
     } catch (e) { dtState.textContent = `state unknown (${e.message})`; }
   };
   pollDrag();
+  // The gateway's guarded route: it shows the payload in use and refuses
+  // while a program runs or on a fault. Leaving is never refused.
   const dragSwitch = async (on) => {
-    if (!(await confirmGateway(
-      `${on ? 'Enter' : 'Exit'} drag-teach (hand-guide) mode. This wire `
-      + 'command is NOT verified on this hardware. Keep clear of the arm; '
-      + 'poll the state below rather than trusting the button.', {
-        title: `${on ? 'Enter' : 'Exit'} drag teach?`,
-        confirmLabel: on ? 'Enter' : 'Exit', danger: true,
-      }))) return;
-    try {
-      await api.post('/api/v1/invoke/DragTeachSwitch',
-        { args: [on ? 1 : 0], confirm: true });
-      log(`drag teach ${on ? 'on' : 'off'} commanded`, 'warn');
-    } catch (e) { toast(e.message, 'err'); log(`drag teach: ${e.message}`, 'err'); }
+    await freedrive(api, log, toast, on);
     setTimeout(pollDrag, 600);
   };
   $id('#dt-on').onclick = () => dragSwitch(true);
@@ -565,7 +623,7 @@ export async function teach(root, api, log, toast) {
   let dragTimer = setInterval(() => {
     if (!root.closest('section')?.hidden) pollDrag();
   }, 5000);
-  teach.refresh = () => { showFrames(); pollDrag(); };
+  teach.refresh = () => { showFrames(); pollDrag(); seq.refresh(); };
   // eslint-disable-next-line no-unused-vars
   void dragTimer;
 }

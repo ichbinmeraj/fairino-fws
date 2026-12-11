@@ -422,6 +422,61 @@ class TestInterfaceQuality:
         assert "export const esc" in ui, "ui.js has no escape helper"
         assert "esc(r.it.label)" in ui and "esc(r.it.group)" in ui
 
+
+class TestTeachAndRelease:
+    """The teach-and-release cards are a face on gateway routes. These pin
+    the properties that would be dangerous to lose in a refactor."""
+
+    SRC = (WEB / "js" / "release.js").read_text()
+    TEACH = (WEB / "js" / "teach.js").read_text()
+
+    def test_the_console_never_assembles_a_program_itself(self):
+        """Sequences are turned into Lua by the gateway, which owns the
+        argument counts. A second generator here is how they drift."""
+        assert "/program`" in self.SRC and "/api/v1/sequences/" in self.SRC
+        assert "MoveJ(" not in self.SRC and "MoveL(" not in self.SRC
+
+    def test_every_release_step_sends_the_hash_it_was_shown(self):
+        for step in ("'preview'", "'approve'", "'revoke'"):
+            i = self.SRC.index(f"post({step}")
+            assert "sha256: v.sha256" in self.SRC[i:i + 200], step
+
+    def test_the_preview_only_drives_the_ghost(self):
+        i = self.SRC.index("#rl-sim')")
+        body = self.SRC[i:i + 500]
+        assert "fws-sim-run" in body and "api." not in body
+
+    def test_nothing_here_starts_a_program(self):
+        """Run stays on the Programs panel behind its confirm; go-to has its
+        own route with its own refusals."""
+        assert "execution/run" not in self.SRC
+        assert "ProgramRun" not in self.SRC
+
+    def test_free_drive_and_goto_use_the_guarded_routes(self):
+        assert "/api/v1/teach/freedrive" in self.SRC
+        assert "/api/v1/teach/goto" in self.SRC
+        assert "DragTeachSwitch" not in self.TEACH, (
+            "free-drive must not go through the raw invoker any more")
+
+    def test_leaving_free_drive_is_never_disabled_by_the_lease(self):
+        i = self.TEACH.index('id="dt-off"')
+        tag = self.TEACH[self.TEACH.rindex("<button", 0, i):i + 40]
+        assert "data-cmd" not in tag
+
+    def test_a_policy_change_carries_a_name_and_a_reason(self):
+        i = self.SRC.index("export async function changePolicy")
+        body = self.SRC[i:i + 700]
+        assert "by: r.by" in body and "reason: r.reason" in body
+
+    def test_an_unknown_output_value_is_not_shown_as_off(self):
+        assert "c.value == null ? '<span class=\"tag\">unknown</span>'" \
+            in self.SRC
+
+    def test_the_cards_are_mounted(self):
+        panels = (WEB / "js" / "panels.js").read_text()
+        assert "releaseCard(" in panels and "ioNamesCard(" in panels
+        assert "sequenceCard(" in self.TEACH
+
     def test_the_templates_panel_sends_form_values_never_program_text(self):
         """The gateway builds from the form values again on deploy, so what
         lands on the controller is what the checks saw. A panel that posted
