@@ -6,6 +6,7 @@ on every call.
 """
 from __future__ import annotations
 
+import contextlib
 import http.client
 import threading
 import time
@@ -182,6 +183,11 @@ class RobotDriver:
         # driver remembers the last mode it successfully commanded. None
         # means "never set by this process", not automatic.
         self.last_set_mode: str | None = None
+        self.last_set_mode_at: float | None = None
+        # Called as on_sent(method, args, result) after a wire call returned.
+        # Used to gather evidence about the status frame (fws/trust.py). It
+        # runs with the driver lock released and can never fail a call.
+        self.on_sent = None
         self._lock = PriorityLock()
         self._lock_wait_s = lock_wait_s
         # Circuit breaker. See _call: after this many consecutive transport
@@ -282,9 +288,12 @@ class RobotDriver:
                 raise TransportError(
                     f"{method}: transport error: {e}") from e
             self._consecutive_transport_failures = 0
-            return result
         finally:
             self._lock.release()
+        if self.on_sent is not None:
+            with contextlib.suppress(Exception):
+                self.on_sent(method, args, result)
+        return result
 
     def busy(self) -> bool:
         """True while a call holds the connection. A hint, not a guarantee:
@@ -339,6 +348,7 @@ class RobotDriver:
         """0 = automatic, 1 = manual."""
         self._ok(self._call("Mode", 1 if manual else 0), "Mode")
         self.last_set_mode = "manual" if manual else "auto"
+        self.last_set_mode_at = time.time()
 
     def enable(self, on: bool) -> None:
         """Releases/engages the brakes. Not an emergency stop in either
@@ -459,6 +469,11 @@ class RobotDriver:
     def set_safe_digital(self, index: int, value: int) -> None:
         """Drive a control-box DO to its safe value on the stop path."""
         self._ok(self.stop_call("SetDO", int(index), int(value), 0, 0), "SetDO")
+
+    def set_safe_tool_digital(self, index: int, value: int) -> None:
+        """Drive a tool-flange DO to its safe value on the stop path."""
+        self._ok(self.stop_call("SetToolDO", int(index), int(value), 0, 0),
+                 "SetToolDO")
 
     def set_safe_analog(self, index: int, percent: float) -> None:
         """Drive a control-box AO to its safe value on the stop path. The
