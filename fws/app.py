@@ -27,7 +27,7 @@ from . import capabilities as caps_mod
 from . import config as config_mod
 from . import frames
 from .access import full_access, set_full_access
-from .auth import KeyStore, is_open_path
+from .auth import KeyStore, is_open_path, register_open_path
 from .backup_api import build as build_backup_api
 from .capabilities import Capabilities
 from .commands_api import build_router
@@ -43,6 +43,8 @@ from .driver import (
 from .eventbus import EdgeDetector, EventBus
 from .events import AuditLog
 from .files_api import build as build_files_api
+from .firmware_api import build as build_firmware_api
+from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
 from .gripper_api import build as build_gripper_api
 from .invoke_api import build as build_invoke_api
@@ -58,6 +60,10 @@ from .recorder_api import build as build_recorder_api
 from .records import RecordStore
 from .records_api import build as build_records_api
 from .runners import AbortRegistry
+from .sanding import STORE_FILENAME as SANDING_FILENAME
+from .sanding import SandingStore
+from .sanding_api import UI_PATH as SANDING_UI_PATH
+from .sanding_api import build as build_sanding_api
 from .services_api import build as build_services_api
 from .snapshots import SnapshotError, SnapshotStore
 from .snapshots_api import build as build_snapshots_api
@@ -163,7 +169,9 @@ driver = RobotDriver(settings.robot.ip,
                      port=settings.robot.rpc_port,
                      upload_port=settings.robot.upload_port,
                      download_port=settings.robot.download_port,
-                     offline_after_failures=settings.robot.offline_after_failures)
+                     offline_after_failures=settings.robot.offline_after_failures,
+                     trust_unlisted_firmware=(
+                         settings.robot.trust_unlisted_firmware))
 
 
 def _make_telemetry() -> Telemetry:
@@ -187,6 +195,7 @@ audit.on_record = bus.publish
 abortables = AbortRegistry()
 poses = PoseStore(settings.server.data_dir / "poses.json")
 recorder = FlightRecorder(settings.server.data_dir)
+sanding = SandingStore(settings.server.data_dir / SANDING_FILENAME)
 # Zones are data, in data_dir beside the poses; the guard is what the motion
 # routes ask before they transmit.
 zone_guard = ZoneGuard(ZoneStore(settings.server.data_dir / "zones.json"),
@@ -320,7 +329,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     Route handlers read these globals at call time, so rebinding is sufficient.
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
-    global poses, recorder, records, snapshots
+    global poses, recorder, records, snapshots, sanding
     if new_settings is not None:
         settings = new_settings
         # Latch the developer switch before anything can consult it.
@@ -331,7 +340,9 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
                              upload_port=settings.robot.upload_port,
                              download_port=settings.robot.download_port,
                              offline_after_failures=(
-                                 settings.robot.offline_after_failures))
+                                 settings.robot.offline_after_failures),
+                             trust_unlisted_firmware=(
+                                 settings.robot.trust_unlisted_firmware))
         telemetry = _make_telemetry()
         keys = KeyStore(settings.auth.api_keys_file)
         capabilities = Capabilities(driver)
@@ -342,6 +353,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         audit.path = settings.audit_file()
         poses = PoseStore(settings.server.data_dir / "poses.json")
         recorder = FlightRecorder(settings.server.data_dir)
+        sanding = SandingStore(
+            settings.server.data_dir / SANDING_FILENAME)
         records.close()
         records = _new_records(settings.server.data_dir)
         snapshots = _new_snapshots()
@@ -534,6 +547,8 @@ def _error_poller(done: threading.Event):
         except RobotError as e:
             _errors.update(ok=False, msg=str(e))
         snap = telemetry.snapshot()
+        # Evidence about the status frame belongs to one firmware version.
+        tie_frame_to_firmware(driver, telemetry)
         edges.stream(bool(snap.get("connected")))
         edges.program_state(snap.get("program_state"))
         done.wait(0.5)
@@ -1321,6 +1336,17 @@ app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,
 ))
 app.include_router(lua_router)
+# Sanding: hardware profile, recipes, coverage, disc life and the sander's
+# own output. The page is static and holds no key, so it loads without one;
+# every number on it comes from the API above.
+app.include_router(build_sanding_api(
+    lambda: driver, lambda: telemetry, lambda: settings, lambda: sanding,
+    lambda: control, _audit,
+    lambda ts: any(e["ts"] >= ts and e["action"].endswith("stop")
+                   and not e["action"].startswith("sanding.")
+                   for e in audit.recent(200)),
+))
+register_open_path(SANDING_UI_PATH)
 # Generic invoker and controller file manager. fws/invoke.py owns the gating
 # matrix; TYPED_ROUTE_OWNED keeps bounded commands reachable only via the typed
 # routes.
@@ -1356,6 +1382,8 @@ app.include_router(build_move_api(
 ))
 # Telemetry recordings, and the dump taken automatically on a fault.
 app.include_router(build_recorder_api(lambda: recorder, _audit))
+app.include_router(build_firmware_api(
+    lambda: driver, lambda: telemetry, lambda: capabilities))
 # Kept, hashed backups and the approved restore.
 app.include_router(build_snapshots_api(
     lambda: driver, lambda: settings, lambda: control, lambda: snapshots,

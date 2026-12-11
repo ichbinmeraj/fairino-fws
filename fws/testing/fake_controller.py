@@ -38,6 +38,7 @@ import xmlrpc.server
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from .. import firmware as fw
 from . import kinematics
 
 # Frame layout for the v3.8.5.1 telemetry frame.
@@ -635,12 +636,23 @@ class FakeController:
         def SetSpeed(vel):
             return 0
 
-        def MoveL(args):
-            """Strictly validates the 33-element array, so a malformed one fails
-            in CI rather than moving a real arm."""
-            self._record("MoveL", tuple(args))
-            if not isinstance(args, list) or len(args) != 33:
-                got = len(args) if hasattr(args, "__len__") else "?"
+        def MoveL(*args):
+            """Strictly validates the shape this firmware takes (the
+            33-element array on v3.8.5.1, separate arguments on older
+            releases; see fws/firmware.py), so a malformed call fails in CI
+            rather than moving a real arm."""
+            self._record("MoveL", *args)
+            expected = fw.expect(
+                "MoveL", fw.FirmwareVersion.parse(self.software_version))
+            sent = fw.shape_of(args)
+            if expected.known and "[33]" not in expected.shapes:
+                if not expected.accepts(sent):
+                    raise Fault(-502, f"MoveL expects "
+                                      f"{' or '.join(expected.shapes)} "
+                                      f"arguments, got {sent}")
+                return 0
+            if sent != "[33]":
+                got = sent[1:-1] if sent.startswith("[") else "?"
                 raise Fault(-502,
                             f"MoveL expects a 33-element array, got {got}")
             return 0
@@ -1063,12 +1075,12 @@ class FakeController:
             enable, confirm_ms = self.comms_watchdog.get(int(params[0]), (0, 0))
             return ok(enable, confirm_ms)
 
-        def SetOutputResetCtlBoxDO(reset, reload):
+        def SetOutputResetCtlBoxDO(reset, reload=0):
             self._record("SetOutputResetCtlBoxDO", reset, reload)
             self.output_reset_on_stop = bool(reset)
             return 0
 
-        def SetOutputResetCtlBoxAO(reset, reload):
+        def SetOutputResetCtlBoxAO(reset, reload=0):
             self._record("SetOutputResetCtlBoxAO", reset, reload)
             return 0
 

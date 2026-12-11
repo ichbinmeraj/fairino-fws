@@ -14,6 +14,11 @@ rpc_timeout_s = 5.0
 # for its own slot after a disconnect.
 telemetry_reconnect_s = 2.0
 
+# On a firmware outside FWS's table (see GET /api/v1/system/firmware), motion
+# calls whose shape has changed between releases are refused. true sends them
+# in the newest known shape instead. Check the vendor's release notes first.
+trust_unlisted_firmware = false
+
 [server]
 # Loopback only. To reach FWS from another machine, tunnel:
 #   ssh -L 8000:localhost:8000 user@<gateway-host>

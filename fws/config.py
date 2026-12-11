@@ -41,6 +41,16 @@ class RobotSettings(BaseModel):
                     "against a simulator being hammered in-process, where a "
                     "burst of failures means load rather than an absent robot.",
     )
+    trust_unlisted_firmware: bool = Field(
+        default=False,
+        description="On a firmware outside FWS's table (newer than the "
+                    "newest release it knows, or older than the oldest), "
+                    "send motion calls whose shape has changed between "
+                    "releases anyway, in the newest known shape. Off by "
+                    "default: such a call is refused and "
+                    "GET /api/v1/system/firmware says why. Turn on only "
+                    "after checking the vendor's notes for that release.",
+    )
     telemetry_reconnect_s: float = Field(
         default=2.0, gt=0, le=60,
         description="Backoff before reconnecting the telemetry stream. Keep "
