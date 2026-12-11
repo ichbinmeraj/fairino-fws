@@ -569,8 +569,6 @@ class TestTheGatewayGoingAway:
         with TestClient(app_mod.app):
             app_mod.control.acquire("panel", ["motion"])
             robot.state.do[3] = 1
-            # The startup capability probe talks to the controller from its
-            # own thread; let it finish so its calls are not counted below.
             assert _wait(lambda: app_mod.capabilities.probed_at is not None)
             robot.calls.clear()
         names = [n for n, _ in robot.calls]
