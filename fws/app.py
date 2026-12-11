@@ -26,10 +26,13 @@ from pydantic import BaseModel, Field
 from . import capabilities as caps_mod
 from . import config as config_mod
 from . import frames
+from . import release as release_mod
 from .access import full_access, set_full_access
-from .auth import KeyStore, is_open_path
+from .auth import KeyStore, is_open_path, register_open_path
 from .backup_api import build as build_backup_api
 from .capabilities import Capabilities
+from .cell import STORE_FILENAME as CELL_FILENAME
+from .cell import CellStore
 from .commands_api import build_router
 from .control import DOMAINS, MAX_TTL_S, Conflict, ControlLock, LeaseRefused
 from .control_api import build as build_control_api
@@ -43,22 +46,38 @@ from .driver import (
 from .eventbus import EdgeDetector, EventBus
 from .events import AuditLog
 from .files_api import build as build_files_api
+from .firmware_api import build as build_firmware_api
+from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
 from .gripper_api import build as build_gripper_api
+from .grippers import Gripper
 from .invoke_api import build as build_invoke_api
+from .io_api import build as build_io_api
+from .iomap_api import build as build_iomap_api
 from .lua_api import router as lua_router
 from .metrics import render as render_metrics
+from .modbus import ModbusPool
 from .model_api import build as build_model_api
 from .move_api import build as build_move_api
 from .poses import PoseStore
 from .poses_api import build as build_poses_api
 from .programs_api import build as build_programs_api
+from .prompt_api import TemplateBuilder
+from .prompt_api import build as build_prompt_api
 from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .records import RecordStore
 from .records_api import build as build_records_api
+from .release_api import build as build_release_api
 from .runners import AbortRegistry
+from .sanding import STORE_FILENAME as SANDING_FILENAME
+from .sanding import SandingStore
+from .sanding_api import UI_PATH as SANDING_UI_PATH
+from .sanding_api import build as build_sanding_api
 from .services_api import build as build_services_api
+from .setup_api import build as build_setup_api
+from .signals import STORE_FILENAME as SIGNALS_FILENAME
+from .signals import SignalIO, SignalStore
 from .snapshots import SnapshotError, SnapshotStore
 from .snapshots_api import build as build_snapshots_api
 from .snapshots_api import program_state, take_snapshot
@@ -66,7 +85,9 @@ from .status import motion_refusal
 from .status_api import build as build_status_api
 from .stopping import confirm_outputs, safe_stop
 from .system_api import build as build_system_api
+from .teach_api import build as build_teach_api
 from .telemetry import Telemetry
+from .templates_api import build_router as build_templates_api
 from .trust import FieldTrust
 from .zones import ZoneStore
 from .zones_api import ZoneGuard
@@ -112,7 +133,7 @@ async def _lifespan(_: FastAPI):
     done = threading.Event()
     threading.Thread(target=_safe_probe, daemon=True).start()
     for loop in (_error_poller, _recorder_sampler, _cross_checker,
-                 _backup_scheduler):
+                 _backup_scheduler, _gripper_monitor):
         threading.Thread(target=loop, args=(done,), daemon=True).start()
     # The zone monitor ends with the app too, on the same flag.
     threading.Thread(
@@ -163,7 +184,9 @@ driver = RobotDriver(settings.robot.ip,
                      port=settings.robot.rpc_port,
                      upload_port=settings.robot.upload_port,
                      download_port=settings.robot.download_port,
-                     offline_after_failures=settings.robot.offline_after_failures)
+                     offline_after_failures=settings.robot.offline_after_failures,
+                     trust_unlisted_firmware=(
+                         settings.robot.trust_unlisted_firmware))
 
 
 def _make_telemetry() -> Telemetry:
@@ -186,7 +209,9 @@ edges = EdgeDetector(bus)
 audit.on_record = bus.publish
 abortables = AbortRegistry()
 poses = PoseStore(settings.server.data_dir / "poses.json")
+cell = CellStore(settings.server.data_dir / CELL_FILENAME)
 recorder = FlightRecorder(settings.server.data_dir)
+sanding = SandingStore(settings.server.data_dir / SANDING_FILENAME)
 # Zones are data, in data_dir beside the poses; the guard is what the motion
 # routes ask before they transmit.
 zone_guard = ZoneGuard(ZoneStore(settings.server.data_dir / "zones.json"),
@@ -276,6 +301,21 @@ def _backup_scheduler(done: threading.Event) -> None:
             return
 
 
+def _build_signals():
+    """The named-signal layer for the current settings: the map on disk, the
+    Modbus devices from the config file, and the gripper on top of them."""
+    pool = ModbusPool(settings.modbus.devices)
+    store = SignalStore(settings.server.data_dir / SIGNALS_FILENAME)
+    io = SignalIO(store, lambda: driver, lambda: telemetry, pool,
+                  lambda: capabilities)
+    grip = Gripper(store, io, lambda: driver, bus.publish,
+                   lambda action, **kw: audit.record(action, **kw))
+    return pool, store, io, grip
+
+
+modbus_pool, signals, signal_io, gripper = _build_signals()
+
+
 def _on_lease_lapse(reason: str, lease) -> None:
     """Disconnect watchdog: a lapsed lease makes safe what it was driving.
 
@@ -294,7 +334,7 @@ def _on_lease_lapse(reason: str, lease) -> None:
     issued_at = time.time()
     out = safe_stop(driver, settings.safety.safe_outputs, abortables,
                     program="program" in held or "motion" in held,
-                    motion="motion" in held)
+                    motion="motion" in held, signals=signal_io)
     readback = confirm_outputs(telemetry, settings.safety.safe_outputs,
                                issued_at)
     # The most important line the audit trail can hold: the gateway stopped
@@ -320,7 +360,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     Route handlers read these globals at call time, so rebinding is sufficient.
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
-    global poses, recorder, records, snapshots
+    global poses, recorder, records, snapshots, sanding, cell
+    global modbus_pool, signals, signal_io, gripper
     if new_settings is not None:
         settings = new_settings
         # Latch the developer switch before anything can consult it.
@@ -331,7 +372,9 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
                              upload_port=settings.robot.upload_port,
                              download_port=settings.robot.download_port,
                              offline_after_failures=(
-                                 settings.robot.offline_after_failures))
+                                 settings.robot.offline_after_failures),
+                             trust_unlisted_firmware=(
+                                 settings.robot.trust_unlisted_firmware))
         telemetry = _make_telemetry()
         keys = KeyStore(settings.auth.api_keys_file)
         capabilities = Capabilities(driver)
@@ -341,7 +384,12 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         # every trail died with the process.
         audit.path = settings.audit_file()
         poses = PoseStore(settings.server.data_dir / "poses.json")
+        cell = CellStore(settings.server.data_dir / CELL_FILENAME)
         recorder = FlightRecorder(settings.server.data_dir)
+        modbus_pool.close()
+        modbus_pool, signals, signal_io, gripper = _build_signals()
+        sanding = SandingStore(
+            settings.server.data_dir / SANDING_FILENAME)
         records.close()
         records = _new_records(settings.server.data_dir)
         snapshots = _new_snapshots()
@@ -385,6 +433,22 @@ def _recorder_sampler(done: threading.Event):
         done.wait(period)
 
 
+def _gripper_monitor(stop: threading.Event):
+    """Watch a closed gripper for a lost part, four times a second.
+
+    Skips a turn while the driver is busy, like the fault poller: it must not
+    queue for the connection a stop may need. Idle unless a gripper is
+    defined and commanded closed.
+    """
+    while not stop.wait(0.25):
+        try:
+            if not driver.busy():
+                gripper.tick()
+        except Exception:
+            # Monitoring is a report. It must never take the gateway down.
+            pass
+
+
 def _stop_on_shutdown() -> None:
     """The gateway is going away. If a client is driving the cell through
     it, make the cell safe first: once the gateway is gone, nothing is left
@@ -401,7 +465,8 @@ def _stop_on_shutdown() -> None:
     if not held:
         return
     try:
-        out = safe_stop(driver, settings.safety.safe_outputs, abortables)
+        out = safe_stop(driver, settings.safety.safe_outputs, abortables,
+                        signals=signal_io)
         audit.record("shutdown.stop", domains=sorted(held),
                      results=out["results"], ok=out["ok"],
                      failed=out["failed"])
@@ -534,6 +599,8 @@ def _error_poller(done: threading.Event):
         except RobotError as e:
             _errors.update(ok=False, msg=str(e))
         snap = telemetry.snapshot()
+        # Evidence about the status frame belongs to one firmware version.
+        tie_frame_to_firmware(driver, telemetry)
         edges.stream(bool(snap.get("connected")))
         edges.program_state(snap.get("program_state"))
         done.wait(0.5)
@@ -604,7 +671,12 @@ def health():
             f"lapse_callback_errors={wd['lapse_callback_errors']}). A lease "
             f"holder that disconnects may NOT trigger a stop.")
 
-    if not settings.safety.safe_outputs:
+    if signals.load_error:
+        warnings.append(
+            f"the signal map ({SIGNALS_FILENAME}) could not be read "
+            f"({signals.load_error}). No signal is named, and none of its "
+            f"safe values is driven on a stop")
+    if not settings.safety.safe_outputs and not signals.safe_signals():
         warnings.append(
             "no safe outputs are configured ([safety] safe_outputs): a stop "
             "and the lease watchdog halt the program and motion but leave "
@@ -1132,7 +1204,8 @@ def _confirm_standstill(window_s: float = 1.0, tol: float = 0.05,
 def _stop_all() -> dict:
     """The full stop routine: safe outputs, ProgramStop, ImmStopJOG,
     StopMotion, runner aborts, safe outputs again. See fws/stopping.py."""
-    return safe_stop(driver, settings.safety.safe_outputs, abortables)
+    return safe_stop(driver, settings.safety.safe_outputs, abortables,
+                     signals=signal_io)
 
 
 def _confirm_outputs(issued_at: float) -> dict:
@@ -1307,6 +1380,7 @@ app.include_router(build_control_api(
     lambda: driver, lambda: settings, lambda: capabilities,
     lambda: control, _audit, lambda: abortables,
     lambda: telemetry, lambda issued_at: _confirm_outputs(issued_at),
+    get_signals=lambda: signal_io,
 ))
 _status_router = build_status_api(
     lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
@@ -1321,6 +1395,17 @@ app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,
 ))
 app.include_router(lua_router)
+# Sanding: hardware profile, recipes, coverage, disc life and the sander's
+# own output. The page is static and holds no key, so it loads without one;
+# every number on it comes from the API above.
+app.include_router(build_sanding_api(
+    lambda: driver, lambda: telemetry, lambda: settings, lambda: sanding,
+    lambda: control, _audit,
+    lambda ts: any(e["ts"] >= ts and e["action"].endswith("stop")
+                   and not e["action"].startswith("sanding.")
+                   for e in audit.recent(200)),
+))
+register_open_path(SANDING_UI_PATH)
 # Generic invoker and controller file manager. fws/invoke.py owns the gating
 # matrix; TYPED_ROUTE_OWNED keeps bounded commands reachable only via the typed
 # routes.
@@ -1346,6 +1431,12 @@ app.include_router(build_model_api(lambda: driver))
 # not fitted refuses instead of silently doing nothing.
 app.include_router(build_gripper_api(
     lambda: driver, lambda: capabilities, lambda: control, _audit,
+    lambda: gripper,
+))
+# Named signals: the cell's inputs and outputs by what they mean, on the
+# controller or on a Modbus device, with writes by name only.
+app.include_router(build_io_api(
+    lambda: signal_io, lambda: gripper, lambda: control, _audit,
 ))
 # Absolute moves. Off unless features.enable_movel is set: the wire
 # layout once produced an unintended ~300 mm motion on this firmware.
@@ -1356,6 +1447,8 @@ app.include_router(build_move_api(
 ))
 # Telemetry recordings, and the dump taken automatically on a fault.
 app.include_router(build_recorder_api(lambda: recorder, _audit))
+app.include_router(build_firmware_api(
+    lambda: driver, lambda: telemetry, lambda: capabilities))
 # Kept, hashed backups and the approved restore.
 app.include_router(build_snapshots_api(
     lambda: driver, lambda: settings, lambda: control, lambda: snapshots,
@@ -1365,6 +1458,53 @@ app.include_router(build_snapshots_api(
 app.include_router(build_records_api(lambda: records, lambda: recorder))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
+))
+# Program templates: a form in, a checked Lua program out. Building sends
+# no motion; deploying uploads under the program lease and never runs.
+app.include_router(build_templates_api(
+    lambda: driver, lambda: settings, lambda: poses, lambda: control, _audit,
+))
+# Tool, work-frame and payload setup, saved to the cell model: the one file
+# per robot that the console, the preview and a planner all read.
+app.include_router(build_setup_api(
+    lambda: driver, lambda: telemetry, lambda: capabilities, lambda: cell,
+    lambda: control, _audit,
+))
+# Teaching and the release flow: waypoint sequences, free-drive, go to a
+# pose, the per-version release record that /execution/run consults, and
+# names for inputs and outputs.
+app.include_router(build_teach_api(
+    lambda: driver, lambda: telemetry, lambda: poses, lambda: settings,
+    lambda: control, _audit, _limits, lambda: LIMIT_MARGIN,
+))
+app.include_router(build_release_api(
+    lambda: driver, lambda: settings, lambda: control, _audit,
+))
+app.include_router(build_iomap_api(
+    lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
+    _audit,
+))
+# Programs from a prompt. A local model answers with template values or a
+# plan; the template engine above judges it and writes the Lua. This router
+# carries the answer there, keeps the draft, and uploads on request.
+# `prompt_builder` replaces the engine in tests.
+prompt_builder = None
+
+
+def _prompt_deployed(name: str, digest: str, draft_id: str,
+                     key: str | None) -> None:
+    """Every upload from the prompt route is marked as generated in the
+    release record, whoever wrote the answer: such a version needs every
+    check and an approval by another key before /execution/run starts it,
+    whatever release_mode says (fws/release.py)."""
+    release_mod.register_origin(settings.server.data_dir, name, digest,
+                                origin="generated", ref=draft_id, key=key)
+
+
+app.include_router(build_prompt_api(
+    lambda: driver, lambda: settings, lambda: control, lambda: poses, _audit,
+    lambda: prompt_builder or TemplateBuilder(driver, settings, poses),
+    _prompt_deployed,
 ))
 # Keep-out and keep-in zones: edited here, enforced inside the motion routes.
 app.include_router(build_zones_api(

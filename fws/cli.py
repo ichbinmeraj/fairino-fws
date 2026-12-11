@@ -109,6 +109,7 @@ def main(
     overrides = {k: v for k, v in vars(args).items() if "." in k}
 
     simulator = None
+    sim_device = None
     if args.simulator:
         # Started BEFORE the settings load, because it binds ephemeral ports
         # and the gateway has to be pointed at them.
@@ -125,6 +126,15 @@ def main(
             # schematic arm of its own; check zones against what it moves.
             "zones.model": "sim",
         })
+        if not args.config:
+            # A machine to shake hands with, so signals and a signals
+            # gripper can be tried with nothing connected. Only without a
+            # config file: a file's own device list is never replaced.
+            from .testing.fake_modbus import FakeModbusDevice
+            sim_device = FakeModbusDevice().start()
+            overrides["modbus.devices"] = [{
+                "name": "sim_machine", "host": sim_device.host,
+                "port": sim_device.port, "read_only": False}]
         print(SIM_BANNER)
 
     try:
@@ -177,6 +187,9 @@ def main(
     if simulator is not None:
         print(f"  simulator        rpc {simulator.rpc_port}, "
               f"telemetry {simulator.stream_port}")
+        if sim_device is not None:
+            print(f"  simulator        Modbus device 'sim_machine' on port "
+                  f"{sim_device.port}")
         print(f"  try              curl localhost:{settings.server.port}"
               f"/api/v1/state")
         print(f"  docs             http://localhost:{settings.server.port}/docs")
@@ -196,6 +209,8 @@ def main(
     finally:
         if simulator is not None:
             simulator.stop()
+        if sim_device is not None:
+            sim_device.stop()
     return 0
 
 

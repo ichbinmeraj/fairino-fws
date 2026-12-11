@@ -61,7 +61,9 @@ _LEGACY = (("joints", "joints"), ("tcp", "tcp"),
 _STATUS = ("error_code", "robot_mode", "tool_num", "prog_total_line",
            "prog_cur_line", "tool_do", "tool_di", "ft_active", "estop",
            "motion_done", "analog_in", "analog_out", "main_errcode",
-           "sub_errcode")
+           "sub_errcode", "tool_analog_in", "tool_analog_out",
+           "gripper_motion_done", "gripper_fault", "gripper_active",
+           "gripper_position")
 
 
 class Telemetry:

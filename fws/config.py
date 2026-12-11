@@ -41,6 +41,16 @@ class RobotSettings(BaseModel):
                     "against a simulator being hammered in-process, where a "
                     "burst of failures means load rather than an absent robot.",
     )
+    trust_unlisted_firmware: bool = Field(
+        default=False,
+        description="On a firmware outside FWS's table (newer than the "
+                    "newest release it knows, or older than the oldest), "
+                    "send motion calls whose shape has changed between "
+                    "releases anyway, in the newest known shape. Off by "
+                    "default: such a call is refused and "
+                    "GET /api/v1/system/firmware says why. Turn on only "
+                    "after checking the vendor's notes for that release.",
+    )
     telemetry_reconnect_s: float = Field(
         default=2.0, gt=0, le=60,
         description="Backoff before reconnecting the telemetry stream. Keep "
@@ -225,6 +235,60 @@ class SafetySettings(BaseModel):
     )
 
 
+class ModbusDevice(BaseModel):
+    """One Modbus TCP device the gateway may talk to: a machine being tended,
+    a screwdriver controller, a vacuum unit.
+
+    Devices are named here, in the file, and nowhere else. The API can map
+    signals onto a device but cannot add a host, so a key holder cannot point
+    the gateway at an address of their choosing.
+    """
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$",
+                      description="how signals refer to this device")
+    host: str
+    port: int = Field(default=502, ge=1, le=65535)
+    unit_id: int = Field(default=1, ge=0, le=255)
+    timeout_s: float = Field(default=1.0, gt=0, le=10)
+    read_only: bool = Field(
+        default=True,
+        description="True (the default) refuses every write to this device. "
+                    "Set false only for a device whose coils and registers "
+                    "the gateway is meant to drive.",
+    )
+
+    @field_validator("name")
+    @classmethod
+    def _not_reserved(cls, v: str) -> str:
+        if v == "controller":
+            raise ValueError("'controller' is the robot controller's own I/O "
+                             "and cannot name a Modbus device")
+        return v
+
+    @field_validator("host")
+    @classmethod
+    def _valid_host(cls, v: str) -> str:
+        try:
+            ipaddress.ip_address(v)
+        except ValueError as e:
+            raise ValueError(
+                f"modbus host must be an IP address, got {v!r}") from e
+        return v
+
+
+class ModbusSettings(BaseModel):
+    """Modbus TCP devices for machine and tool signals. None by default."""
+
+    devices: tuple[ModbusDevice, ...] = ()
+
+    @model_validator(mode="after")
+    def _unique_names(self) -> ModbusSettings:
+        names = [d.name for d in self.devices]
+        if len(names) != len(set(names)):
+            raise ValueError("modbus device names must be unique")
+        return self
+
+
 class AuditSettings(BaseModel):
     """Where the audit trail is kept.
 
@@ -337,6 +401,82 @@ class FeatureSettings(BaseModel):
         description="Report FTP/telnet/qconn exposure on the robot LAN in "
                     "the health endpoint.",
     )
+
+
+class PromptSettings(BaseModel):
+    """Programs from a prompt (fws/prompt_api.py). Off by default.
+
+    A local model turns a request in plain words into template parameters or
+    a flat plan. It never writes Lua: the template build checks the plan and
+    writes the program, and a person approves it before it can run.
+    """
+
+    enabled: bool = Field(
+        default=False,
+        description="Turns on POST /api/v1/prompt. Needs llm_url and "
+                    "llm_model.",
+    )
+    llm_url: str | None = Field(
+        default=None,
+        description="Base URL of an OpenAI-compatible chat API, for example "
+                    "http://127.0.0.1:11434/v1 for Ollama on this machine.",
+    )
+    llm_model: str = Field(default="", description="Model name sent to it.")
+    llm_api_key_file: pathlib.Path | None = Field(
+        default=None,
+        description="File holding a bearer token, if the model server wants "
+                    "one. Never put the token in this config.",
+    )
+    llm_timeout_s: float = Field(default=120.0, gt=0, le=900)
+    allow_remote_llm: bool = Field(
+        default=False,
+        description="The prompt carries the cell's poses, zones and signal "
+                    "names. By default it may only go to this machine or a "
+                    "private address. Turn this on to send it elsewhere.",
+    )
+    max_repairs: int = Field(
+        default=2, ge=0, le=5,
+        description="How many times failed checks are sent back to the model "
+                    "for a corrected plan before the draft is kept as failed.",
+    )
+    max_prompt_chars: int = Field(default=4000, ge=100, le=20000)
+    keep_drafts: int = Field(
+        default=200, ge=10, le=5000,
+        description="Oldest drafts beyond this count are removed. Deployed "
+                    "drafts are kept.",
+    )
+
+    @field_validator("llm_url")
+    @classmethod
+    def _http_url(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        from urllib.parse import urlsplit
+        u = urlsplit(v)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise ValueError("llm_url must be an http:// or https:// address")
+        if u.username or u.password:
+            raise ValueError("no user name or password in llm_url; use "
+                             "llm_api_key_file")
+        return v.rstrip("/")
+
+    def llm_host_is_local(self) -> bool:
+        """Loopback or a private (RFC 1918) address, by literal address only.
+
+        A name is not resolved here: 'localhost' is accepted, any other name
+        counts as remote, because what it resolves to can change.
+        """
+        if not self.llm_url:
+            return False
+        from urllib.parse import urlsplit
+        host = urlsplit(self.llm_url).hostname or ""
+        if host == "localhost":
+            return True
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        return ip.is_loopback or ip.is_private
 
 
 class ControllerServicesSettings(BaseModel):
@@ -504,8 +644,10 @@ class Settings(BaseSettings):
         default_factory=ControllerServicesSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
     audit: AuditSettings = Field(default_factory=AuditSettings)
+    modbus: ModbusSettings = Field(default_factory=ModbusSettings)
     records: RecordsSettings = Field(default_factory=RecordsSettings)
     backup: BackupSettings = Field(default_factory=BackupSettings)
+    prompt: PromptSettings = Field(default_factory=PromptSettings)
 
     def audit_file(self) -> pathlib.Path | None:
         """The resolved audit path: relative names sit in server.data_dir."""
@@ -587,6 +729,31 @@ class Settings(BaseSettings):
                 f"path on the controller; FWS will not expose them without an "
                 f"api_keys_file, on loopback or otherwise. Set auth.api_keys_"
                 f"file, or turn them off.")
+        for dev in self.modbus.devices:
+            # SAFETY.md refusal 4: no raw writes to robot ports. The
+            # controller's own Modbus server is the controller, not a device.
+            # A simulator shares 127.0.0.1 with a simulated device, so on
+            # loopback only the robot's own ports are refused.
+            robot_ports = (self.robot.rpc_port, self.robot.telemetry_port,
+                           self.robot.upload_port, self.robot.download_port)
+            if dev.host == self.robot.ip and (
+                    dev.host not in LOOPBACK_HOSTS
+                    or dev.port in robot_ports):
+                problems.append(
+                    f"modbus device {dev.name!r} points at the robot "
+                    f"controller ({dev.host}). The gateway reaches the "
+                    f"controller's I/O through its command interface only.")
+        if self.prompt.enabled:
+            if not self.prompt.llm_url or not self.prompt.llm_model:
+                problems.append(
+                    "prompt.enabled needs prompt.llm_url and prompt.llm_model")
+            elif (not self.prompt.llm_host_is_local()
+                    and not self.prompt.allow_remote_llm):
+                problems.append(
+                    f"prompt.llm_url ({self.prompt.llm_url}) is not this "
+                    f"machine or a private address. The prompt carries the "
+                    f"cell's poses, zones and signal names; set "
+                    f"prompt.allow_remote_llm = true if that is intended.")
         if problems and self.features.full_access:
             # The startup gate is one of the guards full access takes off. The
             # reasons are still returned by startup_warnings() and printed.

@@ -14,6 +14,11 @@ rpc_timeout_s = 5.0
 # for its own slot after a disconnect.
 telemetry_reconnect_s = 2.0
 
+# On a firmware outside FWS's table (see GET /api/v1/system/firmware), motion
+# calls whose shape has changed between releases are refused. true sends them
+# in the newest known shape instead. Check the vendor's release notes first.
+trust_unlisted_firmware = false
+
 [server]
 # Loopback only. To reach FWS from another machine, tunnel:
 #   ssh -L 8000:localhost:8000 user@<gateway-host>
@@ -86,6 +91,29 @@ warn_insecure_robot_ports = true
 #
 # Seconds between comparisons of the status frame with the RPC answers.
 # cross_check_s = 10.0
+
+# Modbus TCP devices for machine and tool signals (docs/io.md). None by
+# default. Devices are named here and nowhere else: the API maps signals onto
+# them but cannot add a host. read_only = true (the default) refuses every
+# write to the device.
+# [[modbus.devices]]
+# name = "machine"
+# host = "192.168.57.20"
+# port = 502
+# unit_id = 1
+# timeout_s = 1.0
+# read_only = true
+
+[prompt]
+# Programs from a prompt (docs/prompt.md). A local model answers with template
+# parameters or a flat plan, never Lua; the gateway checks it and writes the
+# program; deploy uploads and never runs. Off by default.
+# enabled = true
+# llm_url = "http://127.0.0.1:11434/v1"    # any OpenAI-compatible chat API
+# llm_model = "your-model"
+# llm_api_key_file = "/etc/fws/llm-token"  # only if the model server wants one
+# max_repairs = 2                          # failed checks go back to the model
+# allow_remote_llm = false                 # the prompt carries poses and signal names
 
 [auth]
 # One API key per line. Required for any non-loopback bind.

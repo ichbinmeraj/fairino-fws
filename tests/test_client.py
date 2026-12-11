@@ -160,14 +160,15 @@ class TestTheLease:
             assert "watchdog" in str(e.value)
 
     def test_the_heartbeat_thread_does_not_outlive_the_block(self):
-        """Measured across the control block only: the gateway harness runs
-        threads of its own, so a count taken outside it means nothing."""
+        """Asked of the heartbeat thread itself. Counting live threads raced
+        with the gateway's own startup threads: one of those ending inside
+        the block hid the heartbeat that had started."""
         with gateway() as g, FwsClient(g.url) as fws:
-            before = threading.active_count()
             with fws.control("motion", ttl_s=5.0):
-                assert threading.active_count() > before, "no heartbeat ran"
-            time.sleep(0.3)
-            assert threading.active_count() <= before, "the thread leaked"
+                beat = fws._hb
+                assert beat is not None and beat.is_alive(), "no heartbeat ran"
+            assert fws._hb is None
+            assert not beat.is_alive(), "the thread leaked"
 
     def test_close_releases_a_lease_taken_by_hand(self):
         with gateway() as g:

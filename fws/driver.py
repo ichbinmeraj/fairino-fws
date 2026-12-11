@@ -14,7 +14,9 @@ import xmlrpc.client
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from . import firmware as fw
 from .access import full_access
+from .protocol.commands import COMMANDS
 
 FORBIDDEN = ("system.listMethods", "system.methodHelp", "system.methodSignature")
 
@@ -120,6 +122,23 @@ REFUSED = frozenset({
 })
 
 
+# Wire calls that can move the arm, an axis or tooling (or that nobody has
+# classified, which is treated the same), and wire calls that change the
+# controller's state. Both are checked against what the detected firmware
+# expects before they are sent; see _firmware_gate. Reads are not checked,
+# and a stop is never checked.
+MOTION_CALLS = frozenset(
+    c.wire_name for c in COMMANDS.values()
+    if c.kind == "simple" and c.danger in ("motion", "unknown")
+) | {"MoveL", "MoveJ", "MoveC", "Circle", "StartJOG"}
+CONFIG_CALLS = frozenset(
+    c.wire_name for c in COMMANDS.values()
+    if c.kind == "simple" and c.danger == "config") - MOTION_CALLS
+
+# How often a failed firmware read is retried.
+FIRMWARE_RETRY_S = 15.0
+
+
 class RobotError(RuntimeError):
     """Base for wire errors. Subclasses distinguish controller faults
     from transport failures."""
@@ -172,7 +191,8 @@ class RobotDriver:
                  port: int = 20003, upload_port: int = 20010,
                  download_port: int = 20011,
                  offline_after_failures: int = OFFLINE_AFTER_FAILURES,
-                 lock_wait_s: float | None = LOCK_WAIT_S):
+                 lock_wait_s: float | None = LOCK_WAIT_S,
+                 trust_unlisted_firmware: bool = False):
         self.ip = ip
         self.port = port
         # File transfer ports. Configurable because they must be redirectable
@@ -183,6 +203,13 @@ class RobotDriver:
         # driver remembers the last mode it successfully commanded. None
         # means "never set by this process", not automatic.
         self.last_set_mode: str | None = None
+        # The robot software version, as last reported by the controller.
+        # None means not read yet (or not readable), never "assume the usual
+        # one": see fws/firmware.py for what is and is not sent then.
+        self.software: str | None = None
+        self.firmware: fw.FirmwareVersion | None = None
+        self.trust_unlisted_firmware = trust_unlisted_firmware
+        self._firmware_tried = 0.0
         self.last_set_mode_at: float | None = None
         # Called as on_sent(method, args, result) after a wire call returned.
         # Used to gather evidence about the status frame (fws/trust.py). It
@@ -225,6 +252,9 @@ class RobotDriver:
                 f"firmware, halts the controller, or wedges the RPC channel. "
                 f"See SAFETY.md. If you are certain, the caller must pass "
                 f"allow_refused=True explicitly.")
+        if (not priority and not full_access()
+                and (method in MOTION_CALLS or method in CONFIG_CALLS)):
+            self._firmware_gate(method, args)
         # FAIL FAST WHEN THE CONTROLLER IS GONE.
         #
         # Every call is serialised through one lock and every call waits out
@@ -285,15 +315,65 @@ class RobotDriver:
                         and self._consecutive_transport_failures
                         >= self._offline_after_failures):
                     self._offline_until = failed_at + OFFLINE_COOLDOWN_S
+                    # A controller that went away may come back as a
+                    # different firmware (that is what an upgrade looks
+                    # like from here). Read the version again.
+                    self.software, self.firmware = None, None
                 raise TransportError(
                     f"{method}: transport error: {e}") from e
             self._consecutive_transport_failures = 0
+            if method == "GetSoftwareVersion":
+                self._note_version(result)
         finally:
             self._lock.release()
         if self.on_sent is not None:
             with contextlib.suppress(Exception):
                 self.on_sent(method, args, result)
         return result
+
+    # -- firmware ---------------------------------------------------------
+    def _note_version(self, result: Any) -> None:
+        """Remember the robot software version from a GetSoftwareVersion
+        reply ([0, hardware, software, qnx]), whoever asked for it."""
+        if (isinstance(result, list) and len(result) >= 3 and result[0] == 0
+                and isinstance(result[2], str)):
+            self.software = result[2]
+            self.firmware = fw.FirmwareVersion.parse(result[2])
+
+    def detect_firmware(self, *, force: bool = False,
+                        ) -> fw.FirmwareVersion | None:
+        """The controller's firmware version, read once and remembered.
+
+        A failed read is retried at most every FIRMWARE_RETRY_S unless
+        forced, and leaves the answer None: unknown, not assumed."""
+        if self.firmware is not None and not force:
+            return self.firmware
+        now = time.monotonic()
+        if not force and now - self._firmware_tried < FIRMWARE_RETRY_S:
+            return self.firmware
+        self._firmware_tried = now
+        with contextlib.suppress(RobotError):
+            self._call("GetSoftwareVersion")
+        return self.firmware
+
+    def _firmware_gate(self, method: str, args: tuple[Any, ...]) -> None:
+        """Refuse a call whose shape does not fit this firmware.
+
+        If the version has not been read yet it is read now. A controller
+        that does not answer raises its TransportError from here, which is
+        the honest reason nothing moved. Stops never come through this."""
+        if self.firmware is None:
+            try:
+                self._call("GetSoftwareVersion")
+            except TransportError:
+                raise
+            except RobotError:
+                pass          # answered, but no readable version: unknown
+        reason = fw.refusal(method, args, self.firmware,
+                            self.trust_unlisted_firmware,
+                            moves=method in MOTION_CALLS)
+        if reason:
+            raise RobotError(reason)
 
     def busy(self) -> bool:
         """True while a call holds the connection. A hint, not a guarantee:
@@ -431,17 +511,38 @@ class RobotDriver:
             raise RobotError("pose and joints must each have 6 elements")
         if not 0 < vel <= 50.0:
             raise RobotError("vel must be in (0, 50] percent")
-        args = (
-            [float(j) for j in joints]
-            + [float(p) for p in pose]
-            + [int(tool), int(user), float(vel), float(acc), float(ovl),
-               float(blend_r), 0]          # blendMode 0 = inscribed transition
-            + [0.0, 0.0, 0.0, 0.0]         # exaxis_pos
-            + [0, 0]                       # search, offset_flag
-            + [0.0] * 6                    # offset_pos
-            + [100.0, 0]                   # oacc, velAccParamMode 0 = percent
-        )
-        self._ok(self._call("MoveL", args), "MoveL")
+        j = [float(x) for x in joints]
+        p = [float(x) for x in pose]
+        head = [int(tool), int(user), float(vel), float(acc), float(ovl),
+                float(blend_r)]
+        exaxis, offset = [0.0, 0.0, 0.0, 0.0], [0.0] * 6
+        # The shape MoveL takes depends on the firmware (see fws/firmware.py):
+        # twelve arguments up to robot software 3.8.1, thirteen once blendMode
+        # was added, one flat list of 33 values from 3.8.5. Only the list has
+        # been run on a robot (v3.8.5.1); the other two are what Fairino's SDK
+        # for those releases sends, and need a first move at low speed.
+        shapes = fw.expect("MoveL", self.detect_firmware()).shapes
+        if "[33]" in shapes or not shapes:
+            # No known shape (unlisted firmware): build the list anyway and
+            # let the gate in _call decide whether it may be sent.
+            args: tuple[Any, ...] = (
+                j + p + head
+                + [0]                      # blendMode 0 = inscribed transition
+                + exaxis
+                + [0, 0]                   # search, offset_flag
+                + offset
+                + [100.0, 0],              # oacc, velAccParamMode 0 = percent
+            )
+        elif "13" in shapes:
+            args = (j, p, *head, 0, exaxis, 0, 0, offset)
+        elif "12" in shapes:
+            args = (j, p, *head, exaxis, 0, 0, offset)
+        else:
+            raise RobotError(
+                f"MoveL not sent: FWS has no builder for the shape this "
+                f"firmware takes ({', '.join(shapes)}). See "
+                f"GET /api/v1/system/firmware.")
+        self._ok(self._call("MoveL", *args), "MoveL")
 
     def stop_motion(self) -> None:
         """Stop a program-space move (MoveL/MoveJ).
