@@ -111,11 +111,13 @@ class TestIO:
 
     def test_output_requires_confirmation(self, client, fake):
         """A DO commonly drives a gripper. It is not passive."""
-        before = len(fake.calls)
         r = client.put("/api/v1/io/digital/outputs/2", json={"value": 1})
         assert r.status_code == 400
         assert "gripper" in r.json()["detail"]
-        assert len(fake.calls) == before, "must not reach the robot"
+        # Only the output write counts: the startup probe runs on its own
+        # thread and may still be asking the controller its version.
+        assert "SetDO" not in [n for n, _ in fake.calls], (
+            "must not reach the robot")
 
     def test_confirmed_output_is_written_and_audited(self, client, fake):
         r = client.put("/api/v1/io/digital/outputs/2",
@@ -413,6 +415,7 @@ class TestSafetyStopDrivesTheToolOffFirst:
              "name": "spray gun"}]}
 
     def test_the_output_goes_off_before_anything_stops_moving(self, fake):
+        fake.state.program_state = 2      # running: ProgramStop is sent
         with self._client(fake, **self.GUN) as c:
             assert c.post("/api/v1/safety/stop").status_code == 200
         names = [name for name, _ in fake.calls]
@@ -435,6 +438,7 @@ class TestSafetyStopDrivesTheToolOffFirst:
     def test_every_step_runs_even_when_an_earlier_one_fails(self, fake):
         """A controller that refuses one call may honour the next. Giving up
         at the first error would leave the arm moving."""
+        fake.state.program_state = 2      # running: ProgramStop is sent
         fake.fail_once("ProgramStop")
         with self._client(fake, **self.GUN) as c:
             body = c.post("/api/v1/safety/stop").json()
@@ -445,6 +449,7 @@ class TestSafetyStopDrivesTheToolOffFirst:
         assert "ProgramStop" in body["failed"]
 
     def test_it_answers_200_and_reports_rather_than_raising(self, fake):
+        fake.state.program_state = 2      # running: ProgramStop is sent
         fake.fail_once("ProgramStop")
         with self._client(fake, **self.GUN) as c:
             assert c.post("/api/v1/safety/stop").status_code == 200

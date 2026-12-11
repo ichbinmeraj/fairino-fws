@@ -51,6 +51,33 @@
         "title": "AnalogOutputRequest",
         "type": "object"
       },
+      "AttestRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "what was done and seen",
+            "minLength": 5,
+            "title": "Note",
+            "type": "string"
+          },
+          "who": {
+            "description": "who was at the cell",
+            "minLength": 2,
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "who",
+          "note"
+        ],
+        "title": "AttestRequest",
+        "type": "object"
+      },
       "CaptureBody": {
         "properties": {
           "note": {
@@ -393,6 +420,32 @@
           "pose"
         ],
         "title": "MoveRequest",
+        "type": "object"
+      },
+      "OutputResetRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "must be true to switch the reset OFF",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "reset": {
+            "description": "true: the controller drops its outputs whenever the robot stops or pauses",
+            "title": "Reset",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reset",
+          "reason"
+        ],
+        "title": "OutputResetRequest",
         "type": "object"
       },
       "PointTableRestore": {
@@ -775,6 +828,39 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "WatchdogRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "must be true to switch the watchdog OFF",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "confirm_ms": {
+            "default": 1000,
+            "description": "how long the connection must be gone before the controller stops the robot",
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Confirm Ms",
+            "type": "integer"
+          },
+          "enable": {
+            "title": "Enable",
+            "type": "boolean"
+          },
+          "reason": {
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enable",
+          "reason"
+        ],
+        "title": "WatchdogRequest",
+        "type": "object"
+      },
       "WorkFrameRequest": {
         "description": "Define a work object frame, relative to `ref_frame`.",
         "properties": {
@@ -1045,7 +1131,7 @@
     }
   },
   "info": {
-    "description": "REST + WebSocket gateway for Fairino collaborative robots. NOTE: no endpoint here is an emergency stop. The physical E-stop is hardware only. /motion/stop is a functional stop of jog motion.",
+    "description": "REST + WebSocket gateway for Fairino collaborative robots. NOTE: no endpoint here is an E-stop. The physical E-stop is hardware only. /motion/stop and /safety/stop are operational stops: safe outputs first, then the program, then motion.",
     "title": "Fairino Web Services"
   },
   "openapi": "3.1.0",
@@ -1515,7 +1601,7 @@
     },
     "/api/v1/control/{domain}": {
       "delete": {
-        "description": "Force-release a lease (administrative override); does not fire the watchdog.",
+        "description": "Force-release a lease (administrative override).\n\nBreaking a lease that was driving motion or a program runs the stop\nroutine, exactly as if the holder had lapsed: otherwise the arm keeps\nmoving with nobody supervising it, and the watchdog that would have\nstopped it has just been switched off.",
         "operationId": "control_break_api_v1_control__domain__delete",
         "parameters": [
           {
@@ -4467,7 +4553,7 @@
     },
     "/api/v1/motion/stop": {
       "post": {
-        "description": "Functional stop of gateway-initiated motion. NOT an emergency or protective stop.\n\nStops jogs (ImmStopJOG), program-space moves (StopMotion) and path runners.\nDoes not stop pendant motion, controller Lua programs, other LAN clients,\nor passthrough commands. Always returns 200.",
+        "description": "Operational stop. NOT an emergency or protective stop.\n\nRuns the same routine as POST /safety/stop and the lease watchdog: the\nconfigured safe outputs (spray off) first, then the controller program,\nthen jogs and program-space moves, then gateway path runners. Needs no\nkey and no lease. Does not stop pendant motion. Always returns 200; read\n`ok` and `failed` for what got through, and `confirmed` for what the\ntelemetry saw (null = unknown, never assumed).",
         "operationId": "stop_api_v1_motion_stop_post",
         "responses": {
           "200": {
@@ -5621,7 +5707,7 @@
     },
     "/api/v1/robot/mode": {
       "get": {
-        "description": "Operating mode (auto/manual), as far as it is knowable.\n\nThis firmware offers no way to READ the mode: the 433-byte telemetry\nframe carries no mode field and no RPC reports one. The gateway\ntherefore remembers the last mode it set this session; until it has\nset one, `mode` is null, which means UNKNOWN \u2014 not automatic.",
+        "description": "Operating mode (auto/manual), as far as it is knowable.\n\nNo RPC reports the mode. The status frame has a mode byte, and it\nis used once it has been seen to follow the gateway's own mode\ncommands on this firmware (source `telemetry-8083`). Until then the\ngateway answers with the last mode it set this session, and `reported`\nshows what the unconfirmed byte says. With neither, `mode` is null,\nwhich means UNKNOWN, not automatic.",
         "operationId": "robot_mode_api_v1_robot_mode_get",
         "responses": {
           "200": {
@@ -5868,6 +5954,26 @@
         ]
       }
     },
+    "/api/v1/robot/status": {
+      "get": {
+        "description": "What the controller reports about itself, judged before it is\nshown. A value is null when the frame is not fresh or when the\nfield's position is not trusted on this firmware; `why` says which.\n`trust` is checked, confirmed, documented or contradicted.",
+        "operationId": "status_api_v1_robot_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "status"
+        ]
+      }
+    },
     "/api/v1/robot/velocity": {
       "get": {
         "description": "Actual and commanded velocity, joint and Cartesian.\n\nRead over XML-RPC (the SDK's state struct is the wrong shape on this\nfirmware). Actual vs commanded distinguishes \"not moving\" from \"told\nnot to move\", which the 8083 stream cannot.",
@@ -5888,9 +5994,142 @@
         ]
       }
     },
+    "/api/v1/safety/controller-watchdog": {
+      "get": {
+        "operationId": "watchdog_api_v1_safety_controller_watchdog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Watchdog",
+        "tags": [
+          "status"
+        ]
+      },
+      "put": {
+        "description": "Switch the controller's stop-on-lost-communication on or off for\nthe gateway's 8083 connection.\n\nWith it on, restarting the gateway stops the robot too, once the\nconnection has been gone for confirm_ms. That is the intent: a\ngateway that is not there cannot stop anything.",
+        "operationId": "set_watchdog_api_v1_safety_controller_watchdog_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchdogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Watchdog",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/v1/safety/output-reset": {
+      "put": {
+        "description": "Make the controller drop its control-box outputs whenever the\nrobot stops or pauses, and not restore them on resume.\n\nThis is what switches a sander or spray gun off when the stop comes\nfrom the controller itself, with the gateway gone. The firmware has\nno call to read the setting back, so the answer reports what was\nsent, not what is stored.",
+        "operationId": "set_output_reset_api_v1_safety_output_reset_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutputResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Output Reset",
+        "tags": [
+          "status"
+        ]
+      }
+    },
     "/api/v1/safety/stop": {
       "post": {
-        "description": "Stop everything, in the order that limits damage.\n\nThis is the stop an application should call. The two narrower stops\nremain: POST /motion/stop halts jogs and moves, POST /execution/stop\nhalts the program. Neither touches the tool, and neither on its own is\nthe whole answer.\n\nTHE ORDER IS THE POINT. Configured safe outputs go first\n(config: [safety] safe_outputs), because an arm that has come to rest\nwith the tool still firing is not stopped in any sense the operator\ncares about -- on a spray cell it is a ruined part and a continuing\nrelease. Then the program, so it cannot issue another move into the\ngap; then motion; then jogs.\n\nEvery step runs even if an earlier one fails. A controller that refuses\none call may honour the next, and abandoning the sequence at the first\nerror would leave the arm moving.\n\nNOT gated by the control lease and NOT confirmable: a stop that can be\ndeclined because someone else holds the lock is a defect, not a safety\nfeature. Always answers 200 with the per-step outcome; read `ok` to\nfind out whether it all got through.\n\nIt IS refused in read-only mode, like every other write here. That is\ndeliberate and long-standing: a gateway configured to observe must not\nbe able to halt a run someone else started. If you need stop, do not\nrun read-only.\n\nNOT an emergency stop. This is a functional stop over a network to a\ncontroller that has to be listening. The physical E-stop is hardware\nand nothing here substitutes for it.",
+        "description": "Stop everything, in the order that limits damage.\n\nThe same routine as POST /motion/stop and the lease watchdog\n(fws/stopping.py); this route adds a `reason` to the audit line. It\nneeds no API key, like /motion/stop.\n\nTHE ORDER IS THE POINT. Configured safe outputs go first\n(config: [safety] safe_outputs), because an arm that has come to rest\nwith the tool still firing is not stopped in any sense the operator\ncares about -- on a spray cell it is a ruined part and a continuing\nrelease. Then the program, so it cannot issue another move into the\ngap; then jogs and motion; then the safe outputs again, because the\nprogram could have switched them back on before it was stopped.\n\nEvery step runs even if an earlier one fails. A controller that refuses\none call may honour the next, and abandoning the sequence at the first\nerror would leave the arm moving.\n\nNOT gated by the control lease and NOT confirmable: a stop that can be\ndeclined because someone else holds the lock is a defect, not a safety\nfeature. Always answers 200 with the per-step outcome; read `ok` to\nfind out whether it all got through.\n\nIt IS refused in read-only mode, like every other write here. That is\ndeliberate and long-standing: a gateway configured to observe must not\nbe able to halt a run someone else started. If you need stop, do not\nrun read-only.\n\nNOT an emergency stop. This is a functional stop over a network to a\ncontroller that has to be listening. The physical E-stop is hardware\nand nothing here substitutes for it.",
         "operationId": "safety_stop_api_v1_safety_stop_post",
         "parameters": [
           {
@@ -6094,6 +6333,201 @@
           }
         },
         "summary": "Version"
+      }
+    },
+    "/api/v1/telemetry/layout": {
+      "get": {
+        "description": "Where each field sits in this firmware's status frame, how far it\nis trusted, and the evidence behind that.",
+        "operationId": "layout_api_v1_telemetry_layout_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Layout",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/v1/telemetry/raw": {
+      "get": {
+        "description": "The last frames exactly as received (hex). For working out the\nlayout of a firmware nobody has seen: capture in two known states and\ncompare with tools/frame_diff.py.",
+        "operationId": "raw_api_v1_telemetry_raw_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "n",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "title": "N",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Raw",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/v1/telemetry/trust/{key}": {
+      "delete": {
+        "description": "Drop the stored evidence for a field, back to what the layout\nsays. For after a firmware change or a wiring change.",
+        "operationId": "forget_api_v1_telemetry_trust__key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": true,
+            "schema": {
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/v1/telemetry/trust/{key}/attest": {
+      "post": {
+        "description": "Record that a person at the cell saw this field follow the real\nthing, for fields nothing else can confirm (the E-stop).\nFrom then on guards may use the field.",
+        "operationId": "attest_api_v1_telemetry_trust__key__attest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attest",
+        "tags": [
+          "status"
+        ]
       }
     }
   }

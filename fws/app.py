@@ -25,14 +25,21 @@ from pydantic import BaseModel, Field
 
 from . import capabilities as caps_mod
 from . import config as config_mod
+from . import frames
 from .access import full_access, set_full_access
 from .auth import KeyStore, is_open_path
 from .backup_api import build as build_backup_api
 from .capabilities import Capabilities
 from .commands_api import build_router
-from .control import DOMAINS, MAX_TTL_S, Conflict, ControlLock
+from .control import DOMAINS, MAX_TTL_S, Conflict, ControlLock, LeaseRefused
 from .control_api import build as build_control_api
-from .driver import ControllerFault, RobotDriver, RobotError, TransportError
+from .driver import (
+    ControllerFault,
+    LockBusy,
+    RobotDriver,
+    RobotError,
+    TransportError,
+)
 from .eventbus import EdgeDetector, EventBus
 from .events import AuditLog
 from .files_api import build as build_files_api
@@ -50,8 +57,12 @@ from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .runners import AbortRegistry
 from .services_api import build as build_services_api
+from .status import motion_refusal
+from .status_api import build as build_status_api
+from .stopping import confirm_outputs, safe_stop
 from .system_api import build as build_system_api
 from .telemetry import Telemetry
+from .trust import FieldTrust
 
 
 # Module-level settings so `uvicorn fws.app:app` keeps working with defaults.
@@ -87,12 +98,18 @@ async def _lifespan(_: FastAPI):
     control.start()
     # Probe capabilities once at startup; non-fatal, so an unreachable robot
     # still serves /health and /capabilities.
+    # One stop flag per run of the app. Without it these loops outlived the
+    # app they were started for and kept polling whatever driver and status
+    # reader came next.
+    done = threading.Event()
     threading.Thread(target=_safe_probe, daemon=True).start()
-    threading.Thread(target=_error_poller, daemon=True).start()
-    threading.Thread(target=_recorder_sampler, daemon=True).start()
+    for loop in (_error_poller, _recorder_sampler, _cross_checker):
+        threading.Thread(target=loop, args=(done,), daemon=True).start()
     try:
         yield
     finally:
+        done.set()
+        _stop_on_shutdown()
         control.close()
         telemetry.close()
 
@@ -102,8 +119,9 @@ app = FastAPI(
     title="Fairino Web Services",
     description=(
         "REST + WebSocket gateway for Fairino collaborative robots. "
-        "NOTE: no endpoint here is an emergency stop. The physical E-stop is "
-        "hardware only. /motion/stop is a functional stop of jog motion."
+        "NOTE: no endpoint here is an E-stop. The physical E-stop is "
+        "hardware only. /motion/stop and /safety/stop are operational stops: "
+        "safe outputs first, then the program, then motion."
     ),
     version=_pkg_version(),
 )
@@ -131,7 +149,18 @@ driver = RobotDriver(settings.robot.ip,
                      upload_port=settings.robot.upload_port,
                      download_port=settings.robot.download_port,
                      offline_after_failures=settings.robot.offline_after_failures)
-telemetry = Telemetry(settings.robot.ip, port=settings.robot.telemetry_port)
+
+
+def _make_telemetry() -> Telemetry:
+    """The status reader, with its evidence store, wired to the driver so
+    commands the gateway sends become evidence about the frame."""
+    trust = FieldTrust(settings.server.data_dir / "telemetry_trust.json")
+    driver.on_sent = trust.observe_command
+    return Telemetry(settings.robot.ip, port=settings.robot.telemetry_port,
+                     trust=trust, fresh_s=settings.safety.telemetry_max_age_s)
+
+
+telemetry = _make_telemetry()
 keys = KeyStore(settings.auth.api_keys_file)
 capabilities = Capabilities(driver)
 audit = AuditLog()
@@ -145,50 +174,42 @@ poses = PoseStore(settings.server.data_dir / "poses.json")
 recorder = FlightRecorder(settings.server.data_dir)
 
 
-def _stop_program_if_running() -> str:
-    """ProgramStop, but only when the interpreter is running or paused."""
-    try:
-        rtn = driver._call("GetProgramState")
-    except RobotError as e:
-        return f"state unreadable: {e}"
-    code = rtn[1] if isinstance(rtn, list) and len(rtn) > 1 else None
-    if code not in (2, 3):
-        return "not running"
-    try:
-        driver._ok(driver._call("ProgramStop"), "ProgramStop")
-        return "ok"
-    except RobotError as e:
-        return f"error: {e}"
-
-
 def _on_lease_lapse(reason: str, lease) -> None:
-    """Disconnect watchdog: a lapsed lease stops what it was driving.
+    """Disconnect watchdog: a lapsed lease makes safe what it was driving.
+
+    Runs the shared stop routine (fws/stopping.py), so the safe outputs go off
+    first. Before, the watchdog stopped motion and the program but left the
+    outputs alone: a dashboard that died mid-spray left the gun on.
 
     A running program is stopped through the interpreter (ProgramStop) BEFORE
     the motion cascade: a StopMotion cut into a program's move leaves the
     interpreter half-stopped, and on v3.8.5.1 an upload into that state
-    wedged the controller until a reboot (measured 2026-08-19). Motion then
-    gets the same cascade as an explicit stop.
+    wedged the controller until a reboot (measured 2026-08-19).
     """
     held = set(lease.domains)
     if not (held & {"motion", "program"}):
         return
-    results: dict[str, str] = {}
-    if "program" in held:
-        results["ProgramStop"] = _stop_program_if_running()
-    if "motion" in held:
-        results.update(_stop_all())
+    issued_at = time.time()
+    out = safe_stop(driver, settings.safety.safe_outputs, abortables,
+                    program="program" in held or "motion" in held,
+                    motion="motion" in held)
+    readback = confirm_outputs(telemetry, settings.safety.safe_outputs,
+                               issued_at)
     # The most important line the audit trail can hold: the gateway stopped
     # the arm on its own, because a client went away mid-move. It used to
     # exist ONLY as a print, so an incident review found the arm stopped and
     # nothing saying who or why.
     audit.record("watchdog.stop", actor=lease.client_id, reason=reason,
-                 domains=sorted(lease.domains), results=results)
+                 domains=sorted(lease.domains), results=out["results"],
+                 ok=out["ok"], failed=out["failed"],
+                 outputs_confirmed=readback["confirmed"],
+                 outputs=readback["outputs"])
     print(f"[watchdog] {lease.client_id} lapsed ({reason}); "
-          f"stop issued: {results}", flush=True)
+          f"stop issued: {out['results']}", flush=True)
 
 
-control = ControlLock(on_lapse=_on_lease_lapse)
+control = ControlLock(on_lapse=_on_lease_lapse,
+                      require_lease=settings.safety.require_lease_for_writes)
 
 
 def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
@@ -209,11 +230,11 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
                              download_port=settings.robot.download_port,
                              offline_after_failures=(
                                  settings.robot.offline_after_failures))
-        telemetry = Telemetry(settings.robot.ip,
-                              port=settings.robot.telemetry_port)
+        telemetry = _make_telemetry()
         keys = KeyStore(settings.auth.api_keys_file)
         capabilities = Capabilities(driver)
         LIMIT_MARGIN = settings.limits.limit_margin_deg
+        control.require_lease = settings.safety.require_lease_for_writes
         # The durable sink was supported by AuditLog and wired by nobody, so
         # every trail died with the process.
         audit.path = settings.audit_file()
@@ -237,14 +258,14 @@ def _safe_probe() -> None:
         print(f"[capabilities] probe failed: {e}", flush=True)
 
 
-def _recorder_sampler():
+def _recorder_sampler(done: threading.Event):
     """Feed the flight recorder at 10 Hz, matching the 8083 push rate.
 
     Samples the telemetry snapshot rather than tapping the parser: the
     recorder must never be able to slow down or break the stream reader.
     """
     period = 1.0 / SAMPLE_HZ
-    while True:
+    while not done.is_set():
         try:
             frame = telemetry.snapshot()
             recorder.feed({**frame,
@@ -253,18 +274,140 @@ def _recorder_sampler():
         except Exception:
             # Recording is diagnostics. It must never take the gateway down.
             pass
-        time.sleep(period)
+        done.wait(period)
+
+
+def _stop_on_shutdown() -> None:
+    """The gateway is going away. If a client is driving the cell through
+    it, make the cell safe first: once the gateway is gone, nothing is left
+    to notice that client disappearing.
+
+    This covers a restart, a deploy and a clean shutdown. It cannot cover a
+    crash, a power cut or a pulled cable: for those, the controller's own
+    watchdog is the only thing still running (GET
+    /api/v1/safety/controller-watchdog).
+    """
+    if not settings.safety.stop_on_shutdown:
+        return
+    held = {d for d in control.holders() if d in ("motion", "program")}
+    if not held:
+        return
+    try:
+        out = safe_stop(driver, settings.safety.safe_outputs, abortables)
+        audit.record("shutdown.stop", domains=sorted(held),
+                     results=out["results"], ok=out["ok"],
+                     failed=out["failed"])
+        print(f"[shutdown] lease held on {sorted(held)}; stop issued: "
+              f"{out['results']}", flush=True)
+    except Exception as e:     # shutdown must finish whatever happens here
+        print(f"[shutdown] stop failed: {type(e).__name__}: {e}", flush=True)
+
+
+CROSS_CHECK_JOINT_TOL_DEG = 0.5
+CROSS_CHECK_TCP_TOL_MM = 2.0
+
+
+def _cross_check_once() -> str:
+    """Compare the joints and TCP in the status frame with what the
+    controller answers over RPC, and record the result as evidence.
+
+    Only when the arm is still: the two readings are taken at different
+    moments, so a moving arm would disagree with itself. Returns what
+    happened, for the tests.
+    """
+    before = telemetry.snapshot()
+    if not before.get("fresh") or before.get("raw_joints") is None:
+        return "skipped: no fresh frame"
+    if driver.busy():
+        return "skipped: driver busy"
+    try:
+        # Do not queue: this must never take a turn a stop is waiting for.
+        rpc_j = driver._ok(driver._call("GetActualJointPosDegree", 0,
+                                        lock_wait_s=0), "joints")
+        rpc_t = driver._ok(driver._call("GetActualTCPPose", 0,
+                                        lock_wait_s=0), "tcp")
+    except RobotError:
+        return "skipped: the controller did not answer"
+    # A frame that arrived after the RPC answers, so the two readings
+    # bracket them.
+    deadline = time.monotonic() + 0.5
+    after = telemetry.snapshot()
+    while (after.get("frames") == before.get("frames")
+           and time.monotonic() < deadline):
+        time.sleep(0.02)
+        after = telemetry.snapshot()
+    if not after.get("fresh") or after.get("frames") == before.get("frames"):
+        return "skipped: no new frame"
+    bj, aj = before["raw_joints"], after["raw_joints"]
+    if max(abs(a - b) for a, b in zip(aj, bj, strict=True)) > 0.02:
+        return "skipped: the arm is moving"
+    n = after["frame_len"]
+    dj = max(abs(a - float(b)) for a, b in zip(aj, rpc_j[:6], strict=True))
+    dt = max(abs(a - float(b))
+             for a, b in zip(after["raw_tcp"][:3], rpc_t[:3], strict=True))
+    telemetry.trust.compare(n, "joints", dj <= CROSS_CHECK_JOINT_TOL_DEG,
+                            detail=f"largest joint difference {dj:.3f} deg")
+    telemetry.trust.compare(n, "tcp", dt <= CROSS_CHECK_TCP_TOL_MM,
+                            detail=f"largest TCP difference {dt:.2f} mm")
+    return f"compared: joints {dj:.3f} deg, tcp {dt:.2f} mm"
+
+
+def _cross_checker(done: threading.Event):
+    while True:
+        period = settings.safety.cross_check_s
+        if done.wait(period if period > 0 else 5.0):
+            return
+        if period <= 0:
+            continue
+        with contextlib.suppress(Exception):
+            _cross_check_once()
+
+
+def _motion_guard() -> None:
+    """Refuse to START motion on what is known to be wrong: a stale status
+    frame, an untrusted position, an active E-stop, drag mode, or a
+    mode someone changed at the pendant. Never called on a stop."""
+    if full_access():
+        return
+    why = motion_refusal(
+        telemetry.wait_fresh(),
+        last_set_mode=driver.last_set_mode,
+        last_set_mode_at=driver.last_set_mode_at,
+        check_mode=settings.safety.refuse_motion_on_mode_mismatch)
+    if why:
+        raise HTTPException(409, f"refused: {why}")
 
 
 _errors: dict = {"main": 0, "sub": 0, "ok": False}
 
 
-def _error_poller():
+def _compare_error_codes(main: int, sub: int) -> None:
+    """Evidence for the fault codes in the status frame. Zero matching
+    zero proves nothing, so only a latched fault counts as a match."""
+    snap = telemetry.snapshot()
+    st = snap.get("status")
+    if not snap.get("fresh") or not st or st.get("main_errcode") is None:
+        return
+    same = (st["main_errcode"], st["sub_errcode"]) == (main, sub)
+    telemetry.trust.compare(
+        snap["frame_len"], "error_codes", same,
+        informative=bool(main or sub),
+        detail=(f"frame {st['main_errcode']}/{st['sub_errcode']}, "
+                f"RPC {main}/{sub}"))
+
+
+def _error_poller(done: threading.Event):
     """Poll latched fault codes at 2 Hz on a background thread."""
-    while True:
+    while not done.is_set():
         try:
+            # Skip this tick if the driver is busy: the poller must not queue
+            # behind other calls and take a turn on the connection that a stop
+            # may need.
+            if driver.busy():
+                raise LockBusy("driver busy; poll skipped")
             main, sub = driver.error_code()
             _errors.update(main=main, sub=sub, ok=True, msg=None)
+            _compare_error_codes(main, sub)
             was_faulted = edges._faulted
             edges.fault(main, sub)
             # The seconds BEFORE the fault are the ones worth having, and
@@ -274,12 +417,14 @@ def _error_poller():
                 if name:
                     bus.publish("recording.dumped", file=name,
                                 main=main, sub=sub)
+        except LockBusy:
+            pass
         except RobotError as e:
             _errors.update(ok=False, msg=str(e))
         snap = telemetry.snapshot()
         edges.stream(bool(snap.get("connected")))
         edges.program_state(snap.get("program_state"))
-        time.sleep(0.5)
+        done.wait(0.5)
 
 
 # ---------------------------------------------------------------- models
@@ -347,10 +492,61 @@ def health():
             f"lapse_callback_errors={wd['lapse_callback_errors']}). A lease "
             f"holder that disconnects may NOT trigger a stop.")
 
+    if not settings.safety.safe_outputs:
+        warnings.append(
+            "no safe outputs are configured ([safety] safe_outputs): a stop "
+            "and the lease watchdog halt the program and motion but leave "
+            "every tool output, including a spray gun, as it is")
+    if not control.require_lease:
+        warnings.append(
+            "writes do not require a lease ([safety] require_lease_for_writes "
+            "= false): a client that writes without one is not covered by "
+            "the watchdog")
+
     if not t.get("connected", False):
         warnings.append(
             "the 8083 telemetry stream is not connected, so live position, "
             "force and motion state are unavailable or stale")
+    elif t.get("layout") is None and t.get("frame_len"):
+        warnings.append(
+            f"the controller sends a {t['frame_len']}-byte status frame that "
+            f"has no layout (known: {frames.known_lengths()}). Nothing is "
+            f"read from it, so position is unknown and jogs are refused. "
+            f"See GET /api/v1/telemetry/raw")
+    elif not t.get("fresh"):
+        warnings.append(
+            f"the last status frame is {t.get('age_s')} s old; live values are "
+            f"unknown until frames arrive again")
+    bad = sorted(k for k, v in (t.get("trust") or {}).items()
+                 if v == frames.CONTRADICTED)
+    if bad:
+        warnings.append(
+            f"status frame fields that did NOT agree with the controller on "
+            f"this firmware and are not used: {', '.join(bad)}. See GET "
+            f"/api/v1/telemetry/layout")
+    # Shown but not relied on: the vendor manual gives the position, and
+    # nothing on this firmware has confirmed it yet.
+    unconfirmed = sorted(k for k in ("robot_mode", "estop", "digital_out")
+                         if (t.get("trust") or {}).get(k) == frames.DOCUMENTED)
+
+    # The only stop that still works when this gateway is gone.
+    cw = _status_router.read_watchdog()
+    if cw["supported"] is False:
+        warnings.append(
+            "this firmware has no controller-side stop on lost "
+            "communication: if the gateway or its computer dies, nothing "
+            "stops the robot except the physical stops")
+    elif cw["supported"] and not cw["enabled"]:
+        warnings.append(
+            "the controller-side stop on lost communication is OFF: if the "
+            "gateway or its computer dies mid-motion, nothing stops the "
+            "robot. See PUT /api/v1/safety/controller-watchdog")
+    elif cw["supported"] is None:
+        not_checked.append({
+            "check": "controller-side stop on lost communication",
+            "why": cw.get("why", "could not ask the controller"),
+            "means": "unknown whether the robot stops if the gateway dies",
+        })
 
     # The durable audit trail. A sink that has started failing is silent by
     # construction -- the API keeps answering and the in-memory deque keeps
@@ -373,7 +569,14 @@ def health():
         "frames": t.get("frames", 0),
         "bad_checksum": t.get("bad_checksum", 0),
         "stream_error": t.get("error"),
+        "stream_fresh": bool(t.get("fresh")),
+        "stream_age_s": t.get("age_s"),
+        "frame_len": t.get("frame_len"),
+        "frame_layout": t.get("layout"),
+        "dropped_frames": t.get("dropped_frames", 0),
         "control_watchdog": wd,
+        "controller_watchdog": cw,
+        "status_fields_unconfirmed": unconfirmed,
         "config": settings.summary(),
     }
 
@@ -469,20 +672,13 @@ class AcquireRequest(BaseModel):
 
 
 def _require(domain: str, token: str | None) -> None:
-    """Gate a write on the control lock: 428 if no token, 423 if held by another."""
-    if full_access():
-        return                      # the lock is one of the guards taken off
-    lease = control.held_by(domain)
-    if lease is None:
-        return                      # unheld: single-client operation still works
-    ok, reason = control.check(domain, token)
-    if ok:
-        return
-    if not token:
-        raise HTTPException(428, (
-            f"'{domain}' is held by {lease.client_id}; acquire the control "
-            f"lock and send X-FWS-Control-Token"))
-    raise HTTPException(423, reason)
+    """Gate a write on the control lock: 428 without a valid lease, 423 if
+    another client holds it. One implementation for every route: see
+    ControlLock.gate."""
+    try:
+        control.gate(domain, token)
+    except LeaseRefused as e:
+        raise HTTPException(e.status, str(e)) from e
 
 
 @app.get("/api/v1/control")
@@ -527,11 +723,21 @@ def control_release(x_fws_control_token: str | None = Header(default=None)):
 
 @app.delete("/api/v1/control/{domain}", status_code=200)
 def control_break(domain: str):
-    """Force-release a lease (administrative override); does not fire the watchdog."""
+    """Force-release a lease (administrative override).
+
+    Breaking a lease that was driving motion or a program runs the stop
+    routine, exactly as if the holder had lapsed: otherwise the arm keeps
+    moving with nobody supervising it, and the watchdog that would have
+    stopped it has just been switched off.
+    """
     if domain not in DOMAINS:
         raise HTTPException(422, f"unknown domain '{domain}'")
     broken = control.break_lock(domain)
-    return {"broken": broken.as_dict() if broken else None}
+    stop = None
+    if broken is not None and set(broken.domains) & {"motion", "program"}:
+        _on_lease_lapse("lease broken by an administrator", broken)
+        stop = "stop routine run (see the watchdog.stop audit event)"
+    return {"broken": broken.as_dict() if broken else None, "stop": stop}
 
 
 @app.post("/api/v1/robot/enable")
@@ -592,6 +798,7 @@ def limits():
 def jog(req: JogRequest,
          x_fws_control_token: str | None = Header(default=None)):
     _require("motion", x_fws_control_token)
+    _motion_guard()
     # Pre-flight against soft limits from the 8083 stream: RPC position getters
     # return error 14 while the controller is faulted.
     lim = _limits()
@@ -643,6 +850,7 @@ def jog_linear(req: LinearJogRequest,
     """Cartesian jog: solved backwards through IK and refused if any joint
     would exceed a soft limit."""
     _require("motion", x_fws_control_token)
+    _motion_guard()
     cap = (settings.limits.jog_max_mm if req.axis <= 3
            else settings.limits.rotation_max_deg)
     if not full_access():
@@ -726,74 +934,94 @@ def reset_errors():
 
 # ----------------------------------------------------------------- stop path
 def _confirm_standstill(window_s: float = 1.0, tol: float = 0.05,
-                        consecutive: int = 3) -> bool | None:
+                        consecutive: int = 3,
+                        max_age_s: float = 0.3) -> bool | None:
     """Confirm standstill from the 8083 stream.
 
-    Returns True (standstill seen), False (still moving at window end), or None
-    (no telemetry).
+    Returns True (standstill seen in fresh frames), False (new frames kept
+    showing motion until the window ended), or None (no fresh telemetry, or
+    no new frame at all: unknown).
+
+    Only NEW frames count. When the stream drops, the last joint values stay
+    in the snapshot; comparing those with themselves used to report
+    "standstill confirmed" while the gateway could see nothing at all.
     """
-    first = telemetry.snapshot().get("joints")
-    if first is None:
+    def fresh(snap: dict) -> bool:
+        ts = snap.get("ts")
+        return (bool(snap.get("connected")) and snap.get("joints") is not None
+                and ts is not None and time.time() - ts <= max_age_s)
+
+    first = telemetry.snapshot()
+    if not fresh(first):
         return None
-    prev, still = first, 0
-    deadline = time.time() + window_s
-    while time.time() < deadline:
+    prev, prev_frames, still = first["joints"], first.get("frames"), 0
+    seen_new = False
+    deadline = time.monotonic() + window_s
+    while time.monotonic() < deadline:
         time.sleep(0.05)
-        cur = telemetry.snapshot().get("joints")
-        if cur is None:
+        snap = telemetry.snapshot()
+        if not fresh(snap):
             return None
+        if snap.get("frames") == prev_frames:
+            continue                # no new frame yet; nothing learned
+        seen_new = True
+        cur = snap["joints"]
         if max(abs(a - b) for a, b in zip(cur, prev, strict=True)) < tol:
             still += 1
             if still >= consecutive:
                 return True
         else:
             still = 0
-        prev = cur
-    return False
+        prev, prev_frames = cur, snap.get("frames")
+    # No new frame in the whole window: the stream is connected but silent,
+    # so nothing is known. False is kept for "frames arrived and showed
+    # motion".
+    return False if seen_new else None
 
 
-def _stop_all() -> dict[str, str]:
-    """Issue every stop, each isolated: ImmStopJOG (jogs), StopMotion
-    (program moves), runner aborts.
+def _stop_all() -> dict:
+    """The full stop routine: safe outputs, ProgramStop, ImmStopJOG,
+    StopMotion, runner aborts, safe outputs again. See fws/stopping.py."""
+    return safe_stop(driver, settings.safety.safe_outputs, abortables)
 
-    ImmStopJOG does not stop program-space moves; StopMotion does.
-    """
-    results: dict[str, str] = {}
-    for name, fn in (("ImmStopJOG", driver.stop),
-                     ("StopMotion", driver.stop_motion)):
-        try:
-            fn()
-            results[name] = "ok"
-        except RobotError as e:
-            results[name] = f"error: {e}"
-    # Report abort failures rather than discarding them.
-    reached = abortables.request_abort_all()
-    failed = abortables.failed_last_call
-    results["runners"] = (
-        f"{reached} aborted" if not failed
-        else f"{reached} aborted, {failed} FAILED to abort -- "
-             f"use the physical stop")
-    return results
+
+def _confirm_outputs(issued_at: float) -> dict:
+    """Read the safe outputs back from frames newer than the stop."""
+    return confirm_outputs(telemetry, settings.safety.safe_outputs, issued_at)
 
 
 @app.post("/api/v1/motion/stop")
 def stop():
-    """Functional stop of gateway-initiated motion. NOT an emergency or protective stop.
+    """Operational stop. NOT an emergency or protective stop.
 
-    Stops jogs (ImmStopJOG), program-space moves (StopMotion) and path runners.
-    Does not stop pendant motion, controller Lua programs, other LAN clients,
-    or passthrough commands. Always returns 200.
+    Runs the same routine as POST /safety/stop and the lease watchdog: the
+    configured safe outputs (spray off) first, then the controller program,
+    then jogs and program-space moves, then gateway path runners. Needs no
+    key and no lease. Does not stop pendant motion. Always returns 200; read
+    `ok` and `failed` for what got through, and `confirmed` for what the
+    telemetry saw (null = unknown, never assumed).
     """
-    results = _stop_all()
+    issued_at = time.time()
+    out = _stop_all()
     # Recorded AFTER the stop, unlike every other command: nothing may sit
     # between a stop request and the stop itself.
-    audit.record("motion.stop", results=results)
-    return {
+    audit.record("motion.stop", results=out["results"], ok=out["ok"])
+    readback = _confirm_outputs(issued_at)
+    body = {
         "stop_requested": True,
-        "results": results,
+        "ok": out["ok"],
+        "failed": out["failed"],
+        "results": out["results"],
         "confirmed": _confirm_standstill(),
         "confirmation_source": "telemetry-8083",
+        # true / false / null per output and overall. null is "cannot tell",
+        # never "off".
+        "outputs_confirmed": readback["confirmed"],
+        "outputs": readback["outputs"],
     }
+    if "warning" in out:
+        body["warning"] = out["warning"]
+    return body
 
 
 @app.post("/api/v1/motion/preview")
@@ -927,11 +1155,16 @@ app.include_router(build_router(lambda: driver, lambda: settings))
 _audit = lambda action, **kw: audit.record(action, **kw)   # noqa: E731
 app.include_router(build_control_api(
     lambda: driver, lambda: settings, lambda: capabilities,
-    lambda: control, _audit,
+    lambda: control, _audit, lambda: abortables,
+    lambda: telemetry, lambda issued_at: _confirm_outputs(issued_at),
 ))
+_status_router = build_status_api(
+    lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
+    _audit)
+app.include_router(_status_router)
 app.include_router(build_programs_api(
     lambda: driver, lambda: settings, lambda: capabilities,
-    lambda: control, _audit,
+    lambda: control, _audit, lambda: _motion_guard(),
 ))
 app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,
@@ -967,7 +1200,7 @@ app.include_router(build_gripper_api(
 # layout once produced an unintended ~300 mm motion on this firmware.
 app.include_router(build_move_api(
     lambda: driver, lambda: settings, _limits, lambda: LIMIT_MARGIN,
-    lambda: control, _audit,
+    lambda: control, _audit, lambda: _motion_guard(),
 ))
 # Telemetry recordings, and the dump taken automatically on a fault.
 app.include_router(build_recorder_api(lambda: recorder, _audit))

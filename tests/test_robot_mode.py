@@ -45,7 +45,7 @@ class TestRead:
         """Before the gateway has commanded a mode, null means UNKNOWN."""
         d = client.get(MODE).json()
         assert d["mode"] is None
-        assert "no mode read" in d["source"]
+        assert "not yet confirmed" in d["source"]
         assert "not set the mode" in d["source"]
 
     def test_reads_are_not_audited(self, client):
@@ -114,11 +114,11 @@ class TestWrite:
 class TestReadReflectsWrites:
     def test_get_reflects_the_last_set(self, client):
         client.put(MODE, json={"mode": "auto", "confirm": True})
-        assert client.get(MODE).json() == {
-            "mode": "auto", "source": "last-set-by-gateway"}
+        d = client.get(MODE).json()
+        assert (d["mode"], d["source"]) == ("auto", "last-set-by-gateway")
         client.put(MODE, json={"mode": "manual"})
-        assert client.get(MODE).json() == {
-            "mode": "manual", "source": "last-set-by-gateway"}
+        d = client.get(MODE).json()
+        assert (d["mode"], d["source"]) == ("manual", "last-set-by-gateway")
 
     def test_enable_forces_manual_and_the_record_follows(self, client):
         """POST /robot/enable force-sets manual first; the record must
@@ -127,8 +127,9 @@ class TestReadReflectsWrites:
         r = client.post("/api/v1/robot/enable",
                         json={"enable": True, "confirm": True})
         assert r.status_code == 200
-        assert client.get(MODE).json() == {
-            "mode": "manual", "source": "last-set-by-gateway"}
+        d = client.get(MODE).json()
+        assert d["mode"] == "manual"
+        assert d["source"] in ("last-set-by-gateway", "telemetry-8083")
 
     def test_the_record_dies_with_the_app_instance(self, client, fake):
         """'This session' means it: a rebuilt app knows nothing."""

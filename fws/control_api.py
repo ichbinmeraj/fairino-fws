@@ -6,14 +6,19 @@ feature check the capability map first and return 501 if it is absent.
 from __future__ import annotations
 
 import contextlib
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .access import full_access
+from .control import LeaseRefused
 from .driver import RobotError
+from .frames import TRUSTED
 from .protocol.error_codes import ERROR_CODES, describe
+from .status import robot_status
+from .stopping import safe_stop
 
 router = APIRouter(prefix="/api/v1", tags=["control-layer"])
 
@@ -76,18 +81,16 @@ class ModeRequest(BaseModel):
         description="required for auto: auto mode arms remote program starts")
 
 
-def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
+def build(get_driver, get_settings, get_caps, get_control, audit,
+          get_abortables=None, get_telemetry=None,
+          confirm_outputs=None) -> APIRouter:
     """Resolve dependencies at call time so create_app can rebind them."""
 
     def _lock(domain: str, token: str | None) -> None:
-        control = get_control()
-        lease = control.held_by(domain)
-        if lease is None:
-            return
-        ok, reason = control.check(domain, token)
-        if ok:
-            return
-        raise HTTPException(428 if not token else 423, reason)
+        try:
+            get_control().gate(domain, token)
+        except LeaseRefused as e:
+            raise HTTPException(e.status, str(e)) from e
 
     def _cap(feature: str) -> None:
         try:
@@ -289,17 +292,17 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
     def safety_stop(reason: str = "unspecified"):
         """Stop everything, in the order that limits damage.
 
-        This is the stop an application should call. The two narrower stops
-        remain: POST /motion/stop halts jogs and moves, POST /execution/stop
-        halts the program. Neither touches the tool, and neither on its own is
-        the whole answer.
+        The same routine as POST /motion/stop and the lease watchdog
+        (fws/stopping.py); this route adds a `reason` to the audit line. It
+        needs no API key, like /motion/stop.
 
         THE ORDER IS THE POINT. Configured safe outputs go first
         (config: [safety] safe_outputs), because an arm that has come to rest
         with the tool still firing is not stopped in any sense the operator
         cares about -- on a spray cell it is a ruined part and a continuing
         release. Then the program, so it cannot issue another move into the
-        gap; then motion; then jogs.
+        gap; then jogs and motion; then the safe outputs again, because the
+        program could have switched them back on before it was stopped.
 
         Every step runs even if an earlier one fails. A controller that refuses
         one call may honour the next, and abandoning the sequence at the first
@@ -319,49 +322,32 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
         controller that has to be listening. The physical E-stop is hardware
         and nothing here substitutes for it.
         """
-        results: dict[str, Any] = {}
-        outputs: list[dict[str, Any]] = []
-        driver_ = get_driver()
-
-        for out in get_settings().safety.safe_outputs:
-            label = out.name or f"{out.kind} output {out.index}"
-            try:
-                if out.kind == "digital":
-                    _ok(driver_._call("SetDO", out.index, int(out.safe_value), 0, 0),
-                        "SetDO")
-                else:
-                    _ok(driver_._call("SetAO", out.index, out.safe_value * 40.95, 0),
-                        "SetAO")
-                outputs.append({"output": label, "commanded": out.safe_value,
-                                "result": "ok"})
-            except (RobotError, HTTPException) as e:
-                outputs.append({"output": label, "commanded": out.safe_value,
-                                "result": f"error: {e}"})
-        results["safe_outputs"] = outputs
-
-        for method in ("ProgramStop", "StopMotion", "ImmStopJOG"):
-            try:
-                _ok(driver_._call(method), method)
-                results[method] = "ok"
-            except (RobotError, HTTPException) as e:
-                results[method] = f"error: {e}"
-
-        failed = [k for k, v in results.items()
-                  if isinstance(v, str) and v.startswith("error")]
-        failed += [o["output"] for o in outputs if o["result"].startswith("error")]
-        audit("safety.stop", reason=reason, results=results)
-        return {
+        issued_at = time.time()
+        out = safe_stop(get_driver(), get_settings().safety.safe_outputs,
+                        get_abortables() if get_abortables else None)
+        audit("safety.stop", reason=reason, results=out["results"])
+        readback = (confirm_outputs(issued_at) if confirm_outputs
+                    else {"confirmed": None, "outputs": []})
+        body = {
             "stop_requested": True,
-            "ok": not failed,
-            "failed": failed,
-            "results": results,
+            "ok": out["ok"],
+            "failed": out["failed"],
+            "results": out["results"],
             "reason": reason,
+            # Read back from status frames newer than the stop. null means
+            # "cannot tell on this firmware", never "off".
+            "outputs_confirmed": readback["confirmed"],
+            "outputs": readback["outputs"],
             "note": (
-                "functional stop, not an emergency stop -- the physical E-stop "
-                "is hardware. This firmware cannot read outputs back, so a "
-                "safe output is commanded, never confirmed."
+                "operational stop, not an emergency stop -- the physical E-stop "
+                "is hardware. A safe output counts as confirmed only when a "
+                "fresh status frame shows it and that field is trusted on "
+                "this firmware."
             ),
         }
+        if "warning" in out:
+            body["warning"] = out["warning"]
+        return body
 
     # ------------------------------------------------------------- frames
     @router.get("/frames/tool")
@@ -476,18 +462,28 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
     def robot_mode():
         """Operating mode (auto/manual), as far as it is knowable.
 
-        This firmware offers no way to READ the mode: the 433-byte telemetry
-        frame carries no mode field and no RPC reports one. The gateway
-        therefore remembers the last mode it set this session; until it has
-        set one, `mode` is null, which means UNKNOWN — not automatic.
+        No RPC reports the mode. The status frame has a mode byte, and it
+        is used once it has been seen to follow the gateway's own mode
+        commands on this firmware (source `telemetry-8083`). Until then the
+        gateway answers with the last mode it set this session, and `reported`
+        shows what the unconfirmed byte says. With neither, `mode` is null,
+        which means UNKNOWN, not automatic.
         """
         mode = get_driver().last_set_mode
+        st = (robot_status(get_telemetry().snapshot(), last_set_mode=mode)
+              ["mode"] if get_telemetry else None)
+        if st and st["value"] is not None and st["trust"] in TRUSTED:
+            return {"mode": st["value"], "source": "telemetry-8083",
+                    "trust": st["trust"], "last_set_by_gateway": mode,
+                    "agrees": st["agrees"]}
+        extra = ({} if not st else
+                 {"reported": st["value"], "reported_trust": st["trust"]})
         if mode is not None:
-            return {"mode": mode, "source": "last-set-by-gateway"}
+            return {"mode": mode, "source": "last-set-by-gateway", **extra}
         return {"mode": None, "source": (
-            "unknown: this firmware exposes no mode read (nothing in the "
-            "telemetry frame, no Get RPC) and the gateway has not set the "
-            "mode this session")}
+            "unknown: no RPC reports the mode, the mode byte in the status "
+            "frame is not yet confirmed on this firmware, and the gateway "
+            "has not set the mode this session"), **extra}
 
     @router.put("/robot/mode")
     def set_mode(req: ModeRequest,

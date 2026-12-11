@@ -19,6 +19,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .access import full_access
+from .control import LeaseRefused
 from .driver import RobotError
 from .files import TransferError, delete_lua, download_lua, upload_lua
 from .pathcheck import validate as validate_path
@@ -130,19 +131,18 @@ def _upload_failure(name: str, error: Exception) -> HTTPException:
     return HTTPException(422, detail)
 
 
-def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
+def build(get_driver, get_settings, get_caps, get_control, audit,
+          guard=None) -> APIRouter:
     # Resolved per call, not captured at build time, since create_app rebinds
     # settings.
     def index() -> ProgramIndex:
         return program_index(get_settings().server.data_dir)
 
     def _lock(domain: str, token: str | None) -> None:
-        control = get_control()
-        if control.held_by(domain) is None:
-            return
-        ok, reason = control.check(domain, token)
-        if not ok:
-            raise HTTPException(428 if not token else 423, reason)
+        try:
+            get_control().gate(domain, token)
+        except LeaseRefused as e:
+            raise HTTPException(e.status, str(e)) from e
 
     def _ok(result: Any, method: str) -> list:
         if isinstance(result, list):
@@ -275,6 +275,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
             return out
 
         _lock("motion", x_fws_control_token)
+        if guard:
+            guard()
         if not (req.confirm or full_access()):
             raise HTTPException(400, (
                 f"{name} is now selected but NOT started: running a program "
@@ -376,6 +378,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
         jog bounds, step limits and IK pre-flight do not apply.
         """
         _lock("motion", x_fws_control_token)
+        if guard:
+            guard()
         d = get_driver()
         if not (req.confirm or full_access()):
             raise HTTPException(400, (
