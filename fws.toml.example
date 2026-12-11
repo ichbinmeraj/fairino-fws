@@ -39,6 +39,18 @@ limit_margin_deg = 0.5
 # nothing is mounted below the robot.
 # z_floor_mm = 200.0
 
+[zones]
+# Keep-out and keep-in zones are edited through /api/v1/zones (or the
+# console's Zones tab) and stored in server.data_dir/zones.json. These are
+# the settings of the check itself. It is an operational guard in the
+# gateway, not a safety function: see docs/zones.md.
+# enabled = true
+# model = "auto"            # auto | fr5 | fr20 | sim
+# margin_mm = 30.0          # standoff between the arm's body and every zone
+# tool_radius_mm = 60.0     # cover the widest part of the tool
+# body_padding_mm = 30.0    # extra radius on every link
+# stop_on_entry = false     # functional stop when the live arm enters a zone
+
 [features]
 # MoveL produced an unintended ~300 mm motion and a controller fault on
 # software v3.8.5.1. Verify on a simulator before enabling.
@@ -83,3 +95,17 @@ warn_insecure_robot_ports = true
 [auth]
 # One API key per line. Required for any non-loopback bind.
 # api_keys_file = "/etc/fws/api-keys"
+
+[records]
+# Alarm history and command history, kept in data_dir/records.sqlite3.
+# Always on. Alarm rows are never dropped; the oldest events are.
+# max_events = 200000
+
+[backup]
+# Kept, hashed backups in data_dir/backups. Taking one only reads the
+# controller. Off by default; skipped while a program runs.
+# enabled = true
+# every_hours = 24
+# keep = 30                 # stored versions, not nights: only changes are stored
+# restore_enabled = true    # each restore still needs a plan and the approval
+#                           # code written on this host

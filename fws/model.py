@@ -55,6 +55,104 @@ FR5_CHAIN: tuple[Link, ...] = (
 FLANGE_MM: tuple[float, float, float] = (0.0, 0.0, 100.0)
 REACH_MM = 922.0
 
+# FR20, fitted the same way against an FR20's own GetForwardKin (robot
+# software v3.8.1.1): 63 joint configurations, 0.00003 mm RMS, 0.00008 mm
+# worst case. Same structure as the FR5, its own lengths.
+FR20_CHAIN: tuple[Link, ...] = (
+    Link("j1", (0.0, 0.0, 0.0), 0.0),
+    Link("j2", (0.0, 0.0, 215.0), 1.5707963267948966),
+    Link("j3", (-1000.0, 0.0, 0.0), 0.0),
+    Link("j4", (-716.0, 0.0, 0.0), 0.0),
+    Link("j5", (0.0, 0.0, 166.0), 1.5707963267948966),
+    Link("j6", (0.0, 0.0, 138.0), -1.5707963267948966),
+)
+FR20_FLANGE_MM: tuple[float, float, float] = (0.0, 0.0, 120.0)
+
+
+@dataclass(frozen=True)
+class Arm:
+    """One arm's measured chain, by the name the rest of the gateway uses."""
+
+    name: str
+    chain: tuple[Link, ...]
+    flange_mm: tuple[float, float, float]
+    reach_mm: float
+
+
+ARMS: dict[str, Arm] = {
+    "fr5": Arm("fr5", FR5_CHAIN, FLANGE_MM, REACH_MM),
+    "fr20": Arm("fr20", FR20_CHAIN, FR20_FLANGE_MM, 1854.0),
+}
+
+
+def arm_for(model_string: str | None) -> Arm | None:
+    """The measured arm matching a controller's model string, or None.
+
+    None is an answer, not a default: a caller that needs geometry (the zone
+    check) must refuse rather than borrow another arm's lengths.
+    """
+    s = (model_string or "").upper()
+    # Longest name first, so "FR20" is never read as an FR2.
+    for key in sorted(ARMS, key=len, reverse=True):
+        if key.upper() in s:
+            return ARMS[key]
+    return None
+
+
+Mat3 = tuple[tuple[float, float, float], ...]
+Vec3 = tuple[float, float, float]
+_I3: Mat3 = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+
+
+def mat_mul(a: Mat3, b: Mat3) -> Mat3:
+    return tuple(
+        tuple(a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j]
+              for j in range(3))
+        for i in range(3))
+
+
+def mat_vec(a: Mat3, v: Vec3) -> Vec3:
+    return (a[0][0] * v[0] + a[0][1] * v[1] + a[0][2] * v[2],
+            a[1][0] * v[0] + a[1][1] * v[1] + a[1][2] * v[2],
+            a[2][0] * v[0] + a[2][1] * v[1] + a[2][2] * v[2])
+
+
+def _rot_x(a: float) -> Mat3:
+    import math
+    c, s = math.cos(a), math.sin(a)
+    return ((1.0, 0.0, 0.0), (0.0, c, -s), (0.0, s, c))
+
+
+def _rot_z(a: float) -> Mat3:
+    import math
+    c, s = math.cos(a), math.sin(a)
+    return ((c, -s, 0.0), (s, c, 0.0), (0.0, 0.0, 1.0))
+
+
+def frames(arm: Arm, joints_deg: list[float]) -> list[tuple[Mat3, Vec3]]:
+    """World transform (R, p) of every link frame: base, then j1..j6.
+
+    Millimetres, base frame, z up. This is the same recipe the console draws
+    from, so a zone checked here and an arm drawn there cannot disagree.
+    """
+    import math
+    out: list[tuple[Mat3, Vec3]] = [(_I3, (0.0, 0.0, 0.0))]
+    r, p = _I3, (0.0, 0.0, 0.0)
+    for link, q in zip(arm.chain, joints_deg, strict=True):
+        t = mat_vec(r, link.xyz_mm)
+        p = (p[0] + t[0], p[1] + t[1], p[2] + t[2])
+        if link.twist_rad:
+            r = mat_mul(r, _rot_x(link.twist_rad))
+        r = mat_mul(r, _rot_z(math.radians(q)))
+        out.append((r, p))
+    return out
+
+
+def flange_point(arm: Arm, fr: list[tuple[Mat3, Vec3]]) -> Vec3:
+    r, p = fr[-1]
+    t = mat_vec(r, arm.flange_mm)
+    return (p[0] + t[0], p[1] + t[1], p[2] + t[2])
+
 MODEL_INFO: dict[str, Any] = {
     "model": "fr5",
     "provenance": "measured",
