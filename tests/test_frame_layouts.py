@@ -38,5 +38,5 @@ def test_unknown_layout_reports_nothing():
     t = Telemetry()
     t._parse(_frame(500))
     s = t.snapshot()
-    assert "joints" not in s and s["unknown_layout"] == 1
+    assert s["joints"] is None and s["unknown_layout"] == 1
     assert "unknown telemetry layout" in s["error"]

@@ -73,8 +73,12 @@ class Telemetry:
         self.trust = trust if trust is not None else FieldTrust()
         self.fresh_s = fresh_s
         self._lock = threading.Lock()
+        # The value keys exist from the start, as None: a consumer that reads
+        # before the first frame gets "unknown", not a missing key.
         self._state: dict[str, Any] = {
-            "connected": False, "frames": 0, "bad_checksum": 0}
+            "connected": False, "frames": 0, "bad_checksum": 0,
+            "joints": None, "tcp": None, "joint_torque": None, "ft": None,
+            "program_state": None, "ts": None}
         self._raw: collections.deque[tuple[float, bytes]] = collections.deque(
             maxlen=RAW_KEEP)
         self._stop = threading.Event()
