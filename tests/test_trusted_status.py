@@ -54,6 +54,13 @@ def _settings(fake, **extra):
     })
 
 
+def _first_command(robot):
+    """The first thing sent that was not a read. The startup probe and the
+    position cross-check run on their own threads and may get a read in
+    first; they are not part of the stop."""
+    return next(c for c in robot.calls if not c[0].startswith("Get"))
+
+
 def _wait(predicate, timeout=3.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -488,7 +495,7 @@ class TestTheStopSaysWhetherTheSanderIsOff:
         robot.calls.clear()
         client.post("/api/v1/motion/stop")
         names = [n for n, _ in robot.calls if not n.startswith("Get")]
-        assert robot.calls[0] == ("SetDO", (3, 0))
+        assert _first_command(robot) == ("SetDO", (3, 0))
         assert names.index("SetDO") < names.index("StopMotion")
         assert robot.state.do[3] == 0
 
@@ -531,7 +538,7 @@ class TestTheStopSaysWhetherTheSanderIsOff:
         lease = app_mod.control.acquire("panel", ["motion"])
         robot.calls.clear()
         app_mod._on_lease_lapse("lease expired without renewal", lease)
-        assert robot.calls[0] == ("SetDO", (3, 0))
+        assert _first_command(robot) == ("SetDO", (3, 0))
         ev = next(e for e in client.get("/api/v1/events").json()["events"]
                   if e["action"] == "watchdog.stop")
         assert ev["outputs_confirmed"] is True
@@ -572,7 +579,7 @@ class TestTheGatewayGoingAway:
             assert _wait(lambda: app_mod.capabilities.probed_at is not None)
             robot.calls.clear()
         names = [n for n, _ in robot.calls]
-        assert robot.calls[0] == ("SetDO", (3, 0))
+        assert _first_command(robot) == ("SetDO", (3, 0))
         assert "StopMotion" in names and robot.state.do[3] == 0
         app_mod.control._leases.clear()
 

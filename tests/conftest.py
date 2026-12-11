@@ -62,6 +62,33 @@ def _no_stored_evidence():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _no_state_left_by_the_last_test():
+    """The gateway is one module-level app, so what a test leaves in it is
+    still there when the next test starts, and which test suffers depends on
+    the order they run in. Two things were leaking:
+
+    - a control lease taken and not released, which refuses the next test's
+      writes with 428;
+    - the audit sink's failure count, which makes health report the next
+      test's healthy trail as not durable.
+
+    Start every test with nobody in control and a sink with no failures.
+    """
+    import sys
+
+    def clear():
+        app_mod = sys.modules.get("fws.app")
+        if app_mod is not None:
+            with app_mod.control._lock:
+                app_mod.control._leases.clear()
+            app_mod.audit.sink_errors = 0
+
+    clear()
+    yield
+    clear()
+
+
 @pytest.fixture
 def fake():
     with FakeController(jog_start_latency_s=0.05,
