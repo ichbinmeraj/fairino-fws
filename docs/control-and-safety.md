@@ -286,6 +286,101 @@ The response reports whether the arm was seen to come to rest, read from the
     standstill — it does not mean the stop was retried or escalated. If you
     cannot confirm the arm has stopped, use the physical E-stop.
 
+### Output readback
+
+After the stop commands, the gateway reads each safe output back from status
+frames that arrived after the stop was issued. The stop answer carries
+`outputs_confirmed` and one row per output:
+
+| Value | Meaning |
+|---|---|
+| `true` | a fresh frame shows the safe value, and the field is trusted on this firmware |
+| `false` | a fresh frame shows the output is **not** at its safe value |
+| `null` | cannot tell: no fresh frame, or the field is not yet trusted on this firmware |
+
+`null` is never rounded up. The lease watchdog writes the same result into its
+`watchdog.stop` audit event.
+
+## Trusted status
+
+`GET /api/v1/robot/status` reports mode, E-stop state, faults, motion, I/O and
+the safe outputs from the 8083 status frame. A value is shown only when the
+frame is fresh (`[safety] telemetry_max_age_s`, default 0.5 s) and its position
+in the frame is trusted on this firmware. Otherwise it is `null` with `why`.
+
+The frame layout is firmware-specific. `fws/frames.py` holds one ordered field
+list from the vendor's 8083 manual and one entry per frame length. Each field
+has a trust level:
+
+| Level | Meaning | Used by guards |
+|---|---|---|
+| `checked` | compared with the controller's RPC answers on that firmware, on site | yes |
+| `confirmed` | confirmed at run time (below) | yes |
+| `documented` | position from the manual only | no, shown with a label |
+| `contradicted` | did not agree with the controller | no, not shown |
+
+How a field becomes `confirmed`:
+
+- **Mode and outputs**: the frame followed the gateway's own `Mode` or `SetDO`
+  commands to two different values. Ordinary use does this.
+- **Joints, TCP, fault codes**: repeated matches with the RPC answers
+  (`[safety] cross_check_s`, only while the arm is still; a zero fault code
+  matching zero does not count).
+- **E-stop state**: only a person can exercise it. After the supervised test,
+  record it with `POST /api/v1/telemetry/trust/estop/attest`.
+
+Three disagreements in a row make a field `contradicted`, even one checked on
+site, so a firmware update that moves a field is noticed. Evidence is in
+`telemetry_trust.json` in `server.data_dir`; `GET /api/v1/telemetry/layout`
+shows it. For a frame length with no layout, nothing is parsed, jogs are
+refused, and `GET /api/v1/telemetry/raw` serves the frames for analysis with
+`tools/frame_diff.py`.
+
+Not available from this frame on any firmware seen so far: the enable state and
+the two safety stop inputs (SI0, SI1). The status document says so.
+
+### The motion guard
+
+Jogs, absolute moves and program starts answer 409 when:
+
+- the status frame is stale, has no layout, or the joint positions are not
+  trusted;
+- the E-stop is active (the gateway never resets it);
+- the robot is in drag mode;
+- the controller reports a mode the gateway did not set: someone changed it at
+  the pendant, and the person at the cell is in charge. Setting the mode again
+  through the gateway takes over.
+
+The last three apply only once the field is trusted
+(`[safety] refuse_motion_on_mode_mismatch`). A stop, a disable and a mode
+change are never refused by this guard.
+
+## When the gateway itself goes away
+
+| What happens | What stops the cell |
+|---|---|
+| The client goes quiet | the lease watchdog (above) |
+| The gateway restarts or shuts down cleanly with a motion or program lease held | the stop routine, run during shutdown (`[safety] stop_on_shutdown`) |
+| The gateway crashes, its computer loses power, or the cable is pulled | only the controller: its stop on lost communication |
+
+`GET /api/v1/safety/controller-watchdog` reads the controller's setting for
+the gateway's 8083 connection; `PUT` switches it (config lease, a reason, and
+`confirm=true` to switch it off). With it on, the controller stops the robot
+once the connection has been gone for `confirm_ms`. A gateway restart then
+stops the robot too, which is the intent.
+
+Whether that stop also switches outputs off is a separate controller setting:
+`PUT /api/v1/safety/output-reset` makes the controller drop its control-box
+outputs whenever the robot stops or pauses. The firmware cannot read this
+setting back.
+
+!!! warning "Not yet run on hardware"
+    Both settings come from the vendor SDK for robot software 4.0.2. Whether
+    v3.8.1.1 and v3.8.5.1 have them, how fast the stop is, and what happens to
+    the outputs must be found by a supervised test on each robot. Until then
+    `/system/health` warns. A tool that must be off for safety also needs a
+    hardware interlock; none of this is a safety function.
+
 ## Read-only mode
 
 `server.read_only` makes the whole gateway an observer. It refuses every
