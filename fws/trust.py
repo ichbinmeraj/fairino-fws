@@ -10,7 +10,7 @@ running system and decides whether the controller agrees:
 * A field the controller also answers over RPC (joints, TCP, fault codes) is
   CONFIRMED after repeated matches on values that carry information. Zero
   fault codes matching zero is not information.
-* A field only a person can exercise (the emergency stop) is CONFIRMED when
+* A field only a person can exercise (the physical E-stop) is CONFIRMED when
   someone at the cell attests that the display followed the button.
 
 Three misses or mismatches in a row make a field CONTRADICTED, whatever it
@@ -223,6 +223,9 @@ class FieldTrust:
                 self.expect("robot_mode", int(args[0]))
             elif method == "SetDO" and len(args) >= 2 and 0 <= int(args[0]) <= 15:
                 self.expect("digital_out", 1 if int(args[1]) else 0,
+                            bit=int(args[0]))
+            elif method == "SetToolDO" and len(args) >= 2 and 0 <= int(args[0]) <= 1:
+                self.expect("tool_do", 1 if int(args[1]) else 0,
                             bit=int(args[0]))
         except (TypeError, ValueError, IndexError):
             pass

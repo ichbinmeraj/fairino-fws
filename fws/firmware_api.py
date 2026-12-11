@@ -30,7 +30,8 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "GetJointSoftLimitDeg": ("1",), "GetLoadedProgram": ("0",),
     "GetMotionQueueLength": ("0",), "GetProgramState": ("0",),
     "GetRobotErrorCode": ("0",), "GetRobotInstallAngle": ("0",),
-    "GetRobotMotionDone": ("0",), "GetSlaveFirmVersion": ("0",),
+    "GetRobotMotionDone": ("0",), "GetRobotStopOnComDisc": ("1",),
+    "GetSlaveFirmVersion": ("0",),
     "GetSlaveHardVersion": ("0",), "GetSoftwareVersion": ("0",),
     "GetTCPOffset": ("1",), "GetTargetPayload": ("1",),
     "GetTargetPayloadCog": ("1",), "GetToolDI": ("2",),
@@ -43,7 +44,8 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "ProgramStop": ("0",), "ResetAllError": ("0",), "RobotEnable": ("1",),
     "SetAO": ("3",), "SetDO": ("4",), "SetForceSensorPayload": ("1",),
     "SetForceSensorPayloadCog": ("3",), "SetLoadWeight": ("2",),
-    "SetSpeed": ("1",), "SetToolCoord": ("6",), "SetWObjCoord": ("3",),
+    "SetRobotStopOnComDisc": ("1",), "SetSpeed": ("1",),
+    "SetToolCoord": ("6",), "SetToolDO": ("4",), "SetWObjCoord": ("3",),
     "ShutDownRobotOS": ("0",), "StartJOG": ("6",), "StopMotion": ("0",),
 }
 

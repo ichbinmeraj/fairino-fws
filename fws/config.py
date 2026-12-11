@@ -129,7 +129,9 @@ class SafeOutput(BaseModel):
     for safety belongs on a hardware interlock as well as here.
     """
 
-    kind: Literal["digital", "analog"] = "digital"
+    # tool_digital is an output on the tool flange (index 0 or 1), switched
+    # with SetToolDO: where a sander or gun valve is often wired.
+    kind: Literal["digital", "analog", "tool_digital"] = "digital"
     index: int = Field(ge=0, le=15)
     safe_value: float = Field(
         default=0.0,
@@ -160,6 +162,36 @@ class SafetySettings(BaseModel):
                     "False restores the old behaviour, where a write with no "
                     "lease passed whenever nobody held the domain; only for "
                     "a client that has not been updated to take a lease yet.",
+    )
+    telemetry_max_age_s: float = Field(
+        default=0.5, gt=0, le=5.0,
+        description="A status frame older than this is the past, not the "
+                    "present: its values are reported as unknown and a jog "
+                    "is refused rather than checked against them. Frames "
+                    "arrive every 0.1 s by default.",
+    )
+    refuse_motion_on_mode_mismatch: bool = Field(
+        default=True,
+        description="Refuse to start motion when the controller reports a "
+                    "mode the gateway did not set (someone switched it at "
+                    "the pendant), drag mode, or an active E-stop. "
+                    "Applies only once the field's position in the status "
+                    "frame is trusted on this firmware; until then the "
+                    "gateway does not know the mode and says so.",
+    )
+    stop_on_shutdown: bool = Field(
+        default=True,
+        description="When the gateway shuts down while a client holds a "
+                    "motion or program lease, run the stop routine first. "
+                    "A gateway that is going away cannot keep its promise "
+                    "to stop the cell if that client disappears.",
+    )
+    cross_check_s: float = Field(
+        default=10.0, ge=0, le=3600,
+        description="How often to compare the joints and TCP in the status "
+                    "frame with the controller's RPC answers, in seconds. "
+                    "Three mismatches in a row and the position is treated "
+                    "as unknown. 0 switches the comparison off.",
     )
 
 
