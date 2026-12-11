@@ -586,6 +586,15 @@ class TestZones:
         assert 'id="zones-chip"' in html
 
 
+class TestSmallThings:
+    def test_an_input_without_a_type_is_styled_like_a_text_field(self):
+        css = (WEB / "css" / "app.css").read_text()
+        assert "input:not([type])," in css
+
+    def test_messages_do_not_cover_take_control_on_operate(self):
+        css = (WEB / "css" / "app.css").read_text()
+        assert ('body:has(section[data-tab="operate"]:not([hidden])) #toasts'
+                in css)
 class TestStopsAreNeverGated:
     """The gateway's stop routes need no control lease and no key. A console
     that greys Stop out until someone takes control hides the one button

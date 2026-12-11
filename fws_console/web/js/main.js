@@ -137,7 +137,17 @@ async function run(label, fn, { quiet = false, priority = false } = {}) {
   } catch (e) {
     const kind = e instanceof ApiError && e.isLocked ? 'warn' : 'err';
     log(`failed: ${label} — ${e.message}`, kind);
-    if (quiet) jogNote(e.message, kind);
+    // The controller's refusal is a bare code ("StartJOG returned error
+    // 14"). When arm power is not known to be on, say so: it is the usual
+    // reason, and the switch is one card up.
+    if (quiet) {
+      const bare = /returned error/.test(e.message) && enabledState !== true;
+      jogNote(bare
+        ? `${e.message}. ${enabledState === false
+          ? 'Arm power is off: switch it on in the Master card.'
+          : 'Arm power is not known to be on: check the switch in the Master card.'}`
+        : e.message, kind);
+    }
     else toast(`${label} failed: ${e.message}`, kind === 'warn' ? 'warn' : 'err');
     return RUN_FAILED;
   } finally {
@@ -155,7 +165,7 @@ function jogNote(msg, kind = 'warn') {
   el.className = `small ${kind === 'err' ? 'dim' : 'dim'}`;
   el.style.color = kind === 'err' ? 'var(--danger)' : 'var(--warn)';
   clearTimeout(jogNoteTimer);
-  jogNoteTimer = setTimeout(() => { el.textContent = ''; }, 4500);
+  jogNoteTimer = setTimeout(() => { el.textContent = ''; }, 8000);
 }
 
 /* ---------------------------------------------------------------- lease */
@@ -598,9 +608,16 @@ function syncControls() {
   $('btn-lease').disabled = readOnly || commanding;
   const hint = $('jog-hint');
   if (hint) hint.hidden = ready || readOnly;
-  $('btn-lease').innerHTML = lease.held
-    ? 'Release'
-    : '<svg viewBox="0 0 17 17"><use href="#i-key"/></svg>Take control';
+  // Rebuilt only on change: this runs after every panel refresh, and
+  // replacing the button's content under a finger can swallow the press.
+  const leaseBtn = $('btn-lease');
+  const want = lease.held ? 'held' : 'free';
+  if (leaseBtn.dataset.state !== want) {
+    leaseBtn.dataset.state = want;
+    leaseBtn.innerHTML = lease.held
+      ? 'Release'
+      : '<svg viewBox="0 0 17 17"><use href="#i-key"/></svg>Take control';
+  }
 }
 
 /* ---------------------------------------------------------------- stage */

@@ -385,7 +385,10 @@ input[type="range"]::-moz-range-thumb {
   background: var(--accent); border: 2px solid var(--surface);
 }
 
-input[type="text"], input[type="number"], input[type="search"] {
+/* :not([type]) too: an <input> written without a type is a text field, and
+   the attribute selector alone left those with the browser's grey box. */
+input:not([type]), input[type="text"], input[type="number"],
+input[type="search"], input[type="password"] {
   height: 32px; padding: 0 10px;
   background: var(--bg); border: 1px solid var(--line-2);
   border-radius: var(--r-s); color: var(--text); min-width: 0;
@@ -491,6 +494,12 @@ tbody tr:last-child td { border-bottom: none; }
   width: min(360px, calc(100vw - 32px));
   pointer-events: none;
 }
+/* On Operate the top-right corner is the Master card. A message there sat on
+   Take control, and the lease-lost message (which stays until clicked) asks
+   for exactly that button. Sit beside the column instead. */
+@media (min-width: 1151px) {
+  body:has(section[data-tab="operate"]:not([hidden])) #toasts { right: 406px; }
+}
 .toast {
   display: flex; align-items: flex-start; gap: 9px;
   background: var(--raised); border: 1px solid var(--line-2);
@@ -561,7 +570,11 @@ tbody tr:last-child td { border-bottom: none; }
   text-overflow: ellipsis; align-self: center;
 }
 
-.stage-tools { display: flex; gap: 6px; align-items: center; }
+.stage-tools {
+  display: flex; gap: 6px; align-items: center;
+  /* a phone is narrower than the row: wrap, never run off the stage */
+  flex-wrap: wrap; justify-content: flex-end; max-width: 100%;
+}
 .stage-tools .seg {
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   backdrop-filter: blur(6px);
