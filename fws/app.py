@@ -63,6 +63,9 @@ from .stopping import confirm_outputs, safe_stop
 from .system_api import build as build_system_api
 from .telemetry import Telemetry
 from .trust import FieldTrust
+from .zones import ZoneStore
+from .zones_api import ZoneGuard
+from .zones_api import build as build_zones_api
 
 
 # Module-level settings so `uvicorn fws.app:app` keeps working with defaults.
@@ -105,6 +108,12 @@ async def _lifespan(_: FastAPI):
     threading.Thread(target=_safe_probe, daemon=True).start()
     for loop in (_error_poller, _recorder_sampler, _cross_checker):
         threading.Thread(target=loop, args=(done,), daemon=True).start()
+    # The zone monitor ends with the app too, on the same flag.
+    threading.Thread(
+        target=lambda: zone_guard.monitor_loop(
+            bus.publish, _stop_all,
+            lambda action, **kw: audit.record(action, **kw), done),
+        daemon=True).start()
     try:
         yield
     finally:
@@ -172,6 +181,10 @@ audit.on_record = bus.publish
 abortables = AbortRegistry()
 poses = PoseStore(settings.server.data_dir / "poses.json")
 recorder = FlightRecorder(settings.server.data_dir)
+# Zones are data, in data_dir beside the poses; the guard is what the motion
+# routes ask before they transmit.
+zone_guard = ZoneGuard(ZoneStore(settings.server.data_dir / "zones.json"),
+                       lambda: settings, lambda: driver, lambda: telemetry)
 
 
 def _on_lease_lapse(reason: str, lease) -> None:
@@ -240,6 +253,9 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         audit.path = settings.audit_file()
         poses = PoseStore(settings.server.data_dir / "poses.json")
         recorder = FlightRecorder(settings.server.data_dir)
+        zone_guard.store = ZoneStore(settings.server.data_dir / "zones.json")
+        zone_guard.forget_model()
+        zone_guard.monitor_state.update(inside={}, primed=False, joints=None)
     return app
 
 
@@ -820,13 +836,22 @@ def jog(req: JogRequest,
         if req.vel > settings.limits.jog_max_vel_pct:
             raise HTTPException(422, f"vel exceeds configured limit "
                                      f"{settings.limits.jog_max_vel_pct}%")
+    # Zones: the whole arm, along the whole step, from one fresh frame.
+    def _jog_target(start: list[float]) -> list[float]:
+        target = list(start)
+        target[req.joint - 1] += req.step if req.direction else -req.step
+        return target
+
+    zone_verdict = zone_guard.preflight(
+        _jog_target, path="joint", what=f"a J{req.joint} jog")
     audit.record("motion.jog", joint=req.joint, direction=req.direction,
                  step=req.step, vel=req.vel)
     try:
         driver.jog(req.joint, bool(req.direction), req.step, req.vel)
     except RobotError as e:
         raise HTTPException(503, str(e)) from e
-    return {"joint": req.joint, "step": req.step, "bounded": True}
+    return {"joint": req.joint, "step": req.step, "bounded": True,
+            "zones": zone_verdict.as_dict() if zone_verdict else None}
 
 
 class LinearJogRequest(BaseModel):
@@ -904,6 +929,10 @@ def jog_linear(req: LinearJogRequest,
                 f"{predicted[2]:.1f}mm, below the configured floor "
                 f"{floor:.1f}mm."))
 
+    # Zones: the whole arm along the straight line to the solved target.
+    zone_verdict = zone_guard.preflight(
+        target_joints, path="linear",
+        what=f"a {AXIS_NAMES[req.axis]} jog")
     audit.record("motion.jog_linear", axis=AXIS_NAMES[req.axis],
                  direction=req.direction, step=req.step, vel=req.vel,
                  frame=req.frame)
@@ -915,6 +944,7 @@ def jog_linear(req: LinearJogRequest,
     return {
         "axis": AXIS_NAMES[req.axis], "frame": req.frame, "step": req.step,
         "predicted_joints": [round(j, 3) for j in target_joints],
+        "zones": zone_verdict.as_dict() if zone_verdict else None,
     }
 
 
@@ -1165,6 +1195,7 @@ app.include_router(_status_router)
 app.include_router(build_programs_api(
     lambda: driver, lambda: settings, lambda: capabilities,
     lambda: control, _audit, lambda: _motion_guard(),
+    lambda: zone_guard,
 ))
 app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,
@@ -1201,11 +1232,17 @@ app.include_router(build_gripper_api(
 app.include_router(build_move_api(
     lambda: driver, lambda: settings, _limits, lambda: LIMIT_MARGIN,
     lambda: control, _audit, lambda: _motion_guard(),
+    lambda: zone_guard,
 ))
 # Telemetry recordings, and the dump taken automatically on a fault.
 app.include_router(build_recorder_api(lambda: recorder, _audit))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
+))
+# Keep-out and keep-in zones: edited here, enforced inside the motion routes.
+app.include_router(build_zones_api(
+    lambda: zone_guard, lambda: settings, lambda: driver, lambda: control,
+    _audit,
 ))
 # Controller QNX base services (FTP/telnet/qconn/8060). Each route is dark
 # unless its feature flag is on; privileged ones require auth (enforced at

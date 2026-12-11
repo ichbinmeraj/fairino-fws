@@ -132,7 +132,7 @@ def _upload_failure(name: str, error: Exception) -> HTTPException:
 
 
 def build(get_driver, get_settings, get_caps, get_control, audit,
-          guard=None) -> APIRouter:
+          guard=None, get_zone_guard=None) -> APIRouter:
     # Resolved per call, not captured at build time, since create_app rebinds
     # settings.
     def index() -> ProgramIndex:
@@ -316,7 +316,9 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             limit_margin_deg=get_settings().limits.limit_margin_deg,
             # pathcheck has always supported the floor; nothing passed it, so
             # a configured z_floor_mm silently protected nothing.
-            z_floor=get_settings().limits.z_floor_mm)
+            z_floor=get_settings().limits.z_floor_mm,
+            zone_check=(get_zone_guard().program_checker()
+                        if get_zone_guard is not None else None))
 
     @router.post("/programs/{name}/validate")
     def validate_program(name: str):
