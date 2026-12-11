@@ -288,7 +288,7 @@ class TestTheReader:
         t._parse(_frame(500))
         (raw,) = t.raw_frames()
         assert raw["len"] == 500 and raw["hex"].startswith("5a5a")
-        assert "joints" not in t.snapshot()
+        assert t.snapshot()["joints"] is None
 
 
 # ------------------------------------------------------------------- status

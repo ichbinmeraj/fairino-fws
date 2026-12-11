@@ -176,8 +176,9 @@ def gateway(*, controller: FakeController | None = None,
     # into data_dir. Defaulting that to the process's cwd would litter
     # whatever directory a test or an example happened to run from, so the
     # harness gets a temp one unless the caller asks for otherwise.
-    # A late write from a gateway thread that is still winding down must not
-    # fail the test that has already passed.
+    # ignore_cleanup_errors: a background writer (the audit sink, the status
+    # frame evidence) may put one last file in while the directory is being
+    # removed, and that must not fail the caller's test.
     tmp = tempfile.TemporaryDirectory(prefix="fws-harness-",
                                       ignore_cleanup_errors=True)
     try:
