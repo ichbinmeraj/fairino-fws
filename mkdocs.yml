@@ -62,10 +62,12 @@ nav:
   - Quickstart: quickstart.md
   - Guides:
       - Moving the arm: motion.md
+      - Zones: zones.md
       - The Python client: python-client.md
       - Sanding: sanding.md
       - Testing your code: testing.md
       - Events, recordings & metrics: events-and-observability.md
+      - History & backups: history-and-backups.md
   - Concepts:
       - Control lease & safety: control-and-safety.md
       - Safety (policy): safety.md

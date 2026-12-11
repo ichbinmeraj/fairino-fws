@@ -142,18 +142,6 @@
         "title": "CaptureBody",
         "type": "object"
       },
-      "CheckBody": {
-        "properties": {
-          "recipe": {
-            "$ref": "#/components/schemas/SandingRecipe"
-          }
-        },
-        "required": [
-          "recipe"
-        ],
-        "title": "CheckBody",
-        "type": "object"
-      },
       "DigitalOutputRequest": {
         "properties": {
           "confirm": {
@@ -680,37 +668,15 @@
         "title": "Panel",
         "type": "object"
       },
-      "PlanBody": {
+      "PinBody": {
         "properties": {
-          "panel": {
-            "$ref": "#/components/schemas/Panel"
-          },
-          "recipe": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SandingRecipe"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "recipe_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recipe Name"
+          "pinned": {
+            "default": true,
+            "title": "Pinned",
+            "type": "boolean"
           }
         },
-        "required": [
-          "panel"
-        ],
-        "title": "PlanBody",
+        "title": "PinBody",
         "type": "object"
       },
       "PointTableRestore": {
@@ -949,6 +915,50 @@
           }
         },
         "title": "RestartRequest",
+        "type": "object"
+      },
+      "RestoreBody": {
+        "properties": {
+          "approval_code": {
+            "description": "the 6-digit code written on the gateway host when the plan was made (its log, and backups/restore-approval.json in the data directory). It is never returned by the API",
+            "maxLength": 6,
+            "minLength": 6,
+            "title": "Approval Code",
+            "type": "string"
+          },
+          "approved_by": {
+            "description": "who approved this restore",
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Approved By",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "description": "required: this overwrites programs or taught points",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "plan_id": {
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "approval_code",
+          "approved_by",
+          "reason"
+        ],
+        "title": "RestoreBody",
         "type": "object"
       },
       "RunRequest": {
@@ -1478,6 +1488,30 @@
         "title": "StartBody",
         "type": "object"
       },
+      "TakeBody": {
+        "properties": {
+          "force": {
+            "default": false,
+            "description": "store a new copy even when nothing changed",
+            "title": "Force",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "manual",
+            "maxLength": 200,
+            "title": "Reason",
+            "type": "string"
+          },
+          "while_running": {
+            "default": false,
+            "description": "take it even though a program is running. Building the archive loads the controller for several seconds; whether that can disturb a running program has not been measured",
+            "title": "While Running",
+            "type": "boolean"
+          }
+        },
+        "title": "TakeBody",
+        "type": "object"
+      },
       "ToolFrameRequest": {
         "description": "Define a tool (TCP) frame.\n\n`offset` is the tool centre point relative to the FLANGE centre, in\nmm and degrees: [x, y, z, rx, ry, rz].",
         "properties": {
@@ -1697,6 +1731,174 @@
           }
         },
         "title": "ZeroRequest",
+        "type": "object"
+      },
+      "ZoneBody": {
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cylinder: centre of the bottom face, mm",
+            "title": "Base"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "box: mm",
+            "title": "Center"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cylinder: mm",
+            "title": "Height"
+          },
+          "ignore_links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignore Links",
+            "type": "array"
+          },
+          "kind": {
+            "default": "keep_out",
+            "description": "keep_out | keep_in",
+            "title": "Kind",
+            "type": "string"
+          },
+          "margin_mm": {
+            "default": 0.0,
+            "description": "extra standoff for this zone, on top of zones.margin_mm",
+            "title": "Margin Mm",
+            "type": "number"
+          },
+          "normal": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "plane: points to the ALLOWED side",
+            "title": "Normal"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "must be true to replace an existing zone",
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "plane: any point on it, mm",
+            "title": "Point"
+          },
+          "radius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cylinder: mm",
+            "title": "Radius"
+          },
+          "reason": {
+            "default": "",
+            "description": "why; required to replace, disable or delete a zone",
+            "maxLength": 300,
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "default": "arm",
+            "description": "arm: every link and the tool; tool: only the tool",
+            "title": "Scope",
+            "type": "string"
+          },
+          "shape": {
+            "description": "box | cylinder | plane",
+            "title": "Shape",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "box: full extents x, y, z in mm",
+            "title": "Size"
+          },
+          "yaw_deg": {
+            "default": 0.0,
+            "description": "box: turn about base Z",
+            "title": "Yaw Deg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "shape"
+        ],
+        "title": "ZoneBody",
         "type": "object"
       },
       "fws__commands_api__InvokeRequest": {
@@ -1923,6 +2125,136 @@
         ],
         "title": "UploadRequest",
         "type": "object"
+      },
+      "fws__sanding_api__CheckBody": {
+        "properties": {
+          "recipe": {
+            "$ref": "#/components/schemas/SandingRecipe"
+          }
+        },
+        "required": [
+          "recipe"
+        ],
+        "title": "CheckBody",
+        "type": "object"
+      },
+      "fws__sanding_api__PlanBody": {
+        "properties": {
+          "panel": {
+            "$ref": "#/components/schemas/Panel"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandingRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipe_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Name"
+          }
+        },
+        "required": [
+          "panel"
+        ],
+        "title": "PlanBody",
+        "type": "object"
+      },
+      "fws__snapshots_api__PlanBody": {
+        "properties": {
+          "everything": {
+            "default": false,
+            "description": "every program and point table in the backup",
+            "title": "Everything",
+            "type": "boolean"
+          },
+          "point_tables": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Point Tables",
+            "type": "array"
+          },
+          "programs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Programs",
+            "type": "array"
+          }
+        },
+        "title": "PlanBody",
+        "type": "object"
+      },
+      "fws__zones_api__CheckBody": {
+        "properties": {
+          "from_joints": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "start; the live arm when omitted",
+            "title": "From Joints"
+          },
+          "joints": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "target joint angles, degrees",
+            "title": "Joints"
+          },
+          "path": {
+            "default": "joint",
+            "pattern": "^(joint|linear|point)$",
+            "title": "Path",
+            "type": "string"
+          },
+          "pose": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "target TCP x, y, z, rx, ry, rz; solved by the controller's inverse kinematics",
+            "title": "Pose"
+          }
+        },
+        "title": "CheckBody",
+        "type": "object"
       }
     }
   },
@@ -1947,6 +2279,166 @@
           }
         },
         "summary": "Index"
+      }
+    },
+    "/api/v1/alarms": {
+      "get": {
+        "description": "Every fault the gateway has seen latch, with its meaning, how long\nit lasted, and how it was cleared.",
+        "operationId": "list_alarms_api_v1_alarms_get",
+        "parameters": [
+          {
+            "description": "only alarms with a larger id; with it, rows come oldest first so a cursor can walk forward",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "only alarms with a larger id; with it, rows come oldest first so a cursor can walk forward",
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "true = still latched, false = cleared, unset = both",
+            "in": "query",
+            "name": "active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = still latched, false = cleared, unset = both",
+              "title": "Active"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Alarms",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/api/v1/alarms/summary": {
+      "get": {
+        "description": "Faults by code over the last `days`, most frequent first.",
+        "operationId": "alarm_summary_api_v1_alarms_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30.0,
+              "exclusiveMinimum": 0,
+              "maximum": 3650,
+              "title": "Days",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alarm Summary",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/api/v1/alarms/{alarm_id}": {
+      "get": {
+        "description": "One fault: code, meaning, the arm's pose and program when it\nlatched, the commands of the 30 s before, and the telemetry dump.",
+        "operationId": "one_alarm_api_v1_alarms__alarm_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alarm_id",
+            "required": true,
+            "schema": {
+              "title": "Alarm Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Alarm",
+        "tags": [
+          "history"
+        ]
       }
     },
     "/api/v1/backup": {
@@ -2005,6 +2497,491 @@
           }
         },
         "summary": "Get Backup",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups": {
+      "get": {
+        "description": "The backups kept on this gateway, newest first, and whether the\nschedule is keeping up.",
+        "operationId": "list_backups_api_v1_backups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Backups",
+        "tags": [
+          "backup"
+        ]
+      },
+      "post": {
+        "description": "Take a backup now. Reads the controller; writes nothing to it.",
+        "operationId": "take_backup_api_v1_backups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TakeBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Backup",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}": {
+      "get": {
+        "description": "The manifest. `tree=true` adds every file inside the archives.",
+        "operationId": "get_backup_api_v1_backups__backup_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tree",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Tree",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Backup",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/diff": {
+      "get": {
+        "description": "Which files were added, removed or changed between two backups.",
+        "operationId": "diff_backup_api_v1_backups__backup_id__diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "another backup id; the one before this by default",
+            "in": "query",
+            "name": "against",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "another backup id; the one before this by default",
+              "title": "Against"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diff Backup",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/files/{path}": {
+      "get": {
+        "description": "One stored file, byte for byte. Its sha256 is in the manifest and\nin the X-Content-SHA256 header.",
+        "operationId": "download_api_v1_backups__backup_id__files__path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/pin": {
+      "put": {
+        "description": "Keep a backup past the retention limit, or release it.",
+        "operationId": "pin_api_v1_backups__backup_id__pin_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pin",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/programs/{name}": {
+      "get": {
+        "description": "A program's text as it was when the backup was taken.",
+        "operationId": "backed_up_program_api_v1_backups__backup_id__programs__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Backed Up Program",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/restore": {
+      "post": {
+        "description": "Write the planned programs and point tables back to the\ncontroller. Needs the plan's approval code every time, takes a\nbackup of the current state first, and reads everything back.",
+        "operationId": "restore_api_v1_backups__backup_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/restore/plan": {
+      "post": {
+        "description": "Say exactly what a restore would overwrite. Changes nothing on\nthe controller. Also writes a one-time approval code on the gateway\nhost, which the apply call needs.",
+        "operationId": "plan_restore_api_v1_backups__backup_id__restore_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/fws__snapshots_api__PlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan Restore",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/verify": {
+      "get": {
+        "description": "Re-hash the stored files against the manifest.",
+        "operationId": "verify_backup_api_v1_backups__backup_id__verify_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Backup",
         "tags": [
           "backup"
         ]
@@ -4267,6 +5244,157 @@
         "summary": "Command",
         "tags": [
           "gripper"
+        ]
+      }
+    },
+    "/api/v1/history": {
+      "get": {
+        "description": "Every audited command (`source: command`) and every state change\nthe gateway noticed (`source: edge`), kept across restarts.",
+        "operationId": "history_api_v1_history_get",
+        "parameters": [
+          {
+            "description": "only events with a larger id (a cursor)",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "only events with a larger id (a cursor)",
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "an exact kind (`motion.jog`) or a family (`motion`, `program`, `fault`)",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "an exact kind (`motion.jog`) or a family (`motion`, `program`, `fault`)",
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Newest First",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 2000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "History",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/api/v1/history/motion": {
+      "get": {
+        "description": "Only what could move the arm: jogs, moves, program runs, stops,\nenable, mode and speed changes. Each row's `data.at` is the pose the\narm was in when the command was accepted -- the \"before\" that a\ncommand alone does not tell you.",
+        "operationId": "motion_history_api_v1_history_motion_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Newest First",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 2000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Motion History",
+        "tags": [
+          "history"
         ]
       }
     },
@@ -7396,7 +8524,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlanBody"
+                "$ref": "#/components/schemas/fws__sanding_api__PlanBody"
               }
             }
           },
@@ -7475,7 +8603,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CheckBody"
+                "$ref": "#/components/schemas/fws__sanding_api__CheckBody"
               }
             }
           },
@@ -8266,6 +9394,266 @@
         "summary": "Attest",
         "tags": [
           "status"
+        ]
+      }
+    },
+    "/api/v1/zones": {
+      "get": {
+        "description": "Every zone, the body they are checked with, and what enforces\nthem. Everything is in the robot base frame, in millimetres.",
+        "operationId": "list_zones_api_v1_zones_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Zones",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/v1/zones/check": {
+      "post": {
+        "description": "Would this move be allowed? Moves nothing.\n\nGive `joints`, or a `pose` for the controller to solve. With `path`\n\"point\" only the target is tested; otherwise the whole way from\n`from_joints` (or from where the arm is now).",
+        "operationId": "check_api_v1_zones_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/fws__zones_api__CheckBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/v1/zones/status": {
+      "get": {
+        "description": "The live arm against the zones: clearance per zone, the link that\nis closest, and the body's capsules for drawing.",
+        "operationId": "status_api_v1_zones_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{name}": {
+      "delete": {
+        "description": "Remove a zone. Needs confirm=true and a reason.",
+        "operationId": "delete_zone_api_v1_zones__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Zone",
+        "tags": [
+          "zones"
+        ]
+      },
+      "get": {
+        "operationId": "get_zone_api_v1_zones__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Zone",
+        "tags": [
+          "zones"
+        ]
+      },
+      "put": {
+        "description": "Create or replace a zone.\n\nA new zone only adds protection, so it needs nothing more. Replacing\nor disabling one can remove protection, so it needs `overwrite` and a\n`reason`, and both the old and new shapes go into the audit trail.",
+        "operationId": "put_zone_api_v1_zones__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoneBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Zone",
+        "tags": [
+          "zones"
         ]
       }
     }

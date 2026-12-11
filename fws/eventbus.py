@@ -88,6 +88,11 @@ class EventBus:
         self._lock = threading.Lock()
         self._seq = 0
         self.published = 0
+        # Called with every event, in the publisher's thread, before the
+        # fan-out. For a consumer that must see everything (the durable
+        # history) -- a Subscription drops under backpressure by design. The
+        # hook must hand off and return; it is not a place to do work.
+        self.on_publish = None
 
     def subscribe(self, topics: list[str] | None = None) -> Subscription:
         """Subscribe, optionally to a prefix set ('motion', 'watchdog', ...)."""
@@ -122,6 +127,9 @@ class EventBus:
                        if s.topics is None
                        or kind.split(".", 1)[0] in s.topics
                        or kind in s.topics]
+        if self.on_publish is not None:
+            with contextlib.suppress(Exception):
+                self.on_publish(event)
         for sub in targets:
             # A broken subscriber is that subscriber's problem, never the
             # robot command's.
