@@ -82,6 +82,42 @@ index = 3
 name = "sander"
 ```
 
+### A sander behind an OnRobot Compute Box
+
+The OnRobot Sander is driven by its Compute Box, not by the robot. Put the
+box's Ethernet port on a private network that only the gateway host reaches
+and name it in the hardware profile:
+
+```json
+"sander_link": {"kind": "onrobot_http", "host": "192.168.1.1"}
+```
+
+With a link set, `sander_output` and `speed_control` are not used:
+
+- `POST /sander/on` takes `speed_rpm`, a whole number from 1000 to 10000. It
+  is only sent while the sander's status feed answers and reports no fault,
+  and the answer says `confirmed: true` only when the feed shows the new
+  target speed and a motor that is no longer stopped.
+- `POST /sander/off` needs no lease and no confirmation, and reports whether
+  the feed shows the motor stopped.
+- `GET /sander` returns `live`: speed, target, temperature, vibration and
+  fault flags as the sander reports them, with their age.
+- Every gateway stop, including the open stop route and the lease watchdog,
+  tells the box to stop the sander at the same moment it drives the safe
+  outputs. The result carries `SanderStop`.
+
+What this is not. The box's start command is an unauthenticated web request,
+so anything that can reach the box can start the sander; keep it off shared
+networks. Nothing on the box stops the sander when the gateway or its host
+dies. A network stop is an operational stop. Cutting the sander's power on
+an emergency stop is a job for the cell's safety circuit, wired by whoever
+is responsible for the cell.
+
+The interface is the one the box's own web client uses (observed on web
+client 6.6.1, Compute Box firmware 150, Sander firmware 2.0.2). It is not a
+documented API. After a box firmware update, check `GET /sander` and one
+start and stop in the air before relying on it.
+
 ## Force
 
 `GET /api/v1/sanding/force` gives the force along the pad axis with its age

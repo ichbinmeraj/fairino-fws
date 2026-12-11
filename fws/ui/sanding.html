@@ -205,6 +205,7 @@ canvas{width:100%;display:block;border:1px solid var(--line);border-radius:7px;
       <label>Orbit (mm)<input name="orbit_mm" type="number" step="0.5"></label>
       <label>Speed min (rpm)<input name="speed_min_rpm" type="number" step="100"></label>
       <label>Speed max (rpm)<input name="speed_max_rpm" type="number" step="100"></label>
+      <label>Sander box address (network)<input name="sander_link" type="text" inputmode="decimal" maxlength="15" placeholder="unset, e.g. 192.168.1.1"></label>
       <label>Sander run output (DO)<input name="sander_output" type="number" min="0" max="15" placeholder="unset"></label>
       <label>Speed control<select name="speed_control">
         <option value="fixed">set at the sander</option>
@@ -304,11 +305,29 @@ function renderSander(s) {
   const c = s.last_command.commanded;
   pill($("sstate"), c === "on" ? "warn" : "idle",
     c ? "commanded " + c : "not commanded");
+  const live = s.live;
+  if (s.link && live && live.fresh) {
+    pill($("sstate"), live.error_flags ? "bad" : live.stopped ? "idle" : "warn",
+      live.error_flags ? "fault: " + (live.errors.join(", ") || live.error_flags)
+      : live.stopped ? "stopped" : Math.round(live.current_rpm) + " rpm");
+    $("sdetail").textContent = "Read from the sander: target " + live.target_rpm +
+      " rpm, " + (+live.temperature_c).toFixed(0) + " °C" +
+      (c ? ". Last command " + c + " by " + (s.last_command.by || "?") + ", " + ago(s.last_command.at) + "." : ".");
+  } else if (s.link) {
+    pill($("sstate"), "bad", "box not answering");
+    $("sdetail").textContent = "The sander's box at " + s.link.host +
+      " is not answering, so the sander's state is not known.";
+  } else
   $("sdetail").textContent = c ? "by " + (s.last_command.by || "?") +
     ", " + ago(s.last_command.at) + ". Output state cannot be read back." : "";
   const sel = $("sspeed"), keep = sel.value;
   let opts = [];
-  if (s.speed_control === "presets") opts = s.speeds_rpm;
+  if (s.speed_control === "network") {
+    const [lo, hi] = s.speed_range_rpm;
+    for (let v = lo; v <= hi; v += 1000) opts.push(v);
+    if (opts[opts.length - 1] !== hi) opts.push(hi);
+  }
+  else if (s.speed_control === "presets") opts = s.speeds_rpm;
   else if (s.speed_control === "analog") {
     const [lo, hi] = s.speed_range_rpm;
     for (let i = 0; i <= 4; i++) opts.push(Math.round(lo + (hi - lo) * i / 4));
@@ -318,14 +337,16 @@ function renderSander(s) {
   if (keep) sel.value = keep;
   sel.disabled = !opts.length;
   let why = "";
-  if (!s.output) why = "No sander output is configured below.";
+  if (s.link) why = live && live.fresh ? (live.error_flags ? "The sander reports a fault." : "")
+    : "The sander's box is not answering. Start is refused until it is.";
+  else if (!s.output) why = "No sander output or network address is configured below.";
   else if (!s.in_safe_outputs) why = "Output " + s.output.index +
     " is not in the gateway's safe outputs, so a stop would not switch the sander off. Start is refused until it is.";
-  else if (s.extraction.state !== "unmapped" && s.extraction.running !== true)
+  if (!why && s.extraction.state !== "unmapped" && s.extraction.running !== true)
     why = "Dust extraction is not proven running.";
   $("swhy").textContent = why;
   $("sstart").disabled = !!why || !!lease;
-  $("sstop").disabled = !s.output;
+  $("sstop").disabled = !s.output && !s.link;
 }
 function ago(ts) {
   if (!ts) return "";
@@ -376,6 +397,7 @@ function renderHardware(hw) {
   for (const [k, v] of Object.entries(hw)) {
     const i = f.elements[k]; if (!i) continue;
     if (k === "sander_output") i.value = v ? v.index : "";
+    else if (k === "sander_link") i.value = v ? v.host : "";
     else if (Array.isArray(v)) i.value = v.join(",");
     else i.value = v == null ? "" : v;
   }
@@ -562,6 +584,8 @@ $("hform").addEventListener("submit", async ev => {
   hw.speed_output = e.speed_output.value === "" ? null : +e.speed_output.value;
   hw.sander_output = e.sander_output.value === "" ? null :
     {kind: "digital", index: +e.sander_output.value};
+  const box = e.sander_link.value.trim();
+  hw.sander_link = box === "" ? null : {kind: "onrobot_http", host: box};
   hw.speed_select_outputs = list(e.speed_select_outputs.value);
   hw.speed_presets_rpm = list(e.speed_presets_rpm.value);
   try {

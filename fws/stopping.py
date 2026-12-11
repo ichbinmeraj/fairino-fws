@@ -17,6 +17,9 @@ THE ORDER IS THE POINT.
    reads as idle; sent when its state cannot be read.
 3. ImmStopJOG, then StopMotion: jogs and program-space moves.
 4. Gateway path runners are told to abort (no wire traffic).
+   Tools reached over their own network (FIRST_ON_STOP, e.g. a sander
+   behind its control box) are told to stop at the same moment as step 1,
+   each from its own thread, so a box that does not answer delays nothing.
 5. Safe outputs once more. Between step 1 and step 2 the Lua program was still
    running and could have set the output again. Writing it a second time once
    the program is stopped closes that gap for the price of one call per output.
@@ -34,6 +37,7 @@ interlock are the safety functions; this is the layer above them.
 from __future__ import annotations
 
 import contextlib
+import threading
 import time
 from typing import Any
 
@@ -102,6 +106,42 @@ def _stop_program_if_running(driver) -> str:
 #: as taking the arm out of hand-guide mode (fws/handguide.py).
 AFTER_STOP: list[tuple[str, Any]] = []
 
+#: Steps started at the very beginning of every stop, each on its own thread,
+#: as (result name, callable() -> "ok" | "error: ..." | other text | None).
+#: For tools the gateway reaches over a network of their own (a sander behind
+#: its control box): the command leaves at once, and a device that does not
+#: answer cannot delay the motion stop. Collected at the end of the stop.
+FIRST_ON_STOP: list[tuple[str, Any]] = []
+FIRST_ON_STOP_WAIT_S = 1.0
+
+
+def _start_first() -> list[tuple[str, threading.Thread, dict[str, Any]]]:
+    started = []
+    for name, hook in list(FIRST_ON_STOP):
+        box: dict[str, Any] = {}
+
+        def run(hook=hook, box=box) -> None:
+            try:
+                box["outcome"] = hook()
+            except Exception as e:      # a hook must never break a stop
+                box["outcome"] = f"error: {e}"
+
+        t = threading.Thread(target=run, name=f"stop-{name}", daemon=True)
+        t.start()
+        started.append((name, t, box))
+    return started
+
+
+def _collect_first(started, results: dict[str, Any]) -> None:
+    deadline = time.monotonic() + FIRST_ON_STOP_WAIT_S
+    for name, t, box in started:
+        t.join(max(0.0, deadline - time.monotonic()))
+        if t.is_alive():
+            results[name] = (f"error: no answer within "
+                             f"{FIRST_ON_STOP_WAIT_S:g} s")
+        elif box.get("outcome") is not None:
+            results[name] = box["outcome"]
+
 
 def safe_stop(driver, safe_outputs, abortables=None, *,
               program: bool = True, motion: bool = True,
@@ -122,6 +162,7 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
     device that does not answer cannot delay the motion stop.
     """
     results: dict[str, Any] = {}
+    first = _start_first()
     results["safe_outputs"] = _drive_outputs(driver, safe_outputs)
     named = _drive_signals(signals, driver)
     if named:
@@ -165,6 +206,8 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
                 outcome = f"error: {e}"
             if outcome is not None:
                 results[name] = outcome
+
+    _collect_first(first, results)
 
     failed = [k for k, v in results.items()
               if isinstance(v, str) and (v.startswith("error")
