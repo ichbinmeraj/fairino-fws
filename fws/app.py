@@ -1476,6 +1476,7 @@ app.include_router(build_setup_api(
 app.include_router(build_teach_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: settings,
     lambda: control, _audit, _limits, lambda: LIMIT_MARGIN,
+    lambda: zone_guard,
 ))
 app.include_router(build_release_api(
     lambda: driver, lambda: settings, lambda: control, _audit,
