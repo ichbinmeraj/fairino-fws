@@ -34,7 +34,9 @@ Every REST route lives under `/api/v1`. The domains:
 | `/programs`, `/execution` | program CRUD, load, run/pause/resume/stop |
 | `/files` | controller file manager |
 | `/sensors`, `/force` | force/torque, payload, sensor setup |
-| `/backup`, `/points` | backup and point-table restore |
+| `/backup`, `/points` | one-shot backup download and point-table restore |
+| `/backups` | kept, hashed backups on a schedule; restore approved each time |
+| `/alarms`, `/history` | durable alarm history and command and motion history |
 | `/commands`, `/invoke` | the RPC registry and the gated invoker |
 | `/system`, `/metrics` | version, health, boot/ports baseline, Prometheus metrics |
 

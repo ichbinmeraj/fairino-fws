@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+### Added (history and backups)
+- **Alarm history** (`GET /api/v1/alarms`, `/alarms/summary`, `/alarms/{id}`).
+  Every latched fault is one durable row: code and meaning, when it latched and
+  cleared, how it was cleared, the arm's pose and program at that moment, the
+  commands of the 30 s before, and the flight-recorder dump. A fault already
+  latched at start-up is recorded; one that cleared while the gateway was down
+  is closed. Codes missing from the shipped table are kept with their raw
+  numbers.
+- **Command and motion history** (`GET /api/v1/history`, `/history/motion`).
+  The audit trail and the bus's edges in one sequence in
+  `data_dir/records.sqlite3`, read by a cursor that survives restarts. Rows
+  for commands that can move the arm carry the pose they started from. It no
+  longer takes `[audit] file` for the trail to outlive the process.
+- **Kept backups** (`/api/v1/backups`). Each backup is a directory with a
+  manifest hashing every stored file and every file inside the controller's
+  archives, so two backups can be compared by program. Unchanged controllers
+  store nothing new. `[backup] enabled` takes them on a schedule, skipping
+  while a program runs. Taking a backup only reads the controller.
+- **Approved restore** (`POST /api/v1/backups/{id}/restore/plan`, then
+  `.../restore`). Programs and point tables only. The plan shows what would be
+  overwritten; the apply needs the plan, a one-time code written only on the
+  gateway host, who approved it and why, both control locks and an idle
+  controller. The current state is backed up and pinned first, and everything
+  is read back.
+- `EventBus.on_publish`: a hook that sees every event, for consumers that
+  cannot accept a subscription's drop-oldest backpressure.
+- Health reports `records` and `backups`, and warns when history rows were
+  dropped or the last good backup is older than twice the schedule.
+
+### Changed
+- Simulator: the configuration bundle (`alldatasource.tar.gz`) is now a real
+  archive with a placeholder member, so code that opens what it downloads works
+  against it. Its contents are not a claim about the real bundle.
+
 ### Added (zones)
 - **Keep-out and keep-in zones** (`fws/zones.py`, `/api/v1/zones`,
   [docs/zones.md](docs/zones.md)). Boxes, vertical cylinders and planes in the
@@ -23,6 +57,7 @@
   does not see the pendant, a running program or other clients. The
   controller-side layer is described beside it in `GET /api/v1/zones` and the
   docs.
+
 ### Added (trusted status, 10 Dec 2026)
 - **Status frame layouts from one field list** (`fws/frames.py`): 433 bytes
   (v3.8.5.1), 429 bytes (v3.8.1.1) and 657 bytes (the vendor's V3.9.0

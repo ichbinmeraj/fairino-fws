@@ -55,8 +55,13 @@ from .poses_api import build as build_poses_api
 from .programs_api import build as build_programs_api
 from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
+from .records import RecordStore
+from .records_api import build as build_records_api
 from .runners import AbortRegistry
 from .services_api import build as build_services_api
+from .snapshots import SnapshotError, SnapshotStore
+from .snapshots_api import build as build_snapshots_api
+from .snapshots_api import program_state, take_snapshot
 from .status import motion_refusal
 from .status_api import build as build_status_api
 from .stopping import confirm_outputs, safe_stop
@@ -106,7 +111,8 @@ async def _lifespan(_: FastAPI):
     # reader came next.
     done = threading.Event()
     threading.Thread(target=_safe_probe, daemon=True).start()
-    for loop in (_error_poller, _recorder_sampler, _cross_checker):
+    for loop in (_error_poller, _recorder_sampler, _cross_checker,
+                 _backup_scheduler):
         threading.Thread(target=loop, args=(done,), daemon=True).start()
     # The zone monitor ends with the app too, on the same flag.
     threading.Thread(
@@ -187,6 +193,89 @@ zone_guard = ZoneGuard(ZoneStore(settings.server.data_dir / "zones.json"),
                        lambda: settings, lambda: driver, lambda: telemetry)
 
 
+def _new_records(data_dir) -> RecordStore:
+    from .protocol.error_codes import describe
+    return RecordStore(data_dir / "records.sqlite3",
+                       max_events=settings.records.max_events,
+                       describe=describe,
+                       snapshot=lambda: telemetry.snapshot())
+
+
+# The durable history: every audited command and every edge, plus one row
+# per latched fault. Fed from the bus hook so nothing is lost to a slow
+# subscriber.
+records = _new_records(settings.server.data_dir)
+bus.on_publish = lambda event: records.on_bus_event(event)
+
+
+def _new_snapshots() -> SnapshotStore:
+    return SnapshotStore(settings.server.data_dir, keep=settings.backup.keep,
+                         volatile=settings.backup.ignore_changes_in)
+
+
+snapshots = _new_snapshots()
+_BACKUP_POLL_S = 60.0
+# After a failed attempt, try again this soon rather than a whole interval
+# later -- but not every minute against a controller that is refusing.
+_BACKUP_RETRY_S = 3600.0
+
+
+def backup_due(now: float | None = None) -> bool:
+    """Is a scheduled backup owed? Counted from the last ATTEMPT, so a
+    failing controller is retried hourly, not hammered."""
+    if not settings.backup.enabled:
+        return False
+    now = time.time() if now is None else now
+    st = snapshots.status()
+    last = st.get("last_attempt_at")
+    if last is None:
+        return True
+    wait = settings.backup.every_hours * 3600.0
+    if st.get("last_error"):
+        wait = min(wait, _BACKUP_RETRY_S)
+    return now - float(last) >= wait
+
+
+def scheduled_backup() -> str:
+    """One pass of the schedule. Returns what it did, for the log and tests."""
+    if not backup_due():
+        return "not due"
+    state = program_state(driver)
+    if state in (2, 3):
+        # Not an attempt: try again on the next pass, when it may be idle.
+        snapshots._set_status(skipped={
+            "at": time.time(), "why": "a program was running or paused"})
+        return "skipped: a program is running"
+    try:
+        out = take_snapshot(snapshots, driver, settings,
+                            reason="scheduled", actor="schedule")
+    except SnapshotError as e:
+        audit.record("backup.failed", actor="schedule", error=str(e)[:300])
+        return f"failed: {e}"
+    m = out["manifest"]
+    if out["stored"]:
+        audit.record("backup.snapshot", actor="schedule", id=out["id"],
+                     stored=True, complete=m["complete"],
+                     content_hash=m["content_hash"], reason="scheduled")
+    return "stored" if out["stored"] else "unchanged"
+
+
+def _backup_scheduler(done: threading.Event) -> None:
+    # Let the links come up first; end with the app like the other loops.
+    if done.wait(min(_BACKUP_POLL_S, 30.0)):
+        return
+    while True:
+        try:
+            result = scheduled_backup()
+            if result not in ("not due", "unchanged") and not (
+                    result.startswith("skipped")):
+                print(f"[backup] scheduled: {result}", flush=True)
+        except Exception as e:
+            print(f"[backup] scheduled pass failed: {e}", flush=True)
+        if done.wait(_BACKUP_POLL_S):
+            return
+
+
 def _on_lease_lapse(reason: str, lease) -> None:
     """Disconnect watchdog: a lapsed lease makes safe what it was driving.
 
@@ -231,7 +320,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     Route handlers read these globals at call time, so rebinding is sufficient.
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
-    global poses, recorder
+    global poses, recorder, records, snapshots
     if new_settings is not None:
         settings = new_settings
         # Latch the developer switch before anything can consult it.
@@ -253,6 +342,9 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         audit.path = settings.audit_file()
         poses = PoseStore(settings.server.data_dir / "poses.json")
         recorder = FlightRecorder(settings.server.data_dir)
+        records.close()
+        records = _new_records(settings.server.data_dir)
+        snapshots = _new_snapshots()
         zone_guard.store = ZoneStore(settings.server.data_dir / "zones.json")
         zone_guard.forget_model()
         zone_guard.monitor_state.update(inside={}, primed=False, joints=None)
@@ -425,6 +517,10 @@ def _error_poller(done: threading.Event):
             _errors.update(main=main, sub=sub, ok=True, msg=None)
             _compare_error_codes(main, sub)
             was_faulted = edges._faulted
+            # Before the edge and the dump, so the alarm row exists for the
+            # recording to attach to.
+            with contextlib.suppress(Exception):
+                records.observe_fault(main, sub)
             edges.fault(main, sub)
             # The seconds BEFORE the fault are the ones worth having, and
             # they are already in the ring. Dump on the rising edge only.
@@ -574,8 +670,32 @@ def health():
             f"(last: {au['sink_last_error']}). Events are in memory only, so "
             f"a restart loses them.")
 
+    rec = records.health()
+    if not rec["durable"] or rec["dropped"]:
+        warnings.append(
+            f"the durable history ({rec['file']}) is not keeping up: "
+            f"{rec['write_errors']} write error(s), {rec['dropped']} row(s) "
+            f"dropped (last: {rec['last_error']}). Alarm and command history "
+            f"has gaps until this is fixed.")
+
+    bk = snapshots.health()
+    if settings.backup.enabled:
+        last_ok = bk.get("last_ok_at")
+        late = settings.backup.every_hours * 3600.0 * 2
+        if last_ok is None and bk.get("last_error"):
+            warnings.append(
+                f"no scheduled backup has succeeded yet (last error: "
+                f"{bk['last_error']})")
+        elif last_ok is not None and time.time() - last_ok > late:
+            warnings.append(
+                f"the last good backup is {(time.time() - last_ok) / 3600:.0f}"
+                f" h old, more than twice the schedule "
+                f"(last error: {bk.get('last_error')})")
+
     return {
         "audit": au,
+        "records": rec,
+        "backups": {"scheduled": settings.backup.enabled, **bk},
         "events": bus.health(),
         "recorder": recorder.health(),
         "warnings": warnings,
@@ -1236,6 +1356,13 @@ app.include_router(build_move_api(
 ))
 # Telemetry recordings, and the dump taken automatically on a fault.
 app.include_router(build_recorder_api(lambda: recorder, _audit))
+# Kept, hashed backups and the approved restore.
+app.include_router(build_snapshots_api(
+    lambda: driver, lambda: settings, lambda: control, lambda: snapshots,
+    _audit,
+))
+# The durable alarm and command history.
+app.include_router(build_records_api(lambda: records, lambda: recorder))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
 ))
