@@ -296,7 +296,10 @@ class TestWebSocketStateRequiresAuth:
         c = _make_client(fake, tmp_path, services)
         try:
             import starlette.websockets
-            # No ?key -> must be rejected (closed), not stream state.
+            # This client sends X-API-Key on every request, and a WebSocket
+            # now reads that header too. Take it off: no key at all must be
+            # rejected (closed), not stream state.
+            del c.headers["X-API-Key"]
             with pytest.raises(starlette.websockets.WebSocketDisconnect), \
                     c.websocket_connect("/ws/state") as ws:
                 ws.receive_text()
@@ -306,7 +309,8 @@ class TestWebSocketStateRequiresAuth:
     def test_ws_state_accepts_with_a_valid_key(self, fake, tmp_path, services):
         c = _make_client(fake, tmp_path, services)
         try:
-            with c.websocket_connect(f"/ws/state?key={TEST_KEY}") as ws:
+            # The key travels in the client's X-API-Key header, not the URL.
+            with c.websocket_connect("/ws/state") as ws:
                 # Any state frame proves the key was accepted; assert on a
                 # field the snapshot always carries.
                 msg = ws.receive_text()
