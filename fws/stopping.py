@@ -33,6 +33,7 @@ interlock are the safety functions; this is the layer above them.
 """
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from .driver import RobotError
@@ -128,3 +129,70 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
     if not safe_outputs:
         out["warning"] = NO_SAFE_OUTPUTS
     return out
+
+
+def confirm_outputs(telemetry, safe_outputs, issued_at: float, *,
+                    timeout_s: float = 0.8) -> dict[str, Any]:
+    """Read the safe outputs back from status frames that arrived AFTER the
+    stop was issued, and say whether each one is at its safe value.
+
+    Per output and overall, `confirmed` is True (a fresh frame, from a
+    position trusted on this firmware, shows the safe value), False (such a
+    frame shows it is NOT at the safe value) or None (cannot tell: no fresh
+    frame, or the field's position is not trusted on this firmware). None is
+    never rounded up to True. Runs after the stop commands, never before.
+    """
+    from . import frames  # late: keeps this module importable on its own
+
+    if not safe_outputs:
+        return {"confirmed": None, "outputs": [],
+                "why": "no safe outputs are configured"}
+    deadline = time.monotonic() + timeout_s
+    snap = telemetry.snapshot()
+    # A False from the first frame after the command is not final: the
+    # controller may not have switched yet. Keep reading until the window
+    # closes or every output reads safe.
+    while True:
+        new = snap.get("fresh") and (snap.get("ts") or 0) > issued_at
+        rows = [_read_back(snap, o, bool(new), frames) for o in safe_outputs]
+        done = new and all(r["confirmed"] is not False for r in rows)
+        if done or time.monotonic() >= deadline:
+            break
+        time.sleep(0.05)
+        snap = telemetry.snapshot()
+    states = [r["confirmed"] for r in rows]
+    overall = (False if False in states
+               else None if None in states else True)
+    return {"confirmed": overall, "outputs": rows,
+            "source": "telemetry-8083"}
+
+
+def _read_back(snap, out, new: bool, frames) -> dict[str, Any]:
+    label = out.name or f"{out.kind} output {out.index}"
+    row: dict[str, Any] = {"output": label, "expected": out.safe_value,
+                           "read": None, "confirmed": None}
+    if not new:
+        row["why"] = "no status frame arrived after the stop was issued"
+        return row
+    key = "digital_out" if out.kind == "digital" else "analog_out"
+    level = (snap.get("trust") or {}).get(key)
+    raw = (snap.get("status") or {}).get(key)
+    if level is None or raw is None:
+        row["why"] = "this firmware's status frame does not carry it"
+        return row
+    if out.kind == "digital":
+        read = (raw >> out.index) & 1
+        safe = read == int(out.safe_value)
+    else:
+        if out.index >= len(raw):
+            row["why"] = "the status frame carries analog outputs 0 and 1 only"
+            return row
+        read = round(raw[out.index] / 40.95, 1)       # DAC count -> percent
+        safe = abs(read - float(out.safe_value)) <= 2.0
+    row["read"] = read
+    if level not in frames.TRUSTED:
+        row["why"] = (f"the frame shows {read}, but this field's position is "
+                      f"{level} on this firmware, so it proves nothing yet")
+        return row
+    row["confirmed"] = safe
+    return row

@@ -6,6 +6,7 @@ feature check the capability map first and return 501 if it is absent.
 from __future__ import annotations
 
 import contextlib
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
@@ -14,7 +15,9 @@ from pydantic import BaseModel, Field
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
+from .frames import TRUSTED
 from .protocol.error_codes import ERROR_CODES, describe
+from .status import robot_status
 from .stopping import safe_stop
 
 router = APIRouter(prefix="/api/v1", tags=["control-layer"])
@@ -79,7 +82,8 @@ class ModeRequest(BaseModel):
 
 
 def build(get_driver, get_settings, get_caps, get_control, audit,
-          get_abortables=None) -> APIRouter:
+          get_abortables=None, get_telemetry=None,
+          confirm_outputs=None) -> APIRouter:
     """Resolve dependencies at call time so create_app can rebind them."""
 
     def _lock(domain: str, token: str | None) -> None:
@@ -318,19 +322,27 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         controller that has to be listening. The physical E-stop is hardware
         and nothing here substitutes for it.
         """
+        issued_at = time.time()
         out = safe_stop(get_driver(), get_settings().safety.safe_outputs,
                         get_abortables() if get_abortables else None)
         audit("safety.stop", reason=reason, results=out["results"])
+        readback = (confirm_outputs(issued_at) if confirm_outputs
+                    else {"confirmed": None, "outputs": []})
         body = {
             "stop_requested": True,
             "ok": out["ok"],
             "failed": out["failed"],
             "results": out["results"],
             "reason": reason,
+            # Read back from status frames newer than the stop. null means
+            # "cannot tell on this firmware", never "off".
+            "outputs_confirmed": readback["confirmed"],
+            "outputs": readback["outputs"],
             "note": (
                 "operational stop, not an emergency stop -- the physical E-stop "
-                "is hardware. This firmware cannot read outputs back, so a "
-                "safe output is commanded, never confirmed."
+                "is hardware. A safe output counts as confirmed only when a "
+                "fresh status frame shows it and that field is trusted on "
+                "this firmware."
             ),
         }
         if "warning" in out:
@@ -450,18 +462,28 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
     def robot_mode():
         """Operating mode (auto/manual), as far as it is knowable.
 
-        This firmware offers no way to READ the mode: the 433-byte telemetry
-        frame carries no mode field and no RPC reports one. The gateway
-        therefore remembers the last mode it set this session; until it has
-        set one, `mode` is null, which means UNKNOWN — not automatic.
+        No RPC reports the mode. The status frame has a mode byte, and it
+        is used once it has been seen to follow the gateway's own mode
+        commands on this firmware (source `telemetry-8083`). Until then the
+        gateway answers with the last mode it set this session, and `reported`
+        shows what the unconfirmed byte says. With neither, `mode` is null,
+        which means UNKNOWN, not automatic.
         """
         mode = get_driver().last_set_mode
+        st = (robot_status(get_telemetry().snapshot(), last_set_mode=mode)
+              ["mode"] if get_telemetry else None)
+        if st and st["value"] is not None and st["trust"] in TRUSTED:
+            return {"mode": st["value"], "source": "telemetry-8083",
+                    "trust": st["trust"], "last_set_by_gateway": mode,
+                    "agrees": st["agrees"]}
+        extra = ({} if not st else
+                 {"reported": st["value"], "reported_trust": st["trust"]})
         if mode is not None:
-            return {"mode": mode, "source": "last-set-by-gateway"}
+            return {"mode": mode, "source": "last-set-by-gateway", **extra}
         return {"mode": None, "source": (
-            "unknown: this firmware exposes no mode read (nothing in the "
-            "telemetry frame, no Get RPC) and the gateway has not set the "
-            "mode this session")}
+            "unknown: no RPC reports the mode, the mode byte in the status "
+            "frame is not yet confirmed on this firmware, and the gateway "
+            "has not set the mode this session"), **extra}
 
     @router.put("/robot/mode")
     def set_mode(req: ModeRequest,

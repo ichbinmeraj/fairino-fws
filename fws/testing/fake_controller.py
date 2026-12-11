@@ -231,6 +231,8 @@ class RobotState:
     # The line the loaded program is executing; 0 when nothing is running.
     current_line: int = 0
     moving: bool = False
+    # The E-stop button, as the status frame reports it.
+    estop: bool = False
 
     @property
     def faulted(self) -> bool:
@@ -247,8 +249,24 @@ class FakeController:
                  jog_start_latency_s: float = 0.30,
                  transfer_port_delay_s: float = 0.25,
                  stream_hz: float = 10.0,
-                 software_version: str = "v3.8.5.1"):
+                 software_version: str = "v3.8.5.1",
+                 frame_len: int = FRAME_LEN,
+                 report_mode: bool = True,
+                 has_comms_watchdog: bool = True):
         self.host = host
+        # 433 is the v3.8.5.1 frame; 429 is the v3.8.1.1 one (the same
+        # fields, ending four bytes earlier).
+        self.frame_len = frame_len
+        # False models a firmware whose mode byte never changes, which is
+        # what a reader must NOT mistake for "always automatic".
+        self.report_mode = report_mode
+        # The controller's own stop when a port goes quiet
+        # (SetRobotStopOnComDisc). Whether a given firmware has it is not
+        # known until it is asked, so the fake can be built without it.
+        self.has_comms_watchdog = has_comms_watchdog
+        self.comms_watchdog: dict[int, tuple[int, int]] = {}
+        self.output_reset_on_stop = False
+        self.comms_loss_stops = 0
         self.jog_start_latency_s = jog_start_latency_s
         self.transfer_port_delay_s = transfer_port_delay_s
         self.stream_period = 1.0 / stream_hz
@@ -1035,6 +1053,31 @@ class FakeController:
                    ProgramResume, ProgramStop):
             r(fn, fn.__name__)
 
+        # -- the controller's own watchdogs --------------------------------
+        def SetRobotStopOnComDisc(params):
+            port, enable, confirm_ms = (int(x) for x in params)
+            self._record("SetRobotStopOnComDisc", port, enable, confirm_ms)
+            self.comms_watchdog[port] = (enable, confirm_ms)
+            return 0
+
+        def GetRobotStopOnComDisc(params):
+            enable, confirm_ms = self.comms_watchdog.get(int(params[0]), (0, 0))
+            return ok(enable, confirm_ms)
+
+        def SetOutputResetCtlBoxDO(reset, reload):
+            self._record("SetOutputResetCtlBoxDO", reset, reload)
+            self.output_reset_on_stop = bool(reset)
+            return 0
+
+        def SetOutputResetCtlBoxAO(reset, reload):
+            self._record("SetOutputResetCtlBoxAO", reset, reload)
+            return 0
+
+        if self.has_comms_watchdog:
+            for fn in (SetRobotStopOnComDisc, GetRobotStopOnComDisc,
+                       SetOutputResetCtlBoxDO, SetOutputResetCtlBoxAO):
+                r(fn, fn.__name__)
+
         # Anything not registered above is reported as fault -506 by
         # _Server._dispatch, matching the real controller (GetDO is the known
         # case). Introspection is deliberately not registered: system.listMethods
@@ -1106,14 +1149,38 @@ class FakeController:
                          *[t * TORQUE_SCALE
                            for t in self.state.joint_torque])
         struct.pack_into("<6d", buf, FT_OFF, *self.state.ft)
-        checksum = sum(buf[:5 + DATA_LEN]) & 0xFFFF
+        # The rest of the documented status fields (fws/frames.py). A fake
+        # that left them at zero would let a reader that never looks at them
+        # pass every test.
+        st = self.state
+        if self.report_mode:
+            buf[7] = 1 if st.manual_mode else 0
+        do = sum(1 << i for i, v in st.do.items() if v and 0 <= i <= 15)
+        di = sum(1 << i for i, v in st.di.items() if v and 0 <= i <= 15)
+        buf[178], buf[179] = do >> 8, do & 0xFF
+        buf[181], buf[182] = di >> 8, di & 0xFF
+        buf[232] = 1 if st.ft_active else 0
+        buf[233] = 1 if st.estop else 0
+        struct.pack_into("<i", buf, 234, 0 if st.moving else 1)
+        for i in (0, 1):
+            struct.pack_into("<H", buf, 389 + 2 * i,
+                             min(4095, round(st.ao.get(i, 0.0))))
+        struct.pack_into("<ii", buf, 417, st.error_main, st.error_sub)
+        if self.frame_len != FRAME_LEN:
+            # A shorter frame is the same fields cut earlier (429 bytes on
+            # v3.8.1.1): re-stamp the length before the checksum.
+            del buf[self.frame_len - 2:]
+            buf += b"\x00\x00"
+            struct.pack_into("<H", buf, 3, self.frame_len - 7)
+        data_len = len(buf) - 7
+        checksum = sum(buf[:5 + data_len]) & 0xFFFF
         if self._corrupt_frames > 0:
             # Deliberately wrong, for corrupt_next_frame(). The DATA is left
             # plausible on purpose: a client that ignores the checksum reads
             # a believable pose, which is the failure worth testing.
             checksum = (checksum + 1) & 0xFFFF
             self._corrupt_frames -= 1
-        struct.pack_into("<H", buf, 5 + DATA_LEN, checksum)
+        struct.pack_into("<H", buf, 5 + data_len, checksum)
         self._frame_counter += 1
         return bytes(buf)
 
@@ -1144,6 +1211,30 @@ class FakeController:
             self._stream_client_connected = False
             with contextlib.suppress(OSError):
                 conn.close()
+            self._on_stream_lost()
+
+    def _on_stream_lost(self) -> None:
+        """What the controller does when its 8083 client goes away and the
+        comms-loss stop is on for that port (port id 1): after the confirm
+        time with nobody back, it stops the program and motion. Outputs drop
+        only if output reset on stop is on. ASSUMED behaviour, taken from the
+        vendor's description of the setting; not yet seen on hardware."""
+        enable, confirm_ms = self.comms_watchdog.get(1, (0, 0))
+        if not enable or self._stop.is_set():
+            return
+        deadline = time.monotonic() + confirm_ms / 1000.0
+        while time.monotonic() < deadline:
+            if self._stream_client_connected or self._stop.is_set():
+                return
+            time.sleep(0.01)
+        with self._lock:
+            self.comms_loss_stops += 1
+            self.state.moving = False
+            self.state.program_state = 1
+            if self.output_reset_on_stop:
+                self.state.do = {i: 0 for i in self.state.do}
+                self.state.ao = {i: 0.0 for i in self.state.ao}
+        self._record("<comms-loss stop>")
 
     # --------------------------------------------------------- Lua compiler
     def compile_lua(self, name: str, source: bytes) -> str:
