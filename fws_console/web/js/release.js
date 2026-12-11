@@ -620,21 +620,7 @@ export function sequenceCard(host, api, log, toast, getPoses) {
   return { refresh: () => refreshList($('#sq-pick').value) };
 }
 
-/* ------------------------------------------------- free-drive and go-to */
-
-/** Enter or leave free-drive through the guarded route. */
-export async function freedrive(api, log, toast, on) {
-  const send = (confirm) => api.post('/api/v1/teach/freedrive', { on, confirm });
-  try {
-    try { await send(false); } catch (e) {
-      if (!(on && e instanceof ApiError && e.status === 400
-          && await confirmGateway(say(e), { title: 'Enter free-drive?',
-            confirmLabel: 'I am holding the arm — enter' }))) throw e;
-      await send(true);
-    }
-    log(`free-drive ${on ? 'entered' : 'left'}`, on ? 'warn' : 'ok');
-  } catch (e) { toast(say(e), 'err'); log(`free-drive: ${say(e)}`, 'err'); }
-}
+/* ---------------------------------------------------------------- go-to */
 
 /** Go to a pose (or home when pose is null), with the gateway's own text. */
 export async function goTo(api, log, toast, pose, speed) {

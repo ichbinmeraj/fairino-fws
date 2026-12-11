@@ -429,6 +429,7 @@ class TestTeachAndRelease:
 
     SRC = (WEB / "js" / "release.js").read_text()
     TEACH = (WEB / "js" / "teach.js").read_text()
+    GUIDE = (WEB / "js" / "handguide.js").read_text()
 
     def test_the_console_never_assembles_a_program_itself(self):
         """Sequences are turned into Lua by the gateway, which owns the
@@ -452,16 +453,32 @@ class TestTeachAndRelease:
         assert "execution/run" not in self.SRC
         assert "ProgramRun" not in self.SRC
 
-    def test_free_drive_and_goto_use_the_guarded_routes(self):
-        assert "/api/v1/teach/freedrive" in self.SRC
+    def test_hand_guide_and_goto_use_the_guarded_routes(self):
+        assert "/api/v1/handguide/enter" in self.GUIDE
+        assert "/api/v1/handguide/points" in self.GUIDE
         assert "/api/v1/teach/goto" in self.SRC
-        assert "DragTeachSwitch" not in self.TEACH, (
-            "free-drive must not go through the raw invoker any more")
+        assert "/api/v1/teach/freedrive" not in self.SRC + self.TEACH
+        assert "DragTeachSwitch" not in self.TEACH + self.GUIDE, (
+            "hand-guide must not go through the raw invoker")
 
-    def test_leaving_free_drive_is_never_disabled_by_the_lease(self):
-        i = self.TEACH.index('id="dt-off"')
-        tag = self.TEACH[self.TEACH.rindex("<button", 0, i):i + 40]
+    def test_leaving_hand_guide_is_never_disabled_by_the_lease(self):
+        i = self.GUIDE.index('id="hg-exit"')
+        tag = self.GUIDE[self.GUIDE.rindex("<button", 0, i):i + 40]
         assert "data-cmd" not in tag
+        for gated in ('id="hg-enter"', 'id="hg-point"'):
+            i = self.GUIDE.index(gated)
+            assert "data-cmd" in self.GUIDE[i:i + 60]
+
+    def test_hand_guide_never_shows_unknown_as_off(self):
+        assert "tag.textContent = 'state unknown'" in self.GUIDE
+        assert "s.active === false" in self.GUIDE
+        # Entering is confirmed with the gateway's own text and warnings.
+        assert "confirmGateway(say(e) + extra" in self.GUIDE
+
+    def test_the_hand_guide_card_is_mounted_first_on_the_teach_tab(self):
+        assert "handGuideCard($id('#tp-handguide')" in self.TEACH
+        assert self.TEACH.index('id="tp-handguide"') < self.TEACH.index(
+            'id="tp-capture"')
 
     def test_a_policy_change_carries_a_name_and_a_reason(self):
         i = self.SRC.index("export async function changePolicy")

@@ -23,7 +23,8 @@
 // deleting a table. The panel never pretends otherwise.
 
 import { ApiError } from './api.js';
-import { changePolicy, freedrive, goTo, sequenceCard } from './release.js';
+import { handGuideCard } from './handguide.js';
+import { changePolicy, goTo, sequenceCard } from './release.js';
 import { confirmGateway, dialog, skeleton } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
@@ -91,6 +92,8 @@ function moveL(p, speed) {
 export async function teach(root, api, log, toast) {
   root.innerHTML = `
     <div class="grid cols-3">
+      <div class="card" style="grid-column:1 / -1" id="tp-handguide"></div>
+
       <div class="card" style="grid-column:span 2">
         <h2>Taught points
           <span class="spacer"></span>
@@ -201,22 +204,6 @@ export async function teach(root, api, log, toast) {
         <div class="small dim" id="pt-seen" style="margin-top:6px"></div>
       </div>
 
-      <div class="card">
-        <h2>Drag teach <span class="tag warn">experimental</span></h2>
-        <div class="field-row" style="margin-top:0">
-          <button class="btn btn-sm" id="dt-on" data-cmd="1">Enter drag teach</button>
-          <button class="btn btn-sm" id="dt-off">Exit</button>
-          <span id="dt-state" class="small dim">state unknown</span>
-        </div>
-        <div class="banner warn" style="margin-top:10px">
-          <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
-          <span class="small">Hand-guide mode: the arm goes compliant and can
-          be moved by hand, then poses captured above. If the payload set on
-          the controller is wrong, the arm drifts or drops: hold it before
-          you enter. This command is NOT verified on this hardware — the true
-          state is polled; trust it, not the button you pressed.</span>
-        </div>
-      </div>
     </div>`;
 
   const $id = (s) => root.querySelector(s);
@@ -599,33 +586,13 @@ export async function teach(root, api, log, toast) {
   $id('#pt-switch').onclick = () => { const n = tableName(); if (n) switchTo(n, `switched point table to ${n}`); };
   $id('#pt-off').onclick = () => switchTo('-', 'point table deactivated');
 
-  // --- drag teach (experimental, unverified) ------------------------------
-  const dtState = $id('#dt-state');
-  const pollDrag = async () => {
-    try {
-      const r = await api.get('/api/v1/teach/freedrive');
-      const mass = r.payload && r.payload.mass_kg;
-      dtState.innerHTML = (r.active == null ? 'state unknown'
-        : `state: <b>${r.active ? 'IN drag teach' : 'normal'}</b>`)
-        + ` · payload ${mass == null ? 'not readable' : `${mass} kg`}`;
-    } catch (e) { dtState.textContent = `state unknown (${e.message})`; }
-  };
-  pollDrag();
-  // The gateway's guarded route: it shows the payload in use and refuses
-  // while a program runs or on a fault. Leaving is never refused.
-  const dragSwitch = async (on) => {
-    await freedrive(api, log, toast, on);
-    setTimeout(pollDrag, 600);
-  };
-  $id('#dt-on').onclick = () => dragSwitch(true);
-  $id('#dt-off').onclick = () => dragSwitch(false);
-
-  let dragTimer = setInterval(() => {
-    if (!root.closest('section')?.hidden) pollDrag();
-  }, 5000);
-  teach.refresh = () => { showFrames(); pollDrag(); seq.refresh(); };
-  // eslint-disable-next-line no-unused-vars
-  void dragTimer;
+  // --- hand-guide ---------------------------------------------------------
+  // The gateway's guarded routes. A recorded point lands in the pose list
+  // and, when a sequence is named, in the sequence card.
+  const guide = handGuideCard($id('#tp-handguide'), api, log, toast, {
+    onPoint: () => { refreshPoints(); seq.refresh(); },
+  });
+  teach.refresh = () => { showFrames(); guide.refresh(); seq.refresh(); };
 }
 
 export const TEACH_PANELS = { teach };
