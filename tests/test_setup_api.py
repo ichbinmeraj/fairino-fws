@@ -440,7 +440,9 @@ class TestWritingToTheController:
         order = [n for n, _ in fake.calls
                  if n in ("SetLoadWeight", "SetLoadCoord")]
         assert order == ["SetLoadWeight", "SetLoadCoord"]
-        assert _sent(fake, "SetLoadCoord")[-1] == (0, 4, 75, 0)
+        # The simulated controller reports v3.8.5.1, which takes the centre
+        # of gravity without a slot number; 3.8.6 and later take four.
+        assert _sent(fake, "SetLoadCoord")[-1] == (0, 4, 75)
         assert r.json()["controller"]["verified"] is True
 
     def test_half_a_payload_is_reported_as_half(self, fake, client):

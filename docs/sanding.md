@@ -1,0 +1,99 @@
+# Sanding
+
+FWS holds the data of a sanding process and switches the sander. It does not
+run the stroke: constant-force motion belongs in the Lua program next to its
+moves (see `GET /api/v1/force/strategies`), and FWS does not generate that
+call.
+
+Open the page at `/ui/sanding`. It loads without a key and holds none; every
+number on it comes from the API with the key you type in.
+
+!!! warning "Not a safety function"
+    Nothing here is an emergency stop or a protective stop. "Sander off" and
+    the gateway's stop are operational commands sent over a network. Guarding,
+    the dust-extraction interlock and the sander's hardware off path are
+    decided at the cell.
+
+## What you set up once
+
+`PUT /api/v1/sanding/hardware` describes what is on the flange:
+
+| Field | Meaning |
+|---|---|
+| `compliance` | `robot_ft` (flange force sensor, the arm holds the force), `active_flange` (the device holds the force, the arm runs a position path), `passive` (spring or air), or `undecided` |
+| `force_min_n`, `force_max_n`, `stroke_mm` | the device's range |
+| `tool_mass_kg`, `robot_payload_kg` | for the payload budget |
+| `sander_kind`, `pad_diameter_mm`, `orbit_mm`, `speed_min_rpm`, `speed_max_rpm` | the sander |
+| `sander_output` | the digital output that runs the sander |
+| `speed_control` | `fixed`, `presets` (digital outputs select a speed programmed in the sander's control box), or `analog` |
+| `extraction_input` | digital input that proves dust extraction is running |
+
+`GET /api/v1/sanding/hardware/templates` gives starting values for known tools
+and says which of them were checked against a source.
+
+With `undecided`, every recipe is blocked. That is deliberate: a recipe cannot
+be checked against a force range nobody has stated.
+
+## Recipes
+
+A recipe carries force, sander speed, feed, overlap, grit, tilt, passes, the
+abort force, the surface-search values and the disc life together, because
+removal depends on all of them:
+
+    removal ∝ contact pressure × abrasive speed × time under the pad
+
+`derived` in every recipe answer gives those quantities, and a
+`removal_index` that compares recipes. It predicts no depth until
+`POST /recipes/{name}/calibrate` is given one measured result; the constant
+is then valid for that abrasive, grit and coating only.
+
+`findings` lists what is wrong, each `block`, `warn` or `info`. Examples: a
+set-point outside the device's range, a speed that is not one of the presets,
+a force inside the error band of the arm's own force control, tool mass plus
+abort force above the arm's payload.
+
+Every change needs a `reason` and the `config` lease, and is written to the
+audit trail with the recipe's revision and hash.
+
+## Coverage preview
+
+`POST /api/v1/sanding/plan` (or `GET /recipes/{name}/plan`) returns the
+serpentine pad-centre strokes for a flat panel, with path length, time and
+discs needed. First and last strokes carry the reduced edge force. This is
+geometry for a preview. It is not a program and nothing is sent to the robot.
+
+## The sander
+
+`POST /api/v1/sanding/sander/on` is refused unless all of these hold:
+
+1. the sander's output is listed in `[safety] safe_outputs`, so every stop and
+   the lease watchdog switch it off first;
+2. the caller holds the `motion` lease, so a client that disappears is covered;
+3. `confirm` is true;
+4. where an extraction input is mapped, it reads on.
+
+Speed outputs are written before the run output. `POST /sander/off` is never
+gated. FWS records what it commanded; it cannot read the output back.
+
+```toml
+[[safety.safe_outputs]]
+kind = "digital"
+index = 3
+name = "sander"
+```
+
+## Force
+
+`GET /api/v1/sanding/force` gives the force along the pad axis with its age
+and a verdict on the signal. Six values that stay bit-identical for seconds
+are reported as `flat`, meaning nothing is measuring, and not as 0 N.
+`POST /force/evaluate` scores a recorded trace against its set-point: time to
+settle, overshoot, share of samples in band.
+
+## Readiness
+
+`GET /api/v1/sanding/readiness` lists what still stands between the cell and
+a run: force hardware, a live force signal, a force program proven by hand
+(for `robot_ft`), the sander covered by the stop, extraction, a recipe that
+passes, and a counted disc. Ready means what software can see is in place. It
+is not permission to run.

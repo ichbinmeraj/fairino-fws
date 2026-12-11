@@ -46,6 +46,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from . import firmware as fw
 from . import setup_math as sm
 from .access import full_access
 from .cell import ARMS, SCHEMA, CellError, CellStore, arm_from_hardware
@@ -818,10 +819,24 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
 
         before, _ = read_back()
         # Wire: SetLoadWeight(loadNum, weight); SetLoadCoord(x, y, z, loadNum)
+        # from release 3.8.6, SetLoadCoord(x, y, z) before it. The shape is
+        # chosen before the mass goes out, so a firmware that takes neither
+        # is refused whole instead of left with half a payload.
+        cog_args: tuple[Any, ...] = (cog[0], cog[1], cog[2], slot)
+        takes = fw.expect("SetLoadCoord",
+                          getattr(get_driver(), "firmware", None))
+        if takes.known and not takes.accepts("4"):
+            if not takes.accepts("3"):
+                raise HTTPException(409, (
+                    f"blocked: release {takes.release} takes SetLoadCoord in "
+                    f"a shape this gateway does not send, so the centre of "
+                    f"gravity could not follow the mass. Nothing was "
+                    f"written."))
+            cog_args = cog_args[:3]
         _send("SetLoadWeight", slot, mass)
         cog_error = None
         try:
-            _send("SetLoadCoord", cog[0], cog[1], cog[2], slot)
+            _send("SetLoadCoord", *cog_args)
         except HTTPException as e:
             cog_error = str(e.detail)
         after, how = read_back()
