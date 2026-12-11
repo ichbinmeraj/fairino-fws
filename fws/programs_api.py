@@ -60,6 +60,25 @@ class RunRequest(BaseModel):
         description="why validation was skipped; recorded in the audit log")
 
 
+# Checks that run before a loaded program is started, after the gateway's own
+# (lease, confirm, fault). Each takes the program's file name and either
+# returns a dict that is added to the audit line and the answer, or raises
+# HTTPException to refuse the start. fws/release_api.py registers one.
+RUN_GATES: list[Any] = []
+
+# Set by build(): `check_path(name)` solves a program's literal targets, read
+# back from the controller. Other routers use it so that every path check in
+# the gateway applies the same limits.
+HOOKS: dict[str, Any] = {}
+
+
+def _run_gates(name: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for gate in RUN_GATES:
+        out.update(gate(name) or {})
+    return out
+
+
 # One ProgramIndex per data directory, shared by every router that manages Lua
 # files. Each index caches entries in memory, so two objects over one path
 # would drift the moment either writes.
@@ -286,8 +305,9 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
             raise HTTPException(409, (
                 f"{name} selected, but the controller is faulted "
                 f"(main {main}, sub {sub}); reset errors before running"))
+        release = _run_gates(name)
         _ok(d._call("ProgramRun"), "ProgramRun")
-        audit("execution.run", program=name, via="select")
+        audit("execution.run", program=name, via="select", **release)
         out["started"] = True
         return out
 
@@ -314,6 +334,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
             # pathcheck has always supported the floor; nothing passed it, so
             # a configured z_floor_mm silently protected nothing.
             z_floor=get_settings().limits.z_floor_mm)
+
+    HOOKS["check_path"] = _check_path
 
     @router.post("/programs/{name}/validate")
     def validate_program(name: str):
@@ -413,12 +435,14 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
                                  "wrong; it is recorded in the audit log"),
                 })
 
+        release = _run_gates(loaded.rsplit("/", 1)[-1])
         _ok(d._call("ProgramRun"), "ProgramRun")
         audit("execution.run", program=loaded,
               validated=None if report is None else report["complete"],
               checked=None if report is None else report["checked"],
-              unchecked=None if report is None else report["unchecked"])
-        return {"running": True, "program": loaded,
+              unchecked=None if report is None else report["unchecked"],
+              **release)
+        return {"running": True, "program": loaded, **release,
                 "validation": report if report is not None
                 else {"skipped": True, "note": req.validation_note}}
 

@@ -45,6 +45,7 @@ from .files_api import build as build_files_api
 from .force_api import build as build_force_api
 from .gripper_api import build as build_gripper_api
 from .invoke_api import build as build_invoke_api
+from .iomap_api import build as build_iomap_api
 from .lua_api import router as lua_router
 from .metrics import render as render_metrics
 from .model_api import build as build_model_api
@@ -56,10 +57,12 @@ from .prompt_api import TemplateBuilder
 from .prompt_api import build as build_prompt_api
 from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
+from .release_api import build as build_release_api
 from .runners import AbortRegistry
 from .services_api import build as build_services_api
 from .stopping import safe_stop
 from .system_api import build as build_system_api
+from .teach_api import build as build_teach_api
 from .telemetry import Telemetry
 from .templates_api import build_router as build_templates_api
 
@@ -1002,6 +1005,20 @@ app.include_router(build_move_api(
 app.include_router(build_recorder_api(lambda: recorder, _audit))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
+))
+# Teaching and the release flow: waypoint sequences, free-drive, go to a
+# pose, the per-version release record that /execution/run consults, and
+# names for inputs and outputs.
+app.include_router(build_teach_api(
+    lambda: driver, lambda: telemetry, lambda: poses, lambda: settings,
+    lambda: control, _audit, _limits, lambda: LIMIT_MARGIN,
+))
+app.include_router(build_release_api(
+    lambda: driver, lambda: settings, lambda: control, _audit,
+))
+app.include_router(build_iomap_api(
+    lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
+    _audit,
 ))
 # Program templates: a form in, a checked Lua program out. Building sends
 # no motion; deploying uploads under the program lease and never runs.

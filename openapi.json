@@ -51,6 +51,55 @@
         "title": "AnalogOutputRequest",
         "type": "object"
       },
+      "ApproveBody": {
+        "properties": {
+          "accept_unchecked": {
+            "default": false,
+            "description": "release although some motion calls could not be solved by the path check; needs a note",
+            "title": "Accept Unchecked",
+            "type": "boolean"
+          },
+          "by": {
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "By",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "the version this applies to",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Sha256",
+            "type": "string"
+          },
+          "speed_cap_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "highest speed override this version was approved for",
+            "title": "Speed Cap Pct"
+          }
+        },
+        "required": [
+          "sha256",
+          "by"
+        ],
+        "title": "ApproveBody",
+        "type": "object"
+      },
       "BuildBody": {
         "properties": {
           "dry_run": {
@@ -110,6 +159,50 @@
           }
         },
         "title": "CaptureBody",
+        "type": "object"
+      },
+      "ChannelBody": {
+        "properties": {
+          "by": {
+            "default": "",
+            "maxLength": 80,
+            "title": "By",
+            "type": "string"
+          },
+          "hazard": {
+            "default": false,
+            "description": "switching this output can hurt someone or spoil a part",
+            "title": "Hazard",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Note",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Reason",
+            "type": "string"
+          },
+          "safe_value": {
+            "default": 0.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Safe Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ChannelBody",
         "type": "object"
       },
       "DeployBody": {
@@ -216,6 +309,24 @@
         "title": "EnableRequest",
         "type": "object"
       },
+      "FreedriveBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "FreedriveBody",
+        "type": "object"
+      },
       "FtpWriteRequest": {
         "properties": {
           "confirm": {
@@ -239,6 +350,43 @@
           "content_base64"
         ],
         "title": "FtpWriteRequest",
+        "type": "object"
+      },
+      "GenerateBody": {
+        "properties": {
+          "step_mode": {
+            "default": false,
+            "description": "hold after every move until resumed",
+            "title": "Step Mode",
+            "type": "boolean"
+          }
+        },
+        "title": "GenerateBody",
+        "type": "object"
+      },
+      "GotoBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "pose": {
+            "title": "Pose",
+            "type": "string"
+          },
+          "speed": {
+            "default": 5.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Speed",
+            "type": "number"
+          }
+        },
+        "required": [
+          "pose"
+        ],
+        "title": "GotoBody",
         "type": "object"
       },
       "GripperRequest": {
@@ -337,6 +485,24 @@
           "answer"
         ],
         "title": "HandRequest",
+        "type": "object"
+      },
+      "HomeBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "speed": {
+            "default": 5.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Speed",
+            "type": "number"
+          }
+        },
+        "title": "HomeBody",
         "type": "object"
       },
       "JogRequest": {
@@ -507,6 +673,34 @@
         "title": "MoveRequest",
         "type": "object"
       },
+      "NamedOutputBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "",
+            "description": "required for a hazard output",
+            "maxLength": 300,
+            "title": "Reason",
+            "type": "string"
+          },
+          "value": {
+            "description": "digital: 0 or 1. analog: percent",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "NamedOutputBody",
+        "type": "object"
+      },
       "PlanBody": {
         "properties": {
           "dry_run": {
@@ -568,6 +762,111 @@
           "content_base64"
         ],
         "title": "PointTableRestore",
+        "type": "object"
+      },
+      "PolicyBody": {
+        "properties": {
+          "approvers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "API key labels that may approve a release; an empty list lets any caller approve",
+            "title": "Approvers"
+          },
+          "by": {
+            "description": "who is changing the policy",
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "By",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "goto_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goto Enabled"
+          },
+          "goto_max_speed_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goto Max Speed Pct"
+          },
+          "home_pose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pose name; an empty string clears it",
+            "title": "Home Pose"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "release_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "advise",
+                  "enforce"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Mode"
+          },
+          "require_approval": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Approval"
+          }
+        },
+        "required": [
+          "by",
+          "reason"
+        ],
+        "title": "PolicyBody",
         "type": "object"
       },
       "PoseBody": {
@@ -735,6 +1034,36 @@
         "title": "RestartRequest",
         "type": "object"
       },
+      "RevokeBody": {
+        "properties": {
+          "by": {
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "By",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "the version this applies to",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "by",
+          "reason"
+        ],
+        "title": "RevokeBody",
+        "type": "object"
+      },
       "RunRequest": {
         "properties": {
           "confirm": {
@@ -776,6 +1105,73 @@
           }
         },
         "title": "SelectRequest",
+        "type": "object"
+      },
+      "SequenceBody": {
+        "properties": {
+          "expect_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "refuse if the stored sequence is not at this revision",
+            "title": "Expect Revision"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "speed": {
+            "default": 20.0,
+            "description": "percent, for moves without their own",
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Speed",
+            "type": "number"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 500,
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "SequenceBody",
+        "type": "object"
+      },
+      "ShaBody": {
+        "properties": {
+          "by": {
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "By",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "the version this applies to",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "by"
+        ],
+        "title": "ShaBody",
         "type": "object"
       },
       "ShellRequest": {
@@ -855,6 +1251,20 @@
           "name"
         ],
         "title": "StartBody",
+        "type": "object"
+      },
+      "SteppedBody": {
+        "properties": {
+          "source": {
+            "maxLength": 524288,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "SteppedBody",
         "type": "object"
       },
       "ToolFrameRequest": {
@@ -4034,6 +4444,251 @@
         ]
       }
     },
+    "/api/v1/io/map": {
+      "get": {
+        "operationId": "get_map_api_v1_io_map_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Map",
+        "tags": [
+          "io"
+        ]
+      }
+    },
+    "/api/v1/io/map/{kind}/{index}": {
+      "delete": {
+        "operationId": "delete_channel_api_v1_io_map__kind___index__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "di",
+                "do",
+                "tool_di",
+                "tool_do",
+                "ai",
+                "ao",
+                "tool_ai",
+                "tool_ao"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Channel",
+        "tags": [
+          "io"
+        ]
+      },
+      "put": {
+        "description": "Name a channel. Marking or unmarking an output as a hazard\nchanges how it may be forced, so that needs a name and a reason.",
+        "operationId": "put_channel_api_v1_io_map__kind___index__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "di",
+                "do",
+                "tool_di",
+                "tool_do",
+                "ai",
+                "ao",
+                "tool_ai",
+                "tool_ao"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Channel",
+        "tags": [
+          "io"
+        ]
+      }
+    },
+    "/api/v1/io/named/{name}": {
+      "put": {
+        "description": "Switch an output by its name.",
+        "operationId": "set_named_api_v1_io_named__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamedOutputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Named",
+        "tags": [
+          "io"
+        ]
+      }
+    },
     "/api/v1/io/tool/digital/inputs/{index}": {
       "get": {
         "operationId": "tool_digital_input_api_v1_io_tool_digital_inputs__index__get",
@@ -5175,6 +5830,47 @@
         ]
       }
     },
+    "/api/v1/poses/{name}/usage": {
+      "get": {
+        "description": "Sequences that use a pose, to look at before changing it.",
+        "operationId": "pose_usage_api_v1_poses__name__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pose Usage",
+        "tags": [
+          "teach"
+        ]
+      }
+    },
     "/api/v1/programs": {
       "get": {
         "description": "Programs uploaded through this gateway; not the controller's\ndirectory (GetLuaList is quarantined).",
@@ -5928,6 +6624,309 @@
         ]
       }
     },
+    "/api/v1/release/programs": {
+      "get": {
+        "description": "Programs that have a release record, newest version first.\n\nThis lists records, not the controller's directory: a program that\nwas never checked is not here.",
+        "operationId": "list_releases_api_v1_release_programs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Releases",
+        "tags": [
+          "release"
+        ]
+      }
+    },
+    "/api/v1/release/programs/{name}": {
+      "get": {
+        "description": "The release status of the version on the controller right now.",
+        "operationId": "get_release_api_v1_release_programs__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Release",
+        "tags": [
+          "release"
+        ]
+      }
+    },
+    "/api/v1/release/programs/{name}/approve": {
+      "post": {
+        "description": "Release this version. Refused until lint, path check and preview\nare done for these exact bytes.",
+        "operationId": "approve_api_v1_release_programs__name__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve",
+        "tags": [
+          "release"
+        ]
+      }
+    },
+    "/api/v1/release/programs/{name}/check": {
+      "post": {
+        "description": "Run lint and the path check on the controller's copy and record\nthe result for that exact version. Sends no motion.",
+        "operationId": "check_api_v1_release_programs__name__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check",
+        "tags": [
+          "release"
+        ]
+      }
+    },
+    "/api/v1/release/programs/{name}/preview": {
+      "post": {
+        "description": "Record that a named person watched the 3D preview of this version.\n\nThe gateway cannot see a screen. This is a statement by a person, kept\nwith their name, and it is worth exactly as much as that.",
+        "operationId": "preview_api_v1_release_programs__name__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShaBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview",
+        "tags": [
+          "release"
+        ]
+      }
+    },
+    "/api/v1/release/programs/{name}/revoke": {
+      "post": {
+        "description": "Withdraw a release. Needs no lease, like a stop: taking a program\nout of use must never wait for someone else to let go.",
+        "operationId": "revoke_api_v1_release_programs__name__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke",
+        "tags": [
+          "release"
+        ]
+      }
+    },
     "/api/v1/robot": {
       "get": {
         "description": "Identity: model, firmware, mounting, and the sub-device versions.",
@@ -6389,6 +7388,235 @@
         ]
       }
     },
+    "/api/v1/sequences": {
+      "get": {
+        "operationId": "list_sequences_api_v1_sequences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Sequences",
+        "tags": [
+          "teach"
+        ]
+      }
+    },
+    "/api/v1/sequences/{name}": {
+      "delete": {
+        "operationId": "delete_sequence_api_v1_sequences__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Sequence",
+        "tags": [
+          "teach"
+        ]
+      },
+      "get": {
+        "operationId": "get_sequence_api_v1_sequences__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Sequence",
+        "tags": [
+          "teach"
+        ]
+      },
+      "put": {
+        "description": "Write a sequence. It is the data a later program is built from,\nso it needs the config lease like a pose does.",
+        "operationId": "put_sequence_api_v1_sequences__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Sequence",
+        "tags": [
+          "teach"
+        ]
+      }
+    },
+    "/api/v1/sequences/{name}/program": {
+      "post": {
+        "description": "Lua source for a sequence. Nothing is uploaded or run: upload it\nwith PUT /programs/{name}, then take it through\n/release/programs/{name}/check.",
+        "operationId": "sequence_program_api_v1_sequences__name__program_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sequence Program",
+        "tags": [
+          "teach"
+        ]
+      }
+    },
     "/api/v1/state": {
       "get": {
         "operationId": "state_api_v1_state_get",
@@ -6513,6 +7741,238 @@
           }
         },
         "summary": "Version"
+      }
+    },
+    "/api/v1/teach/freedrive": {
+      "get": {
+        "description": "Whether the arm is in hand-guide mode, read from the controller.\n`active` null means the controller did not say; it does not mean\noff.",
+        "operationId": "freedrive_state_api_v1_teach_freedrive_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Freedrive State",
+        "tags": [
+          "teach"
+        ]
+      },
+      "post": {
+        "description": "Enter or leave hand-guide mode.",
+        "operationId": "freedrive_api_v1_teach_freedrive_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FreedriveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Freedrive",
+        "tags": [
+          "teach"
+        ]
+      }
+    },
+    "/api/v1/teach/goto": {
+      "post": {
+        "description": "Move to a taught pose in one joint move. Off by default.",
+        "operationId": "goto_api_v1_teach_goto_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GotoBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Goto",
+        "tags": [
+          "teach"
+        ]
+      }
+    },
+    "/api/v1/teach/return-home": {
+      "post": {
+        "description": "Go back to the home pose after a stop.\n\nAfter a stop the arm can be anywhere, in the middle of a stroke or\nnext to a fixture. This is the same single joint move as a go-to,\nwith the same refusals; it does not plan a way around the part. The\nrefusal without confirm shows how far each joint will travel: look at\nthe arm before confirming, and jog it clear first if it is close to\nanything.",
+        "operationId": "return_home_api_v1_teach_return_home_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Return Home",
+        "tags": [
+          "teach"
+        ]
+      }
+    },
+    "/api/v1/teach/stepped": {
+      "post": {
+        "description": "A copy of a program that holds after each motion line.\n\nThis firmware family has no single-step command on its RPC interface,\nso stepping is written into a copy of the program. The copy is a new\nfile with a new hash and goes through the same release checks.",
+        "operationId": "stepped_api_v1_teach_stepped_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SteppedBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stepped",
+        "tags": [
+          "teach"
+        ]
       }
     },
     "/api/v1/templates": {
@@ -6771,6 +8231,81 @@
         "summary": "Deploy",
         "tags": [
           "templates"
+        ]
+      }
+    },
+    "/api/v1/workflow/policy": {
+      "get": {
+        "operationId": "get_policy_api_v1_workflow_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Policy",
+        "tags": [
+          "release"
+        ]
+      },
+      "put": {
+        "description": "Change the workflow policy.\n\nThese switches decide whether an unchecked program may start and\nwhether the gateway may send an absolute move, so a change needs the\nconfig lease, confirm=true, a name and a reason, and is written to\nthe audit trail and to the policy file itself.",
+        "operationId": "put_policy_api_v1_workflow_policy_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Policy",
+        "tags": [
+          "release"
         ]
       }
     }

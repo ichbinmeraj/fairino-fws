@@ -63,6 +63,7 @@ nav:
   - Guides:
       - Moving the arm: motion.md
       - Program templates: templates.md
+      - Teaching & releasing programs: teach-and-release.md
       - The Python client: python-client.md
       - Programs from a prompt: prompt.md
       - Testing your code: testing.md
