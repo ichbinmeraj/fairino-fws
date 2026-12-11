@@ -17,6 +17,20 @@ const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+/** Mark a commanding control as not usable right now, with the reason as
+ * its tooltip, or clear the mark with a falsy reason. The shell's
+ * syncControls keeps a blocked control disabled even with control held.
+ * Returns true when the mark changed, so callers raise 'fws-sync' only then. */
+export function block(el, reason) {
+  if (!el) return false;
+  const was = el.dataset.blocked === '1' ? el.title : '';
+  const now = reason || '';
+  if (was === now) return false;
+  if (now) { el.dataset.blocked = '1'; el.title = now; }
+  else { delete el.dataset.blocked; el.title = ''; }
+  return true;
+}
+
 /* ---------------------------------------------------------------- dialog */
 
 let dlg = null;

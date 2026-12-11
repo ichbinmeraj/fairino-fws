@@ -7,7 +7,7 @@
 
 import { ApiError } from './api.js';
 import { ioNamesCard, releaseCard } from './release.js';
-import { confirmGateway, skeleton } from './ui.js';
+import { block, confirmGateway, skeleton } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -157,6 +157,21 @@ async function programs(root, api, log, toast) {
       <dt>Loaded</dt><dd class="mono">${esc(x.loaded || '—')}</dd>
       <dt>Line</dt><dd>${esc(x.current_line ?? '—')}</dd>`;
     rel.onExecution(x);
+    // The buttons follow the state the gateway just reported. An unknown
+    // state blocks nothing: the gateway's own answer then decides.
+    const s = x.state;
+    const known = s === 'running' || s === 'paused' || s === 'stopped';
+    const q = (id) => root.querySelector(id);
+    const changed = [
+      block(q('#ex-run'), s === 'running' || s === 'paused'
+        ? `A program is already ${s}.`
+        : s === 'stopped' && x.loaded === '' ? 'Load a program first.' : ''),
+      block(q('#ex-pause'), known && s !== 'running'
+        ? 'No program is running.' : ''),
+      block(q('#ex-resume'), known && s !== 'paused'
+        ? 'No program is paused.' : ''),
+    ].some(Boolean);
+    if (changed) document.dispatchEvent(new CustomEvent('fws-sync'));
     return x;
   };
   // Follow a running program line by line, only while this tab is showing.
@@ -249,9 +264,16 @@ async function programs(root, api, log, toast) {
         };
       }
       for (const b of root.querySelectorAll('[data-del]')) {
-        b.onclick = () => api.del(`/api/v1/programs/${encodeURIComponent(b.dataset.del)}`)
-          .then(() => { log(`deleted ${b.dataset.del}`, 'ok'); refresh(); },
-                (e) => fail(log, toast, e.message));
+        b.onclick = async () => {
+          const name = b.dataset.del;
+          if (!(await confirmGateway(
+            `This removes ${name} from the gateway's uploaded programs. `
+            + 'It cannot be brought back from here.', {
+              title: 'Delete this program?', confirmLabel: 'Delete' }))) return;
+          api.del(`/api/v1/programs/${encodeURIComponent(name)}`)
+            .then(() => { log(`deleted ${name}`, 'ok'); refresh(); },
+                  (e) => fail(log, toast, e.message));
+        };
       }
       document.dispatchEvent(new CustomEvent('fws-sync'));
     } catch (e) {
@@ -303,11 +325,14 @@ async function programs(root, api, log, toast) {
     ev.target.value = '';
   };
 
+  // After run, pause, resume and stop only the execution state changed.
+  // Reading the controller's file list again goes over FTP and is slow.
+  const afterExec = () => showExecution().catch(() => {});
   const exec = (label, path, body = {}) => async () => {
     try {
       await api.post(path, body);
       log(label, 'ok');
-      refresh();
+      afterExec();
     } catch (e) {
       // The run endpoint refuses once without confirm -- by design. Surface
       // the gateway's own wording, then re-ask with confirmation.
@@ -319,7 +344,7 @@ async function programs(root, api, log, toast) {
         try {
           await api.post(path, { confirm: true });
           log('run (confirmed)', 'ok');
-          refresh();
+          afterExec();
           return;
         } catch (e2) { fail(log, toast, `run: ${e2.message}`); return; }
       }
@@ -619,7 +644,7 @@ async function audit(root, api, log, toast) {
         // detail keys only; the envelope has its own columns.
         const { seq, ts, action, actor, ...detail } = e;
         return `
-        <tr><td class="mono small">${esc(new Date((ts || 0) * 1000).toLocaleTimeString())}</td>
+        <tr><td class="mono small">${esc(ts ? new Date(ts * 1000).toLocaleString() : '—')}</td>
         <td class="mono small">${esc(action || '')}<div class="faint">${esc(actor || '')}</div></td>
         <td class="small dim mono">${esc(JSON.stringify(detail))}</td></tr>`;
       }).join('')

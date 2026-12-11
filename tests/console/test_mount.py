@@ -648,3 +648,28 @@ class TestOperateColumn:
         side = re.search(r"\.side-zone \{[^}]*\}", css).group(0)
         assert "overflow-y: auto" in side
         assert ".side-zone > .panel { flex: none; }" in css
+
+
+class TestButtonsFollowLiveState:
+    js = WEB / "js"
+
+    def test_control_alone_does_not_switch_a_blocked_button_on(self):
+        main = (self.js / "main.js").read_text()
+        assert "b.disabled = !ready || b.dataset.blocked === '1';" in main
+
+    def test_run_pause_resume_follow_the_execution_state(self):
+        panels = (self.js / "panels.js").read_text()
+        for needle in ("block(q('#ex-run')", "block(q('#ex-pause')",
+                       "block(q('#ex-resume')", "Load a program first."):
+            assert needle in panels, needle
+        assert "block(q('#ex-stop')" not in panels   # stop is never blocked
+
+    def test_sander_start_follows_what_the_gateway_will_refuse(self):
+        sander = (self.js / "sander.js").read_text()
+        assert "block($('#sd-on')" in sander
+        assert "block($('#sd-off')" not in sander
+
+    def test_deleting_a_program_asks_first(self):
+        panels = (self.js / "panels.js").read_text()
+        i = panels.index("querySelectorAll('[data-del]')")
+        assert "confirmGateway(" in panels[i:i + 500]

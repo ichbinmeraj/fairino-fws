@@ -594,7 +594,12 @@ function buildJogPads() {
  */
 function syncControls() {
   const ready = !readOnly && lease.held && !commanding;
-  for (const b of document.querySelectorAll('[data-cmd]')) b.disabled = !ready;
+  // A panel that knows a button cannot work right now (nothing loaded,
+  // nothing running, the sander's feed is down) marks it data-blocked="1"
+  // with the reason in its title. Control alone must not switch it on.
+  for (const b of document.querySelectorAll('[data-cmd]')) {
+    b.disabled = !ready || b.dataset.blocked === '1';
+  }
   // A mode change under a running program strands or kills it; while the
   // frame says one is running, the toggle stays off even with control held.
   for (const b of modeSeg.querySelectorAll('button')) {
