@@ -262,3 +262,115 @@ class TestOpenPathCannotOpenTheApi:
         assert auth_mod.is_open_path("/docs")
         assert auth_mod.is_open_path("/docs/oauth2-redirect")
         assert not auth_mod.is_open_path("/api/v1/motion/jog")
+
+
+class TestWebSocketKeys:
+    """A key in a URL ends up in the access log. On the FR20 Pi the console's
+    key was found in the journal that way (11 Dec 2026)."""
+
+    PATHS = ("/ws/state", "/ws/events")
+
+    @pytest.mark.parametrize("path", PATHS)
+    def test_no_key_is_refused(self, secured, path):
+        from starlette.websockets import WebSocketDisconnect
+        with pytest.raises(WebSocketDisconnect), \
+                secured.websocket_connect(path):
+            pass
+
+    @pytest.mark.parametrize("path", PATHS)
+    def test_a_program_sends_the_header(self, secured, path):
+        with secured.websocket_connect(
+                path, headers={"X-API-Key": "secret-key-one"}) as ws:
+            assert ws.receive_text()
+
+    @pytest.mark.parametrize("path", PATHS)
+    def test_a_browser_sends_subprotocols_and_gets_one_back(
+            self, secured, path):
+        from fws import logsafe
+        offered = [logsafe.WS_PROTOCOL,
+                   logsafe.encode_ws_key("secret-key-two")]
+        with secured.websocket_connect(path, subprotocols=offered) as ws:
+            # A browser closes the socket if none of its offers is selected,
+            # and the key itself must never be the one echoed back.
+            assert ws.accepted_subprotocol == logsafe.WS_PROTOCOL
+            assert ws.receive_text()
+
+    @pytest.mark.parametrize("path", PATHS)
+    def test_a_wrong_or_malformed_subprotocol_key_is_refused(
+            self, secured, path):
+        from starlette.websockets import WebSocketDisconnect
+
+        from fws import logsafe
+        for bad in (logsafe.encode_ws_key("not-a-key"), "fws.key.%%%",
+                    "fws.key."):
+            with pytest.raises(WebSocketDisconnect), \
+                    secured.websocket_connect(
+                        path, subprotocols=[logsafe.WS_PROTOCOL, bad]):
+                pass
+
+    def test_an_older_console_still_connects_with_the_key_in_the_url(
+            self, secured):
+        with secured.websocket_connect(
+                "/ws/state?key=secret-key-one") as ws:
+            assert ws.receive_text()
+
+    def test_no_auth_configured_accepts_plain_and_offered_protocols(
+            self, fake):
+        from fws import logsafe
+        app_mod.create_app(config_mod.load(**{
+            "robot.ip": fake.host, "robot.rpc_port": fake.rpc_port,
+            "robot.telemetry_port": fake.stream_port}))
+        with TestClient(app_mod.app) as c:
+            with c.websocket_connect("/ws/state") as ws:
+                assert ws.accepted_subprotocol is None
+            with c.websocket_connect(
+                    "/ws/state", subprotocols=[logsafe.WS_PROTOCOL]) as ws:
+                assert ws.accepted_subprotocol == logsafe.WS_PROTOCOL
+
+
+class TestCredentialsStayOutOfTheLog:
+    def test_secret_query_values_are_struck_out(self):
+        from fws.logsafe import redact
+        line = ('10.10.10.10:5 - "WebSocket /ws/events?key=abc123&topics=fault"'
+                ' [accepted]')
+        assert redact(line) == (
+            '10.10.10.10:5 - "WebSocket /ws/events?key=REDACTED&topics=fault"'
+            ' [accepted]')
+        assert redact("/x?topics=a&TOKEN=t0k&n=1") == (
+            "/x?topics=a&TOKEN=REDACTED&n=1")
+        assert redact("/x?monkey=1&keyboard=2") == "/x?monkey=1&keyboard=2"
+
+    def test_the_access_log_line_is_written_without_the_key(self):
+        """The record as the server builds it: the path is an argument."""
+        import io
+        import logging
+
+        from fws import logsafe
+        out = io.StringIO()
+        logger = logging.getLogger("uvicorn.access")
+        handler = logging.StreamHandler(out)
+        logger.addHandler(handler)
+        old_level = logger.level
+        logger.setLevel(logging.INFO)
+        try:
+            logsafe.install()
+            logger.info('%s - "%s %s HTTP/%s" %d', "10.10.10.10:5", "GET",
+                        "/ws/state?key=secret-key-one", "1.1", 101)
+            logging.getLogger("uvicorn.error").info(
+                '%s - "WebSocket %s" [accepted]', "10.10.10.10:5",
+                "/ws/events?key=secret-key-one")
+        finally:
+            logger.removeHandler(handler)
+            logger.setLevel(old_level)
+        assert "secret-key-one" not in out.getvalue()
+        assert "key=REDACTED" in out.getvalue()
+
+    def test_installing_twice_adds_one_filter(self):
+        import logging
+
+        from fws import logsafe
+        logsafe.install()
+        logsafe.install()
+        logger = logging.getLogger("uvicorn.access")
+        assert sum(isinstance(f, logsafe.RedactQuery)
+                   for f in logger.filters) == 1

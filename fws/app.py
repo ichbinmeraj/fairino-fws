@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from . import capabilities as caps_mod
 from . import config as config_mod
-from . import frames, stopping
+from . import frames, logsafe, stopping
 from . import release as release_mod
 from .access import full_access, set_full_access
 from .auth import KeyStore, is_open_path, register_open_path
@@ -111,6 +111,9 @@ settings = config_mod.load()
 
 _ERROR_POLL_INTERVAL_S = 0.5
 
+# Credentials are struck out of the access log from the first request on.
+logsafe.install()
+
 
 @contextlib.asynccontextmanager
 async def _lifespan(_: FastAPI):
@@ -120,6 +123,7 @@ async def _lifespan(_: FastAPI):
     server enforces it. A single-client 8083 connection left half-open blocks
     other consumers until the controller reclaims the slot.
     """
+    logsafe.install()
     problems = settings.check_safe_to_start()
     if problems:
         raise RuntimeError(
@@ -361,7 +365,10 @@ def _on_lease_lapse(reason: str, lease) -> None:
     # exist ONLY as a print, so an incident review found the arm stopped and
     # nothing saying who or why.
     audit.record("watchdog.stop", actor=lease.client_id, reason=reason,
-                 domains=sorted(lease.domains), results=out["results"],
+                 domains=sorted(lease.domains),
+                 held_s=round(issued_at - lease.acquired_at, 1),
+                 renewals=lease.renewals,
+                 results=out["results"],
                  ok=out["ok"], failed=out["failed"],
                  outputs_confirmed=readback["confirmed"],
                  outputs=readback["outputs"])
@@ -924,8 +931,12 @@ def control_status():
     return {"domains": list(DOMAINS), "holders": control.holders()}
 
 
+def _from(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
 @app.post("/api/v1/control", status_code=201)
-def control_acquire(req: AcquireRequest):
+def control_acquire(req: AcquireRequest, request: Request):
     try:
         lease = control.acquire(req.client_id, req.domains, req.ttl_s)
     except Conflict as e:
@@ -935,6 +946,12 @@ def control_acquire(req: AcquireRequest):
         }) from e
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+    # Who took control, from where and for how long: without this row the
+    # history shows a watchdog stop and jogs, and nothing that connects them.
+    # Heartbeats are not recorded; the lapse row carries their count.
+    audit.record("control.acquire", actor=lease.client_id,
+                 domains=sorted(lease.domains), address=_from(request),
+                 ttl_s=round(lease.expires_at - lease.acquired_at, 1))
     out = lease.as_dict(redact=False)
     if req.ttl_s > MAX_TTL_S:
         # Say so in the grant rather than refusing: a client that asked for
@@ -954,8 +971,14 @@ def control_heartbeat(x_fws_control_token: str | None = Header(default=None),
 
 
 @app.delete("/api/v1/control", status_code=204)
-def control_release(x_fws_control_token: str | None = Header(default=None)):
-    control.release(x_fws_control_token or "")
+def control_release(request: Request,
+                    x_fws_control_token: str | None = Header(default=None)):
+    lease = control.find(x_fws_control_token or "")
+    if control.release(x_fws_control_token or "") and lease is not None:
+        audit.record("control.release", actor=lease.client_id,
+                     domains=sorted(lease.domains), address=_from(request),
+                     held_s=round(time.time() - lease.acquired_at, 1),
+                     renewals=lease.renewals)
     return None
 
 
@@ -1291,14 +1314,34 @@ def preview(joints: list[float]):
 
 
 # ---------------------------------------------------------------- stream
+def _ws_key(ws: WebSocket) -> tuple[str | None, str | None]:
+    """The API key a WebSocket client presented, and the subprotocol to
+    select.
+
+    A key belongs in a header, where no access log prints it: `X-API-Key`
+    from a program, or the `fws.key.<base64url>` subprotocol from a browser,
+    which cannot set headers on a WebSocket. `?key=` is still read so a
+    console from before this change keeps working, and its value is struck
+    out of the log (fws/logsafe.py); new clients must not use it.
+    """
+    offered = [p.strip() for p in
+               ws.headers.get("sec-websocket-protocol", "").split(",")
+               if p.strip()]
+    from_protocol, subprotocol = logsafe.ws_credentials(offered)
+    key = (ws.headers.get("x-api-key") or from_protocol
+           or ws.query_params.get("key"))
+    return key, subprotocol
+
+
 @app.websocket("/ws/state")
 async def ws_state(ws: WebSocket):
     # HTTP auth middleware does not run for WebSocket scopes, so enforce the key
-    # here. Browsers cannot set WebSocket headers, so it comes as ?key=.
-    if keys.configured and keys.identify(ws.query_params.get("key")) is None:
+    # here.
+    key, subprotocol = _ws_key(ws)
+    if keys.configured and keys.identify(key) is None:
         await ws.close(code=1008)   # policy violation
         return
-    await ws.accept()
+    await ws.accept(subprotocol=subprotocol)
     try:
         while True:
             t = telemetry.snapshot()
@@ -1329,12 +1372,13 @@ async def ws_events(ws: WebSocket):
 
     /ws/state is a 10 Hz sample of what IS; this is a push of what CHANGED.
     """
-    if keys.configured and keys.identify(ws.query_params.get("key")) is None:
+    key, subprotocol = _ws_key(ws)
+    if keys.configured and keys.identify(key) is None:
         await ws.close(code=1008)
         return
     topics = ws.query_params.get("topics")
     sub = bus.subscribe(topics.split(",") if topics else None)
-    await ws.accept()
+    await ws.accept(subprotocol=subprotocol)
     try:
         while True:
             # The queue is thread-fed, so read it off the event loop: a

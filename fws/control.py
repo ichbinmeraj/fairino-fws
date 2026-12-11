@@ -247,6 +247,14 @@ class ControlLock:
                     return lease
         return None
 
+    def find(self, token: str) -> Lease | None:
+        """The lease `token` belongs to, or None."""
+        with self._lock:
+            for lease in self._leases.values():
+                if secrets.compare_digest(token, lease.token):
+                    return lease
+        return None
+
     def release(self, token: str) -> bool:
         """Explicit release; does NOT fire the watchdog (a client that
         said goodbye has not disconnected)."""

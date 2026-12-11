@@ -29,6 +29,22 @@
 - Generated sequence programs take their I/O name comments from the signal
   map.
 
+### Security
+- An API key sent as `?key=` on `/ws/state` or `/ws/events` was written to
+  the access log, and from there to the journal. WebSocket clients now send
+  it in a header: `X-API-Key`, or from a browser the subprotocols `fws.v1`
+  and `fws.key.<base64url>`. `?key=` is still accepted for older consoles.
+- The value of any credential query parameter (`key`, `token`, and similar)
+  is struck out of the access log before the line is written. **A key that
+  was used in a URL before this release should be replaced**, and the old
+  log lines removed.
+
+### Added
+- Taking and releasing control are in the audit trail (`control.acquire`,
+  `control.release`) with the client, its address, the domains and the
+  lease time, and a `watchdog.stop` row says how long the lease was held and
+  how often it was renewed. Heartbeats are not recorded.
+
 ### Fixed
 - The status reader assumed the frame counter goes up by one per frame and
   reported every other step as lost frames. On the FR20 (v3.8.1.1) health
