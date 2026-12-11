@@ -394,6 +394,23 @@ class TestTheStatusDocument:
         assert d["enabled"]["value"] is None and d["enabled"]["why"]
         assert d["safety_inputs"]["value"] is None
 
+    def test_arm_power_is_what_was_commanded_never_what_is(self, client):
+        """Arm power is not in the frame. The status says what the gateway
+        last commanded, for every client alike, and keeps `value` unknown."""
+        e = client.get(STATUS).json()["enabled"]
+        assert e["value"] is None
+        assert e["last_set_by_gateway"] is True       # the fixture enabled
+        assert e["last_set_age_s"] is not None and e["last_set_note"]
+        assert client.post("/api/v1/robot/enable",
+                           json={"enable": False}).status_code == 200
+        e = client.get(STATUS).json()["enabled"]
+        assert e["value"] is None and e["last_set_by_gateway"] is False
+
+    def test_arm_power_never_commanded_is_not_called_off(self):
+        d = robot_status({"fresh": True}, last_set_mode=None)
+        assert d["enabled"]["last_set_by_gateway"] is None
+        assert d["enabled"]["value"] is None
+
     def test_the_mode_is_confirmed_by_ordinary_use(self, client):
         _confirm_mode(client)
         d = client.get("/api/v1/robot/mode").json()

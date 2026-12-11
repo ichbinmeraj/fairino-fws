@@ -85,10 +85,15 @@ def build(get_driver, get_telemetry, get_settings, get_control,
         shown. A value is null when the frame is not fresh or when the
         field's position is not trusted on this firmware; `why` says which.
         `trust` is checked, confirmed, documented or contradicted."""
+        d = get_driver()
+        at = getattr(d, "last_set_enable_at", None)
         return robot_status(
             get_telemetry().snapshot(),
-            last_set_mode=get_driver().last_set_mode,
-            safe_outputs=get_settings().safety.safe_outputs)
+            last_set_mode=d.last_set_mode,
+            safe_outputs=get_settings().safety.safe_outputs,
+            last_set_enable=getattr(d, "last_set_enable", None),
+            last_set_enable_age_s=(None if at is None
+                                   else round(time.time() - at, 1)))
 
     @router.get("/telemetry/layout")
     def layout():

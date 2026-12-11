@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added (arm power, as last commanded)
+- `GET /robot/status` now says what the gateway last commanded for arm power:
+  `enabled.last_set_by_gateway` (true, false, or null when never commanded
+  since the gateway started) and `enabled.last_set_age_s`. `enabled.value`
+  stays null: arm power is not in the 8083 status frame and is not read. An
+  E-stop, a fault or the pendant changes it without the gateway seeing.
+
 ### Added (sander over the network)
 - **OnRobot Sander through its Compute Box's Ethernet port**
   (`fws/onrobot.py`, hardware field `sander_link`). `POST /sanding/sander/on`

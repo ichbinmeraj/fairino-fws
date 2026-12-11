@@ -48,7 +48,9 @@ def _item(snap: dict[str, Any], key: str, value: Any = ...,
 
 
 def robot_status(snap: dict[str, Any], *, last_set_mode: str | None,
-                 safe_outputs=()) -> dict[str, Any]:
+                 safe_outputs=(), last_set_enable: bool | None = None,
+                 last_set_enable_age_s: float | None = None
+                 ) -> dict[str, Any]:
     """The status document served at GET /api/v1/robot/status."""
     mode = _item(snap, "robot_mode")
     if mode["value"] is not None:
@@ -124,7 +126,19 @@ def robot_status(snap: dict[str, Any], *, last_set_mode: str | None,
         "digital_inputs": din,
         "safe_outputs": outputs,
         # Said out loud, because a blank here reads as "fine".
-        "enabled": {"value": None, "why": NOT_IN_FRAME},
+        # `value` stays None: it is not read. last_set_by_gateway is what
+        # this gateway last commanded and the controller accepted, so every
+        # client shows the same thing; None means never commanded since the
+        # gateway started.
+        "enabled": {
+            "value": None, "why": NOT_IN_FRAME,
+            "last_set_by_gateway": last_set_enable,
+            "last_set_age_s": last_set_enable_age_s,
+            "last_set_note": (
+                "what the gateway last commanded, not what the arm is: an "
+                "E-stop, a fault or the pendant changes arm power without "
+                "the gateway seeing it"),
+        },
         "safety_inputs": {"value": None, "why": (
             "the two safety stop inputs (SI0, SI1) are not in the 8083 "
             "status frame; " + NOT_IN_FRAME.split(", and ")[1])},
