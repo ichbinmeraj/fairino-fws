@@ -17,6 +17,9 @@ Five surfaces cover this, each aimed at a different consumer:
 | Flight recorder | `GET /api/v1/recordings` | rolling telemetry buffer, dumped on fault |
 | Metrics | `GET /api/v1/metrics` | Prometheus exposition |
 
+The audit trail and the fault edges are also kept across restarts, as an alarm
+history and a command history: see [History & backups](history-and-backups.md).
+
 !!! danger "None of this is a safety function"
     FWS is not a safety device. No stream, event, dump, or metric is an
     emergency stop, and nothing here is safety-rated. The only emergency stop is

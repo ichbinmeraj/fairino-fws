@@ -28,6 +28,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from . import firmware as fw
 from . import frames
 from .control import LeaseRefused
 from .driver import ControllerFault, RobotError
@@ -253,7 +254,12 @@ def build(get_driver, get_telemetry, get_settings, get_control,
         sent: dict[str, Any] = {}
         for method in ("SetOutputResetCtlBoxDO", "SetOutputResetCtlBoxAO"):
             try:
-                r = get_driver()._call(method, int(req.reset), 0)
+                # One argument up to robot software 3.9.2; 3.9.3 added a
+                # second ("reload after a program stop"), kept at 0 here.
+                takes = fw.expect(method, get_driver().detect_firmware())
+                args = ((int(req.reset),) if "1" in takes.shapes
+                        else (int(req.reset), 0))
+                r = get_driver()._call(method, *args)
                 code = r[0] if isinstance(r, list) else r
                 sent[method] = "ok" if code == 0 else f"error {code}"
             except ControllerFault as e:
