@@ -330,7 +330,42 @@ function reflectMode() {
 
 $('btn-reset').onclick = () => run('reset faults', () => api.resetErrors());
 $('fault-banner-reset').onclick = () => run('reset faults', () => api.resetErrors());
-$('btn-stop').onclick = () => run('STOP', () => api.stop(), { priority: true });
+$('btn-stop').onclick = () => doStop('STOP');
+
+/** Stop, from the header button or Esc.
+ *
+ * The gateway's stop needs no control lease and no key, so this never waits
+ * for one and never goes through the single-flight gate. The answer is read,
+ * not assumed: a stop that partly failed, or that fresh telemetry has not
+ * confirmed, is said out loud. This is a functional stop, not a safety
+ * function.
+ */
+async function doStop(label) {
+  try {
+    const r = (await api.stop()) || {};
+    const failed = Array.isArray(r.failed) ? r.failed : [];
+    if (r.ok === false || failed.length) {
+      const msg = `${label} was sent, but part of it failed`
+        + `${failed.length ? ` (${failed.join(', ')})` : ''}. `
+        + 'Check the robot; use the pendant or the E-stop if it still moves.';
+      toast(msg, 'err', true);
+      log(msg, 'err');
+    } else if (r.confirmed !== true) {
+      const msg = `${label} was sent. Fresh telemetry has not confirmed `
+        + 'standstill, so check the robot.';
+      toast(msg, 'warn');
+      log(msg, 'warn');
+    } else {
+      log(`${label}: standstill confirmed by telemetry`, 'ok');
+    }
+    if (r.warning) log(`stop: ${r.warning}`, 'warn');
+  } catch (e) {
+    const msg = `${label} did not get through: ${e.message}. `
+      + 'Use the pendant or the E-stop.';
+    toast(msg, 'err', true);
+    log(msg, 'err');
+  }
+}
 $('btn-trail').onclick = () => view.clearTrail();
 
 // ---- Sim run: dry-run motion in the 3D view, robot untouched -------------
@@ -423,7 +458,7 @@ document.addEventListener('fullscreenchange', () => {
 const SHORTCUTS = [
   ['⌘+K', 'Command palette — jump to any panel, endpoint or wire command'],
   ['Ctrl+K', 'Same, on Windows and Linux'],
-  ['Esc', 'STOP the robot (with control held) · close the palette'],
+  ['Esc', 'STOP the robot (works without control) · close the palette'],
   ['g then 1…9', 'Go to the nth panel'],
   ['?', 'This sheet'],
 ];
@@ -455,11 +490,8 @@ window.addEventListener('keydown', (e) => {
     if (document.fullscreenElement) return;
     if (typing) return;                    // let fields clear themselves
     e.preventDefault();
-    if (lease.held && !readOnly) {
-      run('STOP (Esc)', () => api.stop(), { priority: true });
-    } else if (!readOnly) {
-      toast('No control held — take control to stop from here', 'warn');
-    }
+    // No lease check: the gateway's stop is open to everybody.
+    if (!readOnly) doStop('STOP (Esc)');
     return;
   }
 
@@ -561,7 +593,8 @@ function syncControls() {
   enableSwitch.disabled = !ready;
   $('btn-reset').disabled = !ready;
   $('fault-banner-reset').disabled = !ready;
-  $('btn-stop').disabled = readOnly || !lease.held;
+  // Stop needs no control: the gateway's stop route is open to everybody.
+  $('btn-stop').disabled = readOnly;
   $('btn-lease').disabled = readOnly || commanding;
   const hint = $('jog-hint');
   if (hint) hint.hidden = ready || readOnly;
@@ -624,6 +657,7 @@ stream.onStatus = (s) => {
   const map = {
     live: ['ok', 'live'],
     stale: ['warn', 'stale'],
+    'robot-stale': ['warn', 'robot data old'],
     offline: ['bad', 'gateway offline'],
     'no-robot': ['bad', 'robot link down'],
   };
@@ -636,6 +670,7 @@ stream.onStatus = (s) => {
   if (scrim) {
     scrim.hidden = s === 'live';
     scrim.textContent = s === 'stale' ? 'TELEMETRY STALE — values frozen'
+      : s === 'robot-stale' ? 'ROBOT DATA OLD — the gateway is repeating its last frame'
       : s === 'no-robot' ? 'ROBOT LINK DOWN — values frozen'
       : 'GATEWAY OFFLINE — values frozen';
   }

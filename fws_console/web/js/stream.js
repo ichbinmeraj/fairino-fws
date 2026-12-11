@@ -33,6 +33,9 @@ export function wsProtocols(key) {
   return ['fws.v1', `fws.key.${b64}`];
 }
 
+/** Older than this, a robot frame is shown as old, not live. */
+export const MAX_FRAME_AGE_S = 0.5;
+
 export class Stream {
   constructor(wsOrigin, getKey = () => null) {
     // Like Events below: the key is read at CONNECT time, because it is typed
@@ -44,6 +47,7 @@ export class Stream {
     this.frame = null;
     this.socketOpen = false;
     this.stale = true;
+    this.old = false;      // the robot's own frame is old, by the gateway's count
     this.lastFrameAt = 0;
     this.retries = 0;
     this.closed = false;
@@ -66,6 +70,7 @@ export class Stream {
     if (!this.socketOpen) return 'offline';
     if (this.stale) return 'stale';
     if (this.frame && this.frame.connected === false) return 'no-robot';
+    if (this.old) return 'robot-stale';
     return 'live';
   }
 
@@ -91,7 +96,14 @@ export class Stream {
       try { f = JSON.parse(ev.data); } catch { return; }
       this.frame = f;
       this.lastFrameAt = performance.now();
-      if (this.stale) { this.stale = false; this.onStatus(this.status); }
+      // The gateway sends at 10 Hz whether or not the robot does, and says
+      // how old the robot's frame was when it sent it. A socket that keeps
+      // delivering the same old frame is not live data.
+      const old = typeof f.age_s === 'number' && f.age_s > MAX_FRAME_AGE_S;
+      const changed = this.stale || old !== this.old;
+      this.stale = false;
+      this.old = old;
+      if (changed) this.onStatus(this.status);
       this.onFrame(f);
     };
 

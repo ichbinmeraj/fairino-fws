@@ -134,7 +134,7 @@ async function programs(root, api, log, toast) {
           <button class="btn" id="ex-pause" data-cmd="1">
             <svg viewBox="0 0 17 17"><use href="#i-pause"/></svg>Pause</button>
           <button class="btn" id="ex-resume" data-cmd="1">Resume</button>
-          <button class="btn btn-danger" id="ex-stop" data-cmd="1">
+          <button class="btn btn-danger" id="ex-stop">
             <svg viewBox="0 0 17 17"><use href="#i-stop"/></svg>Stop</button>
         </div>
         <div class="banner warn" style="margin:12px 0 0">
@@ -332,6 +332,8 @@ async function programs(root, api, log, toast) {
   root.querySelector('#ex-run').onclick = exec('run', '/api/v1/execution/run');
   root.querySelector('#ex-pause').onclick = exec('pause', '/api/v1/execution/pause');
   root.querySelector('#ex-resume').onclick = exec('resume', '/api/v1/execution/resume');
+  // Stopping is never gated: #ex-stop carries no data-cmd, because the
+  // gateway's program stop needs no control.
   root.querySelector('#ex-stop').onclick = exec('stop', '/api/v1/execution/stop');
 
   refresh();
