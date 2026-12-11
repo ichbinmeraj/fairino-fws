@@ -98,13 +98,17 @@ async def _lifespan(_: FastAPI):
     control.start()
     # Probe capabilities once at startup; non-fatal, so an unreachable robot
     # still serves /health and /capabilities.
+    # One stop flag per run of the app. Without it these loops outlived the
+    # app they were started for and kept polling whatever driver and status
+    # reader came next.
+    done = threading.Event()
     threading.Thread(target=_safe_probe, daemon=True).start()
-    threading.Thread(target=_error_poller, daemon=True).start()
-    threading.Thread(target=_recorder_sampler, daemon=True).start()
-    threading.Thread(target=_cross_checker, daemon=True).start()
+    for loop in (_error_poller, _recorder_sampler, _cross_checker):
+        threading.Thread(target=loop, args=(done,), daemon=True).start()
     try:
         yield
     finally:
+        done.set()
         _stop_on_shutdown()
         control.close()
         telemetry.close()
@@ -254,14 +258,14 @@ def _safe_probe() -> None:
         print(f"[capabilities] probe failed: {e}", flush=True)
 
 
-def _recorder_sampler():
+def _recorder_sampler(done: threading.Event):
     """Feed the flight recorder at 10 Hz, matching the 8083 push rate.
 
     Samples the telemetry snapshot rather than tapping the parser: the
     recorder must never be able to slow down or break the stream reader.
     """
     period = 1.0 / SAMPLE_HZ
-    while True:
+    while not done.is_set():
         try:
             frame = telemetry.snapshot()
             recorder.feed({**frame,
@@ -270,7 +274,7 @@ def _recorder_sampler():
         except Exception:
             # Recording is diagnostics. It must never take the gateway down.
             pass
-        time.sleep(period)
+        done.wait(period)
 
 
 def _stop_on_shutdown() -> None:
@@ -348,10 +352,11 @@ def _cross_check_once() -> str:
     return f"compared: joints {dj:.3f} deg, tcp {dt:.2f} mm"
 
 
-def _cross_checker():
+def _cross_checker(done: threading.Event):
     while True:
         period = settings.safety.cross_check_s
-        time.sleep(period if period > 0 else 5.0)
+        if done.wait(period if period > 0 else 5.0):
+            return
         if period <= 0:
             continue
         with contextlib.suppress(Exception):
@@ -391,9 +396,9 @@ def _compare_error_codes(main: int, sub: int) -> None:
                 f"RPC {main}/{sub}"))
 
 
-def _error_poller():
+def _error_poller(done: threading.Event):
     """Poll latched fault codes at 2 Hz on a background thread."""
-    while True:
+    while not done.is_set():
         try:
             # Skip this tick if the driver is busy: the poller must not queue
             # behind other calls and take a turn on the connection that a stop
@@ -419,7 +424,7 @@ def _error_poller():
         snap = telemetry.snapshot()
         edges.stream(bool(snap.get("connected")))
         edges.program_state(snap.get("program_state"))
-        time.sleep(0.5)
+        done.wait(0.5)
 
 
 # ---------------------------------------------------------------- models
