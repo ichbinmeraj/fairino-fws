@@ -53,6 +53,11 @@ TORQUE_SCALE = 1000.0
 # default, so this allows a few to go missing before values count as unknown.
 FRESH_S = 0.5
 RAW_KEEP = 64            # raw frames kept for GET /telemetry/raw
+# The counter's step is taken from this many consecutive frames, once this
+# share of them agree.
+STEP_SAMPLES = 20
+STEP_AGREE = 0.8
+RATE_SAMPLES = 50
 
 _LEGACY = (("joints", "joints"), ("tcp", "tcp"),
            ("joint_torque", "joint_torque"), ("program", "program_name"),
@@ -83,6 +88,13 @@ class Telemetry:
             "program_state": None, "ts": None}
         self._raw: collections.deque[tuple[float, bytes]] = collections.deque(
             maxlen=RAW_KEEP)
+        # The frame counter's steps, to learn its stride; and when the last
+        # frames arrived, for the rate.
+        self._steps: collections.deque[int] = collections.deque(
+            maxlen=STEP_SAMPLES)
+        self._step: int | None = None
+        self._arrivals: collections.deque[float] = collections.deque(
+            maxlen=RATE_SAMPLES)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -123,6 +135,39 @@ class Telemetry:
                 for ts, f in items]
 
     # -- internals --------------------------------------------------------
+    def _count_dropped(self) -> int | None:
+        """Frames the gateway never saw, or None while that cannot be told.
+
+        Byte 2 of the frame is a counter that rolls over at 255. How much it
+        goes up per frame is not documented and is not the same on every
+        firmware (1 on v3.8.5.1; mostly 2 on v3.8.1.1, where it is a clock
+        tick), so it is learned from the stream: the step most of the recent
+        frames took. The result is an estimate; `frame_hz` is the measured
+        rate. Until one step clearly dominates, or when the
+        counter does not move at all, nothing is called dropped. Called with
+        the lock held, after the newest step has been appended.
+        """
+        if not self._steps:
+            return self._state.get("dropped_frames")
+        if self._step is None:
+            if len(self._steps) < STEP_SAMPLES:
+                return None
+            step, seen = collections.Counter(self._steps).most_common(1)[0]
+            if seen < STEP_AGREE * len(self._steps):
+                self._steps.popleft()      # keep looking, on newer frames
+                return None
+            self._step = step
+            return self._state.get("dropped_frames") or 0
+        dropped = self._state.get("dropped_frames") or 0
+        if self._step == 0:
+            return None                    # the counter says nothing here
+        # Rounded, not exact: on v3.8.1.1 the counter is a clock tick of
+        # about 50 ms, not a sequence number, so a frame every 100 ms steps
+        # by 2 and now and then by 1. A step of 1 is not a lost frame; a step
+        # of 4 is one frame missing.
+        periods = int(self._steps[-1] / self._step + 0.5)
+        return dropped + max(0, periods - 1)
+
     def _set(self, **kw: Any) -> None:
         with self._lock:
             self._state.update(kw)
@@ -138,7 +183,9 @@ class Telemetry:
                     sock.connect((self.ip, self.port))
                     sock.shutdown(socket.SHUT_WR)   # receive-only, enforced
                     buf = b""
-                    self._set(connected=True, error=None)
+                    # A new connection starts the counter comparison again:
+                    # the gap across a reconnect is not a count of lost frames.
+                    self._set(connected=True, error=None, counter=None)
 
                 chunk = sock.recv(4096)
                 if not chunk:
@@ -219,19 +266,26 @@ class Telemetry:
                             if lay.has(hi) and lay.has(lo) else None)
 
         counter = frame[2]
+        now = time.time()
         with self._lock:
             prev = self._state.get("counter")
-            dropped = self._state.get("dropped_frames", 0)
             if prev is not None and self._state.get("frame_len") == n:
-                # The counter rolls over at 255. A gap is frames the gateway
-                # never saw; a repeat is the controller resending.
-                dropped += (counter - prev - 1) % 256
+                self._steps.append((counter - prev) % 256)
+            else:
+                self._steps.clear()
+                self._step = None
+            dropped = self._count_dropped()
+            self._arrivals.append(now)
+            span = now - self._arrivals[0]
             self._state.update(
                 connected=True,
                 error=None,
                 frames=self._state.get("frames", 0) + 1,
                 counter=counter,
+                counter_step=self._step,
                 dropped_frames=dropped,
+                frame_hz=(round((len(self._arrivals) - 1) / span, 1)
+                          if span > 0 else None),
                 program_state=(lay.read(frame, "program_state")
                                if ok("program_state") else None),
                 joints=([round(j, 4) for j in raw_joints]

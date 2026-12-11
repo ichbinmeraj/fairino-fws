@@ -279,9 +279,76 @@ class TestTheReader:
 
     def test_dropped_frames_are_counted_across_the_rollover(self):
         t = Telemetry()
-        for c in (254, 255, 0, 3):
+        for c in range(230, 256):
+            t._parse(_frame(433, counter=c))
+        assert t.snapshot()["counter_step"] == 1
+        assert t.snapshot()["dropped_frames"] == 0
+        for c in (0, 3):
             t._parse(_frame(433, counter=c))
         assert t.snapshot()["dropped_frames"] == 2
+
+    def test_nothing_is_called_dropped_before_the_step_is_known(self):
+        t = Telemetry()
+        for c in (1, 2, 9):
+            t._parse(_frame(433, counter=c))
+        s = t.snapshot()
+        assert s["dropped_frames"] is None and s["counter_step"] is None
+
+    @pytest.mark.parametrize("step", [2, 5])
+    def test_a_counter_that_does_not_count_by_one_is_not_frame_loss(
+            self, step):
+        """Seen on the FR20 (v3.8.1.1): health reported about one frame
+        dropped for every frame received, with the stream healthy. The
+        reader had assumed the counter goes up by one per frame."""
+        t = Telemetry()
+        c = 0
+        for _ in range(300):               # across the rollover several times
+            t._parse(_frame(429, counter=c % 256))
+            c += step
+        s = t.snapshot()
+        assert s["counter_step"] == step and s["dropped_frames"] == 0
+        t._parse(_frame(429, counter=(c + 2 * step) % 256))   # two missing
+        assert t.snapshot()["dropped_frames"] == 2
+
+    def test_the_fr20_counter_as_captured_on_site_loses_nothing(self):
+        """11 Dec 2026, v3.8.1.1: frames every ~102 ms, counter +2 on 57 of
+        59 steps and +1 on two. It is a clock tick, not a sequence number."""
+        t = Telemetry()
+        c = 0x34
+        for i in range(60):
+            t._parse(_frame(429, counter=c % 256))
+            c += 1 if i in (21, 47) else 2
+        s = t.snapshot()
+        assert s["counter_step"] == 2 and s["dropped_frames"] == 0
+        t._parse(_frame(429, counter=(c + 2) % 256))     # one frame missing
+        assert t.snapshot()["dropped_frames"] == 1
+
+    def test_health_shows_the_step_and_the_rate_from_a_live_stream(self):
+        with FakeController(frame_len=429, counter_step=2,
+                            stream_hz=50.0) as robot:
+            t = Telemetry(robot.host, port=robot.stream_port)
+            t.start()
+            try:
+                assert _wait(lambda: t.snapshot().get("counter_step") == 2)
+                s = t.snapshot()
+                assert s["dropped_frames"] == 0 and s["frame_hz"] > 5
+            finally:
+                t.close()
+
+    def test_a_counter_that_never_moves_says_nothing_about_loss(self):
+        t = Telemetry()
+        for _ in range(40):
+            t._parse(_frame(433, counter=7))
+        s = t.snapshot()
+        assert s["counter_step"] == 0 and s["dropped_frames"] is None
+
+    def test_a_counter_with_no_pattern_is_reported_as_unknown(self):
+        t = Telemetry()
+        for c in (0, 1, 5, 6, 40, 41, 90, 93, 94, 150, 151, 200, 207, 208,
+                  3, 4, 60, 61, 120, 121, 180, 185, 186, 240, 250):
+            t._parse(_frame(433, counter=c))
+        s = t.snapshot()
+        assert s["counter_step"] is None and s["dropped_frames"] is None
 
     def test_a_snapshot_knows_its_age(self):
         t = Telemetry(fresh_s=0.2)
