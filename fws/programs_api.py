@@ -150,7 +150,8 @@ def _upload_failure(name: str, error: Exception) -> HTTPException:
     return HTTPException(422, detail)
 
 
-def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
+def build(get_driver, get_settings, get_caps, get_control, audit,
+          guard=None) -> APIRouter:
     # Resolved per call, not captured at build time, since create_app rebinds
     # settings.
     def index() -> ProgramIndex:
@@ -293,6 +294,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
             return out
 
         _lock("motion", x_fws_control_token)
+        if guard:
+            guard()
         if not (req.confirm or full_access()):
             raise HTTPException(400, (
                 f"{name} is now selected but NOT started: running a program "
@@ -397,6 +400,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit) -> APIRouter:
         jog bounds, step limits and IK pre-flight do not apply.
         """
         _lock("motion", x_fws_control_token)
+        if guard:
+            guard()
         d = get_driver()
         if not (req.confirm or full_access()):
             raise HTTPException(400, (

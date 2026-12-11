@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -125,7 +126,6 @@ def rig(fake, tmp_path, model):
         return TestClient(app_mod.app), builder
     yield make
     app_mod.prompt_builder = None
-    app_mod.prompt_on_deploy = None
 
 
 def _commands(fake):
@@ -313,10 +313,8 @@ class TestDeploy:
         model.answers = [GOOD]
         return client.post("/api/v1/prompt", json={"prompt": "go home"}).json()
 
-    def test_deploy_uploads_and_never_runs(self, rig, model, fake):
+    def test_deploy_uploads_and_never_runs(self, rig, model, fake, tmp_path):
         client, _ = rig()
-        seen = []
-        app_mod.prompt_on_deploy = lambda *a: seen.append(a)
         d = self._ready(client, model)
         before = len(fake.calls)
         r = client.post(f"/api/v1/prompt/drafts/{d['id']}/deploy",
@@ -332,7 +330,10 @@ class TestDeploy:
         after = client.get(f"/api/v1/prompt/drafts/{d['id']}").json()
         assert after["state"] == "deployed"
         assert after["deployed"]["name"] == "gen_home.lua"
-        assert seen == [("gen_home.lua", d["sha256"], d["id"])]
+        rec = app_mod.release_mod.store(tmp_path).get("gen_home.lua",
+                                                      d["sha256"])
+        assert rec["origin"]["kind"] == "generated"
+        assert rec["origin"]["ref"] == d["id"]
         listed = client.get("/api/v1/programs").json()["programs"]
         assert listed[0]["origin"] == "prompt" and listed[0]["draft"] == d["id"]
 
@@ -581,3 +582,91 @@ class TestWithTheRealEngine:
                         json={"name": "gen_door2.lua"})
         assert r.status_code == 409 and "NOT deployed" in r.text
         assert "gen_door2.lua" not in fake.files
+
+
+ASKER = {"X-API-Key": "key-of-the-asker"}
+OTHER = {"X-API-Key": "key-of-the-approver"}
+
+
+class TestApprovalByAPerson:
+    """A program that came from a prompt runs only after a person released
+    exactly those bytes, and not the person's key that asked for it."""
+
+    @pytest.fixture(autouse=True)
+    def _live(self):
+        self.live = None
+        yield
+        if self.live is not None:
+            self.live.__exit__(None, None, None)
+
+    def _deployed(self, cell, model, tmp_path):
+        keys = tmp_path / "keys"
+        keys.write_text("key-of-the-asker  asker\nkey-of-the-approver  lead\n")
+        client = cell(**{"auth.api_keys_file": str(keys)})
+        self.live = client.__enter__()   # status stream on; _live closes it
+        deadline = time.time() + 3
+        while time.time() < deadline and not client.get(
+                "/api/v1/state", headers=OTHER).json().get("joints"):
+            time.sleep(0.05)
+        model.answers = [PLAN]
+        d = client.post("/api/v1/prompt", json={"prompt": "visit"},
+                        headers=ASKER).json()
+        assert d["state"] == "ready", d["checks"]
+        r = client.post(f"/api/v1/prompt/drafts/{d['id']}/deploy",
+                        json={"name": "visit.lua"}, headers=ASKER)
+        assert r.status_code == 200, r.text
+        assert "approve" in r.json()["next"]
+        return client, d
+
+    def _checked_and_previewed(self, client, headers):
+        base = "/api/v1/release/programs/visit.lua"
+        view = client.post(f"{base}/check", headers=headers).json()
+        r = client.post(f"{base}/preview", headers=headers,
+                        json={"sha256": view["sha256"], "by": "Meri"})
+        assert r.status_code == 200, r.text
+        return base, view
+
+    def test_it_does_not_run_until_someone_else_released_it(
+            self, cell, model, fake, tmp_path):
+        client, d = self._deployed(cell, model, tmp_path)
+        assert client.get("/api/v1/workflow/policy", headers=OTHER).json()[
+            "release_mode"] == "advise"
+        client.post("/api/v1/programs/visit.lua/load", headers=ASKER)
+        before = len(fake.calls)
+        r = client.post("/api/v1/execution/run", json={"confirm": True},
+                        headers=ASKER)
+        assert r.status_code == 409 and "not released" in r.text, r.text
+        assert "ProgramRun" not in _commands(fake)[before:]
+
+        base, view = self._checked_and_previewed(client, OTHER)
+        assert view["sha256"] == d["sha256"]
+        body = {"sha256": view["sha256"], "by": "Meri",
+                "note": "watched the preview", "accept_unchecked": True}
+        same = client.post(f"{base}/approve", json=body, headers=ASKER)
+        assert same.status_code == 409 and "same API key" in same.text
+        ok = client.post(f"{base}/approve", json=body, headers=OTHER)
+        assert ok.status_code == 200, ok.text
+        r = client.post("/api/v1/execution/run", json={"confirm": True},
+                        headers=OTHER)
+        assert r.status_code == 200, r.text
+
+    def test_a_new_draft_under_the_same_name_is_unreleased_again(
+            self, cell, model, tmp_path):
+        client, _ = self._deployed(cell, model, tmp_path)
+        base, view = self._checked_and_previewed(client, OTHER)
+        client.post(f"{base}/approve", headers=OTHER, json={
+            "sha256": view["sha256"], "by": "Meri", "note": "ok",
+            "accept_unchecked": True})
+        slower = json.loads(json.dumps(PLAN))
+        slower["steps"][0]["speed_pct"] = 5
+        model.answers = [slower]
+        d2 = client.post("/api/v1/prompt", json={"prompt": "visit slower"},
+                         headers=ASKER).json()
+        r = client.post(f"/api/v1/prompt/drafts/{d2['id']}/deploy",
+                        json={"name": "visit.lua", "overwrite": True},
+                        headers=ASKER)
+        assert r.status_code == 200, r.text
+        client.post("/api/v1/programs/visit.lua/load", headers=OTHER)
+        r = client.post("/api/v1/execution/run", json={"confirm": True},
+                        headers=OTHER)
+        assert r.status_code == 409

@@ -102,10 +102,27 @@ made, the hashes differ and the deploy is refused: make a new draft. The
 upload needs the `program` lease and is refused while a program is running or
 paused, as with any upload.
 
-After that the program is an ordinary file on the controller. Running it is
-still `POST /api/v1/execution/run`, with its lease, its confirmation and its
-path check, and the release gate decides whether a person approved those
-bytes. The program index marks it `origin: "prompt"` with the draft id.
+The program index marks the file `origin: "prompt"` with the draft id, and the
+deploy registers these exact bytes with the release gate as a generated
+program.
+
+## A person releases it before it runs
+
+A program that came from a prompt never runs on advice alone. Whatever
+`release_mode` says, `POST /api/v1/execution/run` and select-and-start refuse
+it until these bytes went through the release steps in
+[teach-and-release.md](teach-and-release.md):
+
+1. `POST /api/v1/release/programs/<name>/check` runs lint and the path check
+   on the controller's copy.
+2. `POST .../preview` records that a named person watched the preview.
+3. `POST .../approve` releases this hash.
+
+When API keys are in use, the key that asked for the draft cannot approve it:
+a second person with their own key does. The workflow policy can narrow the
+approvers further. A new draft deployed under the same name has a new hash and
+is unreleased again. Without API keys the gateway cannot tell people apart, so
+the three steps are still required but the second-person rule cannot be held.
 
 ## What this does not do
 

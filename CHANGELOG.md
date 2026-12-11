@@ -30,6 +30,38 @@
   and a report of hazard outputs the stop routine does not cover.
 - `fws/programs_api.py`: `RUN_GATES` and `HOOKS["check_path"]` for other
   routers.
+### Added (trusted status, 10 Dec 2026)
+- **Status frame layouts from one field list** (`fws/frames.py`): 433 bytes
+  (v3.8.5.1), 429 bytes (v3.8.1.1) and 657 bytes (the vendor's V3.9.0
+  manual). Offsets are computed; a new firmware is one table entry.
+- **Per-field trust** (`fws/trust.py`): checked, confirmed, documented or
+  contradicted. Confirmed and contradicted come from run-time evidence, which
+  is kept in `telemetry_trust.json` under `server.data_dir`.
+- `GET /api/v1/robot/status`: mode, E-stop state, faults, motion, I/O and the
+  configured safe outputs, each null with a reason when stale or untrusted.
+- `GET /api/v1/telemetry/layout`, `GET /api/v1/telemetry/raw`,
+  `POST /api/v1/telemetry/trust/{key}/attest`,
+  `DELETE /api/v1/telemetry/trust/{key}`.
+- `GET`/`PUT /api/v1/safety/controller-watchdog` and
+  `PUT /api/v1/safety/output-reset`: the controller's own stop on lost
+  communication and its output reset on stop. **Not yet run on hardware.**
+- `[safety] safe_outputs` accepts `kind = "tool_digital"` (tool flange DO).
+- `[safety] telemetry_max_age_s`, `refuse_motion_on_mode_mismatch`,
+  `stop_on_shutdown`, `cross_check_s`.
+
+### Changed (trusted status, 10 Dec 2026)
+- **Jogs, moves and program starts are refused (409)** on a stale status
+  frame, an untrusted or unknown position, an active E-stop, drag mode, or a
+  mode changed at the pendant. The last three apply only once their field is
+  trusted on the firmware. Stops are never refused.
+- **Stops report `outputs_confirmed`** (true, false or null) from frames newer
+  than the stop. The note that outputs cannot be read back is gone: they can,
+  once the field is confirmed.
+- **A shutdown with a motion or program lease held runs the stop routine.**
+- `GET /robot/mode` answers from the status frame (`source: telemetry-8083`)
+  once the mode byte is confirmed, and adds `reported` before that.
+- `/system/health` warns about a frame with no layout, stale frames,
+  contradicted fields and a controller watchdog that is off or absent.
 
 ### Changed (stop path, 26 Nov 2026)
 - **One stop routine** (`fws/stopping.py`) for `POST /motion/stop`,
@@ -61,7 +93,10 @@
   request leaves a draft (`/api/v1/prompt/drafts`) with the request, each
   attempt, the checks and the program hash. Drafts are dry runs unless the
   request says otherwise. `.../drafts/{id}/deploy` rebuilds,
-  requires the same bytes, uploads with the program lease and never runs. The
+  requires the same bytes, uploads with the program lease and never runs. A
+  deployed program is registered with the release gate as generated: it does
+  not start until check, preview and approval are recorded for those bytes,
+  and the API key that asked cannot be the one that approves. The
   model address must be this machine or a private one unless
   `allow_remote_llm` is set.
 - **Program templates** (`fws/templates/`, `docs/templates.md`): one checked

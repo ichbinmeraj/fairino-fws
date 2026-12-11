@@ -57,6 +57,23 @@ warn_insecure_robot_ports = true
 # safe_outputs = [
 #   { kind = "digital", index = 0, safe_value = 0, name = "spray gun" },
 # ]
+# kind is "digital" (control box DO 0-15), "tool_digital" (tool flange DO 0-1)
+# or "analog" (control box AO, percent).
+#
+# A status frame older than this is unknown, and a jog is refused.
+# telemetry_max_age_s = 0.5
+#
+# Refuse motion when the controller reports an active E-stop, drag mode, or a
+# mode the gateway did not set (someone used the pendant). Applies once the
+# field is confirmed on this firmware; see GET /api/v1/telemetry/layout.
+# refuse_motion_on_mode_mismatch = true
+#
+# Run the stop routine when the gateway shuts down with a motion or program
+# lease held.
+# stop_on_shutdown = true
+#
+# Seconds between comparisons of the status frame with the RPC answers.
+# cross_check_s = 10.0
 
 [prompt]
 # Programs from a prompt (docs/prompt.md). A local model answers with template

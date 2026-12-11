@@ -325,8 +325,8 @@ def shape_problem(answer: dict[str, Any]) -> str | None:
 def build(get_driver, get_settings, get_control, get_poses, audit,
           get_builder, on_deploy=None) -> APIRouter:
     """get_builder() returns the Builder (TemplateBuilder outside tests).
-    on_deploy(name, sha256, draft_id) lets the release gate learn
-    that these bytes came from a model."""
+    on_deploy(name, sha256, draft_id, key) tells the release gate
+    that these bytes came from this route, and which key asked for them."""
     router = APIRouter(prefix=PREFIX, tags=["prompt"])
     busy = threading.Lock()
 
@@ -569,14 +569,21 @@ def build(get_driver, get_settings, get_control, get_poses, audit,
                     "md5": info["md5"]}
         store().update(draft_id, state="deployed", deployed=deployed)
         if on_deploy:
-            on_deploy(name, draft["sha256"], draft_id)
+            # The key that asked for the draft, not the one deploying it: the
+            # release gate refuses an approval by the key that generated.
+            asked_by = (draft.get("origin") or {}).get("by")
+            on_deploy(name, draft["sha256"], draft_id,
+                      None if asked_by in (None, "local") else asked_by)
         audit("prompt.deployed", draft=draft_id, name=name,
               sha256=draft["sha256"], by=deployed["by"])
         return {
             "deployed": name, "sha256": draft["sha256"], "ran": False,
-            "next": ("It is uploaded and nothing ran. A person checks and "
-                     "approves it through the release routes before "
-                     "POST /api/v1/execution/run."),
+            "next": (f"It is uploaded and nothing ran. It is marked as "
+                     f"generated, so /execution/run refuses it until a person "
+                     f"with another key has run the checks, confirmed the "
+                     f"preview and approved it: "
+                     f"POST /api/v1/release/programs/{name}/check, /preview, "
+                     f"/approve."),
         }
 
     return router

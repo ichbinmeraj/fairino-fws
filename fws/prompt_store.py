@@ -65,8 +65,10 @@ class DraftStore:
             raise DraftError(f"unknown draft state {fields.get('state')!r}")
         now = time.time()
         draft = {
+            # Sorts by time of creation, also inside one second: four hex
+            # digits of the fraction of the second, then two random ones.
             "id": time.strftime("%Y%m%d-%H%M%S", time.gmtime(now))
-                  + "-" + secrets.token_hex(3),
+                  + f"-{int(now % 1 * 65536):04x}" + secrets.token_hex(1),
             "created_at": now,
             **fields,
         }
