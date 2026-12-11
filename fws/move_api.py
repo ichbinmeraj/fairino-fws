@@ -65,7 +65,7 @@ class MoveRequest(BaseModel):
 
 
 def build(get_driver, get_settings, get_limits, get_margin,
-          get_control, audit, get_zone_guard=None) -> APIRouter:
+          get_control, audit, guard=None, get_zone_guard=None) -> APIRouter:
     router = APIRouter(prefix=PREFIX, tags=["motion"])
 
     def _require_motion(token: str | None) -> None:
@@ -107,6 +107,8 @@ def build(get_driver, get_settings, get_limits, get_margin,
                 f"{len(req.pose)}"))
 
         _require_motion(x_fws_control_token)
+        if guard:
+            guard()
 
         if not (req.confirm or full_access()):
             raise HTTPException(400, (

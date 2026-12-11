@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from fws import app as app_mod
@@ -204,9 +205,15 @@ class TestFailingClosed:
             app_mod.telemetry._set(ts=time.time() - 60)
             r = c.post("/api/v1/motion/jog", headers=h, json={
                 "joint": 1, "direction": 1, "step": 5, "vel": 10})
+            # The gateway's own stale-status guard answers first; either
+            # way nothing is sent.
             assert r.status_code == 409
-            assert "fresh" in r.json()["detail"]
             assert _jogs(fake) == []
+            # And the zone guard refuses by itself, whoever asks it.
+            with pytest.raises(HTTPException) as e:
+                app_mod.zone_guard.preflight(
+                    [0.0] * 6, path="joint", what="a test move")
+            assert e.value.status_code == 409 and "fresh" in e.value.detail
 
     def test_an_arm_with_no_geometry_refuses(self, fake, tmp_path):
         """The simulator reports an FR5; pretend it reported something this
