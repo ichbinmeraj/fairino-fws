@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import re
 import socket
 import socketserver
@@ -37,6 +38,7 @@ import xmlrpc.server
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from .. import firmware as fw
 from . import kinematics
 
 # Frame layout for the v3.8.5.1 telemetry frame.
@@ -202,6 +204,8 @@ class RobotState:
     program_state: int = 1
     loaded_program: str = ""
     payload_kg: float = 0.0
+    payload_cog: list[float] = field(
+        default_factory=lambda: [0.0, 0.0, 0.0])
     # The force sensor's own payload compensation, deliberately separate from
     # payload_kg (the two can disagree on real hardware).
     ft_payload_kg: float = 0.0
@@ -662,12 +666,23 @@ class FakeController:
         def SetSpeed(vel):
             return 0
 
-        def MoveL(args):
-            """Strictly validates the 33-element array, so a malformed one fails
-            in CI rather than moving a real arm."""
-            self._record("MoveL", tuple(args))
-            if not isinstance(args, list) or len(args) != 33:
-                got = len(args) if hasattr(args, "__len__") else "?"
+        def MoveL(*args):
+            """Strictly validates the shape this firmware takes (the
+            33-element array on v3.8.5.1, separate arguments on older
+            releases; see fws/firmware.py), so a malformed call fails in CI
+            rather than moving a real arm."""
+            self._record("MoveL", *args)
+            expected = fw.expect(
+                "MoveL", fw.FirmwareVersion.parse(self.software_version))
+            sent = fw.shape_of(args)
+            if expected.known and "[33]" not in expected.shapes:
+                if not expected.accepts(sent):
+                    raise Fault(-502, f"MoveL expects "
+                                      f"{' or '.join(expected.shapes)} "
+                                      f"arguments, got {sent}")
+                return 0
+            if sent != "[33]":
+                got = sent[1:-1] if sent.startswith("[") else "?"
                 raise Fault(-502,
                             f"MoveL expects a 33-element array, got {got}")
             return 0
@@ -764,7 +779,12 @@ class FakeController:
                     # simulator exactly as against hardware.
                     payload = self._build_user_data()
                 if payload is None:
-                    payload = b"fake bundle for " + name.encode()
+                    # A real (if tiny) archive, so a client that opens what
+                    # it downloads -- as the snapshot store does -- gets a
+                    # file tree rather than a parse error. What the real
+                    # bundle contains is not documented; this member is a
+                    # placeholder, not a claim about it.
+                    payload = self._build_data_source()
                 self._pending_download = payload
                 self._prepared_backup = None
                 self._open_transfer_port(upload=False)
@@ -923,7 +943,9 @@ class FakeController:
             return ok(1)
 
         def GetTCPOffset(flag):
-            return ok(0.0, 0.0, 50.0, 0.0, 0.0, 0.0)
+            # Tool 1 is the active tool; it reads back what was written.
+            return ok(*self.state.tool_frames.get(
+                1, [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]))
 
         def GetActualWObjNum(flag):
             return ok(self.state.wobj_num)
@@ -951,7 +973,8 @@ class FakeController:
             return 0
 
         def GetWObjOffset(flag):
-            return ok(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return ok(*self.state.work_frames.get(
+                self.state.wobj_num, [0.0] * 6))
 
         def GetActualToolFlangePose(flag):
             if self._blind():
@@ -962,12 +985,20 @@ class FakeController:
             return ok(self.state.payload_kg)
 
         def GetTargetPayloadCog(flag):
-            return ok(0.0, 0.0, 0.0)
+            return ok(*self.state.payload_cog)
 
         def SetLoadWeight(load_num, weight):
             """SetLoadWeight(loadNum, weight) -- two arguments, not one."""
             self._record("SetLoadWeight", load_num, weight)
             self.state.payload_kg = float(weight)
+            return 0
+
+        def SetLoadCoord(x, y, z, *load_num):
+            """Wire: SetLoadCoord(x, y, z, loadNum) from release 3.8.6,
+            SetLoadCoord(x, y, z) before it. Documented arity, not measured
+            on a real controller."""
+            self._record("SetLoadCoord", x, y, z, *load_num)
+            self.state.payload_cog = [float(x), float(y), float(z)]
             return 0
 
         def MoveGripper(index, pos, vel, force, maxtime, block,
@@ -1072,7 +1103,8 @@ class FakeController:
                    GetGripperCurPosition, GetGripperCurSpeed,
                    GetGripperCurCurrent, GetGripperVoltage,
                    GetGripperTemp,
-                   GetTargetPayloadCog, SetLoadWeight, GetCurrentLine,
+                   GetTargetPayloadCog, SetLoadWeight, SetLoadCoord,
+                   GetCurrentLine,
                    GetActualJointSpeedsDegree,
                    GetActualTCPCompositeSpeed, GetRobotCurJointsConfig,
                    GetSlaveHardVersion, GetSlaveFirmVersion,
@@ -1097,12 +1129,12 @@ class FakeController:
             enable, confirm_ms = self.comms_watchdog.get(int(params[0]), (0, 0))
             return ok(enable, confirm_ms)
 
-        def SetOutputResetCtlBoxDO(reset, reload):
+        def SetOutputResetCtlBoxDO(reset, reload=0):
             self._record("SetOutputResetCtlBoxDO", reset, reload)
             self.output_reset_on_stop = bool(reset)
             return 0
 
-        def SetOutputResetCtlBoxAO(reset, reload):
+        def SetOutputResetCtlBoxAO(reset, reload=0):
             self._record("SetOutputResetCtlBoxAO", reset, reload)
             return 0
 
@@ -1365,6 +1397,15 @@ class FakeController:
                 add("root/web/file/user/" + name, body)
             for name, body in sorted(self.point_tables.items()):
                 add("root/web/file/points/point_table/" + name, body)
+        return buf.getvalue()
+
+    def _build_data_source(self) -> bytes:
+        buf = io.BytesIO()
+        body = json.dumps({"simulated": True}).encode()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            info = tarfile.TarInfo("datasource/simulated.json")
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
         return buf.getvalue()
 
     def _build_rblog(self) -> bytes:

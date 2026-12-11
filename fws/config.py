@@ -41,6 +41,16 @@ class RobotSettings(BaseModel):
                     "against a simulator being hammered in-process, where a "
                     "burst of failures means load rather than an absent robot.",
     )
+    trust_unlisted_firmware: bool = Field(
+        default=False,
+        description="On a firmware outside FWS's table (newer than the "
+                    "newest release it knows, or older than the oldest), "
+                    "send motion calls whose shape has changed between "
+                    "releases anyway, in the newest known shape. Off by "
+                    "default: such a call is refused and "
+                    "GET /api/v1/system/firmware says why. Turn on only "
+                    "after checking the vendor's notes for that release.",
+    )
     telemetry_reconnect_s: float = Field(
         default=2.0, gt=0, le=60,
         description="Backoff before reconnecting the telemetry stream. Keep "
@@ -102,6 +112,46 @@ class LimitSettings(BaseModel):
                     "means no floor, which is only sensible if nothing is "
                     "mounted below the robot.",
     )
+
+
+class ZoneSettings(BaseModel):
+    """Keep-out and keep-in zones (fws/zones.py). An operational guard in the
+    gateway, never a safety function; the zones themselves are data, edited
+    through /api/v1/zones and kept in server.data_dir/zones.json."""
+
+    enabled: bool = Field(
+        default=True,
+        description="Check typed motion against the stored zones. With no "
+                    "zones stored this costs nothing and changes nothing.")
+    model: Literal["auto", "fr5", "fr20", "sim"] = Field(
+        default="auto",
+        description="Which arm's geometry to check with. 'auto' reads the "
+                    "controller's model string; an arm the gateway has no "
+                    "geometry for refuses motion while zones exist.")
+    margin_mm: float = Field(
+        default=30.0, ge=0, le=500,
+        description="Standoff kept between the arm's body and every zone.")
+    tool_radius_mm: float = Field(
+        default=60.0, ge=0, le=1000,
+        description="Radius of the capsule drawn from the flange to the "
+                    "TCP. Set it to cover the widest part of the tool.")
+    body_padding_mm: float | None = Field(
+        default=None, ge=0, le=300,
+        description="Extra radius on every link. Unset means 0 for a body "
+                    "fitted to the real shell and 30 for an estimated one.")
+    stale_after_s: float = Field(
+        default=1.0, gt=0, le=10,
+        description="Joint angles older than this cannot start a check.")
+    monitor: bool = Field(
+        default=True,
+        description="Watch the live arm against the zones and publish "
+                    "zone.entered / zone.left events.")
+    monitor_period_s: float = Field(default=0.2, ge=0.05, le=5)
+    stop_on_entry: bool = Field(
+        default=False,
+        description="When the monitor sees the moving arm cross into a zone, "
+                    "issue the gateway's functional stop. Late by design "
+                    "(the arm is already inside) and NOT a protective stop.")
 
 
 class SafeOutput(BaseModel):
@@ -253,6 +303,57 @@ class AuditSettings(BaseModel):
         description="Append every audit event here as JSON lines. Unset "
                     "keeps the trail in memory only, where a restart loses "
                     "it. Relative paths resolve against server.data_dir.",
+    )
+
+
+class RecordsSettings(BaseModel):
+    """The durable history in server.data_dir/records.sqlite3: every audited
+    command and state change, and one row per latched fault."""
+
+    max_events: int = Field(
+        default=200_000, ge=1000, le=5_000_000,
+        description="Events kept; the oldest are dropped past this. Alarm "
+                    "rows are never dropped. 200 000 rows is a few tens of "
+                    "megabytes.",
+    )
+
+
+class BackupSettings(BaseModel):
+    """Kept backups in server.data_dir/backups. Taking one only reads the
+    controller."""
+
+    enabled: bool = Field(
+        default=False,
+        description="Take a backup on a schedule. Off by default: the "
+                    "gateway does not start loading a controller it was not "
+                    "asked to. A scheduled backup is skipped while a "
+                    "program runs and retried once the controller is idle.",
+    )
+    every_hours: float = Field(
+        default=24.0, ge=1.0, le=24.0 * 31,
+        description="Hours between scheduled backups. Counted from the last "
+                    "attempt, so a cell that is powered down overnight "
+                    "catches up when it is switched on.",
+    )
+    keep: int = Field(
+        default=30, ge=2, le=1000,
+        description="Backups kept. Only a backup that differs from the one "
+                    "before is stored, so this is 30 versions of the "
+                    "controller, not 30 nights. Pinned backups do not count.",
+    )
+    ignore_changes_in: tuple[str, ...] = Field(
+        default=("*.log", "*/log/*", "*/logs/*", "*.tmp"),
+        description="Glob patterns for files inside the controller's "
+                    "archives that it rewrites by itself. They are still "
+                    "backed up; they just do not make a backup count as "
+                    "changed.",
+    )
+    restore_enabled: bool = Field(
+        default=True,
+        description="Allow programs and point tables to be written back "
+                    "from a backup. Every restore still needs a plan, the "
+                    "one-time approval code written on this host, both "
+                    "control locks and a confirmation.",
     )
 
 
@@ -461,12 +562,15 @@ class Settings(BaseSettings):
     server: ServerSettings = Field(default_factory=ServerSettings)
     limits: LimitSettings = Field(default_factory=LimitSettings)
     safety: SafetySettings = Field(default_factory=SafetySettings)
+    zones: ZoneSettings = Field(default_factory=ZoneSettings)
     features: FeatureSettings = Field(default_factory=FeatureSettings)
     services: ControllerServicesSettings = Field(
         default_factory=ControllerServicesSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
     audit: AuditSettings = Field(default_factory=AuditSettings)
     modbus: ModbusSettings = Field(default_factory=ModbusSettings)
+    records: RecordsSettings = Field(default_factory=RecordsSettings)
+    backup: BackupSettings = Field(default_factory=BackupSettings)
 
     def audit_file(self) -> pathlib.Path | None:
         """The resolved audit path: relative names sit in server.data_dir."""

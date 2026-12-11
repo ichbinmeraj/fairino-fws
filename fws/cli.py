@@ -122,6 +122,9 @@ def main(
             "robot.telemetry_port": simulator.stream_port,
             "robot.upload_port": simulator.upload_port,
             "robot.download_port": simulator.download_port,
+            # The simulator reports an FR5 model string but moves a
+            # schematic arm of its own; check zones against what it moves.
+            "zones.model": "sim",
         })
         if not args.config:
             # A machine to shake hands with, so signals and a signals

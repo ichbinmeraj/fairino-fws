@@ -66,6 +66,15 @@ These refusals are enforced in code, in the driver, below the API:
    recovery still requires a person at the machine.
 4. **Raw byte writes to robot ports.** Liveness probes connect and close only.
 
+## Tool, frame and payload setup
+
+Setup data is safety-relevant without being a safety function: a wrong tool
+point moves every later target, and a wrong payload weakens collision
+detection. So teaching and saving never touch the controller, and writing an
+entry to it (`POST /api/v1/cell/.../apply`) needs the `config` lease held by
+the caller, `confirm`, and a recorded reason, and is refused while a program
+runs. The setup routes send no motion command. See `docs/setup.md`.
+
 ## Developer full access
 
 `features.full_access` (`--full-access`) turns **every software guard above
