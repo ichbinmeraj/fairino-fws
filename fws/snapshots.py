@@ -73,6 +73,7 @@ BUNDLES = {
 DEFAULT_VOLATILE = ("*.log", "*/log/*", "*/logs/*", "*.tmp")
 
 PLAN_TTL_S = 600.0
+RETRY_PAUSE_S = 1.0
 PLAN_MAX_TRIES = 3
 
 _ID_CHARS = set("0123456789-abcdefghijklmnopqrstuvwxyz")
@@ -308,13 +309,21 @@ class SnapshotStore:
         trees: dict[str, list[dict[str, Any]]] = {}
         missing = []
         for kind in BUNDLES:
-            try:
-                blob = fetch(kind)
-                trees[kind] = read_tree(blob)
-                blobs[kind] = blob
-            except Exception as e:
-                missing.append({"what": kind,
-                                "why": f"{type(e).__name__}: {e}"[:300]})
+            # One more try before a bundle is called missing: a transfer
+            # that collides with someone else's, or a port slow to open, is
+            # not a firmware that lacks the bundle.
+            for attempt in (1, 2):
+                try:
+                    blob = fetch(kind)
+                    trees[kind] = read_tree(blob)
+                    blobs[kind] = blob
+                    break
+                except Exception as e:
+                    if attempt == 1:
+                        time.sleep(RETRY_PAUSE_S)
+                        continue
+                    missing.append({"what": kind, "tries": 2,
+                                    "why": f"{type(e).__name__}: {e}"[:300]})
         if not blobs:
             why = "; ".join(f"{m['what']}: {m['why']}" for m in missing)
             self._set_status(last_error=why, last_error_at=now)

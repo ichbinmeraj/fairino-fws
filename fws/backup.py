@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import socket
+import threading
 from typing import Any
 
 HEAD = b"/f/b"
@@ -51,6 +52,15 @@ POINT_TABLE_MAX = 2 * 1024 * 1024
 
 class BackupError(RuntimeError):
     pass
+
+
+# The controller prepares ONE archive at a time and serves it on one port.
+# Callers use drivers of their own (the build takes ~14 s), so the driver
+# lock does not order them: a file listing and a backup started together
+# would each prepare, and one would download the other's archive or be
+# refused. One archive transfer at a time, process-wide.
+_ARCHIVE_LOCK = threading.Lock()
+_ARCHIVE_WAIT_S = 200.0
 
 
 class NotOffered(BackupError):
@@ -109,13 +119,8 @@ def _receive(driver: Any, timeout: float) -> bytes:
     return body
 
 
-def download_backup(driver: Any, kind: str, timeout: float = 60.0) -> dict:
-    """Fetch a controller backup bundle. AllDataSourceDownloadPrepare can take
-    ~14 s to build its archive, so pass a longer RPC timeout."""
-    spec = BACKUP_KINDS.get(kind)
-    if spec is None:
-        raise BackupError(f"unknown backup kind {kind!r}; "
-                          f"choose from {sorted(BACKUP_KINDS)}")
+def _prepare_and_receive(driver: Any, spec: dict[str, Any],
+                         timeout: float) -> bytes:
     # Two steps: the prepare call builds the archive; a separate
     # FileDownload(fileType, name) actually opens the transfer port. Calling
     # only prepare returns 0 and then port 20011 never appears.
@@ -132,7 +137,24 @@ def download_backup(driver: Any, kind: str, timeout: float = 60.0) -> dict:
         raise BackupError(
             f"FileDownload({spec['file_type']}, {spec['filename']}) "
             f"returned {rtn}")
-    body = _receive(driver, timeout)
+    return _receive(driver, timeout)
+
+
+def download_backup(driver: Any, kind: str, timeout: float = 60.0) -> dict:
+    """Fetch a controller backup bundle. AllDataSourceDownloadPrepare can take
+    ~14 s to build its archive, so pass a longer RPC timeout."""
+    spec = BACKUP_KINDS.get(kind)
+    if spec is None:
+        raise BackupError(f"unknown backup kind {kind!r}; "
+                          f"choose from {sorted(BACKUP_KINDS)}")
+    if not _ARCHIVE_LOCK.acquire(timeout=_ARCHIVE_WAIT_S):
+        raise BackupError(
+            "another archive transfer has been running for over "
+            f"{_ARCHIVE_WAIT_S:.0f} s; not starting a second one")
+    try:
+        body = _prepare_and_receive(driver, spec, timeout)
+    finally:
+        _ARCHIVE_LOCK.release()
     return {"kind": kind, "filename": spec["filename"],
             "bytes": len(body), "md5": _md5(body), "content": body}
 

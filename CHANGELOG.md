@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+- Two archive transfers started together (a file listing during a backup, two
+  backup downloads) could each prepare an archive and then collide on the
+  controller's single transfer slot: one was refused or failed. Archive
+  transfers now run one at a time across the process.
+- A backup tries each bundle a second time before recording it as missing, so
+  one bad transfer no longer makes a backup incomplete.
+
 ### Added (history and backups)
 - **Alarm history** (`GET /api/v1/alarms`, `/alarms/summary`, `/alarms/{id}`).
   Every latched fault is one durable row: code and meaning, when it latched and
