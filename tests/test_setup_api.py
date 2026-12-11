@@ -46,6 +46,12 @@ def client(fake, tmp_path):
     # left by one test would lock the next one out.
     app_mod.control.break_lock("config")
     with _client(fake, tmp_path) as c:
+        # What the gateway can read back depends on what the startup probe
+        # found, and the probe runs on its own thread.
+        deadline = time.monotonic() + 5.0
+        while (app_mod.capabilities.probed_at is None
+               and time.monotonic() < deadline):
+            time.sleep(0.02)
         yield c
     app_mod.control.break_lock("config")
 

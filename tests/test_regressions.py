@@ -775,12 +775,14 @@ class TestTheGatewayStaysAnswerableWhenTheControllerIsGone:
                 driver._call("GetSoftwareVersion")
         driver._offline_until = 0.0        # as if the cooldown had elapsed
 
-        started = time.monotonic()
-        with pytest.raises(TransportError):
+        with pytest.raises(TransportError) as raised:
             driver._call("GetSoftwareVersion")
 
-        assert time.monotonic() - started > 0.1, (
+        # Judged by what the driver says it did, not by how long it took: how
+        # fast a dead address fails depends on the network the tests run on.
+        assert "not attempted" not in str(raised.value), (
             "after the cooldown it must dial again, not stay latched off")
+        assert "transport error" in str(raised.value)
 
     def test_a_controller_that_answers_resets_the_breaker(self, fake):
         """Only TRANSPORT failures count. A controller refusing a command is

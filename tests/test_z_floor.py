@@ -11,6 +11,8 @@ tests pin the floor at both routes that can command a pose.
 """
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -36,6 +38,12 @@ def _lease(c):
     h = {"X-FWS-Control-Token": token}
     c.post("/api/v1/robot/enable", json={"enable": True, "confirm": True},
            headers=h)
+    # Motion is refused until the status stream has delivered a frame, and on
+    # a loaded machine that can take longer than the route waits.
+    deadline = time.monotonic() + 5.0
+    while (not app_mod.telemetry.snapshot().get("fresh")
+           and time.monotonic() < deadline):
+        time.sleep(0.02)
     return h
 
 
