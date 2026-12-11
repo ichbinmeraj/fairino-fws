@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added (hand-guide mode)
+- **Hand-guide mode** (`/api/v1/handguide`, `fws/handguide.py`): a person
+  moves the arm by hand. Entering needs the motion lease, manual mode, no
+  running program, no fault, a fresh status frame and a confirmation that
+  shows the payload, with a warning when the payload is 0 kg or unreadable.
+  `GET /handguide` lists what stands in the way. Leaving is never gated.
+- Every stop that halts motion leaves hand-guide mode (`LeaveHandGuide` in
+  the stop result), and so do a released or lapsed lease, a status stream
+  older than 2 s and a gateway shutdown.
+- `POST /handguide/points` saves the pose under the hand (`hg_001`, ...) and
+  can append it to a waypoint sequence.
+- `fws/stopping.py`: `AFTER_STOP` for steps other modules add to every stop.
+
+### Removed
+- `GET` and `POST /api/v1/teach/freedrive`, replaced by the routes above.
+
 ### Changed (one I/O name map)
 - The separate I/O name map (`/api/v1/io/map`, `PUT /io/named/{name}`,
   `io_map.json`) is gone. Names, hazard marking and writes by name live in

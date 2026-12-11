@@ -75,20 +75,10 @@ While a program runs, `GET /execution` gives the state and, where the firmware
 supports it, the current line. `PUT /robot/speed` changes the speed override.
 An approval can carry a `speed_cap_pct`; the run answer reports it.
 
-## Free-drive
+## Hand-guide mode
 
-`POST /teach/freedrive {"on": true}` makes the arm compliant so a person can
-push it by hand.
-
-- Entering needs the motion lease, a stopped program, no fault, and
-  `confirm: true`. The refusal without confirm shows the payload the
-  controller is using. **If that payload is wrong the arm drifts or drops when
-  it goes compliant.** A person must be at the arm, holding it.
-- The route does not change the mode. On these controllers free-drive is
-  entered from manual mode.
-- Leaving (`"on": false`) is never refused and needs no lease.
-- `GET /teach/freedrive` reads the state from the controller. `active: null`
-  means the controller did not say.
+Moving the arm by hand, and recording points while doing it, has its own
+page: [Hand-guide mode](hand-guide.md).
 
 ## Go to a pose and return home
 
