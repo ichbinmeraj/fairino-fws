@@ -673,3 +673,18 @@ class TestButtonsFollowLiveState:
         panels = (self.js / "panels.js").read_text()
         i = panels.index("querySelectorAll('[data-del]')")
         assert "confirmGateway(" in panels[i:i + 500]
+
+
+class TestNoLeftoverConflict:
+    def test_no_merge_conflict_markers_in_anything_shipped(self):
+        """A conflict marker in one module is a SyntaxError that stops the
+        whole page at "connecting…". It happened once; it is checked now."""
+        import re
+        bad = []
+        for f in WEB.rglob("*"):
+            if f.suffix not in (".html", ".css", ".js", ".json"):
+                continue
+            for n, line in enumerate(f.read_text().splitlines(), 1):
+                if re.match(r"^(<{7}|>{7}|={7})( |$)", line):
+                    bad.append(f"{f.name}:{n}")
+        assert not bad, bad

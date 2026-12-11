@@ -116,11 +116,7 @@ export function sanderCard(host, api, log, toast) {
     $('#sd-sub').textContent = bits.join(' · ');
     $('#sd-why').innerHTML = why.map((w) =>
       `<div style="margin-top:6px">${esc(w)}</div>`).join('');
-<<<<<<< HEAD
     if (blockedNow) document.dispatchEvent(new CustomEvent('fws-sync'));
-=======
-    document.dispatchEvent(new CustomEvent('fws-sync'));
->>>>>>> 488243b4a8f80cb8ae77fa73123ae5a25ac9f2bf
   };
 
   const refresh = async () => {
