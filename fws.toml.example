@@ -34,6 +34,18 @@ limit_margin_deg = 0.5
 # nothing is mounted below the robot.
 # z_floor_mm = 200.0
 
+[zones]
+# Keep-out and keep-in zones are edited through /api/v1/zones (or the
+# console's Zones tab) and stored in server.data_dir/zones.json. These are
+# the settings of the check itself. It is an operational guard in the
+# gateway, not a safety function: see docs/zones.md.
+# enabled = true
+# model = "auto"            # auto | fr5 | fr20 | sim
+# margin_mm = 30.0          # standoff between the arm's body and every zone
+# tool_radius_mm = 60.0     # cover the widest part of the tool
+# body_padding_mm = 30.0    # extra radius on every link
+# stop_on_entry = false     # functional stop when the live arm enters a zone
+
 [features]
 # MoveL produced an unintended ~300 mm motion and a controller fault on
 # software v3.8.5.1. Verify on a simulator before enabling.

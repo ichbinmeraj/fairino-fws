@@ -118,6 +118,63 @@
         "title": "CaptureBody",
         "type": "object"
       },
+      "CheckBody": {
+        "properties": {
+          "from_joints": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "start; the live arm when omitted",
+            "title": "From Joints"
+          },
+          "joints": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "target joint angles, degrees",
+            "title": "Joints"
+          },
+          "path": {
+            "default": "joint",
+            "pattern": "^(joint|linear|point)$",
+            "title": "Path",
+            "type": "string"
+          },
+          "pose": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "target TCP x, y, z, rx, ry, rz; solved by the controller's inverse kinematics",
+            "title": "Pose"
+          }
+        },
+        "title": "CheckBody",
+        "type": "object"
+      },
       "DigitalOutputRequest": {
         "properties": {
           "confirm": {
@@ -1008,6 +1065,174 @@
           }
         },
         "title": "ZeroRequest",
+        "type": "object"
+      },
+      "ZoneBody": {
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cylinder: centre of the bottom face, mm",
+            "title": "Base"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "box: mm",
+            "title": "Center"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cylinder: mm",
+            "title": "Height"
+          },
+          "ignore_links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignore Links",
+            "type": "array"
+          },
+          "kind": {
+            "default": "keep_out",
+            "description": "keep_out | keep_in",
+            "title": "Kind",
+            "type": "string"
+          },
+          "margin_mm": {
+            "default": 0.0,
+            "description": "extra standoff for this zone, on top of zones.margin_mm",
+            "title": "Margin Mm",
+            "type": "number"
+          },
+          "normal": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "plane: points to the ALLOWED side",
+            "title": "Normal"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "must be true to replace an existing zone",
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "plane: any point on it, mm",
+            "title": "Point"
+          },
+          "radius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cylinder: mm",
+            "title": "Radius"
+          },
+          "reason": {
+            "default": "",
+            "description": "why; required to replace, disable or delete a zone",
+            "maxLength": 300,
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "default": "arm",
+            "description": "arm: every link and the tool; tool: only the tool",
+            "title": "Scope",
+            "type": "string"
+          },
+          "shape": {
+            "description": "box | cylinder | plane",
+            "title": "Shape",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "box: full extents x, y, z in mm",
+            "title": "Size"
+          },
+          "yaw_deg": {
+            "default": 0.0,
+            "description": "box: turn about base Z",
+            "title": "Yaw Deg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "shape"
+        ],
+        "title": "ZoneBody",
         "type": "object"
       },
       "fws__commands_api__InvokeRequest": {
@@ -7430,6 +7655,266 @@
         "summary": "Attest",
         "tags": [
           "status"
+        ]
+      }
+    },
+    "/api/v1/zones": {
+      "get": {
+        "description": "Every zone, the body they are checked with, and what enforces\nthem. Everything is in the robot base frame, in millimetres.",
+        "operationId": "list_zones_api_v1_zones_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Zones",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/v1/zones/check": {
+      "post": {
+        "description": "Would this move be allowed? Moves nothing.\n\nGive `joints`, or a `pose` for the controller to solve. With `path`\n\"point\" only the target is tested; otherwise the whole way from\n`from_joints` (or from where the arm is now).",
+        "operationId": "check_api_v1_zones_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/v1/zones/status": {
+      "get": {
+        "description": "The live arm against the zones: clearance per zone, the link that\nis closest, and the body's capsules for drawing.",
+        "operationId": "status_api_v1_zones_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{name}": {
+      "delete": {
+        "description": "Remove a zone. Needs confirm=true and a reason.",
+        "operationId": "delete_zone_api_v1_zones__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Zone",
+        "tags": [
+          "zones"
+        ]
+      },
+      "get": {
+        "operationId": "get_zone_api_v1_zones__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Zone",
+        "tags": [
+          "zones"
+        ]
+      },
+      "put": {
+        "description": "Create or replace a zone.\n\nA new zone only adds protection, so it needs nothing more. Replacing\nor disabling one can remove protection, so it needs `overwrite` and a\n`reason`, and both the old and new shapes go into the audit trail.",
+        "operationId": "put_zone_api_v1_zones__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoneBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Zone",
+        "tags": [
+          "zones"
         ]
       }
     }

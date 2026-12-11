@@ -36,6 +36,28 @@
   archive with a placeholder member, so code that opens what it downloads works
   against it. Its contents are not a claim about the real bundle.
 
+### Added (zones)
+- **Keep-out and keep-in zones** (`fws/zones.py`, `/api/v1/zones`,
+  [docs/zones.md](docs/zones.md)). Boxes, vertical cylinders and planes in the
+  robot base frame, stored in `server.data_dir/zones.json`. Joint jogs,
+  Cartesian jogs and absolute moves are refused (409, naming the zone and the
+  link) when any part of the arm or the tool would come within
+  `zones.margin_mm` of a zone anywhere along the path; program validation
+  checks each literal target and the path between targets. Backing out of a
+  zone the arm is already in is allowed. A move that cannot be checked (stale
+  joints, no body geometry for the model, an unreadable zone file) is refused
+  while enabled zones exist.
+- `POST /api/v1/zones/check` (dry run), `GET /api/v1/zones/status` (live
+  clearance and the body's capsules), and `zone.entered` / `zone.left` events
+  from a live monitor; `zones.stop_on_entry` optionally issues the functional
+  stop.
+- **FR20 kinematic chain** in `fws/model.py`, and forward kinematics for both
+  measured chains.
+- This is an operational guard in the gateway, not a safety function, and it
+  does not see the pendant, a running program or other clients. The
+  controller-side layer is described beside it in `GET /api/v1/zones` and the
+  docs.
+
 ### Added (trusted status, 10 Dec 2026)
 - **Status frame layouts from one field list** (`fws/frames.py`): 433 bytes
   (v3.8.5.1), 429 bytes (v3.8.1.1) and 657 bytes (the vendor's V3.9.0
