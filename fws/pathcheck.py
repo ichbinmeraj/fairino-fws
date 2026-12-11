@@ -154,7 +154,7 @@ def parse(src: str) -> tuple[list[Target], list[Unresolved]]:
 
 def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
              limit_margin_deg: float = 2.0, z_floor: float | None = None,
-             max_checks: int = 200) -> dict[str, Any]:
+             max_checks: int = 200, zone_check=None) -> dict[str, Any]:
     """Check every resolvable target; sends no motion. inverse_kin and
     joint_limits are injected to keep this module driver-free and testable."""
     targets, unresolved = parse(src)
@@ -166,6 +166,13 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         # A thousand-move program must not hold that lock for minutes.
         truncated = len(targets) - max_checks
         targets = targets[:max_checks]
+
+    # Zones (fws/zones.py): each target, and the way to it from the one
+    # before. `zone_check(previous_joints, joints, call)` returns a problem
+    # or None; its `.start` is where the arm is now, when that is known.
+    previous = getattr(zone_check, "start", None) if zone_check else None
+    from_live = previous is not None
+    zone_segments = 0
 
     for t in targets:
         try:
@@ -182,6 +189,15 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         if z_floor is not None and t.pose[2] < z_floor:
             t.problems.append(
                 f"Z {t.pose[2]:.1f} is below the configured floor {z_floor:.1f}")
+        if zone_check is not None:
+            problem = zone_check(previous, t.joints, t.call)
+            if problem and from_live:
+                problem += (" (the first move starts from where the arm is "
+                            "now)")
+            if problem:
+                t.problems.append(problem)
+            zone_segments += previous is not None
+            previous, from_live = t.joints, False
 
     failed = [t for t in targets if not t.ok]
 
@@ -222,6 +238,18 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         "opening_transit": opening,
         "limits_used": [[round(lo, 1), round(hi, 1)] for lo, hi in limits],
         "limit_margin_deg": limit_margin_deg,
+        "zones": (None if zone_check is None else {
+            "checked": True,
+            "revision": getattr(zone_check, "revision", None),
+            "paths_checked": zone_segments,
+            "layer": "gateway (operational, not a safety function)",
+            "note": ("each resolvable target and the path to it from the "
+                     "previous resolvable target were checked against the "
+                     "zones, with the tool that is active now. An "
+                     "unresolvable call between two targets breaks that "
+                     "chain: the path across it was checked as if the "
+                     "unresolved motion were not there."),
+        }),
         "what_this_does_not_prove": [
             "that the cell is clear",
             "that the path BETWEEN two checked points is clear -- only the "

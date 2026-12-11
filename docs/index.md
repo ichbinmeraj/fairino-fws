@@ -32,6 +32,9 @@ curl http://127.0.0.1:8000/api/v1/state
 - **Files** — list, read, write (with optimistic concurrency), delete, and version history for controller programs and point tables.
 - **Force & sensors** — read the force/torque sensor, set payload and centre of gravity, zero and activate the sensor.
 - **Backup & restore** — full controller backup and verified point-table restore.
+- **History & kept backups** — a durable alarm history and command history,
+  scheduled hashed backups that only read the controller, and a restore that
+  is planned first and approved every time.
 - **The command surface** — the controller's RPC commands are browsable and, where safe, directly callable through a gated invoker.
 - **A control lock** — motion / config / program domains held by lease with a heartbeat and a disconnect watchdog.
 

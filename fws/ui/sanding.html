@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanding · FWS</title>
+<style>
+:root{
+  --bg:#f4f5f7;--card:#fff;--ink:#16191d;--muted:#5d6673;--line:#dfe3e8;
+  --ok:#157f3b;--warn:#9a6200;--bad:#b3261e;--idle:#6b7480;--accent:#1f5fbf;
+  --okbg:#e6f4ea;--warnbg:#fdf2d8;--badbg:#fbe6e4;--idlebg:#eceff2;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#111417;--card:#1a1e23;--ink:#e8ebee;--muted:#98a2ae;--line:#2c333b;
+  --ok:#5fd08a;--warn:#f0bd55;--bad:#ff8a80;--idle:#98a2ae;--accent:#7fb0ff;
+  --okbg:#15301f;--warnbg:#3a2d0c;--badbg:#3d1a17;--idlebg:#242a31;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;
+  padding:14px 20px;border-bottom:1px solid var(--line);background:var(--card)}
+header h1{font-size:18px;margin:0 auto 0 0;font-weight:650}
+header small{color:var(--muted);font-weight:400;margin-left:8px}
+main{max-width:1180px;margin:0 auto;padding:18px 20px 60px;
+  display:grid;gap:16px;grid-template-columns:repeat(12,1fr)}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;
+  padding:16px 18px;grid-column:span 12;min-width:0}
+@media (min-width:900px){.half{grid-column:span 6}.third{grid-column:span 4}
+  .twothird{grid-column:span 8}}
+h2{font-size:14px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.05em;
+  color:var(--muted);font-weight:650}
+h3{font-size:14px;margin:16px 0 8px}
+label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:10px}
+input,select,textarea,button{font:inherit;color:inherit}
+input,select,textarea{width:100%;margin-top:3px;padding:7px 9px;
+  border:1px solid var(--line);border-radius:7px;background:var(--bg)}
+input:focus,select:focus,textarea:focus,button:focus-visible{
+  outline:2px solid var(--accent);outline-offset:1px}
+.grid{display:grid;gap:0 12px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+button{padding:8px 14px;border-radius:7px;border:1px solid var(--line);
+  background:var(--bg);cursor:pointer;font-weight:550}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (prefers-color-scheme:dark){button.primary{color:#0b1220}}
+button.stop{background:var(--bad);border-color:var(--bad);color:#fff;
+  font-size:16px;padding:12px 22px}
+@media (prefers-color-scheme:dark){button.stop{color:#1c0b09}}
+button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;
+  font-weight:650;white-space:nowrap}
+.ok{color:var(--ok);background:var(--okbg)}
+.warn{color:var(--warn);background:var(--warnbg)}
+.bad{color:var(--bad);background:var(--badbg)}
+.idle{color:var(--idle);background:var(--idlebg)}
+ul.checks{list-style:none;margin:0;padding:0}
+ul.checks li{display:grid;grid-template-columns:92px 1fr;gap:10px;
+  padding:8px 0;border-top:1px solid var(--line)}
+ul.checks li:first-child{border-top:0}
+ul.checks li>.pill{align-self:start;justify-self:start;margin-top:2px}
+ul.checks b{display:block;font-weight:600}
+ul.checks span.d{color:var(--muted);font-size:13px}
+.big{font-size:40px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.1}
+.big small{font-size:16px;color:var(--muted);font-weight:500}
+.muted{color:var(--muted);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;border-top:0}
+td.n{font-variant-numeric:tabular-nums}
+canvas{width:100%;display:block;border:1px solid var(--line);border-radius:7px;
+  background:var(--bg)}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin:10px 0}
+.kv div{background:var(--bg);border-radius:7px;padding:8px 10px}
+.kv b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.kv span{font-size:12px;color:var(--muted)}
+.bar{height:10px;border-radius:99px;background:var(--idlebg);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok)}
+#msg{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);
+  max-width:min(92vw,640px);padding:10px 16px;border-radius:8px;display:none;
+  border:1px solid var(--line);background:var(--card);box-shadow:0 4px 18px #0003}
+.note{border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:10px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sanding <small>This page never moves the arm. It can switch the sander.</small></h1>
+  <span id="conn" class="pill idle">connecting</span>
+  <label style="margin:0;width:210px">API key
+    <input id="key" type="password" autocomplete="off" placeholder="only if the gateway asks"></label>
+</header>
+<main>
+
+<section class="half">
+  <h2>Readiness <span id="ready" class="pill idle">unknown</span></h2>
+  <ul class="checks" id="readiness"></ul>
+  <p class="muted" id="readymeans"></p>
+</section>
+
+<section class="half">
+  <h2>Sander</h2>
+  <div class="row">
+    <span id="sstate" class="pill idle">not commanded</span>
+    <span class="muted" id="sdetail"></span>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <label style="margin:0;width:150px">Speed (rpm)
+      <select id="sspeed"></select></label>
+    <button id="sstart" class="primary">Start sander</button>
+    <button id="sstop" class="stop">Sander off</button>
+  </div>
+  <p class="muted" id="swhy"></p>
+  <p class="note muted">"Sander off" switches one output. It is not a safety
+  stop. While the sander runs from this page, closing the page lets the
+  gateway's watchdog switch it off within the lease time.</p>
+
+  <h2 style="margin-top:22px">Force along the pad axis</h2>
+  <div class="row">
+    <div class="big" id="fval">–<small> N</small></div>
+    <div><span id="fsig" class="pill idle">unknown</span>
+      <div class="muted" id="fdetail"></div></div>
+  </div>
+  <canvas id="ftrace" height="90"></canvas>
+  <p class="muted">Not gravity-compensated: the tool's weight is in this number.</p>
+</section>
+
+<section class="twothird">
+  <h2>Recipes</h2>
+  <table><thead><tr><th>Name</th><th>Grit</th><th>Force</th><th>Speed</th>
+    <th>Feed</th><th>Passes</th><th>Rev</th><th>Checks</th><th></th></tr></thead>
+    <tbody id="recipes"></tbody></table>
+  <h3 id="edtitle">New recipe</h3>
+  <form id="rform" autocomplete="off">
+    <div class="grid">
+      <label>Name<input name="name" required pattern="[A-Za-z][A-Za-z0-9_.\-]{0,63}"></label>
+      <label>Material<input name="material"></label>
+      <label>Abrasive product<input name="abrasive"></label>
+      <label>Grit (P)<input name="grit" type="number" value="180" min="16" max="5000" required></label>
+      <label>Force (N)<input name="force_n" type="number" step="0.5" value="20" required></label>
+      <label>Force band ± (N)<input name="force_tolerance_n" type="number" step="0.5" value="2" required></label>
+      <label>Abort above (N)<input name="force_abort_n" type="number" step="0.5" value="40" required></label>
+      <label>Edge force factor<input name="edge_force_factor" type="number" step="0.05" value="0.6" min="0.05" max="1"></label>
+      <label>Sander speed (rpm)<input name="sander_speed_rpm" type="number" step="100" value="8000" required></label>
+      <label>Feed (mm/s)<input name="feed_mm_s" type="number" step="1" value="50" required></label>
+      <label>Overlap (%)<input name="overlap_pct" type="number" step="5" value="50" min="0" max="90"></label>
+      <label>Tilt (deg)<input name="tilt_deg" type="number" step="0.5" value="0" min="0" max="10"></label>
+      <label>Passes<input name="passes" type="number" value="1" min="1" max="50"></label>
+      <label>Pattern<select name="pattern"><option>raster</option><option>cross</option></select></label>
+      <label>Edge overhang (mm)<input name="overhang_mm" type="number" value="0" min="0"></label>
+      <label>Approach speed (mm/s)<input name="approach_speed_mm_s" type="number" step="0.5" value="3"></label>
+      <label>Search distance (mm)<input name="search_distance_mm" type="number" value="20"></label>
+      <label>Contact force (N)<input name="contact_force_n" type="number" step="0.5" value="5"></label>
+      <label>Disc life (m)<input name="disc_life_m" type="number" step="1" placeholder="unset"></label>
+      <label>Dust extraction<select name="extraction_required"><option value="true">required</option><option value="false">not required</option></select></label>
+    </div>
+    <div class="kv" id="derived"></div>
+    <ul class="checks" id="findings"></ul>
+    <div class="row" style="margin-top:12px">
+      <label style="margin:0;flex:1;min-width:220px">Reason for this change
+        <input name="reason" minlength="5" placeholder="written to the audit trail"></label>
+      <button class="primary" type="submit">Save recipe</button>
+      <button type="button" id="rnew">Clear</button>
+    </div>
+  </form>
+</section>
+
+<section class="third">
+  <h2>Disc</h2>
+  <div class="big" id="dgrit">–</div>
+  <p class="muted" id="dtext"></p>
+  <div class="bar"><i id="dbar" style="width:0"></i></div>
+  <form id="dform" class="row" style="margin-top:14px">
+    <label style="margin:0;width:110px">New grit (P)<input name="grit" type="number" min="16" max="5000" required></label>
+    <button type="submit">Record disc change</button>
+  </form>
+
+  <h2 style="margin-top:22px">Coverage preview</h2>
+  <form id="pform" class="grid">
+    <label>Recipe<select name="recipe" id="precipe"></select></label>
+    <label>Length (mm)<input name="length_mm" type="number" value="1000" min="1"></label>
+    <label>Width (mm)<input name="width_mm" type="number" value="500" min="1"></label>
+  </form>
+  <canvas id="pcanvas" height="200"></canvas>
+  <div class="kv" id="ptotals"></div>
+  <p class="muted">Pad-centre paths for a preview and a time estimate. Not a robot program.</p>
+</section>
+
+<section>
+  <h2>Hardware on the flange</h2>
+  <form id="hform" autocomplete="off">
+    <div class="grid">
+      <label>Force device<select name="compliance">
+        <option value="undecided">not decided</option>
+        <option value="robot_ft">flange force sensor (arm holds force)</option>
+        <option value="active_flange">active contact flange</option>
+        <option value="passive">passive (spring or air)</option></select></label>
+      <label>Device name<input name="device"></label>
+      <label>Force min (N)<input name="force_min_n" type="number" step="1"></label>
+      <label>Force max (N)<input name="force_max_n" type="number" step="1"></label>
+      <label>Compliant travel (mm)<input name="stroke_mm" type="number" step="1"></label>
+      <label>Force axis<select name="force_axis"><option>z</option><option>x</option><option>y</option></select></label>
+      <label>Tool mass (kg)<input name="tool_mass_kg" type="number" step="0.1"></label>
+      <label>Arm payload (kg)<input name="robot_payload_kg" type="number" step="1" placeholder="unset"></label>
+      <label>Sander type<select name="sander_kind"><option value="random_orbital">random orbital</option><option value="rotary">rotary</option></select></label>
+      <label>Pad diameter (mm)<input name="pad_diameter_mm" type="number" step="1"></label>
+      <label>Orbit (mm)<input name="orbit_mm" type="number" step="0.5"></label>
+      <label>Speed min (rpm)<input name="speed_min_rpm" type="number" step="100"></label>
+      <label>Speed max (rpm)<input name="speed_max_rpm" type="number" step="100"></label>
+      <label>Sander run output (DO)<input name="sander_output" type="number" min="0" max="15" placeholder="unset"></label>
+      <label>Speed control<select name="speed_control">
+        <option value="fixed">set at the sander</option>
+        <option value="presets">presets on digital outputs</option>
+        <option value="analog">analog output</option></select></label>
+      <label>Speed select outputs (DO, low bit first)<input name="speed_select_outputs" placeholder="e.g. 4,5"></label>
+      <label>Preset speeds (rpm, in order)<input name="speed_presets_rpm" placeholder="e.g. 4000,6000,8000"></label>
+      <label>Speed analog output (AO)<input name="speed_output" type="number" min="0" max="15" placeholder="unset"></label>
+      <label>Extraction running input (DI)<input name="extraction_input" type="number" min="0" max="15" placeholder="unset"></label>
+    </div>
+    <label>Notes<textarea name="notes" rows="2"></textarea></label>
+    <div class="row">
+      <label style="margin:0;flex:1;min-width:220px">Reason for this change
+        <input name="reason" minlength="5" placeholder="written to the audit trail"></label>
+      <button class="primary" type="submit">Save hardware</button>
+      <select id="tpl" style="width:auto"><option value="">Fill from template…</option></select>
+    </div>
+    <p class="muted" id="tplnote"></p>
+  </form>
+</section>
+</main>
+<div id="msg" role="status"></div>
+
+<script>
+"use strict";
+const API = "/api/v1", S = API + "/sanding";
+const $ = id => document.getElementById(id);
+const keyEl = $("key");
+keyEl.value = sessionStorage.getItem("fws-key") || "";
+keyEl.addEventListener("change", () => {
+  sessionStorage.setItem("fws-key", keyEl.value); refresh(); });
+
+let hardware = null, recipes = [], lease = null, beat = null, trace = [];
+
+function say(text, bad) {
+  const m = $("msg"); m.textContent = text;
+  m.style.borderColor = bad ? "var(--bad)" : "var(--line)";
+  m.style.display = "block";
+  clearTimeout(say.t); say.t = setTimeout(() => m.style.display = "none", 7000);
+}
+function detail(body) {
+  const d = body && body.detail;
+  if (!d) return "request failed";
+  if (typeof d === "string") return d;
+  if (Array.isArray(d)) return d.map(x => (x.loc || []).slice(1).join(".") + ": " + x.msg).join("; ");
+  return d.message || JSON.stringify(d);
+}
+async function call(method, path, body, headers) {
+  const h = Object.assign({}, headers || {});
+  if (keyEl.value) h["X-API-Key"] = keyEl.value;
+  if (body !== undefined) h["Content-Type"] = "application/json";
+  const r = await fetch(path, {method, headers: h,
+    body: body === undefined ? undefined : JSON.stringify(body)});
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* empty body */ }
+  if (!r.ok) { const err = new Error(detail(data)); err.status = r.status; throw err; }
+  return data;
+}
+// One short lease around one change, so the gateway's watchdog and its
+// one-writer rule cover this page like any other client.
+async function withLease(domains, fn) {
+  const l = await call("POST", API + "/control",
+    {client_id: "sanding-page", domains, ttl_s: 30});
+  const h = {"X-FWS-Control-Token": l.token};
+  try { return await fn(h); }
+  finally { call("DELETE", API + "/control", undefined, h).catch(() => {}); }
+}
+function pill(el, cls, text) { el.className = "pill " + cls; el.textContent = text; }
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+const STATE = {ok: ["ok", "ok"], blocked: ["bad", "missing"],
+  unknown: ["warn", "unknown"], not_needed: ["idle", "not needed"]};
+const LEVEL = {block: ["bad", "blocks"], warn: ["warn", "warning"], info: ["idle", "note"]};
+
+function checklist(ul, rows) {
+  ul.replaceChildren(...rows.map(([cls, tag, title, text]) => {
+    const li = el("li"), right = el("div");
+    li.append(el("span", tag, "pill " + cls));
+    if (title) right.append(el("b", title));
+    right.append(el("span", text, "d"));
+    li.append(right); return li;
+  }));
+}
+
+// ---------------------------------------------------------------- render
+function renderReadiness(r) {
+  pill($("ready"), r.ready ? "ok" : "bad", r.ready ? "prerequisites met" : "not ready");
+  checklist($("readiness"), r.items.map(i =>
+    [...(STATE[i.state] || STATE.unknown), i.title, i.detail]));
+  $("readymeans").textContent = r.means;
+}
+function renderSander(s) {
+  const c = s.last_command.commanded;
+  pill($("sstate"), c === "on" ? "warn" : "idle",
+    c ? "commanded " + c : "not commanded");
+  $("sdetail").textContent = c ? "by " + (s.last_command.by || "?") +
+    ", " + ago(s.last_command.at) + ". Output state cannot be read back." : "";
+  const sel = $("sspeed"), keep = sel.value;
+  let opts = [];
+  if (s.speed_control === "presets") opts = s.speeds_rpm;
+  else if (s.speed_control === "analog") {
+    const [lo, hi] = s.speed_range_rpm;
+    for (let i = 0; i <= 4; i++) opts.push(Math.round(lo + (hi - lo) * i / 4));
+  }
+  sel.replaceChildren(...(opts.length ? opts : ["set at sander"]).map(v => {
+    const o = el("option", String(v)); o.value = opts.length ? v : ""; return o; }));
+  if (keep) sel.value = keep;
+  sel.disabled = !opts.length;
+  let why = "";
+  if (!s.output) why = "No sander output is configured below.";
+  else if (!s.in_safe_outputs) why = "Output " + s.output.index +
+    " is not in the gateway's safe outputs, so a stop would not switch the sander off. Start is refused until it is.";
+  else if (s.extraction.state !== "unmapped" && s.extraction.running !== true)
+    why = "Dust extraction is not proven running.";
+  $("swhy").textContent = why;
+  $("sstart").disabled = !!why || !!lease;
+  $("sstop").disabled = !s.output;
+}
+function ago(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  return s < 90 ? Math.round(s) + " s ago" : Math.round(s / 60) + " min ago";
+}
+function renderRecipes() {
+  $("recipes").replaceChildren(...recipes.map(e => {
+    const r = e.recipe, tr = el("tr");
+    const blocks = e.findings.filter(f => f.level === "block").length;
+    const warns = e.findings.filter(f => f.level === "warn").length;
+    [e.name, "P" + r.grit, r.force_n + " N", r.sander_speed_rpm + " rpm",
+     r.feed_mm_s + " mm/s", r.passes, e.revision].forEach(v =>
+       tr.append(el("td", String(v), "n")));
+    const td = el("td");
+    td.append(el("span", blocks ? blocks + " blocking" : warns ? warns + " warnings" : "clear",
+      "pill " + (blocks ? "bad" : warns ? "warn" : "ok")));
+    tr.append(td);
+    const act = el("td"), b = el("button", "Edit");
+    b.type = "button"; b.onclick = () => editRecipe(e);
+    act.append(b); tr.append(act); return tr;
+  }));
+  if (!recipes.length) {
+    const tr = el("tr"), td = el("td", "No recipes saved yet.", "muted");
+    td.colSpan = 9; tr.append(td); $("recipes").append(tr);
+  }
+  const sel = $("precipe"), keep = sel.value;
+  sel.replaceChildren(...recipes.map(e => el("option", e.name)));
+  if (keep) sel.value = keep;
+  drawPlan();
+}
+function renderDisc(d) {
+  $("dgrit").textContent = d.grit == null ? "No disc recorded" : "P" + d.grit;
+  let text = d.grit == null ? "Record a disc change to start counting wear." :
+    d.used_m + " m and " + Math.round(d.used_s / 60) + " min over " + d.runs + " run(s).";
+  let pct = 0;
+  if (d.life_m) {
+    pct = Math.min(100, 100 * d.used_m / d.life_m);
+    text += d.change_due ? " Change is due." : " " + d.remaining_m + " m left of " + d.life_m + " m.";
+  } else if (d.grit != null) text += " No recipe of this grit sets a disc life.";
+  $("dtext").textContent = text;
+  $("dbar").style.width = pct + "%";
+  $("dbar").style.background = d.change_due ? "var(--bad)" : pct > 80 ? "var(--warn)" : "var(--ok)";
+}
+function renderHardware(hw) {
+  const f = $("hform");
+  if (f.dataset.dirty) return;
+  for (const [k, v] of Object.entries(hw)) {
+    const i = f.elements[k]; if (!i) continue;
+    if (k === "sander_output") i.value = v ? v.index : "";
+    else if (Array.isArray(v)) i.value = v.join(",");
+    else i.value = v == null ? "" : v;
+  }
+}
+
+// ---------------------------------------------------------------- refresh
+async function refresh() {
+  try {
+    const o = await call("GET", S);
+    hardware = o.hardware; recipes = o.recipes;
+    pill($("conn"), "ok", "connected");
+    renderReadiness(o.readiness); renderSander(o.sander);
+    renderDisc(o.disc); renderHardware(o.hardware); renderRecipes();
+  } catch (e) {
+    pill($("conn"), "bad", e.status === 401 ? "API key needed" : "gateway unreachable");
+  }
+}
+async function pollForce() {
+  try {
+    const f = await call("GET", S + "/force");
+    const v = f.normal_force_n;
+    $("fval").firstChild.textContent = v == null ? "–" : v.toFixed(1);
+    const map = {alive: ["ok", "signal alive"], flat: ["bad", "signal flat"],
+      absent: ["bad", "no force field"], unknown: ["warn", "judging signal"]};
+    const [cls, text] = !f.fresh ? ["bad", "stale"] : map[f.signal.state] || map.unknown;
+    pill($("fsig"), cls, text);
+    $("fdetail").textContent = (f.age_s == null ? "no frame yet" :
+      "value is " + f.age_s.toFixed(1) + " s old") + ". " + f.signal.detail;
+    trace.push(f.usable ? v : null); if (trace.length > 120) trace.shift();
+  } catch (e) {
+    pill($("fsig"), "bad", "no reading"); $("fdetail").textContent = e.message;
+    $("fval").firstChild.textContent = "–"; trace.push(null);
+  }
+  drawTrace();
+}
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function fit(c) {
+  // The logical height is kept apart: writing c.height below rewrites the
+  // height attribute, and reading it back would grow the canvas every draw.
+  if (!c.dataset.h) c.dataset.h = c.getAttribute("height");
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = +c.dataset.h;
+  c.width = w * dpr; c.style.height = h + "px"; c.height = h * dpr;
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h); return [g, w, h];
+}
+function drawTrace() {
+  const [g, w, h] = fit($("ftrace"));
+  const vals = trace.filter(v => v != null);
+  if (!vals.length) {
+    g.fillStyle = css("--muted"); g.font = "13px system-ui";
+    g.fillText("No usable force reading to plot.", 10, h / 2 + 4); return;
+  }
+  const lo = Math.min(0, ...vals), hi = Math.max(10, ...vals) * 1.1;
+  const y = v => h - 6 - (v - lo) / (hi - lo) * (h - 12);
+  g.strokeStyle = css("--accent"); g.lineWidth = 2; g.beginPath();
+  let pen = false;
+  trace.forEach((v, i) => {
+    if (v == null) { pen = false; return; }
+    const x = i / 119 * (w - 8) + 4;
+    pen ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); pen = true;
+  });
+  g.stroke();
+}
+
+// ---------------------------------------------------------------- recipes
+const NUM = ["grit", "force_n", "force_tolerance_n", "force_abort_n",
+  "edge_force_factor", "sander_speed_rpm", "feed_mm_s", "overlap_pct",
+  "tilt_deg", "passes", "overhang_mm", "approach_speed_mm_s",
+  "search_distance_mm", "contact_force_n", "disc_life_m"];
+function readRecipe() {
+  const f = $("rform"), r = {};
+  for (const k of NUM) { const v = f.elements[k].value; if (v !== "") r[k] = +v; }
+  for (const k of ["material", "abrasive", "pattern"]) r[k] = f.elements[k].value;
+  r.extraction_required = f.elements.extraction_required.value === "true";
+  if (readRecipe.keepK != null) r.preston_k = readRecipe.keepK;
+  return r;
+}
+function editRecipe(e) {
+  const f = $("rform");
+  f.elements.name.value = e.name;
+  for (const [k, v] of Object.entries(e.recipe))
+    if (f.elements[k]) f.elements[k].value = v == null ? "" : String(v);
+  readRecipe.keepK = e.recipe.preston_k;
+  $("edtitle").textContent = "Edit " + e.name + " (revision " + e.revision + ")";
+  checkDraft(); f.scrollIntoView({behavior: "smooth", block: "nearest"});
+}
+let checkTimer = null;
+function checkDraft() {
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(async () => {
+    try {
+      const v = await call("POST", S + "/recipes/check", {recipe: readRecipe()});
+      const d = v.derived;
+      const cells = [[d.pressure_kpa + " kPa", "contact pressure"],
+        [d.abrasive_speed_m_s + " m/s", "abrasive speed"],
+        [d.stepover_mm + " mm", "step between strokes"],
+        [d.dwell_s + " s", "time under the pad"],
+        [d.edge_force_n + " N", "force on edge strokes"],
+        [d.removal_index, "removal index"],
+        [d.estimated_removal_um == null ? "not calibrated" : d.estimated_removal_um + " µm",
+         "estimated removal"]];
+      $("derived").replaceChildren(...cells.map(([b, s]) => {
+        const x = el("div"); x.append(el("b", String(b)), el("span", s)); return x; }));
+      checklist($("findings"), v.findings.map(f => [...LEVEL[f.level], "", f.message]));
+    } catch (e) {
+      $("derived").replaceChildren();
+      checklist($("findings"), [["bad", "invalid", "", e.message]]);
+    }
+  }, 250);
+}
+$("rform").addEventListener("input", checkDraft);
+$("rnew").onclick = () => { $("rform").reset(); readRecipe.keepK = null;
+  $("edtitle").textContent = "New recipe"; checkDraft(); };
+$("rform").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const f = ev.target, name = f.elements.name.value, reason = f.elements.reason.value;
+  if (reason.trim().length < 5) return say("Give a reason for the change.", true);
+  const exists = recipes.some(e => e.name === name);
+  try {
+    await withLease(["config"], h => call("PUT", S + "/recipes/" + encodeURIComponent(name),
+      {recipe: readRecipe(), reason, overwrite: exists}, h));
+    f.elements.reason.value = ""; say("Saved " + name + "."); refresh();
+  } catch (e) { say(e.message, true); }
+});
+
+// ------------------------------------------------------------------- plan
+async function drawPlan() {
+  const f = $("pform"), name = f.elements.recipe.value;
+  const [g, w, h] = fit($("pcanvas"));
+  $("ptotals").replaceChildren();
+  const note = t => { g.fillStyle = css("--muted"); g.font = "13px system-ui"; g.fillText(t, 10, 24); };
+  if (!name) return note("Save a recipe to preview its coverage.");
+  let p;
+  try {
+    p = await call("GET", S + "/recipes/" + encodeURIComponent(name) + "/plan?length_mm=" +
+      (+f.elements.length_mm.value) + "&width_mm=" + (+f.elements.width_mm.value));
+  } catch (e) { return note(e.message); }
+  const L = p.panel.length_mm, W = p.panel.width_mm;
+  const k = Math.min((w - 16) / L, (h - 16) / W), ox = (w - L * k) / 2, oy = (h - W * k) / 2;
+  g.strokeStyle = css("--muted"); g.lineWidth = 1; g.strokeRect(ox, oy, L * k, W * k);
+  const pad = hardware ? hardware.pad_diameter_mm * k : 4;
+  g.lineCap = "round"; g.globalAlpha = .28; g.lineWidth = Math.max(2, pad);
+  for (const s of p.strokes) {
+    g.strokeStyle = css(s.edge ? "--warn" : "--accent"); g.beginPath();
+    g.moveTo(ox + s.from_mm[0] * k, oy + s.from_mm[1] * k);
+    g.lineTo(ox + s.to_mm[0] * k, oy + s.to_mm[1] * k); g.stroke();
+  }
+  g.globalAlpha = 1;
+  const mins = p.total_time_s / 60;
+  const cells = [[p.stroke_count, "strokes"], [p.sanding_path_m + " m", "sanding path"],
+    [mins < 1 ? p.total_time_s + " s" : mins.toFixed(1) + " min", "time"],
+    [p.discs_needed == null ? "–" : p.discs_needed, "discs needed"]];
+  $("ptotals").replaceChildren(...cells.map(([b, s]) => {
+    const x = el("div"); x.append(el("b", String(b)), el("span", s)); return x; }));
+}
+$("pform").addEventListener("input", () => { clearTimeout(drawPlan.t); drawPlan.t = setTimeout(drawPlan, 300); });
+$("pform").addEventListener("submit", ev => ev.preventDefault());
+
+// ------------------------------------------------------------------- disc
+$("dform").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  try {
+    await withLease(["config"], h => call("POST", S + "/disc/change",
+      {grit: +ev.target.elements.grit.value}, h));
+    ev.target.reset(); say("Disc change recorded."); refresh();
+  } catch (e) { say(e.message, true); }
+});
+
+// --------------------------------------------------------------- hardware
+const HNUM = ["force_min_n", "force_max_n", "stroke_mm", "tool_mass_kg",
+  "pad_diameter_mm", "orbit_mm", "speed_min_rpm", "speed_max_rpm"];
+const list = s => s.split(",").map(x => x.trim()).filter(Boolean).map(Number);
+$("hform").addEventListener("input", ev => {
+  if (ev.target.id !== "tpl") $("hform").dataset.dirty = "1"; });
+$("hform").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const f = ev.target, e = f.elements, hw = {};
+  if (e.reason.value.trim().length < 5) return say("Give a reason for the change.", true);
+  for (const k of HNUM) hw[k] = +e[k].value || 0;
+  for (const k of ["compliance", "device", "force_axis", "sander_kind", "speed_control", "notes"])
+    hw[k] = e[k].value;
+  hw.robot_payload_kg = e.robot_payload_kg.value === "" ? null : +e.robot_payload_kg.value;
+  hw.extraction_input = e.extraction_input.value === "" ? null : +e.extraction_input.value;
+  hw.speed_output = e.speed_output.value === "" ? null : +e.speed_output.value;
+  hw.sander_output = e.sander_output.value === "" ? null :
+    {kind: "digital", index: +e.sander_output.value};
+  hw.speed_select_outputs = list(e.speed_select_outputs.value);
+  hw.speed_presets_rpm = list(e.speed_presets_rpm.value);
+  try {
+    await withLease(["config"], h => call("PUT", S + "/hardware",
+      {hardware: hw, reason: e.reason.value, confirm: true}, h));
+    delete f.dataset.dirty; e.reason.value = ""; say("Hardware saved."); refresh();
+  } catch (err) { say(err.message, true); }
+});
+let templates = {};
+$("tpl").addEventListener("change", ev => {
+  const t = templates[ev.target.value]; if (!t) return;
+  const f = $("hform");
+  for (const [k, v] of Object.entries(t.values)) if (f.elements[k]) f.elements[k].value = v;
+  f.dataset.dirty = "1";
+  $("tplnote").textContent = t.verified + " " + t.wiring;
+  ev.target.value = "";
+});
+
+// ----------------------------------------------------------------- sander
+async function dropLease() {
+  clearInterval(beat); beat = null;
+  if (lease) { const h = lease; lease = null;
+    await call("DELETE", API + "/control", undefined, h).catch(() => {}); }
+}
+$("sstart").onclick = async () => {
+  if (!confirm("Start the sander? Make sure the pad is clear and nobody is in the cell.")) return;
+  try {
+    const l = await call("POST", API + "/control",
+      {client_id: "sanding-page", domains: ["motion"], ttl_s: 15});
+    lease = {"X-FWS-Control-Token": l.token};
+    const rpm = $("sspeed").value;
+    await call("POST", S + "/sander/on",
+      {confirm: true, speed_rpm: rpm === "" ? null : +rpm}, lease);
+    // The lease is the dead-man: while this page beats, the sander may run.
+    beat = setInterval(() => call("POST", API + "/control/heartbeat?ttl_s=15",
+      undefined, lease).catch(() => {}), 5000);
+    say("Sander start commanded.");
+  } catch (e) { await dropLease(); say(e.message, true); }
+  refresh();
+};
+$("sstop").onclick = async () => {
+  try {
+    const r = await call("POST", S + "/sander/off");
+    say(r.result === "ok" ? "Sander off commanded." :
+      "Off command failed: " + r.result + ". Use the stop at the cell.", r.result !== "ok");
+  } catch (e) { say(e.message + ". Use the stop at the cell.", true); }
+  await dropLease(); refresh();
+};
+
+(async () => {
+  try {
+    templates = (await call("GET", S + "/hardware/templates")).templates;
+    for (const [id, t] of Object.entries(templates)) {
+      const o = el("option", t.label); o.value = id; $("tpl").append(o);
+    }
+  } catch (e) { /* shown by refresh */ }
+  await refresh(); checkDraft();
+  setInterval(refresh, 5000); setInterval(pollForce, 500); pollForce();
+  window.addEventListener("resize", () => { drawTrace(); drawPlan(); });
+})();
+</script>
+</body>
+</html>

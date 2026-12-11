@@ -83,7 +83,7 @@ class ModeRequest(BaseModel):
 
 def build(get_driver, get_settings, get_caps, get_control, audit,
           get_abortables=None, get_telemetry=None,
-          confirm_outputs=None) -> APIRouter:
+          confirm_outputs=None, get_signals=None) -> APIRouter:
     """Resolve dependencies at call time so create_app can rebind them."""
 
     def _lock(domain: str, token: str | None) -> None:
@@ -324,7 +324,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         """
         issued_at = time.time()
         out = safe_stop(get_driver(), get_settings().safety.safe_outputs,
-                        get_abortables() if get_abortables else None)
+                        get_abortables() if get_abortables else None,
+                        signals=get_signals() if get_signals else None)
         audit("safety.stop", reason=reason, results=out["results"])
         readback = (confirm_outputs(issued_at) if confirm_outputs
                     else {"confirmed": None, "outputs": []})

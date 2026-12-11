@@ -33,6 +33,7 @@ interlock are the safety functions; this is the layer above them.
 """
 from __future__ import annotations
 
+import contextlib
 import time
 from typing import Any
 
@@ -62,6 +63,18 @@ def _drive_outputs(driver, safe_outputs) -> list[dict[str, Any]]:
     return results
 
 
+def _drive_signals(signals, driver) -> list[dict[str, Any]]:
+    """Named signals with a safe_value. A fault in that layer must not cost
+    the motion stop, so anything it raises becomes one failed entry."""
+    if signals is None:
+        return []
+    try:
+        return signals.drive_safe(driver)
+    except Exception as e:
+        return [{"output": "named signals", "commanded": None,
+                 "result": f"error: {e}"}]
+
+
 def _stop_program_if_running(driver) -> str:
     """ProgramStop unless the interpreter is known to be idle.
 
@@ -84,7 +97,8 @@ def _stop_program_if_running(driver) -> str:
 
 
 def safe_stop(driver, safe_outputs, abortables=None, *,
-              program: bool = True, motion: bool = True) -> dict[str, Any]:
+              program: bool = True, motion: bool = True,
+              signals=None) -> dict[str, Any]:
     """Run the stop sequence. Never raises; returns the per-step outcome.
 
     program / motion select which halves run; both are on except for the
@@ -94,9 +108,17 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
     The result has the step results, a flat `failed` list and `ok`. A safe
     output is commanded, never confirmed: this firmware cannot read control-box
     outputs back over 20003.
+
+    `signals` is the named-signal layer (fws/signals.py SignalIO), or None.
+    Its outputs that carry a safe_value are driven with the configured ones:
+    controller outputs in line, Modbus outputs from their own threads so a
+    device that does not answer cannot delay the motion stop.
     """
     results: dict[str, Any] = {}
     results["safe_outputs"] = _drive_outputs(driver, safe_outputs)
+    named = _drive_signals(signals, driver)
+    if named:
+        results["safe_signals"] = named
 
     if program:
         results["ProgramStop"] = _stop_program_if_running(driver)
@@ -119,16 +141,25 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
 
     results["safe_outputs_after_program_stop"] = _drive_outputs(
         driver, safe_outputs)
+    if named:
+        results["safe_signals_after_program_stop"] = _drive_signals(
+            signals, driver)
+        for key in ("safe_signals", "safe_signals_after_program_stop"):
+            with contextlib.suppress(Exception):
+                signals.settle(results[key])
+            for entry in results[key]:
+                entry.pop("_thread", None)     # results must stay plain data
 
     failed = [k for k, v in results.items()
               if isinstance(v, str) and (v.startswith("error")
                                          or "FAILED" in v)]
-    for key in ("safe_outputs", "safe_outputs_after_program_stop"):
-        failed += [f"{key}: {o['output']}" for o in results[key]
-                   if o["result"].startswith("error")]
+    for key in ("safe_outputs", "safe_outputs_after_program_stop",
+                "safe_signals", "safe_signals_after_program_stop"):
+        failed += [f"{key}: {o['output']}" for o in results.get(key, [])
+                   if o["result"] != "ok"]
     out: dict[str, Any] = {"results": results, "failed": failed,
                            "ok": not failed}
-    if not safe_outputs:
+    if not safe_outputs and not named:
         out["warning"] = NO_SAFE_OUTPUTS
     return out
 
