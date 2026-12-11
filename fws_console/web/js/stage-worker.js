@@ -6,6 +6,8 @@
 // with mesh rasterisation for the main thread. The page posts meshes once,
 // then camera and pose updates; this worker owns the canvas.
 
+import { drawZones, zonesSig } from './zonedraw.js';
+
 let ctx = null;        // 2D context: full painter (no-GL fallback)
 let backCtx = null;    // 2D: grid + envelope, behind the arm
 let frontCtx = null;   // 2D: trail + triad + status text, above the arm
@@ -27,6 +29,7 @@ let frames = null;       // [{R:[[..]],p:[..]}]
 let model = null;        // {reach, isSim}
 let hl = -1;             // joint index a jog control is about to drive
 let ghost = null;        // simulated pose points — drawn translucent, never solid
+let zones = null;        // {zones, inside, selected, draft, capsules} from the gateway
 const trail = [];
 
 let sig = '';
@@ -153,6 +156,16 @@ function project(p) {
 /** True when a projected point sits at/behind the near plane — its screen
  * position is clamped, so segments touching it should be skipped. */
 const clipped = (p) => dist + p[2] < NEAR;
+
+/** Pixels per millimetre at a projected point (for sized strokes). */
+const scaleAt = (p) => {
+  const den = dist + p[2];
+  return Math.min(W, H) * 2.2 / (den < NEAR ? NEAR : den);
+};
+
+function paintZones(g) {
+  if (zones) drawZones(g, zones, project, clipped, theme, scaleAt);
+}
 
 // AXIS_COLORS shared by the origin marker and the corner gizmo.
 const AXIS_COLORS = ['#ff5d5d', '#54d17a', '#5aa2ff'];
@@ -560,7 +573,7 @@ function draw() {
     }
   }
   const now = `${yaw},${pitch},${dist},${zc.toFixed(1)},${W},${H},`
-    + `${!points},${ph},${trail.length},${meshes ? 1 : 0},${theme.dark},${hl},${ghostSig()}`;
+    + `${!points},${ph},${trail.length},${meshes ? 1 : 0},${theme.dark},${hl},${ghostSig()},${zonesSig(zones)}`;
   if (now === sig) return;
   sig = now;
 
@@ -586,6 +599,7 @@ function draw() {
   if (meshes && frames) drawMeshes(g);
   else drawSkeleton(g);
 
+  paintZones(g);
   drawGhost(g);
   tcpMarkers(g);
   highlightRing(g);
@@ -604,7 +618,7 @@ function drawGLLayers() {
     }
   }
   const now = `${yaw},${pitch},${dist},${zc.toFixed(1)},${W},${H},`
-    + `${!points},${ph},${trail.length},${meshes ? 1 : 0},${theme.dark},${hl},${ghostSig()}`;
+    + `${!points},${ph},${trail.length},${meshes ? 1 : 0},${theme.dark},${hl},${ghostSig()},${zonesSig(zones)}`;
   if (now === sig) return;
   sig = now;
 
@@ -748,6 +762,10 @@ function handleMessage(m) {
       break;
     case 'ghost':
       ghost = Array.isArray(m.points) && m.points.length ? m.points : null;
+      schedule();
+      break;
+    case 'zones':
+      zones = m.state || null;
       schedule();
       break;
     case 'highlight':
@@ -994,6 +1012,7 @@ function drawFrontLayer() {
     return;
   }
   drawTrail(g);
+  paintZones(g);
   drawGhost(g);
   tcpMarkers(g);
   highlightRing(g);

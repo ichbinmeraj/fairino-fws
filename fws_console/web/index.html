@@ -100,6 +100,7 @@
         <div class="stage-overlay">
           <div class="stage-top">
             <span class="tag" id="model-badge">no comparison yet</span>
+            <span class="tag" id="zones-chip" hidden></span>
             <span class="stage-note" id="model-note"></span>
             <span class="spacer"></span>
             <div class="stage-tools">
@@ -111,6 +112,8 @@
                 <button data-view="right" aria-pressed="false">RIGHT</button>
                 <button data-view="top" aria-pressed="false">TOP</button>
               </span>
+              <button class="btn" id="btn-zones" aria-pressed="false"
+                      title="Zones: tables, columns and walls the arm must stay out of">Zones</button>
               <button class="btn" id="btn-view-fit" title="Fullscreen 3D view"
                       aria-pressed="false">
                 <svg viewBox="0 0 17 17"><use href="#i-fit"/></svg></button>
@@ -128,6 +131,28 @@
             <span class="stage-note">drag to orbit · wheel to zoom · views snap</span>
           </div>
         </div>
+        <aside id="zones-drawer" class="zones-drawer" hidden
+               aria-label="Zones">
+          <header>
+            <h2>Zones</h2>
+            <button class="btn btn-sm" data-act="body" aria-pressed="false"
+                    title="Draw the capsules the gateway checks with">Show body</button>
+            <button class="btn btn-ghost btn-sm" data-act="close"
+                    aria-label="Close zones">✕</button>
+          </header>
+          <div data-z="head"></div>
+          <div class="z-add">
+            <span>Add</span>
+            <button class="btn btn-sm" data-act="add" data-preset="table">Table</button>
+            <button class="btn btn-sm" data-act="add" data-preset="column">Column</button>
+            <button class="btn btn-sm" data-act="add" data-preset="wall">Wall</button>
+            <button class="btn btn-sm" data-act="add" data-preset="floor">Floor</button>
+            <button class="btn btn-sm" data-act="add" data-preset="box">Box</button>
+            <button class="btn btn-sm" data-act="add" data-preset="cell">Stay-inside box</button>
+          </div>
+          <div data-z="list"></div>
+          <div data-z="editor" class="z-editor" hidden></div>
+        </aside>
       </div>
 
       <div class="zone side-zone">

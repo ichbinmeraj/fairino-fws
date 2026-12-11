@@ -421,3 +421,49 @@ class TestInterfaceQuality:
         ui = (WEB / "js" / "ui.js").read_text()
         assert "export const esc" in ui, "ui.js has no escape helper"
         assert "esc(r.it.label)" in ui and "esc(r.it.group)" in ui
+
+
+class TestZones:
+    """The zone editor edits gateway data and never claims more than that."""
+
+    js = WEB / "js"
+
+    def test_the_editor_and_the_painter_ship_and_are_wired(self):
+        assert (self.js / "zones.js").is_file()
+        assert (self.js / "zonedraw.js").is_file()
+        assert "zones.js" in (self.js / "main.js").read_text()
+        # Both renderers paint zones from the same module, so the worker and
+        # the fallback cannot draw different cells.
+        for name in ("stage-worker.js", "view3d.js"):
+            assert "zonedraw.js" in (self.js / name).read_text(), name
+
+    def test_zones_live_on_the_gateway_not_in_the_browser(self):
+        src = (self.js / "zones.js").read_text()
+        assert "/api/v1/zones" in src
+        assert "localStorage" not in src and "sessionStorage" not in src
+
+    def test_the_drawer_says_what_the_check_is_not(self):
+        src = (self.js / "zones.js").read_text()
+        assert "not a safety function" in src
+        assert "Controller-side layer" in src
+        # An estimated body, full access and a switched-off check are each
+        # surfaced; a zone that is drawn but not enforced must say so.
+        assert "estimated" in src and "full_access" in src
+        assert "not enforced" in src
+
+    def test_removing_protection_asks_for_a_reason(self):
+        src = (self.js / "zones.js").read_text()
+        # the definition, then change, delete and switch off
+        assert src.count("askReason(") >= 4
+        assert "overwrite = true" in src and "confirm=true" in src
+
+    def test_the_console_never_decides_a_move_itself(self):
+        """Refusals come from the gateway's answer to the jog, not from a
+        check re-implemented in the page."""
+        src = (self.js / "zones.js").read_text()
+        assert "/motion/" not in src
+
+    def test_the_drawer_and_its_button_are_on_the_stage(self):
+        html = (WEB / "index.html").read_text()
+        assert 'id="zones-drawer"' in html and 'id="btn-zones"' in html
+        assert 'id="zones-chip"' in html
