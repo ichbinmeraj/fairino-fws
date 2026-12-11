@@ -12,6 +12,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import firmware as fw
 from .driver import ControllerFault, RobotDriver, RobotError, TransportError
 
 #: The controller answered and said yes.
@@ -232,13 +233,29 @@ class Capabilities:
         if st == ABSENT:
             raise RobotError(
                 f"this controller does not support '{feature}' "
-                f"({cap.method}: {cap.detail or 'unavailable'}). It is a "
-                f"later-firmware feature; see GET /api/v1/capabilities.")
+                f"({cap.method}: {cap.detail or 'unavailable'}). "
+                f"{self._why_absent(cap.method)} See "
+                f"GET /api/v1/capabilities.")
         raise RobotError(
             f"FWS does not know whether this controller supports '{feature}'. "
             f"The probe could not reach it ({cap.method}: {cap.detail}). This "
             f"is NOT evidence the feature is missing -- check the link and "
             f"POST /api/v1/capabilities/refresh.")
+
+    def _why_absent(self, method: str) -> str:
+        """What the firmware table says about a call the controller does
+        not answer. The probe already settled that it is absent; this only
+        adds, where it is known, which release brought it in."""
+        version = getattr(self.driver, "firmware", None)
+        if version is None:
+            return "It is a later-firmware feature."
+        if fw.expect(method, version).basis == fw.NOT_YET:
+            return (f"It is a later-firmware feature: the vendor's SDK "
+                    f"first sends {method} for robot software "
+                    f"{fw.introduced_in(method)}, and this controller runs "
+                    f"v{version}.")
+        return (f"It is a later-firmware feature, or not fitted; this "
+                f"controller runs v{version}.")
 
     def as_dict(self) -> dict:
         with self._lock:
@@ -250,6 +267,9 @@ class Capabilities:
                 "available": cap.available,
                 "state": cap.state,
                 "method": cap.method,
+                # First robot software release whose vendor SDK sends the
+                # call; None when no release does. Context, not a verdict.
+                "since": fw.introduced_in(cap.method),
                 **({"detail": cap.detail} if cap.detail else {}),
             }
         n = {AVAILABLE: 0, ABSENT: 0, UNKNOWN: 0}

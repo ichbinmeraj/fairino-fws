@@ -51,6 +51,26 @@
         "title": "AnalogOutputRequest",
         "type": "object"
       },
+      "ApplyBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ApplyBody",
+        "type": "object"
+      },
       "ApproveBody": {
         "properties": {
           "accept_unchecked": {
@@ -146,6 +166,30 @@
           "params"
         ],
         "title": "BuildBody",
+        "type": "object"
+      },
+      "CalibrateBody": {
+        "properties": {
+          "measured_um": {
+            "description": "removal measured after running this recipe once, in micrometres",
+            "exclusiveMinimum": 0.0,
+            "maximum": 5000.0,
+            "title": "Measured Um",
+            "type": "number"
+          },
+          "reason": {
+            "description": "why this change is made",
+            "maxLength": 300,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "measured_um"
+        ],
+        "title": "CalibrateBody",
         "type": "object"
       },
       "CaptureBody": {
@@ -310,6 +354,60 @@
         "title": "DigitalOutputRequest",
         "type": "object"
       },
+      "DiscChangeBody": {
+        "properties": {
+          "grit": {
+            "maximum": 5000.0,
+            "minimum": 16.0,
+            "title": "Grit",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grit"
+        ],
+        "title": "DiscChangeBody",
+        "type": "object"
+      },
+      "DiscUsageBody": {
+        "properties": {
+          "metres": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Metres",
+            "type": "number"
+          },
+          "recipe_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Name"
+          },
+          "seconds": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "metres",
+          "seconds"
+        ],
+        "title": "DiscUsageBody",
+        "type": "object"
+      },
       "EnableRequest": {
         "properties": {
           "confirm": {
@@ -334,6 +432,174 @@
           "enable"
         ],
         "title": "EnableRequest",
+        "type": "object"
+      },
+      "ForceProgramBody": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "by": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "By",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "firmware": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Firmware",
+            "type": "string"
+          },
+          "max_force_n": {
+            "description": "highest set-point proven",
+            "exclusiveMinimum": 0.0,
+            "maximum": 200.0,
+            "title": "Max Force N",
+            "type": "number"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Note",
+            "type": "string"
+          },
+          "program": {
+            "description": "the Lua program that was run",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Program",
+            "type": "string"
+          },
+          "reason": {
+            "description": "why this change is made",
+            "maxLength": 300,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "firmware",
+          "program",
+          "max_force_n",
+          "reason"
+        ],
+        "title": "ForceProgramBody",
+        "type": "object"
+      },
+      "FrameBody": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "pose": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pose"
+          },
+          "reason": {
+            "description": "why this is being set or changed; kept with the entry",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "controller slot this entry is meant for",
+            "title": "Slot"
+          },
+          "teach": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FramePoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "FrameBody",
+        "type": "object"
+      },
+      "FramePoints": {
+        "properties": {
+          "origin": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Origin",
+            "type": "array"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cell-model tool whose tip touched the three points. Omit only when touching with the bare flange centre",
+            "title": "Tool"
+          },
+          "x_point": {
+            "items": {
+              "type": "number"
+            },
+            "title": "X Point",
+            "type": "array"
+          },
+          "xy_point": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Xy Point",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "x_point",
+          "xy_point"
+        ],
+        "title": "FramePoints",
         "type": "object"
       },
       "FreedriveBody": {
@@ -414,6 +680,44 @@
           "pose"
         ],
         "title": "GotoBody",
+        "type": "object"
+      },
+      "GripperConfigRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "gripper": {
+            "additionalProperties": true,
+            "description": "the definition; see fws/grippers.py GripperConfig. {\"type\": \"none\"} removes it",
+            "title": "Gripper",
+            "type": "object"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "gripper",
+          "reason"
+        ],
+        "title": "GripperConfigRequest",
         "type": "object"
       },
       "GripperRequest": {
@@ -512,6 +816,32 @@
           "answer"
         ],
         "title": "HandRequest",
+        "type": "object"
+      },
+      "HardwareBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "required: every recipe is checked against these values",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "hardware": {
+            "$ref": "#/components/schemas/SandingHardware"
+          },
+          "reason": {
+            "description": "why this change is made",
+            "maxLength": 300,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "hardware"
+        ],
+        "title": "HardwareBody",
         "type": "object"
       },
       "HomeBody": {
@@ -728,6 +1058,43 @@
         "title": "NamedOutputBody",
         "type": "object"
       },
+      "OpenCloseRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "must be true: closing grips whatever is between the jaws, opening drops whatever is held",
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "OpenCloseRequest",
+        "type": "object"
+      },
+      "OutputRef": {
+        "description": "One controller output, named the way [safety] safe_outputs names it.",
+        "properties": {
+          "index": {
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "kind": {
+            "default": "digital",
+            "enum": [
+              "digital",
+              "analog"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "title": "OutputRef",
+        "type": "object"
+      },
       "OutputResetRequest": {
         "properties": {
           "confirm": {
@@ -754,47 +1121,181 @@
         "title": "OutputResetRequest",
         "type": "object"
       },
-      "PlanBody": {
+      "Panel": {
+        "description": "A flat rectangle in a work frame: x along the strokes, surface at z=0.",
         "properties": {
-          "dry_run": {
-            "default": false,
-            "title": "Dry Run",
-            "type": "boolean"
-          },
-          "steps": {
-            "description": "move_j, move_l, set_do, wait_ms, wait_di, repeat and comment steps",
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Steps",
-            "type": "array"
-          },
-          "title": {
-            "default": "plan",
-            "maxLength": 80,
-            "title": "Title",
+          "frame": {
+            "default": "",
+            "description": "name of the work frame the panel sits in",
+            "maxLength": 64,
+            "title": "Frame",
             "type": "string"
           },
-          "tool": {
-            "default": 0,
-            "maximum": 14.0,
-            "minimum": 0.0,
-            "title": "Tool",
-            "type": "integer"
+          "length_mm": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 20000.0,
+            "title": "Length Mm",
+            "type": "number"
           },
-          "wobj": {
-            "default": 0,
-            "maximum": 14.0,
-            "minimum": 0.0,
-            "title": "Wobj",
-            "type": "integer"
+          "width_mm": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 20000.0,
+            "title": "Width Mm",
+            "type": "number"
           }
         },
         "required": [
-          "steps"
+          "length_mm",
+          "width_mm"
         ],
-        "title": "PlanBody",
+        "title": "Panel",
+        "type": "object"
+      },
+      "Part": {
+        "properties": {
+          "cog_mm": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Cog Mm",
+            "type": "array"
+          },
+          "mass_kg": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 50.0,
+            "title": "Mass Kg",
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mass_kg"
+        ],
+        "title": "Part",
+        "type": "object"
+      },
+      "PayloadBody": {
+        "properties": {
+          "cog_mm": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cog Mm"
+          },
+          "mass_kg": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mass Kg"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Part"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "reason": {
+            "description": "why this is being set or changed; kept with the entry",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "controller slot this entry is meant for",
+            "title": "Slot"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "PayloadBody",
+        "type": "object"
+      },
+      "PayloadParts": {
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts"
+        ],
+        "title": "PayloadParts",
+        "type": "object"
+      },
+      "PinBody": {
+        "properties": {
+          "pinned": {
+            "default": true,
+            "title": "Pinned",
+            "type": "boolean"
+          }
+        },
+        "title": "PinBody",
         "type": "object"
       },
       "PointTableRestore": {
@@ -1040,6 +1541,55 @@
         "title": "PromptRequest",
         "type": "object"
       },
+      "ProvenForceProgram": {
+        "description": "A record that the constant-force call was proven by hand.\n\nThe gateway cannot verify this; it stores who said so, on which firmware,\nso readiness can show it and a firmware change can invalidate it.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "by": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "By",
+            "type": "string"
+          },
+          "firmware": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Firmware",
+            "type": "string"
+          },
+          "max_force_n": {
+            "description": "highest set-point proven",
+            "exclusiveMinimum": 0.0,
+            "maximum": 200.0,
+            "title": "Max Force N",
+            "type": "number"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Note",
+            "type": "string"
+          },
+          "program": {
+            "description": "the Lua program that was run",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Program",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "firmware",
+          "program",
+          "max_force_n"
+        ],
+        "title": "ProvenForceProgram",
+        "type": "object"
+      },
       "RebootRequest": {
         "properties": {
           "confirm": {
@@ -1055,6 +1605,31 @@
           }
         },
         "title": "RebootRequest",
+        "type": "object"
+      },
+      "RecipeBody": {
+        "properties": {
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "why this change is made",
+            "maxLength": 300,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/SandingRecipe"
+          }
+        },
+        "required": [
+          "reason",
+          "recipe"
+        ],
+        "title": "RecipeBody",
         "type": "object"
       },
       "RenameBody": {
@@ -1087,6 +1662,50 @@
         "title": "RestartRequest",
         "type": "object"
       },
+      "RestoreBody": {
+        "properties": {
+          "approval_code": {
+            "description": "the 6-digit code written on the gateway host when the plan was made (its log, and backups/restore-approval.json in the data directory). It is never returned by the API",
+            "maxLength": 6,
+            "minLength": 6,
+            "title": "Approval Code",
+            "type": "string"
+          },
+          "approved_by": {
+            "description": "who approved this restore",
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Approved By",
+            "type": "string"
+          },
+          "confirm": {
+            "default": false,
+            "description": "required: this overwrites programs or taught points",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "plan_id": {
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "approval_code",
+          "approved_by",
+          "reason"
+        ],
+        "title": "RestoreBody",
+        "type": "object"
+      },
       "RevokeBody": {
         "properties": {
           "by": {
@@ -1117,6 +1736,46 @@
         "title": "RevokeBody",
         "type": "object"
       },
+      "RobotBody": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^fr\\d{1,2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "fr5, fr20, ...",
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RobotBody",
+        "type": "object"
+      },
       "RunRequest": {
         "properties": {
           "confirm": {
@@ -1139,6 +1798,411 @@
           }
         },
         "title": "RunRequest",
+        "type": "object"
+      },
+      "SanderStartBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "required: this starts a rotating tool",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "speed_rpm": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 30000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "required unless the hardware's speed_control is fixed",
+            "title": "Speed Rpm"
+          }
+        },
+        "title": "SanderStartBody",
+        "type": "object"
+      },
+      "SandingHardware": {
+        "description": "What hangs on the flange and how it is wired.\n\nEverything a recipe is checked against. `undecided` is the honest default:\nevery recipe check then blocks instead of assuming a device.",
+        "properties": {
+          "compliance": {
+            "default": "undecided",
+            "description": "passive: spring or air cylinder with a manual regulator. active_flange: a closed-loop contact flange that holds the force itself while the arm runs a position path. robot_ft: a flange force/torque sensor in the arm's own force control.",
+            "enum": [
+              "undecided",
+              "passive",
+              "active_flange",
+              "robot_ft"
+            ],
+            "title": "Compliance",
+            "type": "string"
+          },
+          "device": {
+            "default": "",
+            "description": "make and model, for the record",
+            "maxLength": 120,
+            "title": "Device",
+            "type": "string"
+          },
+          "extraction_input": {
+            "anyOf": [
+              {
+                "maximum": 15.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "digital input proving dust extraction is running",
+            "title": "Extraction Input"
+          },
+          "force_axis": {
+            "default": "z",
+            "description": "sensor axis normal to the pad",
+            "enum": [
+              "x",
+              "y",
+              "z"
+            ],
+            "title": "Force Axis",
+            "type": "string"
+          },
+          "force_max_n": {
+            "default": 0.0,
+            "description": "upper end of the device's controllable force",
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Force Max N",
+            "type": "number"
+          },
+          "force_min_n": {
+            "default": 0.0,
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Force Min N",
+            "type": "number"
+          },
+          "force_program": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProvenForceProgram"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Notes",
+            "type": "string"
+          },
+          "orbit_mm": {
+            "default": 5.0,
+            "description": "orbit diameter (random orbital)",
+            "maximum": 20.0,
+            "minimum": 0.5,
+            "title": "Orbit Mm",
+            "type": "number"
+          },
+          "pad_diameter_mm": {
+            "default": 150.0,
+            "maximum": 400.0,
+            "minimum": 20.0,
+            "title": "Pad Diameter Mm",
+            "type": "number"
+          },
+          "robot_payload_kg": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the arm's rated payload; unset skips the budget check",
+            "title": "Robot Payload Kg"
+          },
+          "sander_kind": {
+            "default": "random_orbital",
+            "enum": [
+              "random_orbital",
+              "rotary"
+            ],
+            "title": "Sander Kind",
+            "type": "string"
+          },
+          "sander_output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutputRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the output that runs the sander"
+          },
+          "speed_control": {
+            "default": "fixed",
+            "description": "fixed: the speed is set on the sander or its control box and the gateway only switches it. presets: digital outputs select one of a few speeds programmed in the sander's control box. analog: one analog output scales linearly from speed_min_rpm to speed_max_rpm.",
+            "enum": [
+              "fixed",
+              "presets",
+              "analog"
+            ],
+            "title": "Speed Control",
+            "type": "string"
+          },
+          "speed_max_rpm": {
+            "default": 0.0,
+            "maximum": 30000.0,
+            "minimum": 0.0,
+            "title": "Speed Max Rpm",
+            "type": "number"
+          },
+          "speed_min_rpm": {
+            "default": 0.0,
+            "maximum": 30000.0,
+            "minimum": 0.0,
+            "title": "Speed Min Rpm",
+            "type": "number"
+          },
+          "speed_output": {
+            "anyOf": [
+              {
+                "maximum": 15.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "analog: the output index",
+            "title": "Speed Output"
+          },
+          "speed_presets_rpm": {
+            "description": "presets: the speed behind each preset number, as programmed in the control box",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "title": "Speed Presets Rpm",
+            "type": "array"
+          },
+          "speed_select_outputs": {
+            "description": "presets: digital outputs carrying the preset number in binary, least significant first",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "title": "Speed Select Outputs",
+            "type": "array"
+          },
+          "stroke_mm": {
+            "default": 0.0,
+            "description": "compliant travel; 0 for robot_ft",
+            "maximum": 200.0,
+            "minimum": 0.0,
+            "title": "Stroke Mm",
+            "type": "number"
+          },
+          "tool_mass_kg": {
+            "default": 0.0,
+            "description": "everything bolted to the flange",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Tool Mass Kg",
+            "type": "number"
+          }
+        },
+        "title": "SandingHardware",
+        "type": "object"
+      },
+      "SandingRecipe": {
+        "description": "One way of sanding one kind of surface.",
+        "properties": {
+          "abrasive": {
+            "default": "",
+            "description": "product name of the disc",
+            "maxLength": 120,
+            "title": "Abrasive",
+            "type": "string"
+          },
+          "approach_speed_mm_s": {
+            "default": 3.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 20.0,
+            "title": "Approach Speed Mm S",
+            "type": "number"
+          },
+          "contact_force_n": {
+            "default": 5.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 50.0,
+            "title": "Contact Force N",
+            "type": "number"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Description",
+            "type": "string"
+          },
+          "disc_life_m": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "metres of path one disc lasts on this material",
+            "title": "Disc Life M"
+          },
+          "edge_force_factor": {
+            "default": 0.6,
+            "description": "set-point multiplier on the first and last stroke, where part of the pad is off the panel",
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Edge Force Factor",
+            "type": "number"
+          },
+          "extraction_required": {
+            "default": true,
+            "title": "Extraction Required",
+            "type": "boolean"
+          },
+          "feed_mm_s": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000.0,
+            "title": "Feed Mm S",
+            "type": "number"
+          },
+          "force_abort_n": {
+            "description": "the program must abort above this; it is written into the force guard, never left to the set-point",
+            "exclusiveMinimum": 0.0,
+            "maximum": 300.0,
+            "title": "Force Abort N",
+            "type": "number"
+          },
+          "force_n": {
+            "description": "normal force set-point",
+            "exclusiveMinimum": 0.0,
+            "maximum": 200.0,
+            "title": "Force N",
+            "type": "number"
+          },
+          "force_tolerance_n": {
+            "default": 2.0,
+            "description": "acceptable band, +/-",
+            "exclusiveMinimum": 0.0,
+            "maximum": 50.0,
+            "title": "Force Tolerance N",
+            "type": "number"
+          },
+          "grit": {
+            "description": "FEPA P grade",
+            "maximum": 5000.0,
+            "minimum": 16.0,
+            "title": "Grit",
+            "type": "integer"
+          },
+          "material": {
+            "default": "",
+            "description": "substrate and coating being sanded",
+            "maxLength": 120,
+            "title": "Material",
+            "type": "string"
+          },
+          "overhang_mm": {
+            "default": 0.0,
+            "description": "how far the pad centre may come to the panel edge beyond one pad radius inside it",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Overhang Mm",
+            "type": "number"
+          },
+          "overlap_pct": {
+            "default": 50.0,
+            "maximum": 90.0,
+            "minimum": 0.0,
+            "title": "Overlap Pct",
+            "type": "number"
+          },
+          "passes": {
+            "default": 1,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Passes",
+            "type": "integer"
+          },
+          "pattern": {
+            "default": "raster",
+            "description": "cross turns every second pass by 90 degrees",
+            "enum": [
+              "raster",
+              "cross"
+            ],
+            "title": "Pattern",
+            "type": "string"
+          },
+          "preston_k": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "micrometres per unit removal index, from a measured test pass. Unset means removal is not predicted.",
+            "title": "Preston K"
+          },
+          "sander_speed_rpm": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 30000.0,
+            "title": "Sander Speed Rpm",
+            "type": "number"
+          },
+          "search_distance_mm": {
+            "default": 20.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Search Distance Mm",
+            "type": "number"
+          },
+          "tilt_deg": {
+            "default": 0.0,
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Tilt Deg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "grit",
+          "force_n",
+          "force_abort_n",
+          "sander_speed_rpm",
+          "feed_mm_s"
+        ],
+        "title": "SandingRecipe",
         "type": "object"
       },
       "SelectRequest": {
@@ -1275,6 +2339,82 @@
         "title": "ShutdownRequest",
         "type": "object"
       },
+      "SignalMapRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "why the map changes; kept in the audit trail",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the revision this change was made from; refused with 409 if the map has moved on",
+            "title": "Revision"
+          },
+          "signals": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 400,
+            "title": "Signals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "signals",
+          "reason"
+        ],
+        "title": "SignalMapRequest",
+        "type": "object"
+      },
+      "SignalWriteRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "required: an output can actuate a gripper, a tool or a machine",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "required when a hazard output is driven to anything but its safe value; kept in the audit trail",
+            "title": "Reason"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "SignalWriteRequest",
+        "type": "object"
+      },
       "SpeedRequest": {
         "properties": {
           "percent": {
@@ -1318,6 +2458,106 @@
           "source"
         ],
         "title": "SteppedBody",
+        "type": "object"
+      },
+      "TakeBody": {
+        "properties": {
+          "force": {
+            "default": false,
+            "description": "store a new copy even when nothing changed",
+            "title": "Force",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "manual",
+            "maxLength": 200,
+            "title": "Reason",
+            "type": "string"
+          },
+          "while_running": {
+            "default": false,
+            "description": "take it even though a program is running. Building the archive loads the controller for several seconds; whether that can disturb a running program has not been measured",
+            "title": "While Running",
+            "type": "boolean"
+          }
+        },
+        "title": "TakeBody",
+        "type": "object"
+      },
+      "ToolBody": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "enter the tool point directly instead of teaching it",
+            "title": "Offset"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name of a payload in the cell model",
+            "title": "Payload"
+          },
+          "reason": {
+            "description": "why this is being set or changed; kept with the entry",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "controller slot this entry is meant for",
+            "title": "Slot"
+          },
+          "teach": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolPoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ToolBody",
         "type": "object"
       },
       "ToolFrameRequest": {
@@ -1372,6 +2612,125 @@
           "offset"
         ],
         "title": "ToolFrameRequest",
+        "type": "object"
+      },
+      "ToolPoints": {
+        "properties": {
+          "points": {
+            "description": "flange poses from GET /setup/flange, each with the tool tip on the same fixed point",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "tool rotation [rx, ry, rz] to use when no z_point is taught; default is the flange's own axes",
+            "title": "Rotation"
+          },
+          "x_point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "flange pose after moving from the last point so the fixed point is on the tool's +X side, orientation held",
+            "title": "X Point"
+          },
+          "z_point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "flange pose after backing the tool straight off the fixed point along its working direction, orientation held. Start from the LAST entry of points",
+            "title": "Z Point"
+          }
+        },
+        "required": [
+          "points"
+        ],
+        "title": "ToolPoints",
+        "type": "object"
+      },
+      "TraceBody": {
+        "properties": {
+          "abort_n": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 500.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abort N"
+          },
+          "dt_s": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Dt S",
+            "type": "number"
+          },
+          "forces_n": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 200000,
+            "minItems": 2,
+            "title": "Forces N",
+            "type": "array"
+          },
+          "setpoint_n": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 300.0,
+            "title": "Setpoint N",
+            "type": "number"
+          },
+          "tolerance_n": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 50.0,
+            "title": "Tolerance N",
+            "type": "number"
+          }
+        },
+        "required": [
+          "forces_n",
+          "dt_s",
+          "setpoint_n",
+          "tolerance_n"
+        ],
+        "title": "TraceBody",
         "type": "object"
       },
       "ValidationError": {
@@ -1487,6 +2846,174 @@
           }
         },
         "title": "ZeroRequest",
+        "type": "object"
+      },
+      "ZoneBody": {
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cylinder: centre of the bottom face, mm",
+            "title": "Base"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "box: mm",
+            "title": "Center"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cylinder: mm",
+            "title": "Height"
+          },
+          "ignore_links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignore Links",
+            "type": "array"
+          },
+          "kind": {
+            "default": "keep_out",
+            "description": "keep_out | keep_in",
+            "title": "Kind",
+            "type": "string"
+          },
+          "margin_mm": {
+            "default": 0.0,
+            "description": "extra standoff for this zone, on top of zones.margin_mm",
+            "title": "Margin Mm",
+            "type": "number"
+          },
+          "normal": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "plane: points to the ALLOWED side",
+            "title": "Normal"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "must be true to replace an existing zone",
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "plane: any point on it, mm",
+            "title": "Point"
+          },
+          "radius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cylinder: mm",
+            "title": "Radius"
+          },
+          "reason": {
+            "default": "",
+            "description": "why; required to replace, disable or delete a zone",
+            "maxLength": 300,
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "default": "arm",
+            "description": "arm: every link and the tool; tool: only the tool",
+            "title": "Scope",
+            "type": "string"
+          },
+          "shape": {
+            "description": "box | cylinder | plane",
+            "title": "Shape",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "box: full extents x, y, z in mm",
+            "title": "Size"
+          },
+          "yaw_deg": {
+            "default": 0.0,
+            "description": "box: turn about base Z",
+            "title": "Yaw Deg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "shape"
+        ],
+        "title": "ZoneBody",
         "type": "object"
       },
       "fws__commands_api__InvokeRequest": {
@@ -1713,6 +3240,179 @@
         ],
         "title": "UploadRequest",
         "type": "object"
+      },
+      "fws__sanding_api__CheckBody": {
+        "properties": {
+          "recipe": {
+            "$ref": "#/components/schemas/SandingRecipe"
+          }
+        },
+        "required": [
+          "recipe"
+        ],
+        "title": "CheckBody",
+        "type": "object"
+      },
+      "fws__sanding_api__PlanBody": {
+        "properties": {
+          "panel": {
+            "$ref": "#/components/schemas/Panel"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandingRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipe_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Name"
+          }
+        },
+        "required": [
+          "panel"
+        ],
+        "title": "PlanBody",
+        "type": "object"
+      },
+      "fws__snapshots_api__PlanBody": {
+        "properties": {
+          "everything": {
+            "default": false,
+            "description": "every program and point table in the backup",
+            "title": "Everything",
+            "type": "boolean"
+          },
+          "point_tables": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Point Tables",
+            "type": "array"
+          },
+          "programs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Programs",
+            "type": "array"
+          }
+        },
+        "title": "PlanBody",
+        "type": "object"
+      },
+      "fws__templates_api__PlanBody": {
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "move_j, move_l, set_do, wait_ms, wait_di, repeat and comment steps",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "default": "plan",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          },
+          "tool": {
+            "default": 0,
+            "maximum": 14.0,
+            "minimum": 0.0,
+            "title": "Tool",
+            "type": "integer"
+          },
+          "wobj": {
+            "default": 0,
+            "maximum": 14.0,
+            "minimum": 0.0,
+            "title": "Wobj",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "PlanBody",
+        "type": "object"
+      },
+      "fws__zones_api__CheckBody": {
+        "properties": {
+          "from_joints": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "start; the live arm when omitted",
+            "title": "From Joints"
+          },
+          "joints": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "target joint angles, degrees",
+            "title": "Joints"
+          },
+          "path": {
+            "default": "joint",
+            "pattern": "^(joint|linear|point)$",
+            "title": "Path",
+            "type": "string"
+          },
+          "pose": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "target TCP x, y, z, rx, ry, rz; solved by the controller's inverse kinematics",
+            "title": "Pose"
+          }
+        },
+        "title": "CheckBody",
+        "type": "object"
       }
     }
   },
@@ -1737,6 +3437,166 @@
           }
         },
         "summary": "Index"
+      }
+    },
+    "/api/v1/alarms": {
+      "get": {
+        "description": "Every fault the gateway has seen latch, with its meaning, how long\nit lasted, and how it was cleared.",
+        "operationId": "list_alarms_api_v1_alarms_get",
+        "parameters": [
+          {
+            "description": "only alarms with a larger id; with it, rows come oldest first so a cursor can walk forward",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "only alarms with a larger id; with it, rows come oldest first so a cursor can walk forward",
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "true = still latched, false = cleared, unset = both",
+            "in": "query",
+            "name": "active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = still latched, false = cleared, unset = both",
+              "title": "Active"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Alarms",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/api/v1/alarms/summary": {
+      "get": {
+        "description": "Faults by code over the last `days`, most frequent first.",
+        "operationId": "alarm_summary_api_v1_alarms_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30.0,
+              "exclusiveMinimum": 0,
+              "maximum": 3650,
+              "title": "Days",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alarm Summary",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/api/v1/alarms/{alarm_id}": {
+      "get": {
+        "description": "One fault: code, meaning, the arm's pose and program when it\nlatched, the commands of the 30 s before, and the telemetry dump.",
+        "operationId": "one_alarm_api_v1_alarms__alarm_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alarm_id",
+            "required": true,
+            "schema": {
+              "title": "Alarm Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Alarm",
+        "tags": [
+          "history"
+        ]
       }
     },
     "/api/v1/backup": {
@@ -1800,6 +3660,491 @@
         ]
       }
     },
+    "/api/v1/backups": {
+      "get": {
+        "description": "The backups kept on this gateway, newest first, and whether the\nschedule is keeping up.",
+        "operationId": "list_backups_api_v1_backups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Backups",
+        "tags": [
+          "backup"
+        ]
+      },
+      "post": {
+        "description": "Take a backup now. Reads the controller; writes nothing to it.",
+        "operationId": "take_backup_api_v1_backups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TakeBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Backup",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}": {
+      "get": {
+        "description": "The manifest. `tree=true` adds every file inside the archives.",
+        "operationId": "get_backup_api_v1_backups__backup_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tree",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Tree",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Backup",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/diff": {
+      "get": {
+        "description": "Which files were added, removed or changed between two backups.",
+        "operationId": "diff_backup_api_v1_backups__backup_id__diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "another backup id; the one before this by default",
+            "in": "query",
+            "name": "against",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "another backup id; the one before this by default",
+              "title": "Against"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diff Backup",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/files/{path}": {
+      "get": {
+        "description": "One stored file, byte for byte. Its sha256 is in the manifest and\nin the X-Content-SHA256 header.",
+        "operationId": "download_api_v1_backups__backup_id__files__path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/pin": {
+      "put": {
+        "description": "Keep a backup past the retention limit, or release it.",
+        "operationId": "pin_api_v1_backups__backup_id__pin_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pin",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/programs/{name}": {
+      "get": {
+        "description": "A program's text as it was when the backup was taken.",
+        "operationId": "backed_up_program_api_v1_backups__backup_id__programs__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Backed Up Program",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/restore": {
+      "post": {
+        "description": "Write the planned programs and point tables back to the\ncontroller. Needs the plan's approval code every time, takes a\nbackup of the current state first, and reads everything back.",
+        "operationId": "restore_api_v1_backups__backup_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/restore/plan": {
+      "post": {
+        "description": "Say exactly what a restore would overwrite. Changes nothing on\nthe controller. Also writes a one-time approval code on the gateway\nhost, which the apply call needs.",
+        "operationId": "plan_restore_api_v1_backups__backup_id__restore_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/fws__snapshots_api__PlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan Restore",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backups/{backup_id}/verify": {
+      "get": {
+        "description": "Re-hash the stored files against the manifest.",
+        "operationId": "verify_backup_api_v1_backups__backup_id__verify_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backup_id",
+            "required": true,
+            "schema": {
+              "title": "Backup Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Backup",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
     "/api/v1/capabilities": {
       "get": {
         "description": "What this controller actually supports, probed rather than assumed.",
@@ -1836,6 +4181,576 @@
         "summary": "Capabilities Refresh",
         "tags": [
           "control-layer"
+        ]
+      }
+    },
+    "/api/v1/cell": {
+      "get": {
+        "description": "The whole cell model as one document. This is the file a planner\nor a program-writing agent reads before it writes a target.",
+        "operationId": "cell_api_v1_cell_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cell",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/frames/{name}": {
+      "put": {
+        "description": "Save a work frame, entered or taught by three points.",
+        "operationId": "put_frame_api_v1_cell_frames__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Frame",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/frames/{name}/apply": {
+      "post": {
+        "description": "Write a work frame to its controller slot, then try to read it\nback (only possible when that frame is the active one).",
+        "operationId": "apply_frame_api_v1_cell_frames__name__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Frame",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/payloads/{name}": {
+      "put": {
+        "description": "Save a payload: a total, or a list of parts that is added up\nhere. Refused above the arm's maximum payload.",
+        "operationId": "put_payload_api_v1_cell_payloads__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayloadBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Payload",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/payloads/{name}/apply": {
+      "post": {
+        "description": "Write a payload's mass and centre of gravity to its slot.\n\nThe mass is sent first. If the controller then refuses the centre of\ngravity, the answer says the mass WAS written -- half a payload on\nthe controller must not look like none.",
+        "operationId": "apply_payload_api_v1_cell_payloads__name__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Payload",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/robot": {
+      "put": {
+        "description": "Say which arm this is, when the controller's own answer is not\nenough to tell. The model decides the payload ceiling.",
+        "operationId": "put_robot_api_v1_cell_robot_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RobotBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Robot",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/schema": {
+      "get": {
+        "operationId": "cell_schema_api_v1_cell_schema_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cell Schema",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/tools/{name}": {
+      "put": {
+        "description": "Save a tool point, entered or taught. A taught one is solved here\nfrom its points, and refused if the points do not agree -- so what is\nstored is never a number someone copied from a screen.",
+        "operationId": "put_tool_api_v1_cell_tools__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Tool",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/tools/{name}/apply": {
+      "post": {
+        "description": "Write a tool point to its controller slot, then try to read it\nback. On firmware with no lookup by number the read-back is only\npossible when that tool is the active one; otherwise `verified` is\nnull and the cell model is the record of what the slot holds.",
+        "operationId": "apply_tool_api_v1_cell_tools__name__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Tool",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/{section}/{name}": {
+      "delete": {
+        "description": "Forget an entry. The controller is not touched: a slot that was\nwritten keeps its values until something else is written there.",
+        "operationId": "delete_entry_api_v1_cell__section___name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "section",
+            "required": true,
+            "schema": {
+              "enum": [
+                "tools",
+                "frames",
+                "payloads"
+              ],
+              "title": "Section",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Entry",
+        "tags": [
+          "setup"
         ]
       }
     },
@@ -3992,6 +6907,74 @@
         ]
       }
     },
+    "/api/v1/gripper/close": {
+      "post": {
+        "description": "Close the gripper. Read `state.grip` afterwards, once\n`state.settling` is false: a close that was sent is not a part\nthat is held.",
+        "operationId": "gripper_close_api_v1_gripper_close_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "force_probe",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Force Probe",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCloseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gripper Close",
+        "tags": [
+          "gripper"
+        ]
+      }
+    },
     "/api/v1/gripper/command": {
       "post": {
         "description": "Move the gripper to a position, with every argument bounded.\n\nThe wire order is MoveGripper(index, pos, vel, force, maxtime, block,\ntype, rotNum, rotVel, rotTorque). The last three belong to a rotating\ngripper; they are sent as zeros because sending a rotation to a\ngripper that does not rotate is not something to do by accident.",
@@ -4057,6 +7040,320 @@
         "summary": "Command",
         "tags": [
           "gripper"
+        ]
+      }
+    },
+    "/api/v1/gripper/config": {
+      "get": {
+        "operationId": "gripper_config_api_v1_gripper_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Gripper Config",
+        "tags": [
+          "gripper"
+        ]
+      },
+      "put": {
+        "description": "Define the gripper. A signals gripper may only write signals the\nmap marks writable, and every value is checked against that signal's\nbounds now, not at the first close.",
+        "operationId": "set_gripper_config_api_v1_gripper_config_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GripperConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Gripper Config",
+        "tags": [
+          "gripper"
+        ]
+      }
+    },
+    "/api/v1/gripper/open": {
+      "post": {
+        "description": "Open the gripper. Whatever it holds is released.",
+        "operationId": "gripper_open_api_v1_gripper_open_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "force_probe",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Force Probe",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCloseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gripper Open",
+        "tags": [
+          "gripper"
+        ]
+      }
+    },
+    "/api/v1/gripper/state": {
+      "get": {
+        "description": "What the gripper was last told, and what its sensors say.\n\n`grip` is \"confirmed\" only when a sensor says a part is held;\n\"no_sensor\" when the definition has nothing to tell by. `part_lost`\nlatches when a confirmed grip drops while the gripper is closed.",
+        "operationId": "gripper_state_api_v1_gripper_state_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Gripper State",
+        "tags": [
+          "gripper"
+        ]
+      }
+    },
+    "/api/v1/history": {
+      "get": {
+        "description": "Every audited command (`source: command`) and every state change\nthe gateway noticed (`source: edge`), kept across restarts.",
+        "operationId": "history_api_v1_history_get",
+        "parameters": [
+          {
+            "description": "only events with a larger id (a cursor)",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "only events with a larger id (a cursor)",
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "an exact kind (`motion.jog`) or a family (`motion`, `program`, `fault`)",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "an exact kind (`motion.jog`) or a family (`motion`, `program`, `fault`)",
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Newest First",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 2000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "History",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/api/v1/history/motion": {
+      "get": {
+        "description": "Only what could move the arm: jogs, moves, program runs, stops,\nenable, mode and speed changes. Each row's `data.at` is the pose the\narm was in when the command was accepted -- the \"before\" that a\ncommand alone does not tell you.",
+        "operationId": "motion_history_api_v1_history_motion_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Newest First",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 2000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Motion History",
+        "tags": [
+          "history"
         ]
       }
     },
@@ -4314,6 +7611,48 @@
         "summary": "Invoke",
         "tags": [
           "invoke"
+        ]
+      }
+    },
+    "/api/v1/io": {
+      "get": {
+        "description": "Every input and output of the controller, with its name where the\nmap has one. Values come from the status frame and are null when it\nis not fresh; `trust` says how far each group can be believed on\nthis firmware. With verify=true the inputs are also read over RPC,\ndifferences are listed, and the result counts as trust evidence.",
+        "operationId": "io_view_api_v1_io_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "verify",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Verify",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Io View",
+        "tags": [
+          "signals"
         ]
       }
     },
@@ -4775,6 +8114,82 @@
         ]
       }
     },
+    "/api/v1/io/signals": {
+      "get": {
+        "description": "The name map: what a person or a program generator needs to use\nthe cell's I/O by name. `lua` is the controller call for a signal.",
+        "operationId": "signal_map_api_v1_io_signals_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Signal Map",
+        "tags": [
+          "signals"
+        ]
+      },
+      "put": {
+        "description": "Replace the whole map. One name per address, one address per\nname; a Modbus signal must sit on a device named in fws.toml.",
+        "operationId": "replace_signal_map_api_v1_io_signals_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalMapRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Signal Map",
+        "tags": [
+          "signals"
+        ]
+      }
+    },
     "/api/v1/io/tool/digital/inputs/{index}": {
       "get": {
         "operationId": "tool_digital_input_api_v1_io_tool_digital_inputs__index__get",
@@ -5077,6 +8492,95 @@
           }
         },
         "summary": "Metrics"
+      }
+    },
+    "/api/v1/modbus/devices": {
+      "get": {
+        "description": "The Modbus devices named in fws.toml, and when each last\nanswered.",
+        "operationId": "modbus_devices_api_v1_modbus_devices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Modbus Devices",
+        "tags": [
+          "signals"
+        ]
+      }
+    },
+    "/api/v1/modbus/devices/{name}/read": {
+      "get": {
+        "description": "Read a device's coils or registers by address, to work out or\ncheck a signal list. Reading only.",
+        "operationId": "modbus_read_api_v1_modbus_devices__name__read_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "title": "Address",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "title": "Count",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Modbus Read",
+        "tags": [
+          "signals"
+        ]
       }
     },
     "/api/v1/model": {
@@ -7587,6 +11091,949 @@
         ]
       }
     },
+    "/api/v1/sanding": {
+      "get": {
+        "description": "Everything the sanding page shows, in one read.",
+        "operationId": "overview_api_v1_sanding_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Overview",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/disc": {
+      "get": {
+        "operationId": "get_disc_api_v1_sanding_disc_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Disc",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/disc/change": {
+      "post": {
+        "description": "Record that a new disc was fitted. Resets the wear counter.",
+        "operationId": "change_disc_api_v1_sanding_disc_change_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscChangeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Disc",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/disc/usage": {
+      "post": {
+        "description": "Add one run's path and time to the fitted disc.",
+        "operationId": "disc_usage_api_v1_sanding_disc_usage_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscUsageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disc Usage",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/force": {
+      "get": {
+        "description": "The force along the pad's normal axis, with its age.\n\nNot gravity-compensated (see GET /api/v1/sensors/force): the tool's\nweight is in this number and turns with the wrist. `usable` is false\nwhenever the value is stale, untrusted on this firmware, or flat.",
+        "operationId": "live_force_api_v1_sanding_force_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Live Force",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/force/evaluate": {
+      "post": {
+        "description": "Score a recorded normal-force trace against its set-point. Pure\narithmetic on the numbers sent; touches nothing.",
+        "operationId": "evaluate_api_v1_sanding_force_evaluate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TraceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evaluate",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/hardware": {
+      "get": {
+        "operationId": "get_hardware_api_v1_sanding_hardware_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Hardware",
+        "tags": [
+          "sanding"
+        ]
+      },
+      "put": {
+        "description": "Describe what is on the flange and how it is wired.\n\nThe proven-force-program record is kept across this call; it changes\nonly through its own route.",
+        "operationId": "put_hardware_api_v1_sanding_hardware_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HardwareBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Hardware",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/hardware/force-program": {
+      "delete": {
+        "description": "Withdraw the record, for instance after a firmware change.",
+        "operationId": "clear_force_program_api_v1_sanding_hardware_force_program_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "reason",
+            "required": true,
+            "schema": {
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Force Program",
+        "tags": [
+          "sanding"
+        ]
+      },
+      "post": {
+        "description": "Record that a constant-force program was proven by hand.\n\nThe gateway cannot check this. It records who says so and for which\nfirmware, and recipes above `max_force_n` stay blocked.",
+        "operationId": "set_force_program_api_v1_sanding_hardware_force_program_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForceProgramBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Force Program",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/hardware/templates": {
+      "get": {
+        "description": "Starting values for known tools. Read `verified` before trusting\na number.",
+        "operationId": "templates_api_v1_sanding_hardware_templates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Templates",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/plan": {
+      "post": {
+        "description": "Coverage of a flat panel as pad-centre strokes, with time and disc\ntotals. Geometry for a preview; nothing is sent to the robot.",
+        "operationId": "plan_api_v1_sanding_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/fws__sanding_api__PlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/readiness": {
+      "get": {
+        "description": "What still stands between this cell and a sanding run.\n\n`ready` covers what software can see. It is not permission to run:\nguarding, extraction interlocks and the first strokes at low force\nare decided at the cell.",
+        "operationId": "readiness_api_v1_sanding_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Readiness",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/recipes": {
+      "get": {
+        "operationId": "list_recipes_api_v1_sanding_recipes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Recipes",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/recipes/check": {
+      "post": {
+        "description": "Check a draft without saving it. Changes nothing.",
+        "operationId": "check_recipe_api_v1_sanding_recipes_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/fws__sanding_api__CheckBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Recipe",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/recipes/{name}": {
+      "delete": {
+        "operationId": "delete_recipe_api_v1_sanding_recipes__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": true,
+            "schema": {
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Recipe",
+        "tags": [
+          "sanding"
+        ]
+      },
+      "get": {
+        "operationId": "get_recipe_api_v1_sanding_recipes__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Recipe",
+        "tags": [
+          "sanding"
+        ]
+      },
+      "put": {
+        "description": "Save a recipe. A blocked recipe can be saved; it cannot be marked\nready, and its findings travel with it.",
+        "operationId": "put_recipe_api_v1_sanding_recipes__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Recipe",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/recipes/{name}/calibrate": {
+      "post": {
+        "description": "Turn one measured result into this recipe's removal constant.\n\nValid for this abrasive, grit and coating only, and it drifts as the\ndisc wears. Measure again when any of them changes.",
+        "operationId": "calibrate_api_v1_sanding_recipes__name__calibrate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalibrateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Calibrate",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/recipes/{name}/plan": {
+      "get": {
+        "description": "The same plan for a saved recipe, as a read.",
+        "operationId": "plan_saved_api_v1_sanding_recipes__name__plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "length_mm",
+            "required": true,
+            "schema": {
+              "title": "Length Mm",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "width_mm",
+            "required": true,
+            "schema": {
+              "title": "Width Mm",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "frame",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Frame",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan Saved",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/sander": {
+      "get": {
+        "operationId": "sander_state_api_v1_sanding_sander_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sander State",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/sander/off": {
+      "post": {
+        "description": "Switch the sander off. Never gated by a lease or a confirmation,\nand sent on the stop path so it is not queued behind other calls.\n\nThis switches one output and is deliberately not named a stop: it\ndoes not touch motion. POST /api/v1/motion/stop needs no key and\nswitches the sander off as the first step of a full stop.",
+        "operationId": "sander_off_api_v1_sanding_sander_off_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sander Off",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/sander/on": {
+      "post": {
+        "description": "Start the sander at a speed. Starts a rotating tool; moves nothing.\n\nRefused unless a stop would switch it off again: the sander's output\nmust be in [safety] safe_outputs, and the motion lease must be held\nso the watchdog covers this client. Where an extraction input is\nmapped, it must read on.",
+        "operationId": "sander_on_api_v1_sanding_sander_on_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SanderStartBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sander On",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
     "/api/v1/sensors/force": {
       "get": {
         "description": "Wrist force/torque from the 8083 stream at ~10 Hz.\n\nThese numbers include the tool's weight and are NOT gravity-compensated:\n\"RCS\" is the reference coordinate system (a frame transform), not\ncompensation.",
@@ -7856,6 +12303,332 @@
         ]
       }
     },
+    "/api/v1/setup/flange": {
+      "get": {
+        "description": "Capture: where the flange is right now, for a teaching point.\n\nRead twice a moment apart and refused if the two differ, so a point\nis never captured from an arm that is still settling.",
+        "operationId": "flange_api_v1_setup_flange_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Flange",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/frame/solve": {
+      "post": {
+        "operationId": "frame_solve_api_v1_setup_frame_solve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FramePoints"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Frame Solve",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/payload/combine": {
+      "post": {
+        "operationId": "payload_combine_api_v1_setup_payload_combine_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayloadParts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Payload Combine",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/rotation-check": {
+      "post": {
+        "description": "Test the angle convention against this controller's own forward\nkinematics. A calculation on the controller; nothing moves.",
+        "operationId": "run_rotation_check_api_v1_setup_rotation_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Run Rotation Check",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/status": {
+      "get": {
+        "description": "What the controller reports now, next to what the cell model\nholds, and where the two disagree.",
+        "operationId": "status_api_v1_setup_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/tool/solve": {
+      "post": {
+        "description": "Work out a tool point from captured points without saving it, so\na wizard can show the fit after every point.",
+        "operationId": "tool_solve_api_v1_setup_tool_solve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolPoints"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tool Solve",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/signals": {
+      "get": {
+        "description": "Every named signal with its value. By default controller values\ncome from the status frame only, so the call is cheap enough to poll;\nrpc=true asks the controller for each input instead.",
+        "operationId": "read_signals_api_v1_signals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rpc",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Rpc",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Signals",
+        "tags": [
+          "signals"
+        ]
+      }
+    },
+    "/api/v1/signals/{name}": {
+      "get": {
+        "description": "One signal. An input is asked of the controller when the status\nframe cannot be trusted for it. Check `trusted` before acting on\n`value`; a null value means unknown, and `error` says why.",
+        "operationId": "read_signal_api_v1_signals__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Signal",
+        "tags": [
+          "signals"
+        ]
+      },
+      "put": {
+        "description": "Write one output by name. The value is in the signal's own terms:\n0 or 1 for digital (after `invert`), engineering units for analog.",
+        "operationId": "write_signal_api_v1_signals__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write Signal",
+        "tags": [
+          "signals"
+        ]
+      }
+    },
     "/api/v1/state": {
       "get": {
         "operationId": "state_api_v1_state_get",
@@ -7870,6 +12643,52 @@
           }
         },
         "summary": "State"
+      }
+    },
+    "/api/v1/system/firmware": {
+      "get": {
+        "description": "Which robot software the controller runs and how far FWS knows it.\n\n`level` is one of verified, documented, between, newer, older,\nunknown. `calls` lists every wire call the gateway sends with the\nshape this firmware expects; a row that does not fit is a call the\ngateway refuses to send here. `frame` says whether the 8083 status\nframe has the length this firmware should send. `refresh=true`\nreads the version from the controller again.",
+        "operationId": "firmware_api_v1_system_firmware_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Firmware Api V1 System Firmware Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Firmware",
+        "tags": [
+          "system"
+        ]
       }
     },
     "/api/v1/system/health": {
@@ -8478,7 +13297,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlanBody"
+                "$ref": "#/components/schemas/fws__templates_api__PlanBody"
               }
             }
           },
@@ -8740,6 +13559,266 @@
         "summary": "Put Policy",
         "tags": [
           "release"
+        ]
+      }
+    },
+    "/api/v1/zones": {
+      "get": {
+        "description": "Every zone, the body they are checked with, and what enforces\nthem. Everything is in the robot base frame, in millimetres.",
+        "operationId": "list_zones_api_v1_zones_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Zones",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/v1/zones/check": {
+      "post": {
+        "description": "Would this move be allowed? Moves nothing.\n\nGive `joints`, or a `pose` for the controller to solve. With `path`\n\"point\" only the target is tested; otherwise the whole way from\n`from_joints` (or from where the arm is now).",
+        "operationId": "check_api_v1_zones_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/fws__zones_api__CheckBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/v1/zones/status": {
+      "get": {
+        "description": "The live arm against the zones: clearance per zone, the link that\nis closest, and the body's capsules for drawing.",
+        "operationId": "status_api_v1_zones_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{name}": {
+      "delete": {
+        "description": "Remove a zone. Needs confirm=true and a reason.",
+        "operationId": "delete_zone_api_v1_zones__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Zone",
+        "tags": [
+          "zones"
+        ]
+      },
+      "get": {
+        "operationId": "get_zone_api_v1_zones__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Zone",
+        "tags": [
+          "zones"
+        ]
+      },
+      "put": {
+        "description": "Create or replace a zone.\n\nA new zone only adds protection, so it needs nothing more. Replacing\nor disabling one can remove protection, so it needs `overwrite` and a\n`reason`, and both the old and new shapes go into the audit trail.",
+        "operationId": "put_zone_api_v1_zones__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoneBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Zone",
+        "tags": [
+          "zones"
         ]
       }
     }

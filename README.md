@@ -43,6 +43,9 @@ robot.
   gravity, zero and activate the sensor.
 - **Backup & restore** — full controller backup and verified point-table
   restore.
+- **History & kept backups** — a durable alarm history and command history,
+  scheduled hashed backups that only read the controller, and a restore that
+  is planned first and approved every time.
 - **The command surface** — the controller's RPC commands are browsable and,
   where safe, directly callable through a gated invoker.
 - **A control lock** — motion / config / program domains held by lease with a
@@ -102,12 +105,15 @@ All routes are under `/api/v1`. The full, live specification is served at
 | `/ws/events`, `/events/stream` | pushed events: commands, faults, watchdog stops |
 | `/recordings` | telemetry recordings and the automatic fault dump |
 | `/robot`, `/io`, `/frames`, `/gripper` | control layer: pose, I/O, frames, payload, gripper |
+| `/signals`, `/io/signals`, `/modbus` | named signals on the controller or a Modbus device, guarded writes by name; one open/close/state interface for any gripper |
 | `/model` | the measured kinematic model, served as URDF |
 | `/poses` | named poses: capture, edit, generate a program from them |
 | `/programs`, `/execution` | program CRUD, load, run/pause/resume/stop |
 | `/files` | controller file manager |
 | `/sensors`, `/force` | force/torque, payload, sensor setup |
-| `/backup`, `/points` | backup and point-table restore |
+| `/backup`, `/points` | one-shot backup download and point-table restore |
+| `/backups` | kept, hashed backups on a schedule; restore approved each time |
+| `/alarms`, `/history` | durable alarm history and command and motion history |
 | `/commands`, `/invoke` | the RPC registry and the gated invoker |
 | `/system`, `/metrics` | version, health, ports baseline, Prometheus metrics |
 

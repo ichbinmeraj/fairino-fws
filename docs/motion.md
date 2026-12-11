@@ -151,6 +151,8 @@ Guards, in order, before anything is transmitted:
    is not a base-frame Z step, so adding the delta to the current Z would give
    a floor that only works in one frame. If the height cannot be computed, the
    jog is refused rather than sent unchecked.
+4. **Zones.** If zones are defined, the whole arm is checked along the
+   straight line to the solved target; see [Zones](zones.md).
 
 The response echoes the axis, frame, step, and the `predicted_joints` the move
 was solved to.

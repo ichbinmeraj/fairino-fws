@@ -38,9 +38,12 @@ class TestMoveLIsNotDirectlyCallable:
         assert not c.callable_directly
         assert "GetInverseKin" in c.wire_sequence
 
-    def test_fake_rejects_a_wrong_length_array(self, driver):
-        with pytest.raises(RobotError, match="33-element"):
+    def test_a_wrong_length_array_never_reaches_the_wire(self, driver, fake):
+        # The firmware gate knows v3.8.5.1 takes 33 values and refuses before
+        # sending, so the controller's own check is no longer the only one.
+        with pytest.raises(RobotError, match="one list of 33 values"):
             driver._call("MoveL", [0.0] * 30)
+        assert not any(c[0] == "MoveL" for c in fake.calls)
 
     def test_driver_builds_exactly_33_elements(self, driver, fake):
         driver.move_l(pose=[1.0] * 6, joints=[2.0] * 6)

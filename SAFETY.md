@@ -26,6 +26,29 @@ moves, and its own path runners. It does **not** stop motion started from the
 teach pendant, a Lua program already running on the controller, or another
 client on the robot network. That limit is a property of the system, not a bug.
 
+## Signals, grippers and other machines
+
+FWS can read and write the cell's inputs and outputs by name, drive a gripper
+and talk Modbus TCP to a machine or a tool controller (`docs/io.md`). None of
+that is a safety function:
+
+- A door switch, light curtain or enabling signal that protects a person must
+  be wired to the controller's safety inputs or a safety relay. Reading it
+  through FWS shows it; it does not protect anyone.
+- Every stop drives the outputs that carry a safe value, including tool and
+  Modbus outputs. They are commanded, never confirmed, and a Modbus device
+  that does not answer is reported as failed without delaying the motion
+  stop. An output that must be off for a person to be safe needs a hardwired
+  interlock as well.
+- A stop does not open the gripper. A gripper that must release, or must not
+  release, on loss of power or air is a property of the gripper and its valve,
+  not of this software.
+- "Grip confirmed" is a sensor reading taken over a network a few times a
+  second. A program that carries a part checks the sensor itself.
+- Writes go by name, to signals marked writable, on devices named in the
+  config file. FWS will not write a Modbus address chosen through the API and
+  will not treat the controller's own address as a Modbus device.
+
 ## What FWS refuses to do
 
 These refusals are enforced in code, in the driver, below the API:
@@ -42,6 +65,15 @@ These refusals are enforced in code, in the driver, below the API:
    default) exists behind the control lock and two explicit confirmations;
    recovery still requires a person at the machine.
 4. **Raw byte writes to robot ports.** Liveness probes connect and close only.
+
+## Tool, frame and payload setup
+
+Setup data is safety-relevant without being a safety function: a wrong tool
+point moves every later target, and a wrong payload weakens collision
+detection. So teaching and saving never touch the controller, and writing an
+entry to it (`POST /api/v1/cell/.../apply`) needs the `config` lease held by
+the caller, `confirm`, and a recorded reason, and is refused while a program
+runs. The setup routes send no motion command. See `docs/setup.md`.
 
 ## Developer full access
 

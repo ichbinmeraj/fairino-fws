@@ -24,7 +24,9 @@ THE PRE-FLIGHT, in order, before anything is transmitted:
   3. every solved joint lands inside its soft-limit band with the standoff;
   4. the target TCP is above the configured z-floor;
   5. speed is inside the configured cap;
-  6. the caller holds the motion lease and has confirmed.
+  6. the caller holds the motion lease and has confirmed;
+  7. no part of the arm enters a zone on the straight line to the target
+     (fws/zones.py), when zones are defined.
 
 Then, and only then, one MoveL goes out -- non-blocking, because a blocking
 call would hold the RPC lock for the whole move and make a stop impossible.
@@ -63,7 +65,7 @@ class MoveRequest(BaseModel):
 
 
 def build(get_driver, get_settings, get_limits, get_margin,
-          get_control, audit, guard=None) -> APIRouter:
+          get_control, audit, guard=None, get_zone_guard=None) -> APIRouter:
     router = APIRouter(prefix=PREFIX, tags=["motion"])
 
     def _require_motion(token: str | None) -> None:
@@ -148,6 +150,12 @@ def build(get_driver, get_settings, get_limits, get_margin,
                 f"blocked: that pose puts the TCP at Z {req.pose[2]:.1f}mm, "
                 f"below the configured floor {floor:.1f}mm."))
 
+        # 4. Zones: the whole arm along the straight line to the target.
+        zone_verdict = None
+        if get_zone_guard is not None:
+            zone_verdict = get_zone_guard().preflight(
+                joints, path="linear", what="this move")
+
         # Recorded BEFORE transmission: if the controller wedges or the arm
         # moves and this process dies, the review still has the line saying
         # what was sent.
@@ -164,6 +172,7 @@ def build(get_driver, get_settings, get_limits, get_margin,
             "moving": True,
             "target_pose": list(req.pose),
             "target_joints": [round(j, 4) for j in joints],
+            "zones": zone_verdict.as_dict() if zone_verdict else None,
             "note": ("non-blocking: a blocking call would hold the RPC lock "
                      "for the whole move and make a stop impossible. Poll "
                      "GET /api/v1/motion/queue, or watch /ws/events."),
