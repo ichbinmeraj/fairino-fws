@@ -42,8 +42,17 @@ exist because an unreachable stop is worse than a nuisance one:
 How the key is passed differs by transport:
 
 - **HTTP** (SSE, audit, metrics, recordings) — the `X-API-Key` header.
-- **WebSocket** (`/ws/state`, `/ws/events`) — a `?key=...` query parameter,
-  because a browser cannot set a header on a WebSocket.
+- **WebSocket** (`/ws/state`, `/ws/events`) — also a header, never the URL:
+    - from a program, `X-API-Key`, as for HTTP;
+    - from a browser, which cannot set a header on a WebSocket, two
+      subprotocols: `fws.v1` and `fws.key.<the key in base64url, no padding>`.
+      The gateway selects `fws.v1`.
+
+!!! danger "Do not put the key in the URL"
+    A URL is written to access logs, by the gateway and by any proxy in
+    front of it. `?key=...` is still accepted so an older console keeps
+    working, and the gateway strikes the value out of its own log, but a
+    proxy will not. If a key has been used that way, replace it.
 
 !!! warning "Metrics and live state are not open"
     `/api/v1/metrics` carries live joint positions, so it is deliberately
@@ -93,7 +102,7 @@ cannot drift.
 websocat ws://127.0.0.1:8000/ws/state
 
 # with a key configured
-websocat 'ws://host:8000/ws/state?key=YOUR_KEY'
+websocat -H 'X-API-Key: YOUR_KEY' ws://host:8000/ws/state
 ```
 
 ### Reconnect

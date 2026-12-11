@@ -357,3 +357,54 @@ class TestEnableReportsTheMode:
         r = client.post("/api/v1/robot/enable",
                         json={"enable": True, "confirm": True, "mode": "drag"})
         assert r.status_code == 422
+
+
+class TestWhoHeldControlIsOnRecord:
+    """After a watchdog stop on the FR20 (11 Dec 2026) the history showed the
+    stop and the jogs before it, and nothing saying who had taken control,
+    from where, or for how long."""
+
+    def _actions(self, client):
+        events = client.get("/api/v1/events").json()["events"]
+        return sorted((e for e in events
+                       if e["action"].startswith(("control.", "watchdog."))),
+                      key=lambda e: e["seq"])
+
+    def test_taking_and_releasing_control_are_recorded(self, client):
+        token = client.post("/api/v1/control", json={
+            "client_id": "panel-1", "domains": ["motion", "program"],
+            "ttl_s": 30}).json()["token"]
+        h = {"X-FWS-Control-Token": token}
+        client.post("/api/v1/control/heartbeat", headers=h)
+        client.delete("/api/v1/control", headers=h)
+        took, gave = self._actions(client)
+        assert took["action"] == "control.acquire"
+        assert took["actor"] == "panel-1" and took["ttl_s"] == 30.0
+        assert took["domains"] == ["motion", "program"]
+        assert took["address"] == "testclient"
+        assert gave["action"] == "control.release"
+        assert gave["actor"] == "panel-1" and gave["renewals"] == 1
+        # The token is the credential: it is in no row.
+        assert token not in str(self._actions(client))
+
+    def test_heartbeats_are_not_recorded(self, client):
+        token = client.post("/api/v1/control",
+                            json={"client_id": "p"}).json()["token"]
+        for _ in range(3):
+            client.post("/api/v1/control/heartbeat",
+                        headers={"X-FWS-Control-Token": token})
+        assert [e["action"] for e in self._actions(client)] == [
+            "control.acquire"]
+
+    def test_a_release_with_no_lease_records_nothing(self, client):
+        client.delete("/api/v1/control",
+                      headers={"X-FWS-Control-Token": "nothing"})
+        assert self._actions(client) == []
+
+    def test_the_lapse_row_says_how_long_it_was_held(self, client):
+        lease = app_mod.control.acquire("panel-1", ["motion"])
+        lease.renewals = 62
+        app_mod._on_lease_lapse("lease expired without renewal", lease)
+        stop = self._actions(client)[-1]
+        assert stop["action"] == "watchdog.stop"
+        assert stop["renewals"] == 62 and stop["held_s"] >= 0
