@@ -258,12 +258,16 @@ class FakeController:
                  stream_hz: float = 10.0,
                  software_version: str = "v3.8.5.1",
                  frame_len: int = FRAME_LEN,
+                 counter_step: int = 1,
                  report_mode: bool = True,
                  has_comms_watchdog: bool = True):
         self.host = host
         # 433 is the v3.8.5.1 frame; 429 is the v3.8.1.1 one (the same
         # fields, ending four bytes earlier).
         self.frame_len = frame_len
+        # How much the frame counter goes up per frame. Not every firmware
+        # counts by one.
+        self.counter_step = counter_step
         # False models a firmware whose mode byte never changes, which is
         # what a reader must NOT mistake for "always automatic".
         self.report_mode = report_mode
@@ -1248,7 +1252,7 @@ class FakeController:
             checksum = (checksum + 1) & 0xFFFF
             self._corrupt_frames -= 1
         struct.pack_into("<H", buf, 5 + data_len, checksum)
-        self._frame_counter += 1
+        self._frame_counter += self.counter_step
         return bytes(buf)
 
     def _pack_extra_io(self, buf: bytearray) -> None:

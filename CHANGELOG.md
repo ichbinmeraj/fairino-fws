@@ -14,6 +14,13 @@
   map.
 
 ### Fixed
+- The status reader assumed the frame counter goes up by one per frame and
+  reported every other step as lost frames. On the FR20 (v3.8.1.1) health
+  showed 1081 of 1125 frames dropped on a healthy stream. The step is now
+  learned from the stream (`counter_step`; on that firmware the counter is
+  a clock tick, mostly 2 per frame); `dropped_frames` is `null` until
+  it is known, or when the counter does not move, and is not carried across
+  a reconnect. `frame_hz` reports the rate frames actually arrive at.
 - Two archive transfers started together (a file listing during a backup, two
   backup downloads) could each prepare an archive and then collide on the
   controller's single transfer slot: one was refused or failed. Archive
