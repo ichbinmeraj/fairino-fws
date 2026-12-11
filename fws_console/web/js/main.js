@@ -9,6 +9,7 @@ import { PANELS } from './panels.js';
 import { DEV_PANELS } from './devpanels.js';
 import { WB_PANELS } from './workbench.js';
 import { TEACH_PANELS } from './teach.js';
+import { SETUP_PANELS } from './setup.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import {
   closePalette, dialog, openPalette, paletteOpen, registerPalette,
@@ -905,6 +906,7 @@ const TABS = [
   ['force', 'Force', 'i-force'],
   ['develop', 'Develop', 'i-develop', 'dev'],
   ['teach', 'Teach', 'i-teach'],
+  ['setup', 'Setup', 'i-setup'],
   ['config', 'Config', 'i-config'],
   ['commands', 'Commands', 'i-cmd'],
   ['lua', 'Lua', 'i-lua'],
@@ -915,7 +917,9 @@ const TABS = [
   ['audit', 'Audit', 'i-audit'],
 ];
 
-const ALL_PANELS = { ...PANELS, ...DEV_PANELS, ...WB_PANELS, ...TEACH_PANELS };
+const ALL_PANELS = {
+  ...PANELS, ...DEV_PANELS, ...WB_PANELS, ...TEACH_PANELS, ...SETUP_PANELS,
+};
 
 const loaded = new Set(['operate']);
 let currentTab = null;
