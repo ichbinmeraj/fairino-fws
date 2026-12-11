@@ -222,6 +222,7 @@ class RobotState:
     work_frames: dict = field(default_factory=dict)
     di: dict = field(default_factory=dict)
     do: dict = field(default_factory=dict)
+    tool_do: dict = field(default_factory=dict)
     ai: dict = field(default_factory=dict)
     ao: dict = field(default_factory=dict)
     # Controller system variables, 1..20. See SetSysVarValue.
@@ -868,6 +869,11 @@ class FakeController:
             self.state.do[int(index)] = int(value)
             return 0
 
+        def SetToolDO(index, value, smooth, block):
+            self._record("SetToolDO", index, value)
+            self.state.tool_do[int(index)] = int(value)
+            return 0
+
         def SetAO(index, value, block):
             """The wire receives a 12-bit DAC count (percent x 40.95).
 
@@ -1017,7 +1023,7 @@ class FakeController:
                    GetForceAndTorqueDragState, AxleSensorConfigGet,
                    GetJointTorques, FileUpload, FileDownload,
                    LuaUpLoadUpdate, GetDI, GetAI, GetToolDI, GetToolAI,
-                   SetDO, SetAO, GetActualTCPNum, GetTCPOffset,
+                   SetDO, SetToolDO, SetAO, GetActualTCPNum, GetTCPOffset,
                    GetActualWObjNum, GetWObjOffset,
                    GetActualToolFlangePose, GetTargetPayload, ActGripper,
                    GetActualTCPSpeed, GetTargetTCPSpeed,
@@ -1145,6 +1151,7 @@ class FakeController:
         do = sum(1 << i for i, v in st.do.items() if v and 0 <= i <= 15)
         di = sum(1 << i for i, v in st.di.items() if v and 0 <= i <= 15)
         buf[178], buf[179] = do >> 8, do & 0xFF
+        buf[180] = sum(1 << i for i, v in st.tool_do.items() if v and i in (0, 1))
         buf[181], buf[182] = di >> 8, di & 0xFF
         buf[232] = 1 if st.ft_active else 0
         buf[233] = 1 if st.estop else 0

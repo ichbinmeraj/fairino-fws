@@ -119,7 +119,9 @@ class SafeOutput(BaseModel):
     for safety belongs on a hardware interlock as well as here.
     """
 
-    kind: Literal["digital", "analog"] = "digital"
+    # tool_digital is an output on the tool flange (index 0 or 1), switched
+    # with SetToolDO: where a sander or gun valve is often wired.
+    kind: Literal["digital", "analog", "tool_digital"] = "digital"
     index: int = Field(ge=0, le=15)
     safe_value: float = Field(
         default=0.0,

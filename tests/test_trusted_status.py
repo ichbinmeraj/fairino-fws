@@ -452,7 +452,9 @@ class TestTheCrossCheck:
     def test_matching_positions_are_recorded(self, client, robot):
         assert _cross_check().startswith("compared")
         ev = app_mod.telemetry.trust.evidence(robot.frame_len)
-        assert ev["keys"]["joints"]["matches"] == 1
+        # At least one: the gateway's own periodic comparison may have run
+        # in the same moment.
+        assert ev["keys"]["joints"]["matches"] >= 1
 
     def test_three_disagreements_make_the_position_unknown(
             self, client, robot, monkeypatch):
@@ -533,6 +535,31 @@ class TestTheStopSaysWhetherTheSanderIsOff:
         ev = next(e for e in client.get("/api/v1/events").json()["events"]
                   if e["action"] == "watchdog.stop")
         assert ev["outputs_confirmed"] is True
+
+
+class TestASanderOnTheToolFlange:
+    def test_a_tool_output_is_switched_first_and_read_back(self):
+        tool = [{"kind": "tool_digital", "index": 1, "safe_value": 0,
+                 "name": "sander"}]
+        with FakeController(frame_len=429) as fake:
+            time.sleep(0.15)
+            app_mod.create_app(_settings(fake, **{"safety.safe_outputs": tool}))
+            with TestClient(app_mod.app) as c:
+                assert _wait(lambda: app_mod.telemetry.snapshot()["fresh"])
+                trust = app_mod.telemetry.trust
+                for v in (1, 0):
+                    trust.observe_command("SetToolDO", (1, v, 0, 0), 0)
+                    fake.state.tool_do[1] = v
+                    time.sleep(0.3)
+                assert trust.level(429, "tool_do") == "confirmed"
+                fake.state.tool_do[1] = 1
+                fake.calls.clear()
+                d = c.post("/api/v1/motion/stop").json()
+                assert fake.calls[0] == ("SetToolDO", (1, 0))
+                assert d["outputs_confirmed"] is True
+                row = c.get(STATUS).json()["safe_outputs"][0]
+                assert (row["kind"], row["value"], row["safe"]) == (
+                    "tool_digital", 0, True)
 
 
 class TestTheGatewayGoingAway:

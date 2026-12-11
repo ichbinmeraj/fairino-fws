@@ -83,13 +83,19 @@ def robot_status(snap: dict[str, Any], *, last_set_mode: str | None,
         if it["value"] is not None:
             it["value"] = [(it["value"] >> i) & 1 for i in range(16)]
 
+    tool_do = _item(snap, "tool_do")
     outputs = []
     for o in safe_outputs:
-        if o.kind != "digital":
+        if o.kind == "digital":
+            now = None if dout["value"] is None else dout["value"][o.index]
+        elif o.kind == "tool_digital":
+            now = (None if tool_do["value"] is None
+                   else (tool_do["value"] >> o.index) & 1)
+        else:
             continue
-        now = None if dout["value"] is None else dout["value"][o.index]
         outputs.append({
-            "name": o.name or f"digital output {o.index}", "index": o.index,
+            "name": o.name or f"{o.kind} output {o.index}", "index": o.index,
+            "kind": o.kind,
             "safe_value": int(o.safe_value), "value": now,
             "safe": None if now is None else now == int(o.safe_value)})
 
