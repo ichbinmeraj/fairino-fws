@@ -176,7 +176,10 @@ def gateway(*, controller: FakeController | None = None,
     # into data_dir. Defaulting that to the process's cwd would litter
     # whatever directory a test or an example happened to run from, so the
     # harness gets a temp one unless the caller asks for otherwise.
-    tmp = tempfile.TemporaryDirectory(prefix="fws-harness-")
+    # A late write from a gateway thread that is still winding down must not
+    # fail the test that has already passed.
+    tmp = tempfile.TemporaryDirectory(prefix="fws-harness-",
+                                      ignore_cleanup_errors=True)
     try:
         settings = config_mod.load(**{
             "server.data_dir": tmp.name,
