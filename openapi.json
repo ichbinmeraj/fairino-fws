@@ -390,6 +390,18 @@
         "title": "EnableRequest",
         "type": "object"
       },
+      "EnterBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "required: a person must be at the arm before it goes compliant",
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "EnterBody",
+        "type": "object"
+      },
       "ForceProgramBody": {
         "properties": {
           "at": {
@@ -556,24 +568,6 @@
           "xy_point"
         ],
         "title": "FramePoints",
-        "type": "object"
-      },
-      "FreedriveBody": {
-        "properties": {
-          "confirm": {
-            "default": false,
-            "title": "Confirm",
-            "type": "boolean"
-          },
-          "on": {
-            "title": "On",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "on"
-        ],
-        "title": "FreedriveBody",
         "type": "object"
       },
       "FtpWriteRequest": {
@@ -1224,6 +1218,51 @@
           }
         },
         "title": "PinBody",
+        "type": "object"
+      },
+      "PointBody": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pose name; left out, the next free hg_NNN is used",
+            "title": "Name"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "also append a joint move to this waypoint sequence, creating it when it does not exist",
+            "title": "Sequence"
+          },
+          "speed": {
+            "default": 20.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Speed",
+            "type": "number"
+          }
+        },
+        "title": "PointBody",
         "type": "object"
       },
       "PointTableRestore": {
@@ -7134,6 +7173,212 @@
         ]
       }
     },
+    "/api/v1/handguide": {
+      "get": {
+        "description": "Whether the arm is in hand-guide mode, and what would stop it\nfrom entering. `active` is the controller's own answer; null means\nit did not say, never \"off\". With detail=false only the gateway's\nown record and the status frame are used, so the call is cheap\nenough to poll while someone is guiding.",
+        "operationId": "state_api_v1_handguide_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "detail",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Detail",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "State",
+        "tags": [
+          "handguide"
+        ]
+      }
+    },
+    "/api/v1/handguide/enter": {
+      "post": {
+        "description": "Make the arm compliant so a person can move it by hand.",
+        "operationId": "enter_api_v1_handguide_enter_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnterBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enter",
+        "tags": [
+          "handguide"
+        ]
+      }
+    },
+    "/api/v1/handguide/exit": {
+      "post": {
+        "description": "Make the arm hold its position again. Never gated: anybody who\ncan reach the gateway may end hand-guiding.",
+        "operationId": "leave_api_v1_handguide_exit_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Leave",
+        "tags": [
+          "handguide"
+        ]
+      }
+    },
+    "/api/v1/handguide/points": {
+      "post": {
+        "description": "Save the pose under the hand as a named pose, from one fresh\nstatus frame, and optionally append it to a waypoint sequence.",
+        "operationId": "record_point_api_v1_handguide_points_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PointBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Point",
+        "tags": [
+          "handguide"
+        ]
+      }
+    },
     "/api/v1/history": {
       "get": {
         "description": "Every audited command (`source: command`) and every state change\nthe gateway noticed (`source: edge`), kept across restarts.",
@@ -12482,82 +12727,6 @@
           }
         },
         "summary": "Version"
-      }
-    },
-    "/api/v1/teach/freedrive": {
-      "get": {
-        "description": "Whether the arm is in hand-guide mode, read from the controller.\n`active` null means the controller did not say; it does not mean\noff.",
-        "operationId": "freedrive_state_api_v1_teach_freedrive_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Freedrive State",
-        "tags": [
-          "teach"
-        ]
-      },
-      "post": {
-        "description": "Enter or leave hand-guide mode.",
-        "operationId": "freedrive_api_v1_teach_freedrive_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "x-fws-control-token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Fws-Control-Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FreedriveBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Freedrive",
-        "tags": [
-          "teach"
-        ]
       }
     },
     "/api/v1/teach/goto": {

@@ -7,8 +7,6 @@
     POST   /api/v1/sequences/{name}/program     Lua source from it
     POST   /api/v1/teach/stepped                a step copy of any program
 
-    GET    /api/v1/teach/freedrive              is the arm in hand-guide mode
-    POST   /api/v1/teach/freedrive              enter or leave it
 
     POST   /api/v1/teach/goto                   move to a taught pose
     POST   /api/v1/teach/return-home            move to the home pose
@@ -44,7 +42,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from . import frames, programs_api, sequences, workflow
+from . import handguide, programs_api, sequences, workflow
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -75,11 +73,6 @@ class GenerateBody(BaseModel):
 
 class SteppedBody(BaseModel):
     source: str = Field(max_length=512 * 1024)
-
-
-class FreedriveBody(BaseModel):
-    on: bool
-    confirm: bool = False
 
 
 class GotoBody(BaseModel):
@@ -130,17 +123,7 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
 
     def _mode(snap: dict[str, Any], age: float | None) -> tuple[str | None, str]:
         """auto / manual / None, and where the answer came from."""
-        status = snap.get("status") or {}
-        trust = snap.get("trust") or {}
-        value = status.get("robot_mode")
-        if (age is not None and age <= FRESH_S and value in (0, 1)
-                and trust.get(frames.trust_key("robot_mode"))
-                in frames.TRUSTED):
-            return ("auto" if value == 0 else "manual"), "status frame"
-        last = get_driver().last_set_mode
-        if last:
-            return last, "last mode set through this gateway"
-        return None, "unknown"
+        return handguide.mode(get_driver(), snap, age)
 
     # ------------------------------------------------------------ sequences
     @router.get("/sequences")
@@ -224,98 +207,6 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
         file with a new hash and goes through the same release checks.
         """
         return sequences.stepped(body.source)
-
-    # ------------------------------------------------------------ freedrive
-    def _drag_state() -> bool | None:
-        try:
-            rtn = get_driver()._call("IsInDragTeach")
-        except RobotError:
-            return None
-        if isinstance(rtn, list) and len(rtn) > 1 and rtn[0] == 0:
-            return bool(rtn[-1])
-        return None
-
-    def _payload() -> dict[str, Any]:
-        out: dict[str, Any] = {"mass_kg": None, "cog_mm": None}
-        d = get_driver()
-        with contextlib.suppress(RobotError, IndexError, TypeError, ValueError):
-            out["mass_kg"] = float(d._call("GetTargetPayload", 0)[1])
-        with contextlib.suppress(RobotError, IndexError, TypeError, ValueError):
-            out["cog_mm"] = [float(v)
-                             for v in d._call("GetTargetPayloadCog", 0)[1:4]]
-        return out
-
-    @router.get("/teach/freedrive")
-    def freedrive_state():
-        """Whether the arm is in hand-guide mode, read from the controller.
-        `active` null means the controller did not say; it does not mean
-        off."""
-        return {"active": _drag_state(), "payload": _payload()}
-
-    @router.post("/teach/freedrive")
-    def freedrive(body: FreedriveBody,
-                  x_fws_control_token: str | None = Header(default=None)):
-        """Enter or leave hand-guide mode."""
-        d = get_driver()
-        if not body.on:
-            # Leaving puts the arm back under position control. Never gated.
-            try:
-                rtn = d._call("DragTeachSwitch", 0)
-            except RobotError as e:
-                raise HTTPException(502, (
-                    f"the controller did not accept the exit ({e}). If the "
-                    f"arm is still compliant, hold it and use the pendant."
-                )) from e
-            audit("teach.freedrive", on=False, returned=rtn)
-            return {"requested": "off", "returned": rtn,
-                    "active": _drag_state()}
-
-        _gate("motion", x_fws_control_token)
-        payload = _payload()
-        if not (body.confirm or full_access()):
-            mass = payload["mass_kg"]
-            raise HTTPException(400, {
-                "message": (
-                    "free-drive makes the arm compliant. It holds itself "
-                    "against gravity using the payload set on the "
-                    "controller, which is "
-                    + (f"{mass:g} kg" if mass is not None else "NOT READABLE")
-                    + ". If that is not what is on the flange, the arm will "
-                    "drift or drop when it goes compliant. A person must be "
-                    "at the arm, holding it, before this is sent. Resend "
-                    "with confirm=true"),
-                "payload": payload})
-        state = _program_state()
-        if state in (2, 3):
-            raise HTTPException(409, (
-                f"a program is {PROGRAM_STATE[state]}; stop it before "
-                f"entering free-drive"))
-        try:
-            main, sub = d.error_code()
-        except RobotError as e:
-            raise HTTPException(502, f"cannot read fault state: {e}") from e
-        if main or sub:
-            raise HTTPException(409, (
-                f"the controller is faulted (main {main}, sub {sub}); clear "
-                f"that first"))
-        audit("teach.freedrive", on=True, payload=payload)
-        try:
-            rtn = d._call("DragTeachSwitch", 1)
-        except RobotError as e:
-            raise HTTPException(502, (
-                f"the controller refused ({e}). On these controllers "
-                f"free-drive is entered from manual mode; this route does "
-                f"not change the mode for you.")) from e
-        code = rtn[0] if isinstance(rtn, list) else rtn
-        if code != 0:
-            raise HTTPException(502, (
-                f"DragTeachSwitch returned error {code}. On these controllers "
-                f"free-drive is entered from manual mode; this route does "
-                f"not change the mode for you."))
-        return {"requested": "on", "active": _drag_state(),
-                "payload": payload,
-                "note": ("`active` is what the controller reports. Trust it, "
-                         "not the fact that the command was accepted.")}
 
     # ----------------------------------------------------------------- goto
     def _goto(pose_name: str, speed: float, confirm: bool, token: str | None,

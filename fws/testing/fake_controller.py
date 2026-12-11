@@ -199,6 +199,7 @@ class RobotState:
         default_factory=lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
     enabled: bool = False
     manual_mode: bool = True
+    drag_teach: bool = False
     error_main: int = 0
     error_sub: int = 0
     program_state: int = 1
@@ -625,6 +626,16 @@ class FakeController:
             self._record("Mode", state)
             self.state.manual_mode = bool(state)
             return 0
+
+        def DragTeachSwitch(state):
+            """Hand-guide (drag teach) on or off. The simulated arm stays
+            where it is; a test moves the joints to stand in for a hand."""
+            self._record("DragTeachSwitch", state)
+            self.state.drag_teach = bool(state)
+            return 0
+
+        def IsInDragTeach():
+            return ok(1 if self.state.drag_teach else 0)
 
         def RobotEnable(state):
             self._record("RobotEnable", state)
@@ -1101,6 +1112,7 @@ class FakeController:
                    GetActualTCPNum, GetTCPOffset,
                    GetActualWObjNum, GetWObjOffset,
                    GetActualToolFlangePose, GetTargetPayload, ActGripper,
+                   DragTeachSwitch, IsInDragTeach,
                    GetActualTCPSpeed, GetTargetTCPSpeed,
                    GetActualTCPCompositeSpeed,
                    GetTargetTCPCompositeSpeed, GetMotionQueueLength,
