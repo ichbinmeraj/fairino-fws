@@ -211,6 +211,13 @@ class RobotDriver:
         self.trust_unlisted_firmware = trust_unlisted_firmware
         self._firmware_tried = 0.0
         self.last_set_mode_at: float | None = None
+        # Arm power cannot be read either (it is not in the 8083 status
+        # frame), so the last RobotEnable the controller accepted is
+        # remembered the same way. None means "never commanded by this
+        # process", not off. It is what was commanded, never what is: an
+        # E-stop, a fault or the pendant changes arm power unseen.
+        self.last_set_enable: bool | None = None
+        self.last_set_enable_at: float | None = None
         # Called as on_sent(method, args, result) after a wire call returned.
         # Used to gather evidence about the status frame (fws/trust.py). It
         # runs with the driver lock released and can never fail a call.
@@ -324,6 +331,11 @@ class RobotDriver:
             self._consecutive_transport_failures = 0
             if method == "GetSoftwareVersion":
                 self._note_version(result)
+            elif method == "RobotEnable" and args and (
+                    result == 0 or (isinstance(result, (list, tuple))
+                                    and result and result[0] == 0)):
+                self.last_set_enable = bool(args[0])
+                self.last_set_enable_at = time.time()
         finally:
             self._lock.release()
         if self.on_sent is not None:
