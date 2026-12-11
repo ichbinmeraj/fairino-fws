@@ -84,6 +84,7 @@ from .stopping import confirm_outputs, safe_stop
 from .system_api import build as build_system_api
 from .teach_api import build as build_teach_api
 from .telemetry import Telemetry
+from .templates_api import build_router as build_templates_api
 from .trust import FieldTrust
 from .zones import ZoneStore
 from .zones_api import ZoneGuard
@@ -1454,6 +1455,11 @@ app.include_router(build_snapshots_api(
 app.include_router(build_records_api(lambda: records, lambda: recorder))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
+))
+# Program templates: a form in, a checked Lua program out. Building sends
+# no motion; deploying uploads under the program lease and never runs.
+app.include_router(build_templates_api(
+    lambda: driver, lambda: settings, lambda: poses, lambda: control, _audit,
 ))
 # Tool, work-frame and payload setup, saved to the cell model: the one file
 # per robot that the console, the preview and a planner all read.
