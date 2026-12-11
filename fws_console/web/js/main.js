@@ -11,6 +11,7 @@ import { WB_PANELS } from './workbench.js';
 import { TEACH_PANELS } from './teach.js';
 import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
+import { sanderCard } from './sander.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import {
   closePalette, dialog, openPalette, paletteOpen, registerPalette,
@@ -1052,6 +1053,7 @@ async function boot() {
   buildStatusStrip();
   buildStepSeg();
   buildJogPads();
+  sanderCard($('sander-card'), api, log, toast);
   buildSparks();
   reflectEnable();
   reflectMode();

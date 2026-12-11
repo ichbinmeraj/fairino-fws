@@ -1,0 +1,180 @@
+// Sander: the card beside the jog pad on the Operate tab.
+//
+// The gateway owns the sander: it starts it only while its status feed
+// answers, and every gateway stop switches it off. This card shows the
+// gateway's own answers and never guesses. A state that cannot be read is
+// shown as unknown, and Stop works without control, for anybody.
+
+import { confirmGateway } from './ui.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
+  (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const say = (e) => {
+  const d = e && e.body && e.body.detail;
+  if (d && typeof d === 'object' && d.message) return d.message;
+  return (e && e.message) || String(e);
+};
+
+const rpm = (n) => `${Math.round(n).toLocaleString('en-US')} rpm`;
+
+/** Speeds offered for a range: every 1000, plus both ends. */
+export function speedChoices(range) {
+  const [lo, hi] = range || [];
+  if (!(lo > 0 && hi >= lo)) return [];
+  const out = new Set([lo, hi]);
+  for (let v = Math.ceil(lo / 1000) * 1000; v <= hi; v += 1000) out.add(v);
+  return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * Mount the card into `host` (a .panel). It stays hidden until the gateway
+ * says a sander is set up. Returns {refresh}.
+ */
+export function sanderCard(host, api, log, toast) {
+  host.hidden = true;
+  host.innerHTML = `
+    <h2>Sander
+      <span class="tag" id="sd-tag">checking…</span>
+      <span class="spacer"></span>
+      <span class="small faint" id="sd-sub"></span></h2>
+    <div class="field-row" style="margin-top:0">
+      <label for="sd-speed">Speed</label>
+      <select id="sd-speed" style="flex:1;min-width:0"></select>
+      <button class="btn btn-primary" id="sd-on" data-cmd="1">Start</button>
+      <button class="btn btn-danger" id="sd-off">Stop</button>
+    </div>
+    <div id="sd-why" class="small" style="margin-top:6px"></div>
+    <div class="small faint" style="margin-top:6px">Every gateway stop also
+      stops the sander. That is not a safety function, and the E-stop does
+      not cut the sander's own power supply.</div>`;
+  const $ = (s) => host.querySelector(s);
+  let last = null;
+  let busy = false;
+  let choices = '';
+
+  const paint = (s) => {
+    last = s;
+    const live = s.live;
+    const set = !!(s.link || s.output);
+    host.hidden = !set;
+    if (!set) return;
+
+    const opts = s.speeds_rpm && s.speeds_rpm.length
+      ? s.speeds_rpm : speedChoices(s.speed_range_rpm);
+    const key = opts.join(',');
+    if (key !== choices) {
+      choices = key;
+      const keep = $('#sd-speed').value;
+      $('#sd-speed').innerHTML = opts.map((v) =>
+        `<option value="${esc(v)}">${esc(rpm(v))}</option>`).join('');
+      if (opts.map(String).includes(keep)) $('#sd-speed').value = keep;
+    }
+    $('#sd-speed').disabled = !opts.length;
+
+    const tag = $('#sd-tag');
+    const bits = [];
+    const why = [];
+    if (live && live.fresh) {
+      if (live.error_flags) {
+        tag.className = 'tag bad'; tag.textContent = 'FAULT';
+        why.push(`The sander reports: ${
+          (live.errors || []).join(', ') || `error ${live.error_flags}`}.`);
+      } else if (live.stopped) {
+        tag.className = 'tag ok'; tag.textContent = 'stopped';
+      } else {
+        tag.className = 'tag warn';
+        tag.textContent = `${live.ramping ? 'RAMPING' : 'RUNNING'} ${
+          rpm(live.current_rpm ?? 0)}`;
+        if (live.target_rpm) bits.push(`set ${rpm(live.target_rpm)}`);
+      }
+      if (live.temperature_c != null) bits.push(`${live.temperature_c} °C`);
+      if (live.warning) why.push('The sander reports a warning.');
+    } else if (live) {
+      tag.className = 'tag'; tag.textContent = 'state unknown';
+      why.push(`The sander's status feed is not answering${
+        live.feed ? ` (${live.feed})` : ''}. Start is refused until it does.`);
+    } else {
+      // A sander on a controller output cannot be read back.
+      const c = s.last_command || {};
+      tag.className = 'tag';
+      tag.textContent = c.commanded === 'on'
+        ? 'commanded on — not read back' : 'commanded off — not read back';
+    }
+    const ext = s.extraction;
+    if (ext && ext.state !== 'unmapped' && ext.running !== true) {
+      why.push('Dust extraction is not proven running. Start is refused.');
+    }
+    $('#sd-sub').textContent = bits.join(' · ');
+    $('#sd-why').innerHTML = why.map((w) => `<div>${esc(w)}</div>`).join('');
+    document.dispatchEvent(new CustomEvent('fws-sync'));
+  };
+
+  const refresh = async () => {
+    if (busy) return;
+    try {
+      paint(await api.get('/api/v1/sanding/sander'));
+    } catch (e) {
+      // A gateway without the sanding routes has no sander to show.
+      if (e && e.status === 404) { host.hidden = true; return; }
+      if (host.hidden) return;
+      $('#sd-tag').className = 'tag';
+      $('#sd-tag').textContent = 'state unknown';
+      $('#sd-sub').textContent = '';
+      $('#sd-why').textContent = say(e);
+    }
+  };
+
+  $('#sd-on').onclick = async () => {
+    if (busy) return;
+    const speed = Number($('#sd-speed').value);
+    if (!speed) { toast('Choose a speed first.', 'warn'); return; }
+    if (!(await confirmGateway(
+      `This starts the sander at ${rpm(speed)}. The disc spins at once. `
+      + 'Keep people and loose items clear, and keep the E-stop within reach.', {
+        title: 'Start the sander?', confirmLabel: `Start at ${rpm(speed)}` }))) return;
+    busy = true;
+    try {
+      const r = await api.post('/api/v1/sanding/sander/on',
+        { speed_rpm: speed, confirm: true });
+      log(`sander started at ${rpm(speed)}${
+        r.confirmed ? '' : ' (not confirmed by the sander)'}`, 'warn');
+      toast(r.confirmed ? `Sander is running at ${rpm(speed)}.`
+        : 'Start was sent, but the sander has not confirmed it.', 'warn');
+    } catch (e) {
+      toast(say(e), 'err'); log(`sander start: ${say(e)}`, 'err');
+    } finally { busy = false; refresh(); }
+  };
+
+  // Stopping is never gated, so this button carries no data-cmd: it works
+  // without control and for anybody.
+  $('#sd-off').onclick = async () => {
+    try {
+      const r = await api.post('/api/v1/sanding/sander/off', {});
+      // Only a networked sander can confirm; `live` is absent otherwise.
+      const unsure = !!(r && ((r.live && r.confirmed === false)
+        || (r.result && r.result !== 'ok')));
+      log(unsure ? 'sander stop sent, not confirmed' : 'sander stopped',
+        unsure ? 'err' : 'ok');
+      toast(unsure
+        ? 'Stop was sent, but the sander has not confirmed it. Check the sander.'
+        : 'Sander is stopped.', unsure ? 'err' : 'ok');
+    } catch (e) {
+      toast(`Sander stop failed: ${say(e)}`, 'err');
+      log(`sander stop: ${say(e)}`, 'err');
+    }
+    refresh();
+  };
+
+  // Once a second while it turns, every three otherwise.
+  let n = 0;
+  const timer = setInterval(() => {
+    if (host.closest('section')?.hidden || document.hidden) return;
+    n += 1;
+    const turning = last && last.live && last.live.fresh && !last.live.stopped;
+    if (turning || n % 3 === 0) refresh();
+  }, 1000);
+  void timer;
+  refresh();
+  return { refresh };
+}
