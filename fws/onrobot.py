@@ -1,0 +1,261 @@
+"""OnRobot Compute Box: the Sander over the network.
+
+The Compute Box offers three ways in: digital inputs driving a WebLogic
+program, EtherNet/IP, and the interface its own web client uses. This module
+speaks the last one, because it is the only one that gives a target speed in
+rpm and the sander's own state back, and because it could be read off the
+box itself:
+
+  GET /api/dc/sdr/start/{device}/{rpm}    start, or change speed while running
+  GET /api/dc/sdr/stop/{device}           stop
+  socket.io event "message", ~10 per second: every device's live variables
+
+That is what web client 6.6.1 on Compute Box firmware 150 does with a Sander
+on firmware 2.0.2. It is the vendor's interface but not a documented one, so
+`status()` reports the versions it saw and the gateway never assumes a
+command worked: a start is confirmed from the feed or reported unconfirmed.
+
+Two properties of the box shape everything built on this:
+
+* The start route is an unauthenticated GET. The box must sit on a network
+  only the gateway host can reach.
+* Nothing on the box stops the sander when its client goes away. If this
+  process or its host dies while the sander runs, the sander keeps running.
+  A network stop is an operational stop, never a safety function; cutting
+  the tool's power belongs to the cell's safety circuit.
+"""
+from __future__ import annotations
+
+import contextlib
+import ipaddress
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from typing import Any
+
+SANDER_DEVICE_TYPE = 16
+#: Limits the web client enforces before it sends a start. What the box does
+#: with a value outside them is unknown, so the gateway never sends one.
+MIN_RPM, MAX_RPM = 1000, 10000
+
+ERROR_BITS = {
+    0x001: "rpm deviation", 0x002: "motor voltage", 0x004: "motor current",
+    0x008: "temperature", 0x010: "vibration", 0x020: "30 V supply",
+    0x040: "24 V supply", 0x080: "12 V supply", 0x100: "5 V supply",
+}
+
+
+class SanderLinkError(Exception):
+    """The box refused, did not answer, or answered something unexpected."""
+
+
+def check_host(host: str) -> str:
+    """The box's address: a literal private IPv4 address, nothing else.
+
+    A hostname would be resolved at call time by whatever DNS the host uses,
+    and a public address would send an unauthenticated start command across
+    a network nobody controls.
+    """
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        raise ValueError("the sander box address must be an IPv4 address, "
+                         "not a name") from None
+    if ip.version != 4 or not ip.is_private:
+        raise ValueError("the sander box address must be a private IPv4 "
+                         "address on the cell's own network")
+    return str(ip)
+
+
+def decode_errors(flags: int) -> list[str]:
+    return [name for bit, name in ERROR_BITS.items() if flags & bit]
+
+
+def parse_frame(text: str) -> tuple[str, Any]:
+    """One Engine.IO v4 text frame -> (kind, payload).
+
+    kinds: "open" (send the namespace connect), "ping" (answer "3"),
+    "event" (payload is [name, data]), "other" (ignore).
+    """
+    if not text:
+        return "other", None
+    if text[0] == "0":
+        return "open", None
+    if text[0] == "2":
+        return "ping", None
+    if text.startswith("42"):
+        try:
+            data = json.loads(text[2:])
+        except ValueError:
+            return "other", None
+        if isinstance(data, list) and data and isinstance(data[0], str):
+            return "event", data
+    return "other", None
+
+
+def pick_sander(message: Any, device_id: int) -> dict[str, Any] | None:
+    """The sander's object out of one feed message, or None."""
+    if not isinstance(message, dict):
+        return None
+    for dev in message.get("devices") or []:
+        if (isinstance(dev, dict) and dev.get("deviceId") == device_id
+                and dev.get("deviceType") == SANDER_DEVICE_TYPE
+                and isinstance(dev.get("variable"), dict)):
+            return dev
+    return None
+
+
+class OnRobotSander:
+    """One Sander behind one Compute Box.
+
+    Commands are short blocking HTTP calls with their own timeout. The feed
+    runs on a daemon thread that reconnects by itself; `status()` only ever
+    returns what it last heard, with its age.
+    """
+
+    def __init__(self, host: str, port: int = 80, device_id: int = 0, *,
+                 timeout_s: float = 1.0, feed: bool = True):
+        self.host = check_host(host)
+        self.port = int(port)
+        self.device_id = int(device_id)
+        self.timeout_s = timeout_s
+        self._lock = threading.Lock()
+        self._last: dict[str, Any] | None = None
+        self._last_at: float | None = None
+        self._feed_error: str | None = "not connected yet"
+        self._closed = threading.Event()
+        # Never through a proxy: the box is on the cell's own cable.
+        self._opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}))
+        self._thread: threading.Thread | None = None
+        if feed:
+            self._thread = threading.Thread(
+                target=self._run_feed, name="onrobot-sander-feed", daemon=True)
+            self._thread.start()
+
+    # ------------------------------------------------------------ commands
+    def _get(self, path: str, timeout_s: float | None = None) -> str:
+        url = f"http://{self.host}:{self.port}/{path}"
+        try:
+            with self._opener.open(url, timeout=timeout_s or self.timeout_s) as r:
+                body = r.read(2048).decode("utf-8", "replace")
+                if r.status != 200:
+                    raise SanderLinkError(f"the box answered HTTP {r.status}")
+                return body
+        except urllib.error.HTTPError as e:
+            raise SanderLinkError(f"the box answered HTTP {e.code}") from e
+        except (urllib.error.URLError, OSError, TimeoutError) as e:
+            raise SanderLinkError(f"the box did not answer: {e}") from e
+
+    def start(self, rpm: int) -> None:
+        """Start, or change speed while running. Refuses a speed the web
+        client itself would refuse."""
+        if isinstance(rpm, bool) or int(rpm) != rpm:
+            raise SanderLinkError("the speed must be a whole number of rpm")
+        rpm = int(rpm)
+        if not MIN_RPM <= rpm <= MAX_RPM:
+            raise SanderLinkError(
+                f"{rpm} rpm is outside the sander's {MIN_RPM} to {MAX_RPM}")
+        self._get(f"api/dc/sdr/start/{self.device_id}/{rpm}")
+
+    def stop(self, timeout_s: float | None = None) -> None:
+        self._get(f"api/dc/sdr/stop/{self.device_id}", timeout_s)
+
+    # -------------------------------------------------------------- status
+    def status(self, max_age_s: float = 2.0) -> dict[str, Any]:
+        """What the feed last said. `fresh` is False when that is older than
+        max_age_s or nothing was ever heard; the values are then history."""
+        with self._lock:
+            dev, at, err = self._last, self._last_at, self._feed_error
+        if dev is None or at is None:
+            return {"fresh": False, "age_s": None, "feed": err or "no data"}
+        v = dev["variable"]
+        age = time.monotonic() - at
+        flags = int(v.get("error_flags") or 0)
+        const = dev.get("constants") or {}
+        return {
+            "fresh": age <= max_age_s,
+            "age_s": round(age, 2),
+            "feed": err or "connected",
+            "running": bool(v.get("motor_running")),
+            "stopped": bool(v.get("motor_stopped")),
+            "ramping": bool(v.get("motor_ramping_up")
+                            or v.get("motor_ramping_down")),
+            "current_rpm": v.get("current_rpm"),
+            "target_rpm": v.get("target_rpm"),
+            "temperature_c": v.get("current_temp_c"),
+            "motor_power_w": v.get("motor_power_w"),
+            "vibration_g": v.get("vibration_g"),
+            "warning": v.get("warning"),
+            "error_flags": flags,
+            "errors": decode_errors(flags),
+            "button_pressed": bool(v.get("button_pressed")),
+            "serial": const.get("serialNumber"),
+            "firmware": const.get("firmwareVersion"),
+        }
+
+    def wait_for(self, predicate, timeout_s: float) -> dict[str, Any]:
+        """Poll status() until predicate(status) or the time is up; returns
+        the last status either way."""
+        deadline = time.monotonic() + timeout_s
+        while True:
+            st = self.status()
+            if st["fresh"] and predicate(st):
+                return st
+            if time.monotonic() >= deadline:
+                return st
+            time.sleep(0.05)
+
+    # ---------------------------------------------------------------- feed
+    def _note(self, dev: dict[str, Any]) -> None:
+        with self._lock:
+            self._last, self._last_at = dev, time.monotonic()
+            self._feed_error = None
+
+    def feed_message(self, message: Any) -> bool:
+        """Take one feed message (also the seam the tests use)."""
+        dev = pick_sander(message, self.device_id)
+        if dev is None:
+            return False
+        self._note(dev)
+        return True
+
+    def _run_feed(self) -> None:
+        try:
+            from websockets.exceptions import WebSocketException
+            from websockets.sync.client import connect
+        except ImportError:                      # pragma: no cover
+            with self._lock:
+                self._feed_error = "the websockets package is not installed"
+            return
+        url = (f"ws://{self.host}:{self.port}/socket.io/"
+               f"?EIO=4&transport=websocket")
+        delay = 0.5
+        while not self._closed.is_set():
+            try:
+                with connect(url, open_timeout=3, close_timeout=1,
+                             proxy=None, max_size=2**20) as ws:
+                    delay = 0.5
+                    while not self._closed.is_set():
+                        kind, data = parse_frame(str(ws.recv(timeout=5)))
+                        if kind == "open":
+                            ws.send("40")
+                        elif kind == "ping":
+                            ws.send("3")
+                        elif kind == "event" and data[0] == "message" \
+                                and len(data) > 1:
+                            self.feed_message(data[1])
+            except (WebSocketException, OSError, TimeoutError) as e:
+                with self._lock:
+                    self._feed_error = f"feed lost: {e or type(e).__name__}"
+            self._closed.wait(delay)
+            delay = min(delay * 2, 5.0)
+
+    def close(self) -> None:
+        self._closed.set()
+        t = self._thread
+        if t is not None:
+            with contextlib.suppress(RuntimeError):
+                t.join(timeout=0.1)

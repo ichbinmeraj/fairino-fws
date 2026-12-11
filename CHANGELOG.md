@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added (sander over the network)
+- **OnRobot Sander through its Compute Box's Ethernet port**
+  (`fws/onrobot.py`, hardware field `sander_link`). `POST /sanding/sander/on`
+  takes a target speed in rpm (1000 to 10000) and is confirmed from the
+  sander's own status feed; `GET /sanding/sander` shows live speed,
+  temperature and fault flags. A start is only sent while that feed answers
+  and reports no fault.
+- Every gateway stop tells the box to stop the sander (`SanderStop` in the
+  stop result), from its own thread so a box that does not answer delays
+  nothing. `fws/stopping.py`: `FIRST_ON_STOP` for such steps.
+- The box's address must be a private IPv4 literal: its start command is an
+  unauthenticated GET.
+
 ### Added (hand-guide mode)
 - **Hand-guide mode** (`/api/v1/handguide`, `fws/handguide.py`): a person
   moves the arm by hand. Entering needs the motion lease, manual mode, no

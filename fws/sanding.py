@@ -34,7 +34,7 @@ import threading
 import time
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 STORE_FILENAME = "sanding.json"
@@ -70,6 +70,28 @@ class OutputRef(BaseModel):
 
     kind: Literal["digital", "analog"] = "digital"
     index: int = Field(ge=0, le=15)
+
+
+class SanderLink(BaseModel):
+    """A sander switched over the network instead of by a controller output.
+
+    onrobot_http: an OnRobot Compute Box, through the interface its own web
+    client uses (fws/onrobot.py). The box takes a target speed in rpm and
+    reports the sander's state back.
+    """
+
+    kind: Literal["onrobot_http"] = "onrobot_http"
+    host: str = Field(max_length=15,
+                      description="the box's private IPv4 address")
+    port: int = Field(default=80, ge=1, le=65535)
+    device_id: int = Field(default=0, ge=0, le=7,
+                           description="the sander's device number on the box")
+
+    @field_validator("host")
+    @classmethod
+    def _private_ipv4(cls, v: str) -> str:
+        from .onrobot import check_host
+        return check_host(v)
 
 
 class ProvenForceProgram(BaseModel):
@@ -128,6 +150,11 @@ class SandingHardware(BaseModel):
 
     sander_output: OutputRef | None = Field(
         default=None, description="the output that runs the sander")
+    sander_link: SanderLink | None = Field(
+        default=None,
+        description="a sander switched over the network. When set, start, "
+                    "stop and speed go through it and speed_control is not "
+                    "used")
     speed_control: Literal["fixed", "presets", "analog"] = Field(
         default="fixed",
         description="fixed: the speed is set on the sander or its control "
@@ -435,11 +462,11 @@ def check(recipe: SandingRecipe, hw: SandingHardware) -> list[dict[str, str]]:
         out.append(_finding(
             "approach.contact_above_setpoint", "warn",
             "the surface search presses harder than the process itself"))
-    if hw.sander_output is None:
+    if hw.sander_output is None and hw.sander_link is None:
         out.append(_finding(
             "sander.output_unnamed", "block",
-            "the output that runs the sander is not named, so a stop "
-            "cannot be told to switch it off"))
+            "neither an output nor a network link runs the sander, so a "
+            "stop cannot be told to switch it off"))
     if recipe.extraction_required and hw.extraction_input is None:
         out.append(_finding(
             "extraction.unproven", "warn",
@@ -761,16 +788,17 @@ DEVICE_TEMPLATES: dict[str, dict[str, Any]] = {
             "speed_max_rpm": 10000.0,
         },
         "verified": "pad 127 mm, orbit 5 mm, 1.2 kg and the ISO 9409-1-50-4-M6 "
-                    "flange are from a distributor listing. The 1000 to "
-                    "10000 rpm range is NOT verified; read it off the "
-                    "datasheet.",
+                    "flange are from a distributor listing. 1000 to 10000 "
+                    "rpm is what the Compute Box's own web client (6.6.1) "
+                    "accepts as a target speed.",
         "wiring": "The sander is driven by OnRobot's Compute Box, not by the "
-                  "robot. Without a vendor plugin for this controller, the "
-                  "practical link is the Compute Box's digital inputs: a "
-                  "robot digital output starts and stops the sander, and "
-                  "further outputs select speeds programmed in the box "
-                  "(speed_control=presets). The sander itself has no force "
-                  "sensing; set compliance to what is fitted between it and "
-                  "the flange.",
+                  "robot. Preferred link: the box's Ethernet port on a "
+                  "private network that only the gateway host reaches "
+                  "(sander_link, kind onrobot_http). That gives a target "
+                  "speed in rpm and the sander's state back. The older "
+                  "route is the box's digital inputs with a WebLogic "
+                  "program (sander_output, speed_control=presets). The "
+                  "sander itself has no force sensing; set compliance to "
+                  "what is fitted between it and the flange.",
     },
 }

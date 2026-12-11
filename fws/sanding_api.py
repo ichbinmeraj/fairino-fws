@@ -24,10 +24,12 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
+from . import onrobot, stopping
 from . import sanding as model
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
+from .onrobot import OnRobotSander, SanderLinkError
 from .sanding import (
     Panel,
     ProvenForceProgram,
@@ -113,8 +115,11 @@ class SanderStartBody(BaseModel):
 
 
 def build(get_driver, get_telemetry, get_settings, get_store,
-          get_control, audit, stopped_since=lambda ts: False) -> APIRouter:
+          get_control, audit, stopped_since=lambda ts: False,
+          make_link=OnRobotSander) -> APIRouter:
     router = APIRouter()
+    link_box: dict[str, Any] = {}
+    link_lock = threading.Lock()
     api = APIRouter(prefix=PREFIX, tags=["sanding"])
     # What the gateway last commanded. The controller offers no output
     # readback on the firmware this was written against, so this is a record
@@ -448,6 +453,48 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             s.kind == out.kind and s.index == out.index
             for s in get_settings().safety.safe_outputs)
 
+    def _link(hw: SandingHardware) -> OnRobotSander | None:
+        """The network sander for this hardware profile, opened on first use
+        and replaced when the profile names a different box."""
+        cfg = hw.sander_link
+        with link_lock:
+            cur = link_box.get("link")
+            key = None if cfg is None else (cfg.host, cfg.port, cfg.device_id)
+            if cur is not None and link_box.get("key") != key:
+                cur.close()
+                cur = None
+                link_box.clear()
+            if cfg is None:
+                return None
+            if cur is None:
+                cur = make_link(cfg.host, cfg.port, cfg.device_id)
+                link_box.update(link=cur, key=key)
+            return cur
+
+    def _stop_sander_on_stop() -> str | None:
+        """Runs on its own thread at the start of every gateway stop."""
+        link = _link(_store().hardware())
+        if link is None:
+            return None
+        try:
+            link.stop(timeout_s=0.8)
+            return "ok"
+        except SanderLinkError as e:
+            st = link.status()
+            was_on = sander["commanded"] == "on" or (
+                st["fresh"] and not st.get("stopped", True))
+            if was_on:
+                return f"error: {e}"
+            # A box that is switched off cannot be running a sander. Saying
+            # "error" on every stop of a cell that is not sanding would teach
+            # people to ignore the word.
+            return ("not reached; the gateway had not started the sander "
+                    f"({e})")
+
+    stopping.FIRST_ON_STOP[:] = [
+        (n, h) for n, h in stopping.FIRST_ON_STOP if n != "SanderStop"
+    ] + [("SanderStop", _stop_sander_on_stop)]
+
     def _extraction(hw: SandingHardware) -> dict[str, Any]:
         if hw.extraction_input is None:
             return {"state": "unmapped", "running": None}
@@ -461,42 +508,120 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         return {"state": "read", "running": bool(r[1]),
                 "input": hw.extraction_input}
 
+    def _link_range(hw: SandingHardware) -> tuple[int, int]:
+        lo, hi = onrobot.MIN_RPM, onrobot.MAX_RPM
+        if hw.speed_max_rpm > 0:
+            lo, hi = max(lo, int(hw.speed_min_rpm)), min(hi, int(hw.speed_max_rpm))
+        return lo, hi
+
     @api.get("/sander")
     def sander_state():
         hw = _store().hardware()
         # A stop from anywhere (the open stop route, the lease watchdog)
-        # drives the sander's output safe without passing through here.
+        # switches the sander off without passing through here.
         if sander["commanded"] == "on" and stopped_since(sander["at"]):
             sander.update(commanded="off", by="a gateway stop",
                           at=time.time())
-        return {
+        link = _link(hw)
+        out: dict[str, Any] = {
             "output": hw.sander_output.model_dump() if hw.sander_output
             else None,
             "in_safe_outputs": _in_safe_outputs(hw),
-            "speed_control": hw.speed_control,
+            "speed_control": "network" if link else hw.speed_control,
             "speeds_rpm": (hw.speed_presets_rpm
-                           if hw.speed_control == "presets" else None),
-            "speed_range_rpm": [hw.speed_min_rpm, hw.speed_max_rpm],
+                           if hw.speed_control == "presets" and not link
+                           else None),
+            "speed_range_rpm": (list(_link_range(hw)) if link
+                                else [hw.speed_min_rpm, hw.speed_max_rpm]),
             "last_command": dict(sander),
-            "confirmed": False,
-            "confirmed_detail": "the gateway records what it commanded; "
-                                "it cannot read the output back",
             "extraction": _extraction(hw),
         }
+        if link is None:
+            out.update(link=None, live=None, confirmed=False,
+                       confirmed_detail="the gateway records what it "
+                                        "commanded; it cannot read the "
+                                        "output back")
+            return out
+        live = link.status()
+        out.update(
+            link=hw.sander_link.model_dump(), live=live,
+            confirmed=bool(live["fresh"]),
+            confirmed_detail=(
+                "read from the sander's own status feed" if live["fresh"]
+                else "the sander's status feed is not answering, so its "
+                     "state is not known"))
+        return out
+
+    def _start_checks(hw, body, token) -> dict[str, Any]:
+        if not (body.confirm or full_access()):
+            raise HTTPException(422, "confirm=true required: this starts a "
+                                     "rotating tool")
+        _gate("motion", token)
+        ext = _extraction(hw)
+        if ext["state"] != "unmapped" and ext["running"] is not True:
+            raise HTTPException(409, (
+                "dust extraction is not proven running (input "
+                f"{hw.extraction_input}: {ext['state']})"))
+        return ext
+
+    def _on_by_link(link: OnRobotSander, hw, body, request, token):
+        if body.speed_rpm is None:
+            raise HTTPException(422, "speed_rpm is required: the sander "
+                                     "takes its speed over the network")
+        lo, hi = _link_range(hw)
+        if body.speed_rpm != int(body.speed_rpm) or not lo <= body.speed_rpm <= hi:
+            raise HTTPException(422, f"speed_rpm must be a whole number "
+                                     f"from {lo} to {hi}")
+        rpm = int(body.speed_rpm)
+        ext = _start_checks(hw, body, token)
+        # Only start a sander we can see: the same feed is how a fault, and
+        # the stop, are confirmed afterwards.
+        before = link.status()
+        if not before["fresh"]:
+            raise HTTPException(503, (
+                "sander not started: its status feed is not answering "
+                f"({before['feed']})"))
+        if before["error_flags"]:
+            raise HTTPException(409, (
+                "sander not started: it reports "
+                + ", ".join(before["errors"] or [hex(before["error_flags"])])))
+        try:
+            link.start(rpm)
+        except SanderLinkError as e:
+            # The request may have arrived even though the answer did not.
+            with contextlib.suppress(SanderLinkError):
+                link.stop()
+            raise HTTPException(503, f"sander not started: {e}") from e
+        sander.update(commanded="on", speed_rpm=rpm,
+                      at=time.time(), by=_actor(request))
+        live = link.wait_for(
+            lambda st: st["target_rpm"] == rpm and not st["stopped"], 2.0)
+        confirmed = bool(live["fresh"] and live.get("target_rpm") == rpm
+                         and not live.get("stopped", True))
+        audit("sanding.sander.on", actor=_actor(request), speed_rpm=rpm,
+              link=link.host, confirmed=confirmed, extraction=ext["state"])
+        return {"commanded": "on", "speed_rpm": rpm, "confirmed": confirmed,
+                "live": live, "extraction": ext}
 
     @api.post("/sander/on")
     def sander_on(body: SanderStartBody, request: Request,
                      x_fws_control_token: str | None = Header(default=None)):
         """Start the sander at a speed. Starts a rotating tool; moves nothing.
 
-        Refused unless a stop would switch it off again: the sander's output
-        must be in [safety] safe_outputs, and the motion lease must be held
-        so the watchdog covers this client. Where an extraction input is
-        mapped, it must read on.
+        Refused unless a stop would switch it off again. With a network link
+        every gateway stop tells the box to stop the sander, and the start is
+        only sent while the sander's status feed answers. With a controller
+        output, that output must be in [safety] safe_outputs. Either way the
+        motion lease must be held so the watchdog covers this client, and
+        where an extraction input is mapped it must read on.
         """
         hw = _store().hardware()
+        link = _link(hw)
+        if link is not None:
+            return _on_by_link(link, hw, body, request, x_fws_control_token)
         if hw.sander_output is None:
-            raise HTTPException(409, "no sander output is configured "
+            raise HTTPException(409, "no sander output or network link is "
+                                     "configured "
                                      "(PUT /api/v1/sanding/hardware)")
         if hw.sander_output.kind != "digital":
             raise HTTPException(409, "the sander's run output must be "
@@ -507,10 +632,6 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                 f"[safety] safe_outputs, so neither a stop nor the lease "
                 f"watchdog would switch the sander off. Add it to the "
                 f"configuration first."))
-        if not (body.confirm or full_access()):
-            raise HTTPException(422, "confirm=true required: this starts a "
-                                     "rotating tool")
-        _gate("motion", x_fws_control_token)
         if hw.speed_control != "fixed" and body.speed_rpm is None:
             raise HTTPException(422, "speed_rpm is required on this hardware")
         try:
@@ -519,11 +640,7 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                    else {"digital": {}, "analog": {}})
         except SandingError as e:
             _refuse(e)
-        ext = _extraction(hw)
-        if ext["state"] != "unmapped" and ext["running"] is not True:
-            raise HTTPException(409, (
-                "dust extraction is not proven running (input "
-                f"{hw.extraction_input}: {ext['state']})"))
+        ext = _start_checks(hw, body, x_fws_control_token)
         d = get_driver()
         try:
             # Speed first, so the sander never starts at a stale selection.
@@ -551,23 +668,46 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         """Switch the sander off. Never gated by a lease or a confirmation,
         and sent on the stop path so it is not queued behind other calls.
 
-        This switches one output and is deliberately not named a stop: it
+        This switches the sander and is deliberately not named a stop: it
         does not touch motion. POST /api/v1/motion/stop needs no key and
         switches the sander off as the first step of a full stop.
         """
         hw = _store().hardware()
-        if hw.sander_output is None or hw.sander_output.kind != "digital":
-            raise HTTPException(409, "no digital sander output is configured")
-        try:
-            get_driver().set_safe_digital(hw.sander_output.index, 0)
-            result = "ok"
-        except (RobotError, OSError) as e:
-            result = f"error: {e}"
-        sander.update(commanded="off" if result == "ok" else "off (failed)",
+        link = _link(hw)
+        has_output = (hw.sander_output is not None
+                      and hw.sander_output.kind == "digital")
+        if link is None and not has_output:
+            raise HTTPException(409, "no sander output or network link is "
+                                     "configured")
+        results: list[str] = []
+        confirmed = False
+        live = None
+        if link is not None:
+            try:
+                link.stop()
+                results.append("ok")
+            except SanderLinkError as e:
+                results.append(f"error: {e}")
+            live = link.wait_for(lambda st: st["stopped"]
+                                 and st["target_rpm"] == 0, 3.0)
+            confirmed = bool(live["fresh"] and live.get("stopped"))
+        if has_output:
+            try:
+                get_driver().set_safe_digital(hw.sander_output.index, 0)
+                results.append("ok")
+            except (RobotError, OSError) as e:
+                results.append(f"error: {e}")
+        bad = [r for r in results if r != "ok"]
+        result = "; ".join(bad) if bad else "ok"
+        sander.update(commanded="off" if not bad else "off (failed)",
                       at=time.time(), by=_actor(request))
         audit("sanding.sander.off", actor=_actor(request), result=result,
-              output=hw.sander_output.index)
-        return {"commanded": "off", "result": result, "confirmed": False}
+              output=hw.sander_output.index if has_output else None,
+              link=link.host if link else None, confirmed=confirmed)
+        out = {"commanded": "off", "result": result, "confirmed": confirmed}
+        if live is not None:
+            out["live"] = live
+        return out
 
     # ----------------------------------------------------------- readiness
     @api.get("/readiness")
@@ -616,9 +756,19 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                 "Constant-force program proven by hand",
                 "not used with this device")
 
-        if hw.sander_output is None:
+        if hw.sander_link is not None:
+            live = _link(hw).status()
+            add("sander_output", "ok" if live["fresh"] else "blocked",
+                "Sander switched off by a stop",
+                (f"every gateway stop tells the box at {hw.sander_link.host} "
+                 f"to stop the sander. That is an operational stop over a "
+                 f"network; cutting the tool's power belongs to the cell's "
+                 f"safety circuit") if live["fresh"] else
+                (f"the sander's box at {hw.sander_link.host} is not "
+                 f"answering ({live['feed']})"))
+        elif hw.sander_output is None:
             add("sander_output", "blocked", "Sander switched off by a stop",
-                "the sander's output is not named")
+                "neither an output nor a network link runs the sander")
         elif not _in_safe_outputs(hw):
             add("sander_output", "blocked", "Sander switched off by a stop",
                 f"{hw.sander_output.kind} output {hw.sander_output.index} "
