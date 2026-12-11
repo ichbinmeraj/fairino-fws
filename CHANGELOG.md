@@ -239,6 +239,20 @@
 - Health warns when `safe_outputs` is empty or leases are not required.
 
 ### Added
+- **Programs from a prompt** (`[prompt]`, off by default; `docs/prompt.md`).
+  `POST /api/v1/prompt` sends a request in plain words to a local
+  OpenAI-compatible model, which answers with template parameters, a flat plan
+  or "cannot", never Lua. The template build checks the answer and writes the
+  program; failed checks go back to the model a bounded number of times. Every
+  request leaves a draft (`/api/v1/prompt/drafts`) with the request, each
+  attempt, the checks and the program hash. Drafts are dry runs unless the
+  request says otherwise. `.../drafts/{id}/deploy` rebuilds,
+  requires the same bytes, uploads with the program lease and never runs. A
+  deployed program is registered with the release gate as generated: it does
+  not start until check, preview and approval are recorded for those bytes,
+  and the API key that asked cannot be the one that approves. The
+  model address must be this machine or a private one unless
+  `allow_remote_llm` is set.
 - **Program templates** (`fws/templates/`, `docs/templates.md`): one checked
   program per job type, filled in by a form. `GET /api/v1/templates` lists the
   templates and their fields, `POST /templates/{id}/build` returns the plan,

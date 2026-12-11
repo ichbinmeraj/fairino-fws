@@ -68,6 +68,7 @@ nav:
       - Teaching & releasing programs: teach-and-release.md
       - Zones: zones.md
       - The Python client: python-client.md
+      - Programs from a prompt: prompt.md
       - Sanding: sanding.md
       - Testing your code: testing.md
       - Events, recordings & metrics: events-and-observability.md

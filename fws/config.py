@@ -403,6 +403,82 @@ class FeatureSettings(BaseModel):
     )
 
 
+class PromptSettings(BaseModel):
+    """Programs from a prompt (fws/prompt_api.py). Off by default.
+
+    A local model turns a request in plain words into template parameters or
+    a flat plan. It never writes Lua: the template build checks the plan and
+    writes the program, and a person approves it before it can run.
+    """
+
+    enabled: bool = Field(
+        default=False,
+        description="Turns on POST /api/v1/prompt. Needs llm_url and "
+                    "llm_model.",
+    )
+    llm_url: str | None = Field(
+        default=None,
+        description="Base URL of an OpenAI-compatible chat API, for example "
+                    "http://127.0.0.1:11434/v1 for Ollama on this machine.",
+    )
+    llm_model: str = Field(default="", description="Model name sent to it.")
+    llm_api_key_file: pathlib.Path | None = Field(
+        default=None,
+        description="File holding a bearer token, if the model server wants "
+                    "one. Never put the token in this config.",
+    )
+    llm_timeout_s: float = Field(default=120.0, gt=0, le=900)
+    allow_remote_llm: bool = Field(
+        default=False,
+        description="The prompt carries the cell's poses, zones and signal "
+                    "names. By default it may only go to this machine or a "
+                    "private address. Turn this on to send it elsewhere.",
+    )
+    max_repairs: int = Field(
+        default=2, ge=0, le=5,
+        description="How many times failed checks are sent back to the model "
+                    "for a corrected plan before the draft is kept as failed.",
+    )
+    max_prompt_chars: int = Field(default=4000, ge=100, le=20000)
+    keep_drafts: int = Field(
+        default=200, ge=10, le=5000,
+        description="Oldest drafts beyond this count are removed. Deployed "
+                    "drafts are kept.",
+    )
+
+    @field_validator("llm_url")
+    @classmethod
+    def _http_url(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        from urllib.parse import urlsplit
+        u = urlsplit(v)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise ValueError("llm_url must be an http:// or https:// address")
+        if u.username or u.password:
+            raise ValueError("no user name or password in llm_url; use "
+                             "llm_api_key_file")
+        return v.rstrip("/")
+
+    def llm_host_is_local(self) -> bool:
+        """Loopback or a private (RFC 1918) address, by literal address only.
+
+        A name is not resolved here: 'localhost' is accepted, any other name
+        counts as remote, because what it resolves to can change.
+        """
+        if not self.llm_url:
+            return False
+        from urllib.parse import urlsplit
+        host = urlsplit(self.llm_url).hostname or ""
+        if host == "localhost":
+            return True
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        return ip.is_loopback or ip.is_private
+
+
 class ControllerServicesSettings(BaseModel):
     """QNX base services the controller exposes on the robot LAN (FTP, telnet,
     qconn, Lua validator). All off by default; FWS gates them behind its own
@@ -571,6 +647,7 @@ class Settings(BaseSettings):
     modbus: ModbusSettings = Field(default_factory=ModbusSettings)
     records: RecordsSettings = Field(default_factory=RecordsSettings)
     backup: BackupSettings = Field(default_factory=BackupSettings)
+    prompt: PromptSettings = Field(default_factory=PromptSettings)
 
     def audit_file(self) -> pathlib.Path | None:
         """The resolved audit path: relative names sit in server.data_dir."""
@@ -666,6 +743,17 @@ class Settings(BaseSettings):
                     f"modbus device {dev.name!r} points at the robot "
                     f"controller ({dev.host}). The gateway reaches the "
                     f"controller's I/O through its command interface only.")
+        if self.prompt.enabled:
+            if not self.prompt.llm_url or not self.prompt.llm_model:
+                problems.append(
+                    "prompt.enabled needs prompt.llm_url and prompt.llm_model")
+            elif (not self.prompt.llm_host_is_local()
+                    and not self.prompt.allow_remote_llm):
+                problems.append(
+                    f"prompt.llm_url ({self.prompt.llm_url}) is not this "
+                    f"machine or a private address. The prompt carries the "
+                    f"cell's poses, zones and signal names; set "
+                    f"prompt.allow_remote_llm = true if that is intended.")
         if problems and self.features.full_access:
             # The startup gate is one of the guards full access takes off. The
             # reasons are still returned by startup_warnings() and printed.

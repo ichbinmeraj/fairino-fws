@@ -104,6 +104,17 @@ warn_insecure_robot_ports = true
 # timeout_s = 1.0
 # read_only = true
 
+[prompt]
+# Programs from a prompt (docs/prompt.md). A local model answers with template
+# parameters or a flat plan, never Lua; the gateway checks it and writes the
+# program; deploy uploads and never runs. Off by default.
+# enabled = true
+# llm_url = "http://127.0.0.1:11434/v1"    # any OpenAI-compatible chat API
+# llm_model = "your-model"
+# llm_api_key_file = "/etc/fws/llm-token"  # only if the model server wants one
+# max_repairs = 2                          # failed checks go back to the model
+# allow_remote_llm = false                 # the prompt carries poses and signal names
+
 [auth]
 # One API key per line. Required for any non-loopback bind.
 # api_keys_file = "/etc/fws/api-keys"

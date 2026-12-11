@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from . import capabilities as caps_mod
 from . import config as config_mod
 from . import frames
+from . import release as release_mod
 from .access import full_access, set_full_access
 from .auth import KeyStore, is_open_path, register_open_path
 from .backup_api import build as build_backup_api
@@ -61,6 +62,8 @@ from .move_api import build as build_move_api
 from .poses import PoseStore
 from .poses_api import build as build_poses_api
 from .programs_api import build as build_programs_api
+from .prompt_api import TemplateBuilder
+from .prompt_api import build as build_prompt_api
 from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .records import RecordStore
@@ -1480,6 +1483,28 @@ app.include_router(build_release_api(
 app.include_router(build_iomap_api(
     lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
     _audit,
+))
+# Programs from a prompt. A local model answers with template values or a
+# plan; the template engine above judges it and writes the Lua. This router
+# carries the answer there, keeps the draft, and uploads on request.
+# `prompt_builder` replaces the engine in tests.
+prompt_builder = None
+
+
+def _prompt_deployed(name: str, digest: str, draft_id: str,
+                     key: str | None) -> None:
+    """Every upload from the prompt route is marked as generated in the
+    release record, whoever wrote the answer: such a version needs every
+    check and an approval by another key before /execution/run starts it,
+    whatever release_mode says (fws/release.py)."""
+    release_mod.register_origin(settings.server.data_dir, name, digest,
+                                origin="generated", ref=draft_id, key=key)
+
+
+app.include_router(build_prompt_api(
+    lambda: driver, lambda: settings, lambda: control, lambda: poses, _audit,
+    lambda: prompt_builder or TemplateBuilder(driver, settings, poses),
+    _prompt_deployed,
 ))
 # Keep-out and keep-in zones: edited here, enforced inside the motion routes.
 app.include_router(build_zones_api(

@@ -314,6 +314,25 @@
         "title": "DeployBody",
         "type": "object"
       },
+      "DeployRequest": {
+        "properties": {
+          "name": {
+            "description": "program name on the controller, ending in .lua",
+            "title": "Name",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DeployRequest",
+        "type": "object"
+      },
       "DigitalOutputRequest": {
         "properties": {
           "confirm": {
@@ -763,6 +782,40 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HandRequest": {
+        "properties": {
+          "answer": {
+            "additionalProperties": true,
+            "description": "a template answer or a flat plan, in the same shape the model answers with",
+            "title": "Answer",
+            "type": "object"
+          },
+          "dry_run": {
+            "default": true,
+            "description": "true (default): process outputs are not switched and speed is capped, the program for a first supervised run. false: the real program, which needs every process output in [safety] safe_outputs",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "model": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Model",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "description": "the request it answers, if another system's model wrote it",
+            "maxLength": 20000,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "HandRequest",
         "type": "object"
       },
       "HardwareBody": {
@@ -1465,6 +1518,27 @@
           "poses"
         ],
         "title": "ProgramBody",
+        "type": "object"
+      },
+      "PromptRequest": {
+        "properties": {
+          "dry_run": {
+            "default": true,
+            "description": "true (default): process outputs are not switched and speed is capped, the program for a first supervised run. false: the real program, which needs every process output in [safety] safe_outputs",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "prompt": {
+            "description": "what the program should do, in plain words",
+            "minLength": 3,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "PromptRequest",
         "type": "object"
       },
       "ProvenForceProgram": {
@@ -9726,6 +9800,249 @@
         "summary": "Validate Program",
         "tags": [
           "programs"
+        ]
+      }
+    },
+    "/api/v1/prompt": {
+      "get": {
+        "operationId": "status_api_v1_prompt_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "prompt"
+        ]
+      },
+      "post": {
+        "description": "Turn a request in plain words into a checked draft.\n\nReturns 201 with the draft whatever its state: `ready` (checks passed,\nprogram text inside), `failed` (the last attempt's failed checks\ninside) or `cannot` (the model's reason inside). Read `checks` and\n`notes` before deploying a ready draft.",
+        "operationId": "ask_api_v1_prompt_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "prompt"
+        ]
+      }
+    },
+    "/api/v1/prompt/drafts": {
+      "get": {
+        "operationId": "list_drafts_api_v1_prompt_drafts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Drafts",
+        "tags": [
+          "prompt"
+        ]
+      },
+      "post": {
+        "description": "Check an answer that did not come from this gateway's model: one a\nperson wrote, or one another system's model wrote. Same build, same\nchecks, same draft. Works with prompt.enabled off, since no model is\nasked.",
+        "operationId": "check_by_hand_api_v1_prompt_drafts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check By Hand",
+        "tags": [
+          "prompt"
+        ]
+      }
+    },
+    "/api/v1/prompt/drafts/{draft_id}": {
+      "get": {
+        "operationId": "get_draft_api_v1_prompt_drafts__draft_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Draft",
+        "tags": [
+          "prompt"
+        ]
+      }
+    },
+    "/api/v1/prompt/drafts/{draft_id}/deploy": {
+      "post": {
+        "description": "Upload a ready draft's program text under a name. Never runs it.\n\nThe answer is built again first and must give the same bytes: poses,\ntools, zones or the firmware may have changed since the draft was\nmade, and a program checked against yesterday's cell is not checked.",
+        "operationId": "deploy_api_v1_prompt_drafts__draft_id__deploy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deploy",
+        "tags": [
+          "prompt"
         ]
       }
     },
