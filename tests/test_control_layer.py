@@ -111,11 +111,13 @@ class TestIO:
 
     def test_output_requires_confirmation(self, client, fake):
         """A DO commonly drives a gripper. It is not passive."""
-        before = len(fake.calls)
         r = client.put("/api/v1/io/digital/outputs/2", json={"value": 1})
         assert r.status_code == 400
         assert "gripper" in r.json()["detail"]
-        assert len(fake.calls) == before, "must not reach the robot"
+        # Only the output write counts: the startup probe runs on its own
+        # thread and may still be asking the controller its version.
+        assert "SetDO" not in [n for n, _ in fake.calls], (
+            "must not reach the robot")
 
     def test_confirmed_output_is_written_and_audited(self, client, fake):
         r = client.put("/api/v1/io/digital/outputs/2",
