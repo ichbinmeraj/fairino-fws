@@ -96,6 +96,13 @@ def _stop_program_if_running(driver) -> str:
         return f"error: {e}"
 
 
+#: Steps other parts of the gateway add to every stop that halts motion,
+#: as (result name, callable(driver) -> "ok" | "error: ..." | None). They run
+#: after the motion commands. Only for steps that make the cell safer, such
+#: as taking the arm out of hand-guide mode (fws/handguide.py).
+AFTER_STOP: list[tuple[str, Any]] = []
+
+
 def safe_stop(driver, safe_outputs, abortables=None, *,
               program: bool = True, motion: bool = True,
               signals=None) -> dict[str, Any]:
@@ -149,6 +156,15 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
                 signals.settle(results[key])
             for entry in results[key]:
                 entry.pop("_thread", None)     # results must stay plain data
+
+    if motion:
+        for name, hook in list(AFTER_STOP):
+            try:
+                outcome = hook(driver)
+            except Exception as e:      # a hook must never break a stop
+                outcome = f"error: {e}"
+            if outcome is not None:
+                results[name] = outcome
 
     failed = [k for k, v in results.items()
               if isinstance(v, str) and (v.startswith("error")

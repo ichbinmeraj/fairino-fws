@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from . import capabilities as caps_mod
 from . import config as config_mod
-from . import frames, logsafe
+from . import frames, logsafe, stopping
 from . import release as release_mod
 from .access import full_access, set_full_access
 from .auth import KeyStore, is_open_path, register_open_path
@@ -51,6 +51,8 @@ from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
 from .gripper_api import build as build_gripper_api
 from .grippers import Gripper
+from .handguide import HandGuide
+from .handguide_api import build as build_handguide_api
 from .invoke_api import build as build_invoke_api
 from .io_api import build as build_io_api
 from .lua_api import router as lua_router
@@ -138,6 +140,8 @@ async def _lifespan(_: FastAPI):
     for loop in (_error_poller, _recorder_sampler, _cross_checker,
                  _backup_scheduler, _gripper_monitor):
         threading.Thread(target=loop, args=(done,), daemon=True).start()
+    threading.Thread(target=handguide.monitor_loop, args=(done,),
+                     daemon=True).start()
     # The zone monitor ends with the app too, on the same flag.
     threading.Thread(
         target=lambda: zone_guard.monitor_loop(
@@ -317,6 +321,22 @@ def _build_signals():
 
 
 modbus_pool, signals, signal_io, gripper = _build_signals()
+# Hand-guide mode: the record of who made the arm compliant, and the way
+# out of it that every stop takes (fws/handguide.py).
+handguide = HandGuide(lambda: driver, lambda: telemetry, lambda: control,
+                      lambda action, **kw: audit.record(action, **kw),
+                      lambda kind, **kw: bus.publish(kind, **kw))
+
+
+
+def _leave_handguide_on_stop(stop_driver) -> str | None:
+    """Every stop that halts motion also ends hand-guiding: the arm goes
+    back to holding its position. Nothing is sent when nobody is guiding."""
+    left = handguide.leave_if_active("a stop was issued", driver=stop_driver)
+    return None if left is None else left["result"]
+
+
+stopping.AFTER_STOP[:] = [("LeaveHandGuide", _leave_handguide_on_stop)]
 
 
 def _on_lease_lapse(reason: str, lease) -> None:
@@ -399,6 +419,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         records.close()
         records = _new_records(settings.server.data_dir)
         snapshots = _new_snapshots()
+        handguide._session = None
+        handguide._last_exit = None
         zone_guard.store = ZoneStore(settings.server.data_dir / "zones.json")
         zone_guard.forget_model()
         zone_guard.monitor_state.update(inside={}, primed=False, joints=None)
@@ -465,6 +487,13 @@ def _stop_on_shutdown() -> None:
     watchdog is the only thing still running (GET
     /api/v1/safety/controller-watchdog).
     """
+    # A compliant arm with no gateway watching it is left holding position,
+    # whatever the stop_on_shutdown setting says about programs.
+    try:
+        handguide.leave_if_active("the gateway is shutting down")
+    except Exception as e:
+        print(f"[shutdown] hand-guide exit failed: {type(e).__name__}: {e}",
+              flush=True)
     if not settings.safety.stop_on_shutdown:
         return
     held = {d for d in control.holders() if d in ("motion", "program")}
@@ -1523,6 +1552,12 @@ app.include_router(build_teach_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: settings,
     lambda: control, _audit, _limits, lambda: LIMIT_MARGIN,
     lambda: zone_guard, lambda: signals,
+))
+# Hand-guide mode: a person moves the arm by hand. Entering is guarded,
+# leaving never is, and every stop leaves it.
+app.include_router(build_handguide_api(
+    lambda: handguide, lambda: driver, lambda: telemetry, lambda: poses,
+    lambda: settings, lambda: control, _audit,
 ))
 app.include_router(build_release_api(
     lambda: driver, lambda: settings, lambda: control, _audit,
