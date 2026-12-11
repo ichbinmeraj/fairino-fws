@@ -15,6 +15,24 @@ const FIELDS = [
   'limits',
 ];
 
+/** The WebSocket subprotocols that carry the API key.
+ *
+ * A browser cannot set a header on a WebSocket, and a key in the URL is
+ * written to every access log on the way (it was found in a gateway's
+ * journal that way). Subprotocols travel in a header instead: `fws.v1`,
+ * which the gateway selects, and `fws.key.<key as base64url, no padding>`.
+ * With no key there is nothing to offer.
+ */
+export function wsProtocols(key) {
+  if (!key) return [];
+  const bytes = new TextEncoder().encode(key);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return ['fws.v1', `fws.key.${b64}`];
+}
+
 export class Stream {
   constructor(wsOrigin, getKey = () => null) {
     // Like Events below: the key is read at CONNECT time, because it is typed
@@ -55,9 +73,8 @@ export class Stream {
     this.closed = false;
     let ws;
     try {
-      const key = this.getKey();
-      ws = new WebSocket(`${this.wsOrigin}/ws/state`
-        + (key ? `?key=${encodeURIComponent(key)}` : ''));
+      ws = new WebSocket(`${this.wsOrigin}/ws/state`,
+        wsProtocols(this.getKey()));
     } catch {
       return this._retry();
     }
@@ -127,11 +144,11 @@ export class Events {
 
   connect() {
     this.closed = false;
-    const key = this.getKey();
-    const url = `${this.wsOrigin}/ws/events`
-      + (key ? `?key=${encodeURIComponent(key)}` : '');
     let ws;
-    try { ws = new WebSocket(url); } catch { return this._retry(); }
+    try {
+      ws = new WebSocket(`${this.wsOrigin}/ws/events`,
+        wsProtocols(this.getKey()));
+    } catch { return this._retry(); }
     this.ws = ws;
     ws.onopen = () => { this.retries = 0; };
     ws.onmessage = (ev) => {

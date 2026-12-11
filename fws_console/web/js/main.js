@@ -190,10 +190,22 @@ lease.onChange = (state, info) => {
     ring.classList.add('lost');
     $('lease-arc').style.strokeDashoffset = String(ARC_LEN);
     $('lease-title').textContent = 'Control LOST';
-    $('lease-sub').textContent = 'the gateway watchdog stops motion';
     setStatus('sc-lease', 'bad', 'LOST');
-    toast('Control lease lost — the gateway watchdog will stop motion', 'err', true);
-    log('control lease lost — the gateway watchdog will stop motion', 'err');
+    // Say why, when it can be told. A page that was hidden or behind a
+    // locked screen sends no heartbeats; the operator sees a stopped arm on
+    // return and needs to know it was this, not a fault.
+    const msg = info && info.pageSlept
+      ? `This page was not running for ${Math.round(info.silentFor)} s `
+        + '(hidden tab, locked screen or sleeping computer), so control '
+        + 'ran out and the gateway stopped the arm. Keep this page in '
+        + 'front while you are in control, then take control again.'
+      : 'Control lease lost — the gateway watchdog stops motion. '
+        + 'Take control again to continue.';
+    $('lease-sub').textContent = info && info.pageSlept
+      ? 'page was asleep — take control again'
+      : 'the gateway watchdog stops motion';
+    toast(msg, 'err', true);
+    log(msg, 'err');
   } else {
     ring.classList.remove('lost');
     $('lease-arc').style.strokeDashoffset = String(ARC_LEN);

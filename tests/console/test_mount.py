@@ -132,8 +132,9 @@ class TestDeveloperPanels:
 
     def test_the_event_socket_reads_the_key_at_connect_time(self):
         """The key is typed into the sidebar AFTER boot, and a WebSocket
-        carries it in the URL -- so baking it in at construction would leave
-        the socket permanently unauthenticated on a keyed gateway."""
+        carries it from the moment it opens -- so baking it in at
+        construction would leave the socket permanently unauthenticated on a
+        keyed gateway."""
         stream = (WEB / "js" / "stream.js").read_text()
         i = stream.index("export class Events")
         body = stream[i:]
@@ -141,6 +142,30 @@ class TestDeveloperPanels:
         main = (WEB / "js" / "main.js").read_text()
         assert "events.close(); events.connect();" in main, (
             "changing the key must reconnect the event socket")
+
+    def test_the_api_key_never_goes_into_a_url(self):
+        """A URL is written to access logs. The key travels as WebSocket
+        subprotocols (a header) and as the X-API-Key header on HTTP."""
+        for path in (WEB / "js").glob("*.js"):
+            src = path.read_text()
+            assert "?key=" not in src and "&key=" not in src, path.name
+        stream = (WEB / "js" / "stream.js").read_text()
+        assert stream.count("wsProtocols(this.getKey())") == 2
+        assert "'fws.v1'" in stream and "fws.key." in stream
+
+    def test_a_lease_lost_while_the_page_slept_is_explained(self):
+        """On the FR20 a page behind a locked screen sent no heartbeats for
+        40 s, the 30 s lease ran out and the arm was stopped. The operator
+        came back to 'Control LOST' with no reason."""
+        api = (WEB / "js" / "api.js").read_text()
+        assert "visibilitychange" in api, "checks the lease on waking"
+        assert "e.pageSlept = e.silentFor > this.ttl" in api
+        main = (WEB / "js" / "main.js").read_text()
+        assert "info.pageSlept" in main
+        assert "take control again" in main.lower()
+        # It never takes control back by itself: that is the operator's act.
+        i = main.index("state === 'lost'")
+        assert "acquire" not in main[i:main.index("syncControls", i)]
 
     def test_a_keepalive_is_not_treated_as_an_event(self):
         """The gateway sends one when idle so a quiet stream is

@@ -180,6 +180,21 @@ export class Lease {
     this.onChange = () => {};
     this.lastError = null;
     this.gen = 0;      // bumped on acquire/release so stale heartbeats no-op
+    this.lastOk = 0;   // when the gateway last confirmed the lease, ms
+    // A page that was hidden, frozen or behind a locked screen runs no
+    // timers. When it comes back, ask the gateway at once whether the lease
+    // survived, so the operator is not shown "In control" for up to
+    // another ten seconds over a lease that lapsed while the page slept.
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && this.held) this._beat();
+      });
+    }
+  }
+
+  /** Seconds since the gateway last confirmed the lease. */
+  get silentFor() {
+    return this.lastOk ? (Date.now() - this.lastOk) / 1000 : 0;
   }
 
   async acquire() {
@@ -189,6 +204,7 @@ export class Lease {
     });
     this.api.token = lease.token;
     this.held = true;
+    this.lastOk = Date.now();
     this.lastError = null;
     this._schedule();
     this.onChange('held', lease);
@@ -211,9 +227,16 @@ export class Lease {
       // A release/acquire may have happened while this was in flight; a
       // stale success must not flip the UI back to "held".
       if (gen !== this.gen) return;
+      this.lastOk = Date.now();
       this.onChange('held', lease);
     } catch (e) {
       if (gen !== this.gen) return;   // deliberate release, not a loss
+      if (!this.held) return;         // a second beat after the loss
+      // How long the page went without a confirmed heartbeat. Longer than
+      // the lease means the page itself was not running (hidden tab, locked
+      // screen, sleeping laptop): the heartbeats were never sent.
+      e.silentFor = this.silentFor;
+      e.pageSlept = e.silentFor > this.ttl;
       // 404 means the lease already lapsed; anything else may be transient,
       // but we cannot tell the difference from here and the consequence of
       // guessing wrong is an arm that keeps moving with nobody renewing.
