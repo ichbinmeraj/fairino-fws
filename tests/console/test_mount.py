@@ -469,8 +469,16 @@ class TestTeachAndRelease:
         assert "by: r.by" in body and "reason: r.reason" in body
 
     def test_an_unknown_output_value_is_not_shown_as_off(self):
-        assert "c.value == null ? '<span class=\"tag\">unknown</span>'" \
-            in self.SRC
+        assert "if (!v || v.value == null || !v.trusted)" in self.SRC
+        assert "return '<span class=\"tag\">unknown</span>'" in self.SRC
+
+    def test_io_names_use_the_one_signal_map(self):
+        assert "/api/v1/io/map" not in self.SRC
+        assert "/api/v1/io/named" not in self.SRC
+        assert "'/api/v1/io/signals'" in self.SRC
+        assert "`/api/v1/signals/${enc(c.name)}`" in self.SRC
+        # The map is replaced from the revision the page read, with a reason.
+        assert "revision: map.revision, reason, confirm: true" in self.SRC
 
     def test_the_cards_are_mounted(self):
         panels = (WEB / "js" / "panels.js").read_text()

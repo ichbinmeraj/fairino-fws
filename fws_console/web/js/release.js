@@ -658,7 +658,7 @@ export async function goTo(api, log, toast, pose, speed) {
 
 /* ------------------------------------------------------------ I/O names */
 
-/** The names card on the I/O tab. */
+/** The names card on the I/O tab: the gateway's one signal map (io.json). */
 export function ioNamesCard(host, api, log, toast) {
   host.innerHTML = `
     <div class="card" style="margin-top:12px">
@@ -667,30 +667,35 @@ export function ioNamesCard(host, api, log, toast) {
         <span class="small faint" id="ion-age"></span>
         <button class="btn btn-sm btn-ghost" id="ion-refresh">
           <svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>
-        <button class="btn btn-sm" id="ion-add" data-cmd="1">Name a channel</button></h2>
+        <button class="btn btn-sm" id="ion-add" data-cmd="1">Name a signal</button></h2>
       <div id="ion-gaps"></div>
       <div class="scroll" style="max-height:320px"><table>
         <thead><tr><th style="text-align:left">Name</th>
-          <th style="text-align:left">Channel</th><th>Value</th>
+          <th style="text-align:left">Where</th><th>Value</th>
           <th style="text-align:left">Note</th><th></th></tr></thead>
         <tbody id="ion-rows"></tbody></table></div>
-      <div class="small faint" style="margin-top:8px">“unknown” means this
-        firmware's status frame does not report the value in a way the
-        gateway trusts. It never means off.</div>
+      <div class="small faint" style="margin-top:8px">“unknown” means the
+        gateway has no fresh value it trusts for this signal on this
+        firmware. It never means off.</div>
     </div>`;
   const $ = (s) => host.querySelector(s);
+  // What the gateway adds when it describes a signal; not part of the map.
+  const DERIVED = ['direction', 'type', 'lua'];
+  let map = { signals: [], revision: null };
 
   const setOutput = async (c, value) => {
-    const path = `/api/v1/io/named/${enc(c.name)}`;
+    const path = `/api/v1/signals/${enc(c.name)}`;
     try {
       try { await api.put(path, { value }); } catch (e) {
         if (!(e instanceof ApiError && e.status === 400)) throw e;
-        const toSafe = Number(value) === Number(c.safe_value);
+        const toSafe = c.safe_value != null
+          && Number(value) === Number(c.safe_value);
         if (c.hazard && !toSafe) {
           const reason = await dialog({
             title: `Force ${c.name}?`, danger: true,
             body: `<p class="dlg-quote">${esc(say(e))}</p>
-              <p class="small">Write why this output is being forced by hand.</p>`,
+              <p class="small">This output is marked as a hazard. Write why
+              it is being switched by hand.</p>`,
             confirmLabel: 'Force it', input: { placeholder: 'reason' } });
           if (!reason) return;
           await api.put(path, { value, confirm: true, reason });
@@ -705,70 +710,133 @@ export function ioNamesCard(host, api, log, toast) {
     } catch (e) { toast(say(e), 'err'); }
   };
 
+  const where = (c) => `${c.source === 'controller' ? '' : `${c.source} `}${
+    c.kind} ${c.index}${c.bit == null ? '' : `.${c.bit}`}`;
+
   const refresh = async () => {
-    let m;
-    try { m = await api.get('/api/v1/io/map'); } catch (e) {
+    let live = {};
+    try { map = await api.get('/api/v1/io/signals'); } catch (e) {
       $('#ion-rows').innerHTML = `<tr><td colspan="5"><span class="small dim">${
         esc(say(e))}</span></td></tr>`;
       return;
     }
-    $('#ion-age').textContent = m.values_age_s == null ? ''
-      : `values ${m.values_age_s}s old`;
-    $('#ion-gaps').innerHTML = (m.stop_gaps || []).map((g) => `
+    try {
+      const r = await api.get('/api/v1/signals');
+      for (const v of r.signals || []) live[v.name] = v;
+    } catch (_) { live = {}; }
+    const ages = Object.values(live).map((v) => v.age_s)
+      .filter((a) => a != null);
+    $('#ion-age').textContent = ages.length
+      ? `values ${Math.max(...ages).toFixed(1)}s old` : '';
+    const gaps = (map.stop_gaps || []).map((g) => `
       <div class="banner warn" style="margin-bottom:8px">
         <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
         <span class="small"><b>${esc(g.name)}</b> (${esc(g.kind)} ${g.index}):
-          ${esc(g.problem)}</span></div>`).join('');
-    $('#ion-rows').innerHTML = m.channels.map((c, i) => `
+          ${esc(g.problem)}</span></div>`);
+    if (map.load_error) {
+      gaps.unshift(`<div class="banner warn" style="margin-bottom:8px">
+        <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
+        <span class="small">The signal map could not be read:
+          ${esc(map.load_error)}</span></div>`);
+    }
+    $('#ion-gaps').innerHTML = gaps.join('');
+    const value = (c) => {
+      const v = live[c.name];
+      // A value the gateway does not trust is shown as unknown, never as 0.
+      if (!v || v.value == null || !v.trusted) {
+        return '<span class="tag">unknown</span>';
+      }
+      const unit = c.unit ? ` ${esc(c.unit)}` : '';
+      return `<span class="tag ${v.value ? 'ok' : ''}">${esc(v.value)}${unit}</span>`;
+    };
+    $('#ion-rows').innerHTML = map.signals.map((c, i) => `
       <tr><td style="text-align:left" class="mono">${esc(c.name)}
         ${c.hazard ? '<span class="tag bad">hazard</span>' : ''}</td>
-      <td style="text-align:left" class="small dim">${esc(c.kind)} ${c.index}</td>
-      <td>${c.value == null ? '<span class="tag">unknown</span>'
-    : `<span class="tag ${c.value ? 'ok' : ''}">${c.value}</span>`}</td>
+      <td style="text-align:left" class="small dim">${esc(where(c))}</td>
+      <td>${value(c)}</td>
       <td style="text-align:left" class="small dim">${esc(c.note)}</td>
       <td style="text-align:right;white-space:nowrap">
-        ${c.output && (c.kind === 'do' || c.kind === 'tool_do') ? `
+        ${c.direction === 'out' && c.type === 'digital' && c.writable ? `
         <button class="btn btn-sm" data-cmd="1" data-on="${i}">on</button>
         <button class="btn btn-sm" data-cmd="1" data-off="${i}">off</button>` : ''}
         <button class="btn btn-sm btn-ghost" data-cmd="1" data-edit="${i}">edit</button>
+        <button class="btn btn-sm btn-ghost" data-cmd="1" data-remove="${i}">remove</button>
       </td></tr>`).join('')
       || `<tr><td colspan="5"><span class="small faint">no names yet — name
         the gripper, the sander and the sensors once, and every page and
         generated program uses them</span></td></tr>`;
     for (const b of host.querySelectorAll('[data-on]')) {
-      b.onclick = () => setOutput(m.channels[Number(b.dataset.on)], 1);
+      b.onclick = () => setOutput(map.signals[Number(b.dataset.on)], 1);
     }
     for (const b of host.querySelectorAll('[data-off]')) {
-      b.onclick = () => setOutput(m.channels[Number(b.dataset.off)], 0);
+      b.onclick = () => setOutput(map.signals[Number(b.dataset.off)], 0);
     }
     for (const b of host.querySelectorAll('[data-edit]')) {
-      b.onclick = () => edit(m.channels[Number(b.dataset.edit)]);
+      b.onclick = () => edit(map.signals[Number(b.dataset.edit)]);
+    }
+    for (const b of host.querySelectorAll('[data-remove]')) {
+      b.onclick = () => remove(map.signals[Number(b.dataset.remove)]);
     }
     document.dispatchEvent(new CustomEvent('fws-sync'));
   };
 
+  const bare = (c) => {
+    const o = { ...c };
+    for (const k of DERIVED) delete o[k];
+    return o;
+  };
+
+  /** The map is replaced as a whole, from the revision this page read. */
+  const save = async (signals, reason, what) => {
+    try {
+      await api.put('/api/v1/io/signals', {
+        signals, revision: map.revision, reason, confirm: true });
+      log(what, 'ok');
+    } catch (e) { toast(say(e), 'err'); }
+    refresh();
+  };
+
   const edit = async (c) => {
-    const r = await askWho(c ? `Edit ${c.name}` : 'Name a channel', [
+    const r = await form(c ? `Edit ${c.name}` : 'Name a signal', [
       { id: 'kind', label: 'Kind', type: 'select', value: c ? c.kind : 'do',
-        options: ['do', 'di', 'tool_do', 'tool_di', 'ao', 'ai'] },
+        options: c && c.source !== 'controller' ? [c.kind]
+          : ['do', 'di', 'tool_do', 'tool_di', 'ao', 'ai', 'tool_ao',
+             'tool_ai'] },
       { id: 'index', label: 'Number', type: 'number', value: c ? c.index : 0 },
-      { id: 'name', label: 'Name', value: c ? c.name : '',
-        placeholder: 'spray_valve' },
+      { id: 'name', label: 'Name (lower case, digits, _)',
+        value: c ? c.name : '', placeholder: 'spray_valve' },
       { id: 'note', label: 'Note', value: c ? c.note : '' },
+      { id: 'writable', type: 'checkbox', value: c ? c.writable : false,
+        label: 'Output the gateway may switch' },
       { id: 'hazard', type: 'checkbox', value: c ? c.hazard : false,
         label: 'Hazard: switching it can hurt someone or spoil a part' },
-      { id: 'safe', label: 'Safe value', type: 'number',
-        value: c ? c.safe_value : 0 },
-      { id: 'reason', label: 'Reason (needed to change the hazard mark)' },
-    ], { confirmLabel: 'Save' });
+      { id: 'safe', label: 'Safe value on every stop (empty: none)',
+        value: c && c.safe_value != null ? c.safe_value : '' },
+      { id: 'reason', label: 'Reason for this change' },
+    ], { confirmLabel: 'Save',
+         intro: 'This changes what the name means to every page and program that uses it.' });
     if (!r) return;
-    try {
-      await api.put(`/api/v1/io/map/${enc(r.kind)}/${Number(r.index)}`, {
-        name: r.name, note: r.note, hazard: r.hazard,
-        safe_value: Number(r.safe) || 0, by: r.by, reason: r.reason });
-      log(`named ${r.kind} ${r.index}: ${r.name}`, 'ok');
-      refresh();
-    } catch (e) { toast(say(e), 'err'); }
+    const safe = String(r.safe).trim();
+    const next = {
+      ...(c ? bare(c) : {}),
+      kind: r.kind, index: Number(r.index), name: String(r.name).trim(),
+      note: r.note, writable: !!r.writable, hazard: !!r.hazard,
+      safe_value: safe === '' ? null : Number(safe),
+    };
+    const rest = map.signals.filter((s) => !c || s.name !== c.name).map(bare);
+    await save([...rest, next], r.reason,
+      `named ${next.kind} ${next.index}: ${next.name}`);
+  };
+
+  const remove = async (c) => {
+    const reason = await dialog({
+      title: `Remove the name ${c.name}?`, danger: true,
+      body: `<p class="small">Programs and pages that use this name will no
+        longer find it. Write why it is being removed.</p>`,
+      confirmLabel: 'Remove it', input: { placeholder: 'reason' } });
+    if (!reason) return;
+    await save(map.signals.filter((s) => s.name !== c.name).map(bare),
+      reason, `removed the name ${c.name}`);
   };
 
   $('#ion-add').onclick = () => edit(null);
