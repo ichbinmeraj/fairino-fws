@@ -70,10 +70,11 @@ def _no_state_left_by_the_last_test():
 
     - a control lease taken and not released, which refuses the next test's
       writes with 428;
-    - the audit sink's failure count, which makes health report the next
-      test's healthy trail as not durable.
+    - the audit trail in memory and its sink's failure count: the next test
+      reads the last one's events as its own, and health reports its healthy
+      trail as not durable.
 
-    Start every test with nobody in control and a sink with no failures.
+    Start every test with nobody in control and an empty, unfailed trail.
     """
     import sys
 
@@ -82,7 +83,10 @@ def _no_state_left_by_the_last_test():
         if app_mod is not None:
             with app_mod.control._lock:
                 app_mod.control._leases.clear()
+            with app_mod.audit._lock:
+                app_mod.audit._events.clear()
             app_mod.audit.sink_errors = 0
+            app_mod.audit.sink_last_error = None
 
     clear()
     yield
