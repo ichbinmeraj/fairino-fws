@@ -204,6 +204,8 @@ class RobotState:
     program_state: int = 1
     loaded_program: str = ""
     payload_kg: float = 0.0
+    payload_cog: list[float] = field(
+        default_factory=lambda: [0.0, 0.0, 0.0])
     # The force sensor's own payload compensation, deliberately separate from
     # payload_kg (the two can disagree on real hardware).
     ft_payload_kg: float = 0.0
@@ -907,7 +909,9 @@ class FakeController:
             return ok(1)
 
         def GetTCPOffset(flag):
-            return ok(0.0, 0.0, 50.0, 0.0, 0.0, 0.0)
+            # Tool 1 is the active tool; it reads back what was written.
+            return ok(*self.state.tool_frames.get(
+                1, [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]))
 
         def GetActualWObjNum(flag):
             return ok(self.state.wobj_num)
@@ -935,7 +939,8 @@ class FakeController:
             return 0
 
         def GetWObjOffset(flag):
-            return ok(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return ok(*self.state.work_frames.get(
+                self.state.wobj_num, [0.0] * 6))
 
         def GetActualToolFlangePose(flag):
             if self._blind():
@@ -946,12 +951,20 @@ class FakeController:
             return ok(self.state.payload_kg)
 
         def GetTargetPayloadCog(flag):
-            return ok(0.0, 0.0, 0.0)
+            return ok(*self.state.payload_cog)
 
         def SetLoadWeight(load_num, weight):
             """SetLoadWeight(loadNum, weight) -- two arguments, not one."""
             self._record("SetLoadWeight", load_num, weight)
             self.state.payload_kg = float(weight)
+            return 0
+
+        def SetLoadCoord(x, y, z, *load_num):
+            """Wire: SetLoadCoord(x, y, z, loadNum) from release 3.8.6,
+            SetLoadCoord(x, y, z) before it. Documented arity, not measured
+            on a real controller."""
+            self._record("SetLoadCoord", x, y, z, *load_num)
+            self.state.payload_cog = [float(x), float(y), float(z)]
             return 0
 
         def MoveGripper(index, pos, vel, force, maxtime, block,
@@ -1050,7 +1063,8 @@ class FakeController:
                    GetGripperCurPosition, GetGripperCurSpeed,
                    GetGripperCurCurrent, GetGripperVoltage,
                    GetGripperTemp,
-                   GetTargetPayloadCog, SetLoadWeight, GetCurrentLine,
+                   GetTargetPayloadCog, SetLoadWeight, SetLoadCoord,
+                   GetCurrentLine,
                    GetActualJointSpeedsDegree,
                    GetActualTCPCompositeSpeed, GetRobotCurJointsConfig,
                    GetSlaveHardVersion, GetSlaveFirmVersion,

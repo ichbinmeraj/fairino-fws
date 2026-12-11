@@ -30,6 +30,8 @@ from .access import full_access, set_full_access
 from .auth import KeyStore, is_open_path, register_open_path
 from .backup_api import build as build_backup_api
 from .capabilities import Capabilities
+from .cell import STORE_FILENAME as CELL_FILENAME
+from .cell import CellStore
 from .commands_api import build_router
 from .control import DOMAINS, MAX_TTL_S, Conflict, ControlLock, LeaseRefused
 from .control_api import build as build_control_api
@@ -67,6 +69,7 @@ from .sanding import SandingStore
 from .sanding_api import UI_PATH as SANDING_UI_PATH
 from .sanding_api import build as build_sanding_api
 from .services_api import build as build_services_api
+from .setup_api import build as build_setup_api
 from .snapshots import SnapshotError, SnapshotStore
 from .snapshots_api import build as build_snapshots_api
 from .snapshots_api import program_state, take_snapshot
@@ -197,6 +200,7 @@ edges = EdgeDetector(bus)
 audit.on_record = bus.publish
 abortables = AbortRegistry()
 poses = PoseStore(settings.server.data_dir / "poses.json")
+cell = CellStore(settings.server.data_dir / CELL_FILENAME)
 recorder = FlightRecorder(settings.server.data_dir)
 sanding = SandingStore(settings.server.data_dir / SANDING_FILENAME)
 # Zones are data, in data_dir beside the poses; the guard is what the motion
@@ -332,7 +336,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     Route handlers read these globals at call time, so rebinding is sufficient.
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
-    global poses, recorder, records, snapshots, sanding
+    global poses, recorder, records, snapshots, sanding, cell
     if new_settings is not None:
         settings = new_settings
         # Latch the developer switch before anything can consult it.
@@ -355,6 +359,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         # every trail died with the process.
         audit.path = settings.audit_file()
         poses = PoseStore(settings.server.data_dir / "poses.json")
+        cell = CellStore(settings.server.data_dir / CELL_FILENAME)
         recorder = FlightRecorder(settings.server.data_dir)
         sanding = SandingStore(
             settings.server.data_dir / SANDING_FILENAME)
@@ -1396,6 +1401,12 @@ app.include_router(build_snapshots_api(
 app.include_router(build_records_api(lambda: records, lambda: recorder))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
+))
+# Tool, work-frame and payload setup, saved to the cell model: the one file
+# per robot that the console, the preview and a planner all read.
+app.include_router(build_setup_api(
+    lambda: driver, lambda: telemetry, lambda: capabilities, lambda: cell,
+    lambda: control, _audit,
 ))
 # Teaching and the release flow: waypoint sequences, free-drive, go to a
 # pose, the per-version release record that /execution/run consults, and

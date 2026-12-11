@@ -62,6 +62,7 @@ nav:
   - Quickstart: quickstart.md
   - Guides:
       - Moving the arm: motion.md
+      - Tool, frame & payload setup: setup.md
       - Teaching & releasing programs: teach-and-release.md
       - Zones: zones.md
       - The Python client: python-client.md

@@ -150,6 +150,33 @@
 - `/system/health` warns about a frame with no layout, stale frames,
   contradicted fields and a controller watchdog that is off or absent.
 
+### Added (tool, frame and payload setup)
+- Tool, work-frame and payload setup with guided teaching, saved to a cell
+  model. A tool point is taught by touching one fixed pointer from four or
+  more directions (`GET /api/v1/setup/flange` to capture,
+  `POST /api/v1/setup/tool/solve` to see the fit), its direction by one or two
+  straight moves, and a work frame by three touches. The gateway does the
+  arithmetic itself rather than using the controller's point-teaching calls,
+  so it is the same on every firmware and returns how well the points agree;
+  points that disagree by more than 3 mm, or that were not tilted enough to
+  determine the answer, are refused. A payload is a total or a list of parts,
+  checked against the arm's maximum. Nothing here moves the arm.
+- The cell model: `<data_dir>/cell.json`, served at `GET /api/v1/cell` with
+  its schema at `/api/v1/cell/schema`. One file per robot holding named tools,
+  work frames and payloads, how each was found, and whether it was written to
+  the controller. Zones and I/O names are merged in from their own files on
+  read. See `docs/setup.md`.
+- `POST /api/v1/cell/{tools|frames|payloads}/{name}/apply` writes one entry to
+  its controller slot. It needs the `config` lease held by the caller,
+  `confirm`, and a reason, is refused while a program runs, and audits the
+  value that was there before. The result says `verified: true`, `false`, or
+  `null` when the firmware cannot be asked: controller software 3.8.x has no
+  lookup by number, so only the active tool or frame can be read back.
+- `GET /api/v1/setup/status` shows the controller's active tool, frame and
+  payload next to the cell model and lists drift between them.
+  `POST /api/v1/setup/rotation-check` tests the rotation-angle convention
+  against the controller's own forward kinematics, without motion.
+
 ### Changed (stop path, 26 Nov 2026)
 - **One stop routine** (`fws/stopping.py`) for `POST /motion/stop`,
   `POST /safety/stop`, the lease watchdog and a lease break: safe outputs,

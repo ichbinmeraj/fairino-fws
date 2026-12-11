@@ -51,6 +51,26 @@
         "title": "AnalogOutputRequest",
         "type": "object"
       },
+      "ApplyBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ApplyBody",
+        "type": "object"
+      },
       "ApproveBody": {
         "properties": {
           "accept_unchecked": {
@@ -395,6 +415,113 @@
           "reason"
         ],
         "title": "ForceProgramBody",
+        "type": "object"
+      },
+      "FrameBody": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "pose": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pose"
+          },
+          "reason": {
+            "description": "why this is being set or changed; kept with the entry",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "controller slot this entry is meant for",
+            "title": "Slot"
+          },
+          "teach": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FramePoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "FrameBody",
+        "type": "object"
+      },
+      "FramePoints": {
+        "properties": {
+          "origin": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Origin",
+            "type": "array"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cell-model tool whose tip touched the three points. Omit only when touching with the bare flange centre",
+            "title": "Tool"
+          },
+          "x_point": {
+            "items": {
+              "type": "number"
+            },
+            "title": "X Point",
+            "type": "array"
+          },
+          "xy_point": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Xy Point",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "x_point",
+          "xy_point"
+        ],
+        "title": "FramePoints",
         "type": "object"
       },
       "FreedriveBody": {
@@ -862,6 +989,142 @@
         "title": "Panel",
         "type": "object"
       },
+      "Part": {
+        "properties": {
+          "cog_mm": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Cog Mm",
+            "type": "array"
+          },
+          "mass_kg": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 50.0,
+            "title": "Mass Kg",
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mass_kg"
+        ],
+        "title": "Part",
+        "type": "object"
+      },
+      "PayloadBody": {
+        "properties": {
+          "cog_mm": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cog Mm"
+          },
+          "mass_kg": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mass Kg"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Part"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "reason": {
+            "description": "why this is being set or changed; kept with the entry",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "controller slot this entry is meant for",
+            "title": "Slot"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "PayloadBody",
+        "type": "object"
+      },
+      "PayloadParts": {
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts"
+        ],
+        "title": "PayloadParts",
+        "type": "object"
+      },
       "PinBody": {
         "properties": {
           "pinned": {
@@ -1288,6 +1551,46 @@
           "reason"
         ],
         "title": "RevokeBody",
+        "type": "object"
+      },
+      "RobotBody": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^fr\\d{1,2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "fr5, fr20, ...",
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RobotBody",
         "type": "object"
       },
       "RunRequest": {
@@ -1922,6 +2225,82 @@
         "title": "TakeBody",
         "type": "object"
       },
+      "ToolBody": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "enter the tool point directly instead of teaching it",
+            "title": "Offset"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name of a payload in the cell model",
+            "title": "Payload"
+          },
+          "reason": {
+            "description": "why this is being set or changed; kept with the entry",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "controller slot this entry is meant for",
+            "title": "Slot"
+          },
+          "teach": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolPoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ToolBody",
+        "type": "object"
+      },
       "ToolFrameRequest": {
         "description": "Define a tool (TCP) frame.\n\n`offset` is the tool centre point relative to the FLANGE centre, in\nmm and degrees: [x, y, z, rx, ry, rz].",
         "properties": {
@@ -1974,6 +2353,73 @@
           "offset"
         ],
         "title": "ToolFrameRequest",
+        "type": "object"
+      },
+      "ToolPoints": {
+        "properties": {
+          "points": {
+            "description": "flange poses from GET /setup/flange, each with the tool tip on the same fixed point",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "tool rotation [rx, ry, rz] to use when no z_point is taught; default is the flange's own axes",
+            "title": "Rotation"
+          },
+          "x_point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "flange pose after moving from the last point so the fixed point is on the tool's +X side, orientation held",
+            "title": "X Point"
+          },
+          "z_point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "flange pose after backing the tool straight off the fixed point along its working direction, orientation held. Start from the LAST entry of points",
+            "title": "Z Point"
+          }
+        },
+        "required": [
+          "points"
+        ],
+        "title": "ToolPoints",
         "type": "object"
       },
       "TraceBody": {
@@ -3433,6 +3879,576 @@
         "summary": "Capabilities Refresh",
         "tags": [
           "control-layer"
+        ]
+      }
+    },
+    "/api/v1/cell": {
+      "get": {
+        "description": "The whole cell model as one document. This is the file a planner\nor a program-writing agent reads before it writes a target.",
+        "operationId": "cell_api_v1_cell_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cell",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/frames/{name}": {
+      "put": {
+        "description": "Save a work frame, entered or taught by three points.",
+        "operationId": "put_frame_api_v1_cell_frames__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Frame",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/frames/{name}/apply": {
+      "post": {
+        "description": "Write a work frame to its controller slot, then try to read it\nback (only possible when that frame is the active one).",
+        "operationId": "apply_frame_api_v1_cell_frames__name__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Frame",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/payloads/{name}": {
+      "put": {
+        "description": "Save a payload: a total, or a list of parts that is added up\nhere. Refused above the arm's maximum payload.",
+        "operationId": "put_payload_api_v1_cell_payloads__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayloadBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Payload",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/payloads/{name}/apply": {
+      "post": {
+        "description": "Write a payload's mass and centre of gravity to its slot.\n\nThe mass is sent first. If the controller then refuses the centre of\ngravity, the answer says the mass WAS written -- half a payload on\nthe controller must not look like none.",
+        "operationId": "apply_payload_api_v1_cell_payloads__name__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Payload",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/robot": {
+      "put": {
+        "description": "Say which arm this is, when the controller's own answer is not\nenough to tell. The model decides the payload ceiling.",
+        "operationId": "put_robot_api_v1_cell_robot_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RobotBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Robot",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/schema": {
+      "get": {
+        "operationId": "cell_schema_api_v1_cell_schema_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cell Schema",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/tools/{name}": {
+      "put": {
+        "description": "Save a tool point, entered or taught. A taught one is solved here\nfrom its points, and refused if the points do not agree -- so what is\nstored is never a number someone copied from a screen.",
+        "operationId": "put_tool_api_v1_cell_tools__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Tool",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/tools/{name}/apply": {
+      "post": {
+        "description": "Write a tool point to its controller slot, then try to read it\nback. On firmware with no lookup by number the read-back is only\npossible when that tool is the active one; otherwise `verified` is\nnull and the cell model is the record of what the slot holds.",
+        "operationId": "apply_tool_api_v1_cell_tools__name__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Tool",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/{section}/{name}": {
+      "delete": {
+        "description": "Forget an entry. The controller is not touched: a slot that was\nwritten keeps its values until something else is written there.",
+        "operationId": "delete_entry_api_v1_cell__section___name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "section",
+            "required": true,
+            "schema": {
+              "enum": [
+                "tools",
+                "frames",
+                "payloads"
+              ],
+              "title": "Section",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Entry",
+        "tags": [
+          "setup"
         ]
       }
     },
@@ -10301,6 +11317,184 @@
         "summary": "Sequence Program",
         "tags": [
           "teach"
+        ]
+      }
+    },
+    "/api/v1/setup/flange": {
+      "get": {
+        "description": "Capture: where the flange is right now, for a teaching point.\n\nRead twice a moment apart and refused if the two differ, so a point\nis never captured from an arm that is still settling.",
+        "operationId": "flange_api_v1_setup_flange_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Flange",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/frame/solve": {
+      "post": {
+        "operationId": "frame_solve_api_v1_setup_frame_solve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FramePoints"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Frame Solve",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/payload/combine": {
+      "post": {
+        "operationId": "payload_combine_api_v1_setup_payload_combine_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayloadParts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Payload Combine",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/rotation-check": {
+      "post": {
+        "description": "Test the angle convention against this controller's own forward\nkinematics. A calculation on the controller; nothing moves.",
+        "operationId": "run_rotation_check_api_v1_setup_rotation_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Run Rotation Check",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/status": {
+      "get": {
+        "description": "What the controller reports now, next to what the cell model\nholds, and where the two disagree.",
+        "operationId": "status_api_v1_setup_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/tool/solve": {
+      "post": {
+        "description": "Work out a tool point from captured points without saving it, so\na wizard can show the fit after every point.",
+        "operationId": "tool_solve_api_v1_setup_tool_solve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolPoints"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tool Solve",
+        "tags": [
+          "setup"
         ]
       }
     },
