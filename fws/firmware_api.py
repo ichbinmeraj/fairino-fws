@@ -19,7 +19,8 @@ from .capabilities import PROBES
 # Every wire call FWS's own routes send, with the shape(s) it is built in.
 # tests/test_firmware.py reads the source and fails if this drifts.
 GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
-    "ActGripper": ("2",), "FT_Activate": ("1",), "FT_SetZero": ("1",),
+    "ActGripper": ("2",), "DragTeachSwitch": ("1",),
+    "FT_Activate": ("1",), "FT_SetZero": ("1",),
     "FileDelete": ("2",), "FileDownload": ("2",), "FileUpload": ("2",),
     "GetAI": ("2",), "GetActualJointPosDegree": ("1",),
     "GetActualTCPNum": ("1",), "GetActualTCPPose": ("1",),
@@ -36,6 +37,7 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "GetTCPOffset": ("1",), "GetTargetPayload": ("1",),
     "GetTargetPayloadCog": ("1",), "GetToolDI": ("2",),
     "GetWObjOffset": ("1",), "ImmStopJOG": ("0",),
+    "IsInDragTeach": ("0",),
     "LuaUpLoadUpdate": ("1",), "Mode": ("1",), "MoveGripper": ("10",),
     # Built per firmware by RobotDriver.move_l.
     "MoveL": ("[33]", "13", "12"),
@@ -45,6 +47,7 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "SetAO": ("3",), "SetDO": ("4",), "SetForceSensorPayload": ("1",),
     "SetForceSensorPayloadCog": ("3",), "SetLoadWeight": ("2",),
     "SetRobotStopOnComDisc": ("1",), "SetSpeed": ("1",),
+    "SetToolAO": ("3",),
     "SetToolCoord": ("6",), "SetToolDO": ("4",), "SetWObjCoord": ("3",),
     "ShutDownRobotOS": ("0",), "StartJOG": ("6",), "StopMotion": ("0",),
 }

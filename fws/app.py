@@ -48,6 +48,7 @@ from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
 from .gripper_api import build as build_gripper_api
 from .invoke_api import build as build_invoke_api
+from .iomap_api import build as build_iomap_api
 from .lua_api import router as lua_router
 from .metrics import render as render_metrics
 from .model_api import build as build_model_api
@@ -59,6 +60,7 @@ from .recorder import SAMPLE_HZ, FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .records import RecordStore
 from .records_api import build as build_records_api
+from .release_api import build as build_release_api
 from .runners import AbortRegistry
 from .sanding import STORE_FILENAME as SANDING_FILENAME
 from .sanding import SandingStore
@@ -72,6 +74,7 @@ from .status import motion_refusal
 from .status_api import build as build_status_api
 from .stopping import confirm_outputs, safe_stop
 from .system_api import build as build_system_api
+from .teach_api import build as build_teach_api
 from .telemetry import Telemetry
 from .trust import FieldTrust
 from .zones import ZoneStore
@@ -1393,6 +1396,20 @@ app.include_router(build_snapshots_api(
 app.include_router(build_records_api(lambda: records, lambda: recorder))
 app.include_router(build_poses_api(
     lambda: driver, lambda: telemetry, lambda: poses, lambda: control, _audit,
+))
+# Teaching and the release flow: waypoint sequences, free-drive, go to a
+# pose, the per-version release record that /execution/run consults, and
+# names for inputs and outputs.
+app.include_router(build_teach_api(
+    lambda: driver, lambda: telemetry, lambda: poses, lambda: settings,
+    lambda: control, _audit, _limits, lambda: LIMIT_MARGIN,
+))
+app.include_router(build_release_api(
+    lambda: driver, lambda: settings, lambda: control, _audit,
+))
+app.include_router(build_iomap_api(
+    lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
+    _audit,
 ))
 # Keep-out and keep-in zones: edited here, enforced inside the motion routes.
 app.include_router(build_zones_api(
