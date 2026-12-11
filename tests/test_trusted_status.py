@@ -84,7 +84,10 @@ def client(robot):
     app_mod.create_app(_settings(robot))
     app_mod.control._leases.clear()
     with TestClient(app_mod.app) as c:
-        assert _wait(lambda: app_mod.telemetry.snapshot()["fresh"])
+        # The reader backs off 2 s after a failed or refused connection, so
+        # one bad first attempt on a busy machine needs more than 3 s.
+        assert _wait(lambda: app_mod.telemetry.snapshot()["fresh"],
+                     timeout=10.0), app_mod.telemetry.snapshot().get("error")
         assert c.post("/api/v1/robot/enable",
                       json={"enable": True, "confirm": True}).status_code == 200
         yield c
