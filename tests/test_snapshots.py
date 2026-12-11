@@ -10,7 +10,13 @@ from fastapi.testclient import TestClient
 
 from fws import app as app_mod
 from fws import config as config_mod
+from fws import snapshots as snapshots_mod
 from fws.snapshots import SnapshotError, SnapshotStore, read_tree
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_pause(monkeypatch):
+    monkeypatch.setattr(snapshots_mod, "RETRY_PAUSE_S", 0.0)
 
 
 def _tar(members: dict[str, bytes], mtime: int = 0) -> bytes:
@@ -83,6 +89,20 @@ class TestStore:
         assert m["missing"][0]["what"] == "datasource"
         assert [p["name"] for p in m["programs"]] == ["a.lua"]
         assert "incomplete" in store.status()["last_error"]
+
+    def test_a_bundle_that_fails_once_is_tried_again(self, tmp_path):
+        """One bad transfer is not a firmware that lacks the bundle."""
+        store = SnapshotStore(tmp_path)
+        good = _fetch({"a.lua": b"1"})
+        failed = []
+
+        def fetch(kind):
+            if kind == "userdata" and not failed:
+                failed.append(kind)
+                raise RuntimeError("port 20011 never opened")
+            return good(kind)
+        out = store.take(fetch, reason="t")
+        assert failed and out["manifest"]["complete"]
 
     def test_incomplete_backups_are_never_the_baseline(self, tmp_path):
         store = SnapshotStore(tmp_path)
@@ -239,6 +259,41 @@ class TestBackupRoutes:
         assert client.get(f"/api/v1/backups/{snap}").json()["pinned"] is True
 
 
+class TestOneArchiveAtATime:
+    def test_two_transfers_started_together_both_get_their_own_archive(
+            self, fake):
+        """The controller prepares one archive at a time. Callers use their
+        own drivers, so nothing but this lock orders them."""
+        import threading
+
+        from fws.backup import download_backup
+        from fws.driver import RobotDriver
+
+        fake.files["paint.lua"] = b"-- v1"
+        results: dict[str, object] = {}
+
+        def run(kind):
+            d = RobotDriver(fake.host, timeout=10.0, port=fake.rpc_port,
+                            upload_port=fake.upload_port,
+                            download_port=fake.download_port)
+            try:
+                results[kind] = read_tree(download_backup(d, kind)["content"])
+            except Exception as e:
+                results[kind] = e
+
+        for _ in range(5):
+            threads = [threading.Thread(target=run, args=(k,))
+                       for k in ("userdata", "datasource")]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            assert [e["path"] for e in results["userdata"]] == [
+                "root/web/file/user/paint.lua"], results["userdata"]
+            assert [e["path"] for e in results["datasource"]] == [
+                "datasource/simulated.json"], results["datasource"]
+
+
 class TestSchedule:
     def test_off_by_default(self, client):
         assert app_mod.scheduled_backup() == "not due"
@@ -278,7 +333,9 @@ class TestRestore:
         fake.files["paint.lua"] = b"-- good"
         fake.files["other.lua"] = b"-- untouched"
         fake.point_tables["cell.db"] = b"good points"
-        snap = client.post("/api/v1/backups").json()["id"]
+        r = client.post("/api/v1/backups")
+        assert r.status_code == 201, r.text
+        snap = r.json()["id"]
         fake.files["paint.lua"] = b"-- broken edit"
         return snap
 

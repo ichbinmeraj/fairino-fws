@@ -13,6 +13,14 @@
 - Generated sequence programs take their I/O name comments from the signal
   map.
 
+### Fixed
+- Two archive transfers started together (a file listing during a backup, two
+  backup downloads) could each prepare an archive and then collide on the
+  controller's single transfer slot: one was refused or failed. Archive
+  transfers now run one at a time across the process.
+- A backup tries each bundle a second time before recording it as missing, so
+  one bad transfer no longer makes a backup incomplete.
+
 ### Added (signals, Modbus devices, gripper)
 - **Named signals** (`fws/signals.py`, `io.json` in `server.data_dir`): every
   input and output a program uses gets one name, on the controller (control
