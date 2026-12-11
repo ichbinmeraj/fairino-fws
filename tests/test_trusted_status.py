@@ -452,7 +452,9 @@ class TestTheCrossCheck:
     def test_matching_positions_are_recorded(self, client, robot):
         assert _cross_check().startswith("compared")
         ev = app_mod.telemetry.trust.evidence(robot.frame_len)
-        assert ev["keys"]["joints"]["matches"] == 1
+        # At least one: the gateway's own periodic comparison may have run
+        # in the same moment.
+        assert ev["keys"]["joints"]["matches"] >= 1
 
     def test_three_disagreements_make_the_position_unknown(
             self, client, robot, monkeypatch):
