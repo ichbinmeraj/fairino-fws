@@ -2,6 +2,46 @@
 
 ## [Unreleased]
 
+### Added (signals, Modbus devices, gripper)
+- **Named signals** (`fws/signals.py`, `io.json` in `server.data_dir`): every
+  input and output a program uses gets one name, on the controller (control
+  box and tool I/O) or on a Modbus TCP device. `GET /io/signals` serves the
+  map with the controller call for each signal, `PUT /io/signals` replaces it
+  (config lease, confirm, reason, revision check). Two names on one address,
+  an index the controller does not have or a writable input are refused.
+- `GET /signals`, `GET /signals/{name}`: values with their source (`rpc`,
+  `frame`, `modbus`), trust and age. Unknown is `null`, never a stale value.
+- `PUT /signals/{name}`: write an output by name, only if the map marks it
+  writable and the value is inside its bounds. Motion lease and confirm.
+  An output marked `hazard` also needs a recorded reason to leave its safe
+  value.
+- `GET /io`: every controller input and output, named or not; `?verify=true`
+  compares the status frame with the RPC answers and records the result as
+  trust evidence.
+- **Modbus TCP devices** (`fws/modbus.py`, `[[modbus.devices]]`): named in the
+  config file only, read-only unless stated, refused at the controller's own
+  address. `GET /modbus/devices`, `GET /modbus/devices/{name}/read`. No route
+  writes a Modbus address by number.
+- **One gripper interface** (`fws/grippers.py`): `PUT /gripper/config`,
+  `POST /gripper/open`, `POST /gripper/close`, `GET /gripper/state`, for a
+  controller-driven gripper or anything switched by named signals. A grip is
+  `confirmed` only by a sensor; a part lost while closed is latched and
+  published once as `gripper.part_lost`.
+- Simulator: `fws.testing.fake_modbus.FakeModbusDevice`; the simulated
+  controller gains tool I/O, `set_input()`, `hold_part()` and the I/O and
+  gripper bytes of the status frame. `fws --simulator` adds a simulated
+  Modbus device when no config file is given.
+- Docs: `docs/io.md`.
+
+### Changed (stop path)
+- The stop routine also drives every signal that has a `safe_value`: tool and
+  control-box outputs through the stop call, Modbus outputs from their own
+  threads with a 0.5 s limit so a quiet device cannot delay the motion stop.
+  `results` gains `safe_signals` and `safe_signals_after_program_stop` when
+  the map has any. A stop does not open the gripper.
+- Health no longer warns about missing safe outputs when the signal map
+  provides some, and warns when `io.json` cannot be read.
+
 ### Added (teaching and release flow)
 - **Waypoint sequences** (`/api/v1/sequences`): ordered steps over named
   poses with joint, linear and arc moves, blending, waits, input waits with a

@@ -92,6 +92,18 @@ warn_insecure_robot_ports = true
 # Seconds between comparisons of the status frame with the RPC answers.
 # cross_check_s = 10.0
 
+# Modbus TCP devices for machine and tool signals (docs/io.md). None by
+# default. Devices are named here and nowhere else: the API maps signals onto
+# them but cannot add a host. read_only = true (the default) refuses every
+# write to the device.
+# [[modbus.devices]]
+# name = "machine"
+# host = "192.168.57.20"
+# port = 502
+# unit_id = 1
+# timeout_s = 1.0
+# read_only = true
+
 [auth]
 # One API key per line. Required for any non-loopback bind.
 # api_keys_file = "/etc/fws/api-keys"

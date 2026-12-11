@@ -28,6 +28,7 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "GetCurrentLine": ("0",), "GetDI": ("2",),
     "GetForceSensorPayload": ("0",), "GetForceSensorPayloadCog": ("0",),
     "GetForwardKin": ("1",), "GetInverseKin": ("3",),
+    "GetGripperCurPosition": ("0",),
     "GetJointSoftLimitDeg": ("1",), "GetLoadedProgram": ("0",),
     "GetMotionQueueLength": ("0",), "GetProgramState": ("0",),
     "GetRobotErrorCode": ("0",), "GetRobotInstallAngle": ("0",),

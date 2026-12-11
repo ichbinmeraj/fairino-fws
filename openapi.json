@@ -604,6 +604,44 @@
         "title": "GotoBody",
         "type": "object"
       },
+      "GripperConfigRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "gripper": {
+            "additionalProperties": true,
+            "description": "the definition; see fws/grippers.py GripperConfig. {\"type\": \"none\"} removes it",
+            "title": "Gripper",
+            "type": "object"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "gripper",
+          "reason"
+        ],
+        "title": "GripperConfigRequest",
+        "type": "object"
+      },
       "GripperRequest": {
         "properties": {
           "confirm": {
@@ -906,6 +944,18 @@
           "value"
         ],
         "title": "NamedOutputBody",
+        "type": "object"
+      },
+      "OpenCloseRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "must be true: closing grips whatever is between the jaws, opening drops whatever is held",
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "OpenCloseRequest",
         "type": "object"
       },
       "OutputRef": {
@@ -2154,6 +2204,82 @@
           "reason"
         ],
         "title": "ShutdownRequest",
+        "type": "object"
+      },
+      "SignalMapRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "why the map changes; kept in the audit trail",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the revision this change was made from; refused with 409 if the map has moved on",
+            "title": "Revision"
+          },
+          "signals": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 400,
+            "title": "Signals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "signals",
+          "reason"
+        ],
+        "title": "SignalMapRequest",
+        "type": "object"
+      },
+      "SignalWriteRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "required: an output can actuate a gripper, a tool or a machine",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "required when a hazard output is driven to anything but its safe value; kept in the audit trail",
+            "title": "Reason"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "SignalWriteRequest",
         "type": "object"
       },
       "SpeedRequest": {
@@ -6605,6 +6731,74 @@
         ]
       }
     },
+    "/api/v1/gripper/close": {
+      "post": {
+        "description": "Close the gripper. Read `state.grip` afterwards, once\n`state.settling` is false: a close that was sent is not a part\nthat is held.",
+        "operationId": "gripper_close_api_v1_gripper_close_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "force_probe",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Force Probe",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCloseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gripper Close",
+        "tags": [
+          "gripper"
+        ]
+      }
+    },
     "/api/v1/gripper/command": {
       "post": {
         "description": "Move the gripper to a position, with every argument bounded.\n\nThe wire order is MoveGripper(index, pos, vel, force, maxtime, block,\ntype, rotNum, rotVel, rotTorque). The last three belong to a rotating\ngripper; they are sent as zeros because sending a rotation to a\ngripper that does not rotate is not something to do by accident.",
@@ -6668,6 +6862,169 @@
           }
         },
         "summary": "Command",
+        "tags": [
+          "gripper"
+        ]
+      }
+    },
+    "/api/v1/gripper/config": {
+      "get": {
+        "operationId": "gripper_config_api_v1_gripper_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Gripper Config",
+        "tags": [
+          "gripper"
+        ]
+      },
+      "put": {
+        "description": "Define the gripper. A signals gripper may only write signals the\nmap marks writable, and every value is checked against that signal's\nbounds now, not at the first close.",
+        "operationId": "set_gripper_config_api_v1_gripper_config_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GripperConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Gripper Config",
+        "tags": [
+          "gripper"
+        ]
+      }
+    },
+    "/api/v1/gripper/open": {
+      "post": {
+        "description": "Open the gripper. Whatever it holds is released.",
+        "operationId": "gripper_open_api_v1_gripper_open_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "force_probe",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Force Probe",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCloseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gripper Open",
+        "tags": [
+          "gripper"
+        ]
+      }
+    },
+    "/api/v1/gripper/state": {
+      "get": {
+        "description": "What the gripper was last told, and what its sensors say.\n\n`grip` is \"confirmed\" only when a sensor says a part is held;\n\"no_sensor\" when the definition has nothing to tell by. `part_lost`\nlatches when a confirmed grip drops while the gripper is closed.",
+        "operationId": "gripper_state_api_v1_gripper_state_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Gripper State",
         "tags": [
           "gripper"
         ]
@@ -7078,6 +7435,48 @@
         "summary": "Invoke",
         "tags": [
           "invoke"
+        ]
+      }
+    },
+    "/api/v1/io": {
+      "get": {
+        "description": "Every input and output of the controller, with its name where the\nmap has one. Values come from the status frame and are null when it\nis not fresh; `trust` says how far each group can be believed on\nthis firmware. With verify=true the inputs are also read over RPC,\ndifferences are listed, and the result counts as trust evidence.",
+        "operationId": "io_view_api_v1_io_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "verify",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Verify",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Io View",
+        "tags": [
+          "signals"
         ]
       }
     },
@@ -7539,6 +7938,82 @@
         ]
       }
     },
+    "/api/v1/io/signals": {
+      "get": {
+        "description": "The name map: what a person or a program generator needs to use\nthe cell's I/O by name. `lua` is the controller call for a signal.",
+        "operationId": "signal_map_api_v1_io_signals_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Signal Map",
+        "tags": [
+          "signals"
+        ]
+      },
+      "put": {
+        "description": "Replace the whole map. One name per address, one address per\nname; a Modbus signal must sit on a device named in fws.toml.",
+        "operationId": "replace_signal_map_api_v1_io_signals_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalMapRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Signal Map",
+        "tags": [
+          "signals"
+        ]
+      }
+    },
     "/api/v1/io/tool/digital/inputs/{index}": {
       "get": {
         "operationId": "tool_digital_input_api_v1_io_tool_digital_inputs__index__get",
@@ -7841,6 +8316,95 @@
           }
         },
         "summary": "Metrics"
+      }
+    },
+    "/api/v1/modbus/devices": {
+      "get": {
+        "description": "The Modbus devices named in fws.toml, and when each last\nanswered.",
+        "operationId": "modbus_devices_api_v1_modbus_devices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Modbus Devices",
+        "tags": [
+          "signals"
+        ]
+      }
+    },
+    "/api/v1/modbus/devices/{name}/read": {
+      "get": {
+        "description": "Read a device's coils or registers by address, to work out or\ncheck a signal list. Reading only.",
+        "operationId": "modbus_read_api_v1_modbus_devices__name__read_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "title": "Table",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "title": "Address",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "title": "Count",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Modbus Read",
+        "tags": [
+          "signals"
+        ]
       }
     },
     "/api/v1/model": {
@@ -11495,6 +12059,154 @@
         "summary": "Tool Solve",
         "tags": [
           "setup"
+        ]
+      }
+    },
+    "/api/v1/signals": {
+      "get": {
+        "description": "Every named signal with its value. By default controller values\ncome from the status frame only, so the call is cheap enough to poll;\nrpc=true asks the controller for each input instead.",
+        "operationId": "read_signals_api_v1_signals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rpc",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Rpc",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Signals",
+        "tags": [
+          "signals"
+        ]
+      }
+    },
+    "/api/v1/signals/{name}": {
+      "get": {
+        "description": "One signal. An input is asked of the controller when the status\nframe cannot be trusted for it. Check `trusted` before acting on\n`value`; a null value means unknown, and `error` says why.",
+        "operationId": "read_signal_api_v1_signals__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Signal",
+        "tags": [
+          "signals"
+        ]
+      },
+      "put": {
+        "description": "Write one output by name. The value is in the signal's own terms:\n0 or 1 for digital (after `invert`), engineering units for analog.",
+        "operationId": "write_signal_api_v1_signals__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write Signal",
+        "tags": [
+          "signals"
         ]
       }
     },

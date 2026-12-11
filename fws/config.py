@@ -235,6 +235,60 @@ class SafetySettings(BaseModel):
     )
 
 
+class ModbusDevice(BaseModel):
+    """One Modbus TCP device the gateway may talk to: a machine being tended,
+    a screwdriver controller, a vacuum unit.
+
+    Devices are named here, in the file, and nowhere else. The API can map
+    signals onto a device but cannot add a host, so a key holder cannot point
+    the gateway at an address of their choosing.
+    """
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$",
+                      description="how signals refer to this device")
+    host: str
+    port: int = Field(default=502, ge=1, le=65535)
+    unit_id: int = Field(default=1, ge=0, le=255)
+    timeout_s: float = Field(default=1.0, gt=0, le=10)
+    read_only: bool = Field(
+        default=True,
+        description="True (the default) refuses every write to this device. "
+                    "Set false only for a device whose coils and registers "
+                    "the gateway is meant to drive.",
+    )
+
+    @field_validator("name")
+    @classmethod
+    def _not_reserved(cls, v: str) -> str:
+        if v == "controller":
+            raise ValueError("'controller' is the robot controller's own I/O "
+                             "and cannot name a Modbus device")
+        return v
+
+    @field_validator("host")
+    @classmethod
+    def _valid_host(cls, v: str) -> str:
+        try:
+            ipaddress.ip_address(v)
+        except ValueError as e:
+            raise ValueError(
+                f"modbus host must be an IP address, got {v!r}") from e
+        return v
+
+
+class ModbusSettings(BaseModel):
+    """Modbus TCP devices for machine and tool signals. None by default."""
+
+    devices: tuple[ModbusDevice, ...] = ()
+
+    @model_validator(mode="after")
+    def _unique_names(self) -> ModbusSettings:
+        names = [d.name for d in self.devices]
+        if len(names) != len(set(names)):
+            raise ValueError("modbus device names must be unique")
+        return self
+
+
 class AuditSettings(BaseModel):
     """Where the audit trail is kept.
 
@@ -514,6 +568,7 @@ class Settings(BaseSettings):
         default_factory=ControllerServicesSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
     audit: AuditSettings = Field(default_factory=AuditSettings)
+    modbus: ModbusSettings = Field(default_factory=ModbusSettings)
     records: RecordsSettings = Field(default_factory=RecordsSettings)
     backup: BackupSettings = Field(default_factory=BackupSettings)
 
@@ -597,6 +652,20 @@ class Settings(BaseSettings):
                 f"path on the controller; FWS will not expose them without an "
                 f"api_keys_file, on loopback or otherwise. Set auth.api_keys_"
                 f"file, or turn them off.")
+        for dev in self.modbus.devices:
+            # SAFETY.md refusal 4: no raw writes to robot ports. The
+            # controller's own Modbus server is the controller, not a device.
+            # A simulator shares 127.0.0.1 with a simulated device, so on
+            # loopback only the robot's own ports are refused.
+            robot_ports = (self.robot.rpc_port, self.robot.telemetry_port,
+                           self.robot.upload_port, self.robot.download_port)
+            if dev.host == self.robot.ip and (
+                    dev.host not in LOOPBACK_HOSTS
+                    or dev.port in robot_ports):
+                problems.append(
+                    f"modbus device {dev.name!r} points at the robot "
+                    f"controller ({dev.host}). The gateway reaches the "
+                    f"controller's I/O through its command interface only.")
         if problems and self.features.full_access:
             # The startup gate is one of the guards full access takes off. The
             # reasons are still returned by startup_warnings() and printed.

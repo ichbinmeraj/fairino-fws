@@ -49,10 +49,13 @@ from .firmware_api import build as build_firmware_api
 from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
 from .gripper_api import build as build_gripper_api
+from .grippers import Gripper
 from .invoke_api import build as build_invoke_api
+from .io_api import build as build_io_api
 from .iomap_api import build as build_iomap_api
 from .lua_api import router as lua_router
 from .metrics import render as render_metrics
+from .modbus import ModbusPool
 from .model_api import build as build_model_api
 from .move_api import build as build_move_api
 from .poses import PoseStore
@@ -70,6 +73,8 @@ from .sanding_api import UI_PATH as SANDING_UI_PATH
 from .sanding_api import build as build_sanding_api
 from .services_api import build as build_services_api
 from .setup_api import build as build_setup_api
+from .signals import STORE_FILENAME as SIGNALS_FILENAME
+from .signals import SignalIO, SignalStore
 from .snapshots import SnapshotError, SnapshotStore
 from .snapshots_api import build as build_snapshots_api
 from .snapshots_api import program_state, take_snapshot
@@ -124,7 +129,7 @@ async def _lifespan(_: FastAPI):
     done = threading.Event()
     threading.Thread(target=_safe_probe, daemon=True).start()
     for loop in (_error_poller, _recorder_sampler, _cross_checker,
-                 _backup_scheduler):
+                 _backup_scheduler, _gripper_monitor):
         threading.Thread(target=loop, args=(done,), daemon=True).start()
     # The zone monitor ends with the app too, on the same flag.
     threading.Thread(
@@ -292,6 +297,21 @@ def _backup_scheduler(done: threading.Event) -> None:
             return
 
 
+def _build_signals():
+    """The named-signal layer for the current settings: the map on disk, the
+    Modbus devices from the config file, and the gripper on top of them."""
+    pool = ModbusPool(settings.modbus.devices)
+    store = SignalStore(settings.server.data_dir / SIGNALS_FILENAME)
+    io = SignalIO(store, lambda: driver, lambda: telemetry, pool,
+                  lambda: capabilities)
+    grip = Gripper(store, io, lambda: driver, bus.publish,
+                   lambda action, **kw: audit.record(action, **kw))
+    return pool, store, io, grip
+
+
+modbus_pool, signals, signal_io, gripper = _build_signals()
+
+
 def _on_lease_lapse(reason: str, lease) -> None:
     """Disconnect watchdog: a lapsed lease makes safe what it was driving.
 
@@ -310,7 +330,7 @@ def _on_lease_lapse(reason: str, lease) -> None:
     issued_at = time.time()
     out = safe_stop(driver, settings.safety.safe_outputs, abortables,
                     program="program" in held or "motion" in held,
-                    motion="motion" in held)
+                    motion="motion" in held, signals=signal_io)
     readback = confirm_outputs(telemetry, settings.safety.safe_outputs,
                                issued_at)
     # The most important line the audit trail can hold: the gateway stopped
@@ -337,6 +357,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
     global poses, recorder, records, snapshots, sanding, cell
+    global modbus_pool, signals, signal_io, gripper
     if new_settings is not None:
         settings = new_settings
         # Latch the developer switch before anything can consult it.
@@ -361,6 +382,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         poses = PoseStore(settings.server.data_dir / "poses.json")
         cell = CellStore(settings.server.data_dir / CELL_FILENAME)
         recorder = FlightRecorder(settings.server.data_dir)
+        modbus_pool.close()
+        modbus_pool, signals, signal_io, gripper = _build_signals()
         sanding = SandingStore(
             settings.server.data_dir / SANDING_FILENAME)
         records.close()
@@ -406,6 +429,22 @@ def _recorder_sampler(done: threading.Event):
         done.wait(period)
 
 
+def _gripper_monitor(stop: threading.Event):
+    """Watch a closed gripper for a lost part, four times a second.
+
+    Skips a turn while the driver is busy, like the fault poller: it must not
+    queue for the connection a stop may need. Idle unless a gripper is
+    defined and commanded closed.
+    """
+    while not stop.wait(0.25):
+        try:
+            if not driver.busy():
+                gripper.tick()
+        except Exception:
+            # Monitoring is a report. It must never take the gateway down.
+            pass
+
+
 def _stop_on_shutdown() -> None:
     """The gateway is going away. If a client is driving the cell through
     it, make the cell safe first: once the gateway is gone, nothing is left
@@ -422,7 +461,8 @@ def _stop_on_shutdown() -> None:
     if not held:
         return
     try:
-        out = safe_stop(driver, settings.safety.safe_outputs, abortables)
+        out = safe_stop(driver, settings.safety.safe_outputs, abortables,
+                        signals=signal_io)
         audit.record("shutdown.stop", domains=sorted(held),
                      results=out["results"], ok=out["ok"],
                      failed=out["failed"])
@@ -627,7 +667,12 @@ def health():
             f"lapse_callback_errors={wd['lapse_callback_errors']}). A lease "
             f"holder that disconnects may NOT trigger a stop.")
 
-    if not settings.safety.safe_outputs:
+    if signals.load_error:
+        warnings.append(
+            f"the signal map ({SIGNALS_FILENAME}) could not be read "
+            f"({signals.load_error}). No signal is named, and none of its "
+            f"safe values is driven on a stop")
+    if not settings.safety.safe_outputs and not signals.safe_signals():
         warnings.append(
             "no safe outputs are configured ([safety] safe_outputs): a stop "
             "and the lease watchdog halt the program and motion but leave "
@@ -1155,7 +1200,8 @@ def _confirm_standstill(window_s: float = 1.0, tol: float = 0.05,
 def _stop_all() -> dict:
     """The full stop routine: safe outputs, ProgramStop, ImmStopJOG,
     StopMotion, runner aborts, safe outputs again. See fws/stopping.py."""
-    return safe_stop(driver, settings.safety.safe_outputs, abortables)
+    return safe_stop(driver, settings.safety.safe_outputs, abortables,
+                     signals=signal_io)
 
 
 def _confirm_outputs(issued_at: float) -> dict:
@@ -1330,6 +1376,7 @@ app.include_router(build_control_api(
     lambda: driver, lambda: settings, lambda: capabilities,
     lambda: control, _audit, lambda: abortables,
     lambda: telemetry, lambda issued_at: _confirm_outputs(issued_at),
+    get_signals=lambda: signal_io,
 ))
 _status_router = build_status_api(
     lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
@@ -1380,6 +1427,12 @@ app.include_router(build_model_api(lambda: driver))
 # not fitted refuses instead of silently doing nothing.
 app.include_router(build_gripper_api(
     lambda: driver, lambda: capabilities, lambda: control, _audit,
+    lambda: gripper,
+))
+# Named signals: the cell's inputs and outputs by what they mean, on the
+# controller or on a Modbus device, with writes by name only.
+app.include_router(build_io_api(
+    lambda: signal_io, lambda: gripper, lambda: control, _audit,
 ))
 # Absolute moves. Off unless features.enable_movel is set: the wire
 # layout once produced an unintended ~300 mm motion on this firmware.
