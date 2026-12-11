@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import pathlib
+import tempfile
 import time
 
 import pytest
@@ -14,6 +16,13 @@ import pytest
 # passing safety.require_lease_for_writes=True. Set before fws.app is imported,
 # because the app loads its settings at import.
 os.environ.setdefault("FWS_SAFETY__REQUIRE_LEASE_FOR_WRITES", "false")
+
+# Site state (taught poses, the evidence about the status frame) goes to a
+# scratch directory, not the checkout, and the evidence is wiped before every
+# test: a field confirmed by one test must not arrive already trusted in the
+# next.
+os.environ.setdefault("FWS_SERVER__DATA_DIR",
+                      tempfile.mkdtemp(prefix="fws-tests-"))
 
 from fws.driver import RobotDriver
 from fws.telemetry import Telemetry
@@ -43,6 +52,14 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(skip_motion)
         elif "hardware" in item.keywords and not config.getoption("--hardware"):
             item.add_marker(skip_hw)
+
+
+@pytest.fixture(autouse=True)
+def _no_stored_evidence():
+    for d in (pathlib.Path(os.environ["FWS_SERVER__DATA_DIR"]),
+              pathlib.Path(".")):
+        (d / "telemetry_trust.json").unlink(missing_ok=True)
+    yield
 
 
 @pytest.fixture
