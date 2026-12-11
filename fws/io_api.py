@@ -15,6 +15,7 @@ by number: a machine's start coil is reached as `machine_start` or not at
 all, which is the whole point of naming it. The older
 PUT /io/digital/outputs/{index} is unchanged.
 
+An output marked `hazard` also needs a reason to leave its safe value.
 A write needs the motion lease and confirm=true, like every output write in
 the gateway: an output closes a gripper, starts a spindle, opens a door.
 Changing the map needs the config lease, confirm=true and a reason, and is
@@ -58,6 +59,10 @@ class SignalWriteRequest(BaseModel):
         default=False,
         description="required: an output can actuate a gripper, a tool or "
                     "a machine")
+    reason: str | None = Field(
+        default=None, min_length=3, max_length=200,
+        description="required when a hazard output is driven to anything "
+                    "but its safe value; kept in the audit trail")
 
 
 def raise_http(e: Exception) -> None:
@@ -183,11 +188,18 @@ def build(get_io, get_gripper, get_control, audit) -> APIRouter:
                 raise HTTPException(400, (
                     f"writing {name} can actuate a gripper, a tool or a "
                     f"machine. Resend with confirm=true"))
+            if (sig.needs_reason(req.value) and not req.reason
+                    and not full_access()):
+                raise HTTPException(400, (
+                    f"{name} is marked as a hazard output. Switching it "
+                    f"away from its safe value by hand needs a reason; "
+                    f"resend with reason"))
             result = io.write(sig, req.value)
         except (SignalError, ModbusError, RobotError) as e:
             raise_http(e)
         audit("signal.write", name=name, value=req.value, source=sig.source,
-              kind=sig.kind, index=sig.index)
+              kind=sig.kind, index=sig.index, hazard=sig.hazard,
+              reason=req.reason)
         return result
 
     # --------------------------------------------------------------- modbus

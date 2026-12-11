@@ -54,6 +54,7 @@ One JSON file, `io.json` in `server.data_dir`, served at
 | `min`, `max` | Analog: a write outside these is refused before it reaches the wire. |
 | `bit`, `signed` | Modbus registers: read one bit as a digital signal, or treat the register as signed 16-bit. |
 | `safe_value` | Every stop drives the output to this value. See [Stops](#stops). |
+| `hazard` | An output that can hurt someone or spoil the part. Writing it to anything but its `safe_value` needs a `reason`, which is kept in the audit trail. |
 | `group`, `note` | For people. |
 
 The map refuses a mix-up when it is saved and again when the file is loaded:
@@ -118,6 +119,8 @@ Use it once on a new firmware with an input switched on.
   analog one. `422` otherwise, and nothing is sent.
 - A Modbus device must not be `read_only` in `fws.toml`.
 - It needs the `motion` lease and `confirm`, like every output write.
+- A `hazard` output also needs `"reason": "..."` to leave its safe value.
+  Switching it back to the safe value never does.
 - A device that refuses answers `502`; one that does not answer, `503`.
 
 There is no route that writes a Modbus address by number. A machine's start

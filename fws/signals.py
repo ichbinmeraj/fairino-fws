@@ -130,6 +130,11 @@ class Signal(BaseModel):
     safe_value: float | None = Field(
         default=None,
         description="driven to this value by every stop. Outputs only.")
+    hazard: bool = Field(
+        default=False,
+        description="an output that can hurt someone or spoil the part "
+                    "(a gun, a spindle, a clamp). Driving it away from its "
+                    "safe value needs a recorded reason. Outputs only.")
     group: str = Field(default="", max_length=40)
     note: str = Field(default="", max_length=200)
 
@@ -197,6 +202,9 @@ class Signal(BaseModel):
                                  f"signals")
             if self.scale == 0:
                 raise ValueError(f"{self.name}: scale cannot be 0")
+        if self.hazard and not self.is_output:
+            raise ValueError(f"{self.name}: hazard marks an output; a "
+                             f"{self.kind} is an input")
         if (self.min is not None and self.max is not None
                 and self.min > self.max):
             raise ValueError(f"{self.name}: min is above max")
@@ -234,6 +242,12 @@ class Signal(BaseModel):
                 f"{self.name}: {value} is above its maximum {self.max}"
                 f"{' ' + self.unit if self.unit else ''}", 422)
         return (value - self.offset) / self.scale
+
+    def needs_reason(self, value: float) -> bool:
+        """A hazard output being driven to anything but its safe value."""
+        if not self.hazard:
+            return False
+        return self.safe_value is None or float(value) != self.safe_value
 
     def lua(self) -> dict[str, str] | None:
         """The call a controller program uses for this signal. Controller
@@ -373,6 +387,16 @@ class SignalStore:
             return any(s.safe_value is not None and s.source == source
                        and s.kind == kind and s.index == index
                        for s in self._signals.values())
+
+    def io_names(self) -> dict[tuple[str, int], str]:
+        """Controller digital I/O names keyed the way the program generator
+        asks for them: ("box" | "tool" | "box_in" | "tool_in", index)."""
+        keys = {"do": "box", "tool_do": "tool", "di": "box_in",
+                "tool_di": "tool_in"}
+        with self._lock:
+            return {(keys[s.kind], s.index): s.name
+                    for s in self._signals.values()
+                    if s.on_controller and s.kind in keys}
 
     def section(self, key: str) -> Any:
         with self._lock:

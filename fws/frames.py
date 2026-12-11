@@ -65,7 +65,7 @@ SPEC: tuple[tuple[str, str], ...] = (
     ("tool_di", "B"),             # bits 0..1
     ("ft", "6d"),                 # N, N·m
     ("ft_active", "B"),
-    ("estop", "B"),               # 1 = emergency stop active
+    ("estop", "B"),               # 1 = the physical E-stop is active
     ("motion_done", "i"),         # 1 = in position
     ("gripper_motion_done", "B"),
     ("servo_id", "B"),

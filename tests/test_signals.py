@@ -120,6 +120,8 @@ class TestTheMapRefusesAMixUp:
         ({"name": "x", "source": "plc", "kind": "holding_register",
           "index": 0, "bit": 1, "writable": True}, "one bit of a register"),
         ({"name": "Bad Name", "kind": "di", "index": 0}, "name"),
+        ({"name": "x", "kind": "di", "index": 0, "hazard": True},
+         "hazard marks an output"),
         ({"name": "x", "kind": "di", "index": 0, "colour": "red"}, "colour"),
     ])
     def test_a_signal_that_cannot_mean_what_it_says(self, bad, why):
@@ -209,6 +211,13 @@ class TestTheStore:
         store.put_section("gripper", {"type": "none"})
         store.replace(validate_signals(MAP[:1]))
         assert SignalStore(path).section("gripper") == {"type": "none"}
+
+    def test_names_for_the_program_generator(self, tmp_path):
+        store = SignalStore(tmp_path / "io.json")
+        store.replace(validate_signals(MAP[:6]))
+        assert store.io_names() == {
+            ("box_in", 3): "door_closed", ("tool_in", 1): "part_present",
+            ("box", 5): "clamp", ("box", 6): "lamp", ("tool", 0): "tool_valve"}
 
     def test_which_outputs_a_stop_drives(self, tmp_path):
         store = SignalStore(tmp_path / "io.json")
@@ -445,6 +454,28 @@ class TestWriting:
             r = c.put("/api/v1/signals/clamp",
                       json={"value": 1, "confirm": True})
             assert r.status_code == 428
+
+    def test_a_hazard_output_needs_a_reason_to_leave_its_safe_value(
+            self, fake, tmp_path):
+        gun = {"name": "spray_gun", "kind": "do", "index": 0,
+               "writable": True, "hazard": True, "safe_value": 0}
+        with _client(fake, tmp_path) as c:
+            h = _lease(c)
+            _put_map(c, h, [gun])
+            fake.calls.clear()
+            r = c.put("/api/v1/signals/spray_gun", headers=h,
+                      json={"value": 1, "confirm": True})
+            assert r.status_code == 400 and "reason" in r.text
+            assert not [x for x in fake.calls if x[0] == "SetDO"]
+            r = c.put("/api/v1/signals/spray_gun", headers=h, json={
+                "value": 1, "confirm": True, "reason": "nozzle test"})
+            assert r.status_code == 200, r.text
+            ev = c.get("/api/v1/events?action=signal.write").json()
+            assert ev["events"][0]["reason"] == "nozzle test"
+            # Back to safe never needs one.
+            r = c.put("/api/v1/signals/spray_gun", headers=h,
+                      json={"value": 0, "confirm": True})
+            assert r.status_code == 200, r.text
 
     def test_modbus_writes(self, fake, tmp_path, machine):
         with _client(fake, tmp_path, machine) as c:
