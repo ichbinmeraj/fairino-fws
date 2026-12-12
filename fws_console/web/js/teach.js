@@ -252,7 +252,7 @@ export async function teach(root, api, log, toast) {
   api.get('/api/v1/workflow/policy').then((p) => { applyPolicy(p); renderPoints(); })
     .catch(() => { $id('#tp-goto-state').textContent = 'go-to: not on this gateway'; });
   $id('#tp-home').onclick = () => goTo(api, log, toast, null, gotoSpeed());
-  $id('#tp-goto-switch').onclick = async () => {
+  const switchGoto = async () => {
     const p = await changePolicy(api, log, toast,
       gotoOn ? 'Switch go-to off?' : 'Switch go-to on?',
       { goto_enabled: !gotoOn }, gotoOn ? '' :
@@ -261,6 +261,7 @@ export async function teach(root, api, log, toast) {
         + 'and make the first move small and slow.');
     if (p) applyPolicy(p);
   };
+  $id('#tp-goto-switch').onclick = switchGoto;
   const seq = sequenceCard($id('#tp-sequences'), api, log, toast,
     () => points.map((p) => p.name));
 
@@ -599,6 +600,7 @@ export async function teach(root, api, log, toast) {
     onGuide: () => guide.refresh(),
     goToStart: (pose, speed) => goTo(api, log, toast, pose, speed),
     onSaved: () => refreshPoints(),
+    switchGoto: () => switchGoto(),
   });
   teach.refresh = () => {
     showFrames(); guide.refresh(); paths.refresh(); seq.refresh();

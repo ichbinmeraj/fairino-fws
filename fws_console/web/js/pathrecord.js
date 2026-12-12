@@ -36,12 +36,42 @@ export function previewPoints(samples, max = 60) {
 }
 
 /**
+ * What stands between a recorded path and Play, in the order a person would
+ * fix it, from the gateway's own answers: the workflow policy, the
+ * hand-guide state (for the mode) and the path's `now`. Each entry is
+ * {code, message}. An answer that is missing is not reported as a blocker:
+ * the gateway still decides when Play is pressed.
+ */
+export function playBlockers(policy, guide, now) {
+  const out = [];
+  if (policy && policy.goto_enabled === false) {
+    out.push({ code: 'goto', message: 'Go-to is switched off on the gateway, '
+      + 'so Play and Go to start are refused. Switch it on first.' });
+  }
+  if (guide && guide.session) {
+    out.push({ code: 'guiding', message: 'The arm is in hand-guide mode. '
+      + 'Stop hand-guiding first.' });
+  }
+  if (guide && 'mode' in guide && guide.mode !== 'auto') {
+    out.push({ code: 'mode', message: 'Play and Go to start need AUTO mode, '
+      + `and the mode is ${guide.mode === 'manual' ? 'MANUAL' : 'not known'}. `
+      + 'Switch to AUTO on the Operate tab once the cell is clear.' });
+  }
+  if (now && now.known && !now.at_start) {
+    out.push({ code: 'start', message: `The arm is ${now.error_deg}° from the `
+      + 'start of this path. Press Go to start; it is one joint move and '
+      + 'does not go around anything.' });
+  }
+  return out;
+}
+
+/**
  * Mount the card. `onGuide` is called when hand-guiding was switched by
  * this card, `goToStart(pose, speed)` runs the page's go-to move, and
  * `onSaved` is called after a path (and its start pose) was saved.
  */
 export function pathRecordCard(host, api, log, toast,
-  { onGuide, goToStart, onSaved } = {}) {
+  { onGuide, goToStart, onSaved, switchGoto } = {}) {
   host.innerHTML = `
     <h2>Record and replay a hand-guided path
       <span class="tag" id="pr-tag">checking…</span>
@@ -69,6 +99,7 @@ export function pathRecordCard(host, api, log, toast,
       <button class="btn btn-sm btn-ghost" id="pr-del" data-cmd="1">delete</button>
     </div>
     <div class="small dim" id="pr-now" style="margin-top:8px"></div>
+    <div id="pr-why" style="margin-top:8px"></div>
     <div class="small faint" style="margin-top:8px">Record by hand makes the
       arm compliant and records until you stop; it needs MANUAL mode. Play
       runs the controller's recording by itself from the start of the path;
@@ -80,6 +111,8 @@ export function pathRecordCard(host, api, log, toast,
   let state = null;
   let picked = null;       // the selected path, with samples and `now`
   let busy = false;
+  let policy = null;       // the gateway's workflow policy, when readable
+  let guideState = null;   // the gateway's hand-guide answer, for the mode
 
   const sync = () => document.dispatchEvent(new CustomEvent('fws-sync'));
 
@@ -90,7 +123,11 @@ export function pathRecordCard(host, api, log, toast,
       changed = block($(id), has ? '' : 'Record a path first') || changed;
     }
     $('#pr-preview').disabled = !has;
-    if (!has) { $('#pr-now').textContent = ''; if (changed) sync(); return; }
+    if (!has) {
+      $('#pr-now').textContent = ''; $('#pr-why').innerHTML = '';
+      if (changed) sync();
+      return;
+    }
     const n = picked.now || {};
     const where = !n.known ? 'arm position not known'
       : n.at_start ? 'arm is at the start'
@@ -100,12 +137,37 @@ export function pathRecordCard(host, api, log, toast,
       + `${(picked.samples || []).length} samples kept by the gateway, `
       + `recorded ${new Date(picked.recorded_at * 1000).toLocaleString()}`
       + `${picked.by ? ` by ${picked.by}` : ''} · ${where}`;
+    // Said before Play is pressed. The buttons stay live, so a press still
+    // shows the gateway's own refusal.
+    const why = state && state.recording ? []
+      : playBlockers(policy, guideState, n);
+    $('#pr-why').innerHTML = why.map((b) => `
+      <div class="banner warn" style="margin-bottom:6px">
+        <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
+        <span class="small">${esc(b.message)}</span>${
+          b.code === 'goto' && switchGoto
+            ? '<span class="spacer"></span><button class="btn btn-sm" '
+              + 'id="pr-goto-on" data-cmd="1">Switch go-to on</button>' : ''}
+      </div>`).join('');
+    const on = $('#pr-goto-on');
+    if (on) {
+      on.onclick = async () => { await switchGoto(); await loadPicked(); };
+      changed = true;
+    }
     if (changed) sync();
+  };
+
+  const loadGates = async () => {
+    try { policy = await api.get('/api/v1/workflow/policy'); }
+    catch { policy = null; }
+    try { guideState = await api.get('/api/v1/handguide'); }
+    catch { guideState = null; }
   };
 
   const loadPicked = async () => {
     const name = $('#pr-pick').value;
     if (!name) { picked = null; paintNow(); return; }
+    await loadGates();
     try { picked = await api.get(`/api/v1/handguide/recordings/${name}`); }
     catch (e) { picked = null; $('#pr-now').textContent = say(e); }
     paintNow();

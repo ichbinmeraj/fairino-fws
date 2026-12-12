@@ -799,3 +799,54 @@ class TestRecordAndReplay:
         assert out["first"] == [0, 1, 2, 3, 4, 5]
         assert out["last"] == [499, 1, 2, 3, 4, 5]
         assert out["none"] == []
+
+
+class TestPlaySaysWhatIsInTheWay:
+    """A refused Play must not look like a dead button: the card lists the
+    blockers from the gateway's own answers before it is pressed."""
+
+    js = WEB / "js"
+
+    def _run(self, tmp_path, args):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        for name in ("pathrecord", "handguide", "ui", "api"):
+            shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        (tmp_path / "run.js").write_text(
+            "globalThis.document = { addEventListener() {} };\n"
+            "const { playBlockers } = await import('./pathrecord.js');\n"
+            f"console.log(JSON.stringify(playBlockers(...{json.dumps(args)})"
+            ".map((b) => b.code)));\n")
+        return json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+
+    def test_every_blocker_is_named_in_the_order_to_fix_it(self, tmp_path):
+        codes = self._run(tmp_path, [
+            {"goto_enabled": False}, {"session": None, "mode": "manual"},
+            {"known": True, "at_start": False, "error_deg": 32.42}])
+        assert codes == ["goto", "mode", "start"]
+
+    def test_nothing_is_listed_when_play_can_go(self, tmp_path):
+        codes = self._run(tmp_path, [
+            {"goto_enabled": True}, {"session": None, "mode": "auto"},
+            {"known": True, "at_start": True, "error_deg": 0.1}])
+        assert codes == []
+
+    def test_a_missing_answer_is_not_called_a_blocker(self, tmp_path):
+        assert self._run(tmp_path, [None, None, None]) == []
+        assert self._run(tmp_path, [
+            None, {"session": None}, {"known": False, "at_start": False}]) == []
+
+    def test_play_stays_live_so_the_gateway_still_answers(self):
+        card = (self.js / "pathrecord.js").read_text()
+        i = card.index("const why = state && state.recording")
+        shown = card[i:card.index("const loadGates", i)]
+        assert "block($('#pr-play')" not in shown
+        assert 'id="pr-goto-on" data-cmd="1"' in shown
