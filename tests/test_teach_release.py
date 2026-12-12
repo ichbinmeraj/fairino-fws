@@ -510,6 +510,44 @@ class TestGoto:
         assert not any(c[0] in ("ProgramRun", "FileUpload")
                        for c in fake.calls)
 
+    def test_the_program_is_loaded_by_its_full_path(self, client, fake):
+        """MEASURED on the FR20: a bare file name is accepted and then runs
+        nothing."""
+        _ready_for_goto(client)
+        fake.state.joints = [j + (20.0 if i == 0 else 0.0)
+                             for i, j in enumerate(fake.state.joints)]
+        time.sleep(0.3)
+        r = client.post(f"{API}/teach/goto",
+                        json={"pose": "home", "confirm": True})
+        assert r.status_code == 200, r.text
+        loads = [c[1] for c in fake.calls if c[0] == "ProgramLoad"]
+        assert loads == [("/fruser/fws_goto.lua",)]
+        assert fake.state.program_state == 2
+
+    def test_accepted_but_not_running_is_an_error_not_moving(
+            self, client, fake, monkeypatch):
+        from fws import programs_api
+        monkeypatch.setattr(programs_api, "RUN_CONFIRM_S", 0.3)
+        _ready_for_goto(client)
+        fake.state.joints = [j + (20.0 if i == 0 else 0.0)
+                             for i, j in enumerate(fake.state.joints)]
+        time.sleep(0.3)
+        fake.program_run_does_nothing = True
+        r = client.post(f"{API}/teach/goto",
+                        json={"pose": "home", "confirm": True})
+        assert r.status_code == 502, r.text
+        assert "not seen running" in r.json()["detail"]
+
+    def test_a_load_the_controller_did_not_take_starts_nothing(
+            self, client, fake):
+        _ready_for_goto(client)
+        fake.program_load_keeps = "/fruser/other.lua"
+        r = client.post(f"{API}/teach/goto",
+                        json={"pose": "home", "confirm": True})
+        assert r.status_code == 502, r.text
+        assert "reports /fruser/other.lua as loaded" in r.json()["detail"]
+        assert not any(c[0] == "ProgramRun" for c in fake.calls)
+
     def test_speed_cap(self, client):
         _ready_for_goto(client, speed_cap=10)
         r = client.post(f"{API}/teach/goto", json={

@@ -323,15 +323,10 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
         audit(f"teach.{action}", pose=pose.name, joints=pose.joints,
               tcp=pose.tcp, speed=speed, travel_deg=travel,
               previous_program=previous, mode_source=mode_source)
-        for method, args in (("ProgramLoad", (GOTO_PROGRAM,)),
-                             ("ProgramRun", ())):
-            try:
-                rtn = d._call(method, *args)
-            except RobotError as e:
-                raise HTTPException(502, f"{method}: {e}") from e
-            code = rtn[0] if isinstance(rtn, list) else rtn
-            if code != 0:
-                raise HTTPException(502, f"{method} returned error {code}")
+        programs_api.load_on_controller(d, GOTO_PROGRAM)
+        # A move of almost nothing can be over before it is seen running.
+        programs_api.run_on_controller(
+            d, expect_running=max(abs(t) for t in travel) >= 1.0)
         return {
             "moving": True,
             "pose": pose.name,

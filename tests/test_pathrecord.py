@@ -221,7 +221,7 @@ class TestReplay:
         r = self._replay(client, h, speed=30)
         assert r.status_code == 200, r.text
         assert r.json()["loaded_program"] == "fws_replay.lua"
-        assert _names(fake, "ProgramLoad") == [("fws_replay.lua",)]
+        assert _names(fake, "ProgramLoad") == [("/fruser/fws_replay.lua",)]
         assert _names(fake, "ProgramRun") == [()]
 
     def test_it_refuses_in_manual_mode_and_while_guiding(self, client, fake):

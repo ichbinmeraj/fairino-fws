@@ -29,6 +29,79 @@ router = APIRouter(prefix="/api/v1", tags=["programs"])
 MAX_PROGRAM_BYTES = 512 * 1024
 PROGRAM_STATE = {1: "stopped", 2: "running", 3: "paused"}
 
+#: Where the controller keeps programs. ProgramLoad takes the full path.
+#: MEASURED on the FR20 (v3.8.1.1): given a bare file name the controller
+#: answers 0, reports that bare name as loaded, and a following ProgramRun
+#: answers 0 and runs nothing.
+PROGRAM_DIR = "/fruser/"
+#: How long a started program may take to be seen running.
+RUN_CONFIRM_S = 1.5
+
+
+def program_path(name: str) -> str:
+    return name if name.startswith("/") else PROGRAM_DIR + name
+
+
+def load_on_controller(d, name: str) -> str:
+    """ProgramLoad by full path, then ask the controller what it loaded.
+
+    Raises HTTP 502 when the controller refuses, or accepts and then reports
+    another program: a load that answered 0 is not yet a loaded program.
+    Returns the path that was loaded.
+    """
+    path = program_path(name)
+    try:
+        rtn = d._call("ProgramLoad", path)
+    except RobotError as e:
+        raise HTTPException(502, f"ProgramLoad: {e}") from e
+    code = rtn[0] if isinstance(rtn, list) else rtn
+    if code != 0:
+        raise HTTPException(502, f"ProgramLoad returned error {code}")
+    loaded = None
+    with contextlib.suppress(RobotError, IndexError, TypeError):
+        loaded = d._call("GetLoadedProgram")[1]
+    if loaded is not None and loaded != path:
+        raise HTTPException(502, (
+            f"the controller accepted the load of {path} but reports "
+            f"{loaded or 'no program'} as loaded. Nothing was started."))
+    return path
+
+
+def run_on_controller(d, *, expect_running: bool = True,
+                      strict: bool = True) -> bool | None:
+    """ProgramRun, then watch for the interpreter to report running.
+
+    Returns True when it was seen running, None when that was not looked
+    for. Raises HTTP 502 when the controller refuses the start, or accepts
+    it and never reports running (`expect_running`): "accepted" is not
+    "moving", and saying so sends a person back to press the button again.
+    With strict=False a program that was not seen running returns False
+    instead, for programs short enough to finish between two looks.
+    """
+    try:
+        rtn = d._call("ProgramRun")
+    except RobotError as e:
+        raise HTTPException(502, f"ProgramRun: {e}") from e
+    code = rtn[0] if isinstance(rtn, list) else rtn
+    if code != 0:
+        raise HTTPException(502, f"ProgramRun returned error {code}")
+    if not expect_running:
+        return None
+    deadline = time.monotonic() + RUN_CONFIRM_S
+    while True:
+        with contextlib.suppress(RobotError, IndexError, TypeError):
+            if d._call("GetProgramState")[1] in (2, 3):
+                return True
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.1)
+    if not strict:
+        return False
+    raise HTTPException(502, (
+        f"the controller accepted the start but the program was not seen "
+        f"running within {RUN_CONFIRM_S:g} s. Treat the arm as NOT moving "
+        f"under this program, and check the pendant before trying again."))
+
 
 class UploadRequest(BaseModel):
     content: str = Field(description="Lua source")
@@ -276,7 +349,7 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                      x_fws_control_token: str | None = Header(default=None)):
         _lock("program", x_fws_control_token)
         name = _safe_name(name)
-        _ok(get_driver()._call("ProgramLoad", name), "ProgramLoad")
+        load_on_controller(get_driver(), name)
         audit("program.load", name=name)
         return {"loaded": name}
 
@@ -287,7 +360,7 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         as run: motion lock, confirmation, non-faulted controller."""
         _lock("program", x_fws_control_token)
         name = _safe_name(name)
-        _ok(get_driver()._call("ProgramLoad", name), "ProgramLoad")
+        load_on_controller(get_driver(), name)
         audit("program.select", name=name, start=req.start)
         out = {"selected": name, "started": False}
         if not req.start:
@@ -309,9 +382,11 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                 f"{name} selected, but the controller is faulted "
                 f"(main {main}, sub {sub}); reset errors before running"))
         release = _run_gates(name)
-        _ok(d._call("ProgramRun"), "ProgramRun")
-        audit("execution.run", program=name, via="select", **release)
+        seen = run_on_controller(d, strict=False)
+        audit("execution.run", program=name, via="select",
+              seen_running=seen, **release)
         out["started"] = True
+        out["seen_running"] = seen
         return out
 
     def _check_path(name: str) -> dict[str, Any]:
@@ -423,6 +498,12 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             loaded = _ok(d._call("GetLoadedProgram"), "GetLoadedProgram")[0]
         if not loaded:
             raise HTTPException(409, "no program is loaded")
+        if "/" not in loaded:
+            raise HTTPException(409, (
+                f"the controller reports {loaded} as loaded without its "
+                f"folder, which is a program it cannot run (it accepts the "
+                f"start and runs nothing). Load it again from the Programs "
+                f"page, which loads it by its full path"))
 
         # Pre-flight: solve the program's literal motion targets before running.
         report = None
@@ -443,13 +524,18 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                 })
 
         release = _run_gates(loaded.rsplit("/", 1)[-1])
-        _ok(d._call("ProgramRun"), "ProgramRun")
+        seen = run_on_controller(d, strict=False)
         audit("execution.run", program=loaded,
               validated=None if report is None else report["complete"],
               checked=None if report is None else report["checked"],
               unchecked=None if report is None else report["unchecked"],
-              **release)
-        return {"running": True, "program": loaded, **release,
+              seen_running=seen, **release)
+        return {"running": seen, "seen_running": seen, "program": loaded,
+                **({} if seen else {"note": (
+                    "the controller accepted the start, but the program was "
+                    "not seen running. It may have finished at once; if the "
+                    "arm did not move, check the pendant.")}),
+                **release,
                 "validation": report if report is not None
                 else {"skipped": True, "note": req.validation_note}}
 

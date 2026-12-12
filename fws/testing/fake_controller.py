@@ -293,6 +293,10 @@ class FakeController:
         self._threads: list[threading.Thread] = []
 
         self.calls: list[tuple[str, tuple]] = []      # for assertions in tests
+        # Test switches: a load the controller answers 0 to but does not
+        # take, and a start it answers 0 to but does not run.
+        self.program_load_keeps: str | None = None
+        self.program_run_does_nothing = False
         self.tpd_recording: str | None = None
         self.tpd_files: set[str] = set()
         # Per-method one-shot failure injection; see fail_once().
@@ -918,14 +922,21 @@ class FakeController:
             return 0
 
         def ProgramLoad(name):
+            """MEASURED on the FR20 (v3.8.1.1): any name answers 0. Only a
+            full path under /fruser/ is a program the controller can run; a
+            bare file name is reported back as loaded and then runs
+            nothing."""
             self._record("ProgramLoad", name)
-            self.state.loaded_program = f"/fruser/{name}"
+            self.state.loaded_program = self.program_load_keeps or name
             return 0
 
         def ProgramRun():
             self._record("ProgramRun")
             if self.state.faulted:
                 return 14
+            if (self.program_run_does_nothing or not
+                    self.state.loaded_program.startswith("/fruser/")):
+                return 0                # accepted, and nothing runs
             self.state.program_state = 2
             return 0
 
