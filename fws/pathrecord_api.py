@@ -31,6 +31,7 @@ from .driver import RobotError
 from .files import TransferError, upload_lua
 from .lua_lint import fatal, lint_text
 from .poses import PoseError
+from .protocol.error_codes import describe
 from .telemetry import FRESH_S
 
 PREFIX = "/api/v1"
@@ -52,7 +53,30 @@ class ReplayBody(BaseModel):
         default=25.0, gt=0, le=100,
         description="percent of the speed the hand moved at; 100 replays "
                     "the path as it was recorded")
+    smooth: bool = Field(
+        default=False,
+        description="MoveTPD's blend argument: false sends 0 as the vendor "
+                    "examples do, true sends 1")
     confirm: bool = False
+
+
+#: How long after SetTPDStart the fault state is read.
+START_SETTLE_S = 0.3
+
+
+def _fault(d) -> dict | None:
+    """The controller's fault as code and text, or None when it has none.
+    A fault that cannot be read is reported as none: it stops nothing here
+    and the next check reads it again."""
+    try:
+        main, sub = d.error_code()
+    except (RobotError, OSError, IndexError, TypeError, ValueError):
+        return None
+    if not (main or sub):
+        return None
+    text = describe(sub).get("description") if sub else None
+    return {"main": main, "sub": sub, "code": f"{main}/{sub}",
+            "text": f"{main}/{sub}" + (f": {text}" if text else "")}
 
 
 def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
@@ -183,6 +207,19 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                 raise HTTPException(502, (
                     f"{method} returned error {code}. Nothing is being "
                     f"recorded."))
+        # The controller can answer 0 and then fault on the file (7/7, "The
+        # tpd file creation failed", seen on the FR20). That is not a
+        # recording.
+        time.sleep(START_SETTLE_S)
+        fault = _fault(d)
+        if fault:
+            with contextlib.suppress(RobotError, OSError):
+                d.stop_call("SetWebTPDStop")
+            audit("handguide.record.refused", actor=by, name=name,
+                  method="SetTPDStart", fault=fault["code"])
+            raise HTTPException(502, (
+                f"the controller faulted when the recording started "
+                f"({fault['text']}). Nothing is being recorded."))
         return {"recording": recorder.begin(
             name, by=by, period_ms=body.period_ms, tool=tool, wobj=wobj),
             "note": ("the controller is recording. Stop with POST "
@@ -202,9 +239,9 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
             raise HTTPException(502, {
                 "message": (
                     f"the recording was closed on the gateway, but the "
-                    f"controller did not confirm the stop "
-                    f"({out['controller_stop']}). Check the pendant before "
-                    f"replaying {out['name']}."),
+                    f"controller did not close it cleanly "
+                    f"({out['controller_stop']}). {out['name']} will not "
+                    f"be replayed from here; record it again."),
                 "saved": out})
         return {"recording": None, "saved": out}
 
@@ -261,6 +298,25 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                 f"({len(samples)} samples), so its start and its path "
                 f"cannot be checked. Record it again."))
 
+        if rec.get("controller_fault") or rec.get(
+                "controller_stop", "ok") != "ok":
+            raise HTTPException(409, {
+                "code": "bad_recording",
+                "message": (
+                    f"{name} was not closed cleanly on the controller "
+                    f"({rec.get('controller_stop')}), so its file there "
+                    f"cannot be relied on. Record it again.")})
+        if (not rec.get("replayed") and body.speed > pr.UNPROVEN_MAX_PCT
+                and not full_access()):
+            raise HTTPException(409, {
+                "code": "unproven_speed",
+                "message": (
+                    f"{name} has never completed a replay, so its first "
+                    f"one runs at {pr.UNPROVEN_MAX_PCT:g}% or slower; "
+                    f"{body.speed:g}% was asked. Faster replays open once "
+                    f"one has run to the end of the path."),
+                "max_speed": pr.UNPROVEN_MAX_PCT})
+
         d = get_driver()
         snap, age = _fresh()
         joints = snap.get("joints")
@@ -290,6 +346,26 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
             raise HTTPException(409, (
                 f"the controller is faulted (main {main}, sub {sub}); clear "
                 f"that first"))
+        corrected = False
+        if "start_source" not in rec:
+            # Recorded before the gateway asked the controller where the
+            # path begins: its start is the gateway's first sample, which
+            # is not the recording's first point. Ask now, once.
+            got = pr.controller_start(d, name, start, rec.get("start_tcp"))
+            pr.apply_controller_start(rec, got)
+            with contextlib.suppress(OSError):
+                get_store().save(rec)
+            if got.get("ok"):
+                corrected = get_recorder().save_start(rec)
+                start = rec["start_joints"]
+                audit("handguide.record.start_corrected", name=name,
+                      moved_mm=got.get("moved_mm"))
+            fault = _fault(d)
+            if fault:
+                raise HTTPException(409, (
+                    f"asking the controller for the start of {name} left "
+                    f"a fault ({fault['text']}). Clear it, then try "
+                    f"again."))
         err = pr.joint_error(joints, start)
         if err > pr.AT_START_DEG and not full_access():
             raise HTTPException(409, {
@@ -298,7 +374,11 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     f"the arm is not at the start of {name}: the largest "
                     f"joint difference is {err:.2f} deg (allowed "
                     f"{pr.AT_START_DEG:g}). Go to {rec.get('start_pose')} "
-                    f"first with POST /api/v1/teach/goto."),
+                    f"first with POST /api/v1/teach/goto."
+                    + (" The start was just corrected to the first point "
+                       "the controller recorded, so go to start again."
+                       if corrected else "")),
+                "start_corrected": corrected,
                 "start_pose": rec.get("start_pose"),
                 "error_deg": round(err, 2)})
 
@@ -339,7 +419,7 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                 "duration_s": rec.get("duration_s"),
                 "samples": len(samples), "zones_checked": zones_checked})
 
-        source = pr.replay_source(name, body.speed)
+        source = pr.replay_source(name, body.speed, body.smooth)
         problems = fatal(lint_text(source))
         if problems:                           # pragma: no cover - guard
             raise HTTPException(500, f"generated program failed lint: "
@@ -354,13 +434,49 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                 from e
         # Recorded BEFORE anything that moves.
         audit("handguide.replay", actor=_holder(x_fws_control_token),
-              name=name, speed=body.speed, duration_s=rec.get("duration_s"),
+              name=name, speed=body.speed, smooth=body.smooth,
+              duration_s=rec.get("duration_s"),
               samples=len(samples), zones_checked=zones_checked,
               previous_program=previous, mode_source=mode_source)
         programs_api.load_on_controller(d, REPLAY_PROGRAM)
         programs_api.run_on_controller(d)
+        # "Seen running" is not "moving": the controller can start the
+        # program and fault on the path file within a second.
+        deadline = time.monotonic() + pr.FAULT_WATCH_S
+        while True:
+            fault = _fault(d)
+            if fault or time.monotonic() >= deadline:
+                break
+            time.sleep(0.1)
+        if fault:
+            audit("handguide.replay.faulted",
+                  actor=_holder(x_fws_control_token), name=name,
+                  speed=body.speed, main=fault["main"], sub=fault["sub"])
+            raise HTTPException(502, {
+                "code": "replay_faulted",
+                "message": (
+                    f"the replay of {name} started and the controller "
+                    f"faulted at once ({fault['text']}). Do not expect "
+                    f"motion from it. "
+                    + ("On the FR20 this fault meant that the arm was not "
+                       "on the first point of the recording as the "
+                       "controller holds it. "
+                       + ("The start used here came from the controller, "
+                          "so look at the controller's log."
+                          if rec.get("start_source") == "controller" else
+                          "The controller could not be asked for that "
+                          f"point ({rec.get('start_unknown_because')}); "
+                          "record the path again and hold the arm still "
+                          "for two seconds after starting.")
+                       if fault["sub"] == 12 else
+                       "Pressing Play again will raise the same fault "
+                       "until the cause is fixed.")),
+                "fault": fault})
+        get_recorder().replay_started(name, body.speed,
+                                      rec.get("duration_s"))
         return {
             "moving": True, "name": name, "speed": body.speed,
+            "fault_watch_s": pr.FAULT_WATCH_S,
             "duration_s": rec.get("duration_s"),
             "loaded_program": REPLAY_PROGRAM,
             "previous_program": previous,

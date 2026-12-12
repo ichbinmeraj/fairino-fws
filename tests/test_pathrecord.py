@@ -218,8 +218,9 @@ class TestReplay:
         assert "confirm=true" in r.json()["detail"]["message"]
         assert _names(fake, "ProgramRun") == []
 
-        r = self._replay(client, h, speed=30)
+        r = self._replay(client, h, speed=20)
         assert r.status_code == 200, r.text
+        assert r.json()["fault_watch_s"] == pr.FAULT_WATCH_S
         assert r.json()["loaded_program"] == "fws_replay.lua"
         assert _names(fake, "ProgramLoad") == [("/fruser/fws_replay.lua",)]
         assert _names(fake, "ProgramRun") == [()]
@@ -252,9 +253,208 @@ class TestReplay:
         assert _names(fake, "ProgramRun") == []
 
 
+class TestAReplayThatFaults:
+    """On the FR20 (2026-12-12) every Play was seen running and faulted
+    1/12 "The contents of the tpd file are inconsistent" within a second.
+    The gateway answered "moving" four times for an arm that never moved,
+    twice at 100%."""
+
+    def _ready(self, c, fake, h):
+        saved = _record(c, fake, h)
+        r = c.put(f"{API}/workflow/policy", headers=h,
+                  json={"goto_enabled": True, "by": "meri",
+                        "reason": "supervised test", "confirm": True})
+        assert r.status_code == 200, r.text
+        _mode(c, h, "auto")
+        fake.state.joints = list(saved["start_joints"])
+        time.sleep(0.3)
+        return saved
+
+    def _replay(self, c, h, **body):
+        return c.post(f"{REC}/demo/replay", headers=h,
+                      json={"confirm": True, **body})
+
+    def test_a_fault_right_after_the_start_is_not_moving(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        fake.program_run_faults = (1, 12)
+        r = self._replay(client, h)
+        assert r.status_code == 502, r.text
+        d = r.json()["detail"]
+        assert d["code"] == "replay_faulted"
+        assert d["fault"]["code"] == "1/12"
+        assert "tpd file" in d["message"]
+        assert app_mod.audit.recent(5, "handguide.replay.faulted")
+
+    def test_a_first_replay_is_slow(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        r = self._replay(client, h, speed=100)
+        assert r.status_code == 409, r.text
+        d = r.json()["detail"]
+        assert d["code"] == "unproven_speed"
+        assert d["max_speed"] == pr.UNPROVEN_MAX_PCT
+        assert _names(fake, "ProgramRun") == []
+
+    def test_a_faulted_replay_proves_nothing(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        fake.program_run_faults = (1, 12)
+        assert self._replay(client, h).status_code == 502
+        assert not app_mod.path_store.get("demo").get("replayed")
+
+    def test_a_completed_replay_opens_full_speed(self, client, fake):
+        h = _lease(client)
+        saved = self._ready(client, fake, h)
+        assert self._replay(client, h).status_code == 200
+        fake.state.joints = list(saved["end_joints"])    # the arm arrives
+        time.sleep(0.3)
+        fake.state.program_state = 1                     # the program ends
+        assert _wait(lambda: app_mod.path_store.get("demo").get("replayed"))
+        fake.state.joints = list(saved["start_joints"])
+        time.sleep(0.3)
+        r = self._replay(client, h, speed=100)
+        assert r.status_code == 200, r.text
+
+    def test_a_replay_that_ends_somewhere_else_proves_nothing(
+            self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        assert self._replay(client, h).status_code == 200
+        fake.state.program_state = 1         # ended; the arm never moved
+        assert _wait(lambda: app_mod.audit.recent(
+            5, "handguide.replay.ended"))
+        assert not app_mod.path_store.get("demo").get("replayed")
+
+    def test_a_stop_proves_nothing(self, client, fake):
+        h = _lease(client)
+        saved = self._ready(client, fake, h)
+        assert self._replay(client, h).status_code == 200
+        fake.state.joints = list(saved["end_joints"])
+        assert client.post(f"{API}/motion/stop").status_code == 200
+        time.sleep(1.5)
+        assert not app_mod.path_store.get("demo").get("replayed")
+
+
+class TestARecordingTheControllerFaultedOn:
+    """7/7 "The tpd file creation failed" was raised on the FR20 around
+    recordings whose calls had all answered 0."""
+
+    def test_a_fault_at_the_start_is_not_a_recording(self, client, fake):
+        h = _lease(client)
+        _guide(client, h)
+        fake.tpd_start_faults = (7, 7)
+        r = client.post(REC, headers=h, json={"name": "demo"})
+        assert r.status_code == 502, r.text
+        assert "7/7" in r.json()["detail"]
+        assert not app_mod.path_recorder.active
+
+    def test_a_fault_at_the_finish_marks_it_bad(self, client, fake):
+        h = _lease(client)
+        _guide(client, h)
+        assert client.post(REC, headers=h,
+                           json={"name": "demo"}).status_code == 201
+        time.sleep(0.3)
+        fake.tpd_stop_faults = (3, 6)
+        r = client.post(f"{REC}/finish")
+        assert r.status_code == 502, r.text
+        rec = app_mod.path_store.get("demo")
+        assert rec["controller_fault"] == [3, 6]
+
+    def test_a_bad_recording_is_not_replayed(self, client, fake):
+        h = _lease(client)
+        _guide(client, h)
+        assert client.post(REC, headers=h,
+                           json={"name": "demo"}).status_code == 201
+        time.sleep(0.3)
+        fake.tpd_stop_faults = (3, 6)
+        client.post(f"{REC}/finish")
+        fake.clear_fault()
+        client.post(f"{API}/handguide/exit")
+        r = client.put(f"{API}/workflow/policy", headers=h,
+                       json={"goto_enabled": True, "by": "meri",
+                             "reason": "supervised test", "confirm": True})
+        assert r.status_code == 200, r.text
+        r = client.post(f"{REC}/demo/replay", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == "bad_recording"
+        assert _names(fake, "ProgramRun") == []
+
+
+class TestTheStartIsTheControllersFirstPoint:
+    """Measured on the FR20 (2026-12-12): the arm stood exactly on the
+    gateway's first sample and MoveTPD refused with 1/12, because the
+    recording's own first point was 15.6 mm away."""
+
+    def test_the_saved_start_is_what_the_controller_recorded(
+            self, client, fake):
+        h = _lease(client)
+        fake.tpd_start_shift_deg = 1.5
+        first = list(fake.state.joints)
+        saved = _record(client, fake, h)
+        assert saved["start_source"] == "controller"
+        assert saved["start_joints"][0] == pytest.approx(first[0] - 1.5,
+                                                         abs=0.05)
+        assert saved["start_moved_mm"] > 1.0
+        pose = app_mod.poses.get("demo_start")
+        assert pose.joints[0] == pytest.approx(first[0] - 1.5, abs=0.05)
+
+    def test_standing_on_the_gateways_first_sample_is_not_at_start(
+            self, client, fake):
+        h = _lease(client)
+        fake.tpd_start_shift_deg = 1.5
+        first = list(fake.state.joints)
+        _record(client, fake, h)
+        fake.state.joints = first
+        time.sleep(0.3)
+        now = client.get(f"{REC}/demo").json()["now"]
+        assert now["at_start"] is False
+        assert now["error_deg"] == pytest.approx(1.5, abs=0.05)
+
+    def test_a_controller_that_cannot_say_keeps_the_sample_and_says_so(
+            self, client, fake):
+        h = _lease(client)
+        _guide(client, h)
+        assert client.post(REC, headers=h,
+                           json={"name": "demo"}).status_code == 201
+        time.sleep(0.3)
+        fake.tpd_starts.clear()
+        saved = client.post(f"{REC}/finish").json()["saved"]
+        assert saved["start_source"] == "gateway sample"
+        assert "GetTPDStartPose" in saved["start_unknown_because"]
+
+    def test_an_older_recording_is_corrected_at_its_next_replay(
+            self, client, fake):
+        h = _lease(client)
+        fake.tpd_start_shift_deg = 1.5
+        first = list(fake.state.joints)
+        _record(client, fake, h)
+        rec = app_mod.path_store.get("demo")
+        for k in ("start_source", "start_moved_mm"):
+            rec.pop(k, None)
+        rec["start_joints"] = rec["samples"][0][1:]
+        app_mod.path_store.save(rec)
+        r = client.put(f"{API}/workflow/policy", headers=h,
+                       json={"goto_enabled": True, "by": "meri",
+                             "reason": "supervised test", "confirm": True})
+        assert r.status_code == 200, r.text
+        _mode(client, h, "auto")
+        fake.state.joints = first
+        time.sleep(0.3)
+        r = client.post(f"{REC}/demo/replay", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 409, r.text
+        d = r.json()["detail"]
+        assert d["code"] == "not_at_start" and d["start_corrected"] is True
+        assert _names(fake, "ProgramRun") == []
+        assert app_mod.path_store.get("demo")["start_source"] == "controller"
+
+
 class TestProgram:
     def test_the_replay_program_names_only_the_path(self):
         src = pr.replay_source("demo", 25)
-        assert 'LoadTPD("demo")' in src and 'MoveTPD("demo", 1, 25)' in src
+        assert 'LoadTPD("demo")' in src and 'MoveTPD("demo", 0, 25)' in src
+        assert 'MoveTPD("demo", 1, 25)' in pr.replay_source("demo", 25, True)
         with pytest.raises(pr.PathError):
             pr.replay_source('a"b', 25)
