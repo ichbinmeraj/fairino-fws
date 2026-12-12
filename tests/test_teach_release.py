@@ -511,7 +511,7 @@ class TestGoto:
                        for c in fake.calls)
 
     def test_the_program_is_loaded_by_its_full_path(self, client, fake):
-        """MEASURED on the FR20: a bare file name is accepted and then runs
+        """Observed in the FR20 log: a bare file name is accepted and then runs
         nothing."""
         _ready_for_goto(client)
         fake.state.joints = [j + (20.0 if i == 0 else 0.0)

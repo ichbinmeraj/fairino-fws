@@ -223,10 +223,15 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
     return out
 
 
-def confirm_outputs(telemetry, safe_outputs, issued_at: float, *,
+def confirm_outputs(telemetry, safe_outputs, sent_at: float, *,
                     timeout_s: float = 0.8) -> dict[str, Any]:
     """Read the safe outputs back from status frames that arrived AFTER the
-    stop was issued, and say whether each one is at its safe value.
+    stop's commands were sent, and say whether each one is at its safe value.
+
+    `sent_at` is the time the stop routine RETURNED, not the time the stop
+    was asked for. A frame that arrived between the request and the output
+    command shows the output as it was before the stop; read as a result it
+    reported a sander that had just been switched off as still on.
 
     Per output and overall, `confirmed` is True (a fresh frame, from a
     position trusted on this firmware, shows the safe value), False (such a
@@ -244,14 +249,19 @@ def confirm_outputs(telemetry, safe_outputs, issued_at: float, *,
     # A False from the first frame after the command is not final: the
     # controller may not have switched yet. Keep reading until the window
     # closes or every output reads safe.
+    # The same holds for a value from a position that is not trusted on this
+    # firmware: it confirms nothing either way, but the row still reports
+    # what was read, and that must be the value after the command.
     while True:
-        new = snap.get("fresh") and (snap.get("ts") or 0) > issued_at
+        new = snap.get("fresh") and (snap.get("ts") or 0) > sent_at
         rows = [_read_back(snap, o, bool(new), frames) for o in safe_outputs]
-        done = new and all(r["confirmed"] is not False for r in rows)
+        done = new and all(r["_safe"] is not False for r in rows)
         if done or time.monotonic() >= deadline:
             break
         time.sleep(0.05)
         snap = telemetry.snapshot()
+    for r in rows:
+        del r["_safe"]
     states = [r["confirmed"] for r in rows]
     overall = (False if False in states
                else None if None in states else True)
@@ -261,8 +271,9 @@ def confirm_outputs(telemetry, safe_outputs, issued_at: float, *,
 
 def _read_back(snap, out, new: bool, frames) -> dict[str, Any]:
     label = out.name or f"{out.kind} output {out.index}"
+    # `_safe`: whether the value read is the safe one, whatever its trust.
     row: dict[str, Any] = {"output": label, "expected": out.safe_value,
-                           "read": None, "confirmed": None}
+                           "read": None, "confirmed": None, "_safe": None}
     if not new:
         row["why"] = "no status frame arrived after the stop was issued"
         return row
@@ -283,6 +294,7 @@ def _read_back(snap, out, new: bool, frames) -> dict[str, Any]:
         read = round(raw[out.index] / 40.95, 1)       # DAC count -> percent
         safe = abs(read - float(out.safe_value)) <= 2.0
     row["read"] = read
+    row["_safe"] = safe
     if level not in frames.TRUSTED:
         row["why"] = (f"the frame shows {read}, but this field's position is "
                       f"{level} on this firmware, so it proves nothing yet")

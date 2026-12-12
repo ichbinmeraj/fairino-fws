@@ -30,9 +30,11 @@ MAX_PROGRAM_BYTES = 512 * 1024
 PROGRAM_STATE = {1: "stopped", 2: "running", 3: "paused"}
 
 #: Where the controller keeps programs. ProgramLoad takes the full path.
-#: MEASURED on the FR20 (v3.8.1.1): given a bare file name the controller
-#: answers 0, reports that bare name as loaded, and a following ProgramRun
-#: answers 0 and runs nothing.
+#: OBSERVED on the FR20 (v3.8.1.1) in the gateway's log, 12 Dec 2026, not in
+#: a controlled test: given a bare file name the controller answers 0,
+#: reports that bare name as loaded, and a following ProgramRun answers 0
+#: and runs nothing. NOT YET CONFIRMED on that arm: that a load by full
+#: path runs. The vendor SDK examples load by full path.
 PROGRAM_DIR = "/fruser/"
 #: How long a started program may take to be seen running.
 RUN_CONFIRM_S = 1.5

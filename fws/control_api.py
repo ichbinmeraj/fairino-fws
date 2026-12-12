@@ -322,12 +322,12 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         controller that has to be listening. The physical E-stop is hardware
         and nothing here substitutes for it.
         """
-        issued_at = time.time()
         out = safe_stop(get_driver(), get_settings().safety.safe_outputs,
                         get_abortables() if get_abortables else None,
                         signals=get_signals() if get_signals else None)
+        sent_at = time.time()  # the readback counts frames newer than this
         audit("safety.stop", reason=reason, results=out["results"])
-        readback = (confirm_outputs(issued_at) if confirm_outputs
+        readback = (confirm_outputs(sent_at) if confirm_outputs
                     else {"confirmed": None, "outputs": []})
         body = {
             "stop_requested": True,
