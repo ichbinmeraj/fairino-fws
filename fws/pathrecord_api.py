@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from . import handguide as hg
 from . import pathrecord as pr
-from . import workflow
+from . import programs_api, workflow
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -357,15 +357,8 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
               name=name, speed=body.speed, duration_s=rec.get("duration_s"),
               samples=len(samples), zones_checked=zones_checked,
               previous_program=previous, mode_source=mode_source)
-        for method, args in (("ProgramLoad", (REPLAY_PROGRAM,)),
-                             ("ProgramRun", ())):
-            try:
-                rtn = d._call(method, *args)
-            except RobotError as e:
-                raise HTTPException(502, f"{method}: {e}") from e
-            code = rtn[0] if isinstance(rtn, list) else rtn
-            if code != 0:
-                raise HTTPException(502, f"{method} returned error {code}")
+        programs_api.load_on_controller(d, REPLAY_PROGRAM)
+        programs_api.run_on_controller(d)
         return {
             "moving": True, "name": name, "speed": body.speed,
             "duration_s": rec.get("duration_s"),

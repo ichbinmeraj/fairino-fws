@@ -122,6 +122,26 @@ class TestExecution:
                    client.get("/api/v1/events").json()["events"]]
         assert "execution.run" in actions
 
+    def test_load_sends_the_full_path(self, client, fake):
+        self._loaded(client)
+        loads = [c[1] for c in fake.calls if c[0] == "ProgramLoad"]
+        assert loads == [("/fruser/run.lua",)]
+
+    def test_a_program_loaded_without_its_folder_is_not_started(
+            self, client, fake):
+        """What the controller reports after a bare-name load; it would
+        accept the start and run nothing."""
+        fake.state.loaded_program = "run.lua"
+        r = client.post("/api/v1/execution/run", json={"confirm": True})
+        assert r.status_code == 409
+        assert "without its folder" in r.json()["detail"]
+        assert "ProgramRun" not in [c[0] for c in fake.calls]
+
+    def test_run_says_whether_it_was_seen_running(self, client, fake):
+        self._loaded(client)
+        r = client.post("/api/v1/execution/run", json={"confirm": True})
+        assert r.json()["seen_running"] is True
+
     def test_pause_resume_stop(self, client, fake):
         self._loaded(client)
         client.post("/api/v1/execution/run", json={"confirm": True})

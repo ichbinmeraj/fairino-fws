@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Fixed (programs that were accepted and never ran)
+- **Go-to, replay and the Programs page loaded programs by bare file name.**
+  Measured on the FR20 (v3.8.1.1): the controller answers 0 to
+  `ProgramLoad("fws_goto.lua")`, reports that bare name as loaded, answers 0
+  to `ProgramRun`, and runs nothing. The gateway reported "moving". Programs
+  are now loaded by full path (`/fruser/<name>`), as the vendor SDK does.
+- After a load the gateway asks the controller what it loaded and refuses to
+  start anything else. After a start it watches for the interpreter to
+  report running: go-to and replay answer 502 instead of "moving" when it
+  does not, and `/execution/run` reports `seen_running`.
+- `/execution/run` refuses a program the controller reports without its
+  folder.
+- The simulated controller now behaves as measured: a bare name is accepted
+  and runs nothing. It used to add the folder itself, which hid this.
+- Not yet confirmed on the arm: that a load by full path runs. That is the
+  next supervised test.
+
 ### Added (hand-guided paths)
 - **Record a hand-guided path and play it back** (`fws/pathrecord.py`,
   `/api/v1/handguide/recordings`). The controller records the path itself
