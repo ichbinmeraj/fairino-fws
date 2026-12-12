@@ -24,6 +24,23 @@ const clock = (s) => {
 };
 
 /**
+ * Ask the gateway to make the arm compliant, showing its own confirmation
+ * text. Returns the gateway's answer, or null when the person said no.
+ * Throws the gateway's refusal.
+ */
+export async function enterGuide(api) {
+  try { return await api.post('/api/v1/handguide/enter', {}); } catch (e) {
+    if (!(e instanceof ApiError && e.status === 400)) throw e;
+    const d = (e.body && e.body.detail) || {};
+    const extra = (d.warnings || []).map((w) => `\n\nWARNING: ${w}`).join('');
+    if (!(await confirmGateway(say(e) + extra, {
+      title: 'Start hand-guiding?',
+      confirmLabel: 'My hand is on the arm — start' }))) return null;
+    return api.post('/api/v1/handguide/enter', { confirm: true });
+  }
+}
+
+/**
  * Mount the card. `onPoint` is called after a point is recorded, so the
  * page can reload its lists. Returns {refresh}.
  */
@@ -138,16 +155,8 @@ export function handGuideCard(host, api, log, toast, { onPoint } = {}) {
     if (busy) return;
     busy = true;
     try {
-      let r;
-      try { r = await api.post('/api/v1/handguide/enter', {}); } catch (e) {
-        if (!(e instanceof ApiError && e.status === 400)) throw e;
-        const d = (e.body && e.body.detail) || {};
-        const extra = (d.warnings || []).map((w) => `\n\nWARNING: ${w}`).join('');
-        if (!(await confirmGateway(say(e) + extra, {
-          title: 'Start hand-guiding?',
-          confirmLabel: 'My hand is on the arm — start' }))) return;
-        r = await api.post('/api/v1/handguide/enter', { confirm: true });
-      }
+      const r = await enterGuide(api);
+      if (!r) return;
       log(`hand-guide started${r.adopted ? ' (already on at the controller)' : ''}`, 'warn');
       toast('Hand-guide is on. The arm follows your hand.', 'warn');
     } catch (e) {

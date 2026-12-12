@@ -736,3 +736,66 @@ class TestToolInThe3dView:
         worker = (self.js / "stage-worker.js").read_text()
         assert "this.frames[Math.min(li, this.frames.length - 1)]" in view
         assert worker.count("frames[Math.min(li, frames.length - 1)]") == 2
+
+
+class TestRecordAndReplay:
+    """One button records a hand-guided path on the controller; Play runs
+    it back. The card sends nothing the gateway has not been asked for."""
+
+    js = WEB / "js"
+
+    def test_the_card_is_on_the_teach_tab(self):
+        teach = (self.js / "teach.js").read_text()
+        assert 'id="tp-pathrecord"' in teach
+        assert "pathRecordCard(" in teach
+
+    def test_stop_recording_is_never_gated(self):
+        card = (self.js / "pathrecord.js").read_text()
+        i = card.index('id="pr-finish"')
+        tag = card[card.rindex("<button", 0, i):card.index(">", i)]
+        assert "data-cmd" not in tag
+        assert "'/api/v1/handguide/recordings/finish'" in card
+        j = card.index("$('#pr-finish').onclick")
+        finish = card[j:card.index("$('#pr-pick').onchange", j)]
+        assert "'/api/v1/handguide/exit'" in finish
+
+    def test_record_and_play_wait_for_control(self):
+        card = (self.js / "pathrecord.js").read_text()
+        for ident in ("pr-rec", "pr-play", "pr-start", "pr-del"):
+            i = card.index(f'id="{ident}"')
+            assert "data-cmd" in card[i:card.index(">", i)], ident
+
+    def test_play_is_confirmed_with_the_gateways_own_text(self):
+        card = (self.js / "pathrecord.js").read_text()
+        i = card.index("$('#pr-play').onclick")
+        play = card[i:card.index("$('#pr-del').onclick", i)]
+        assert "e.status === 400" in play and "confirmGateway(say(e)" in play
+        assert "confirm: true" in play
+        assert play.index("confirmGateway") < play.index("confirm: true")
+
+    def test_the_preview_keeps_the_first_and_last_sample(self, tmp_path):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        for name in ("pathrecord", "handguide", "ui", "api"):
+            shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        (tmp_path / "run.js").write_text(
+            "globalThis.document = { addEventListener() {} };\n"
+            "const { previewPoints } = await import('./pathrecord.js');\n"
+            "const rows = Array.from({ length: 500 },\n"
+            "  (_, i) => [i / 10, i, 1, 2, 3, 4, 5]);\n"
+            "const p = previewPoints(rows, 60);\n"
+            "console.log(JSON.stringify({ n: p.length, first: p[0],\n"
+            "  last: p[p.length - 1], none: previewPoints([]) }));\n")
+        out = json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+        assert out["n"] <= 61
+        assert out["first"] == [0, 1, 2, 3, 4, 5]
+        assert out["last"] == [499, 1, 2, 3, 4, 5]
+        assert out["none"] == []

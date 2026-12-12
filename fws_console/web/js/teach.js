@@ -24,6 +24,7 @@
 
 import { ApiError } from './api.js';
 import { handGuideCard } from './handguide.js';
+import { pathRecordCard } from './pathrecord.js';
 import { changePolicy, goTo, sequenceCard } from './release.js';
 import { confirmGateway, dialog, skeleton } from './ui.js';
 
@@ -93,6 +94,7 @@ export async function teach(root, api, log, toast) {
   root.innerHTML = `
     <div class="grid cols-3">
       <div class="card" style="grid-column:1 / -1" id="tp-handguide"></div>
+      <div class="card" style="grid-column:1 / -1" id="tp-pathrecord"></div>
 
       <div class="card" style="grid-column:span 2">
         <h2>Taught points
@@ -592,7 +594,15 @@ export async function teach(root, api, log, toast) {
   const guide = handGuideCard($id('#tp-handguide'), api, log, toast, {
     onPoint: () => { refreshPoints(); seq.refresh(); },
   });
-  teach.refresh = () => { showFrames(); guide.refresh(); seq.refresh(); };
+  // Record the whole hand-guided path on the controller and play it back.
+  const paths = pathRecordCard($id('#tp-pathrecord'), api, log, toast, {
+    onGuide: () => guide.refresh(),
+    goToStart: (pose, speed) => goTo(api, log, toast, pose, speed),
+    onSaved: () => refreshPoints(),
+  });
+  teach.refresh = () => {
+    showFrames(); guide.refresh(); paths.refresh(); seq.refresh();
+  };
 }
 
 export const TEACH_PANELS = { teach };

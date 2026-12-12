@@ -1,0 +1,286 @@
+// Hand-guided paths: the card on the Teach tab, under Hand-guide.
+//
+// One button starts hand-guiding and tells the controller to record the
+// path the hand takes. The controller keeps the recording; the gateway
+// keeps a coarser copy that it shows here and checks before a replay.
+// Play runs the controller's own recording from its start.
+//
+// Every refusal and every confirmation text on this card is the gateway's.
+// Stopping a recording is never gated, so that button carries no data-cmd.
+
+import { ApiError } from './api.js';
+import { enterGuide } from './handguide.js';
+import { block, confirmGateway, esc } from './ui.js';
+
+const say = (e) => {
+  const d = e && e.body && e.body.detail;
+  if (d && typeof d === 'object' && d.message) return d.message;
+  return (e && e.message) || String(e);
+};
+
+const clock = (s) => {
+  const n = Math.max(0, Math.round(s));
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+};
+
+/** At most `max` joint rows from the gateway's samples ([t, j1..j6]). */
+export function previewPoints(samples, max = 60) {
+  const rows = samples || [];
+  if (!rows.length) return [];
+  const step = Math.max(1, Math.ceil(rows.length / max));
+  const out = [];
+  for (let i = 0; i < rows.length; i += step) out.push(rows[i].slice(1, 7));
+  const last = rows[rows.length - 1].slice(1, 7);
+  if (out[out.length - 1].join() !== last.join()) out.push(last);
+  return out;
+}
+
+/**
+ * Mount the card. `onGuide` is called when hand-guiding was switched by
+ * this card, `goToStart(pose, speed)` runs the page's go-to move, and
+ * `onSaved` is called after a path (and its start pose) was saved.
+ */
+export function pathRecordCard(host, api, log, toast,
+  { onGuide, goToStart, onSaved } = {}) {
+  host.innerHTML = `
+    <h2>Record and replay a hand-guided path
+      <span class="tag" id="pr-tag">checking…</span>
+      <span class="spacer"></span>
+      <span class="small faint" id="pr-sub"></span></h2>
+    <div class="field-row" style="margin-top:0;align-items:center">
+      <button class="btn btn-primary" id="pr-rec" data-cmd="1">Record by hand</button>
+      <button class="btn btn-danger" id="pr-finish" hidden>Stop recording</button>
+      <label class="small dim" id="pr-name-wrap">name
+        <input id="pr-name" class="mono" placeholder="next free"
+               maxlength="24" style="width:130px"></label>
+    </div>
+    <div class="field-row" style="align-items:center" id="pr-play-row">
+      <label class="small dim">path
+        <select id="pr-pick" style="min-width:190px"></select></label>
+      <button class="btn btn-sm" id="pr-preview">Preview in 3D</button>
+      <button class="btn btn-sm" id="pr-start" data-cmd="1">Go to start</button>
+      <label class="small dim">speed
+        <select id="pr-speed">
+          <option value="25">25%</option>
+          <option value="50">50%</option>
+          <option value="100">100% (as recorded)</option>
+        </select></label>
+      <button class="btn btn-primary" id="pr-play" data-cmd="1">Play</button>
+      <button class="btn btn-sm btn-ghost" id="pr-del" data-cmd="1">delete</button>
+    </div>
+    <div class="small dim" id="pr-now" style="margin-top:8px"></div>
+    <div class="small faint" style="margin-top:8px">Record by hand makes the
+      arm compliant and records until you stop; it needs MANUAL mode. Play
+      runs the controller's recording by itself from the start of the path;
+      it needs AUTO mode, go-to switched on, and the arm at the start. The
+      preview and the checks use the gateway's copy, which is coarser than
+      the recording. The header Stop always works. This is not a safety
+      function: keep the E-stop within reach.</div>`;
+  const $ = (s) => host.querySelector(s);
+  let state = null;
+  let picked = null;       // the selected path, with samples and `now`
+  let busy = false;
+
+  const sync = () => document.dispatchEvent(new CustomEvent('fws-sync'));
+
+  const paintNow = () => {
+    const has = !!picked;
+    let changed = false;
+    for (const id of ['#pr-start', '#pr-play', '#pr-del']) {
+      changed = block($(id), has ? '' : 'Record a path first') || changed;
+    }
+    $('#pr-preview').disabled = !has;
+    if (!has) { $('#pr-now').textContent = ''; if (changed) sync(); return; }
+    const n = picked.now || {};
+    const where = !n.known ? 'arm position not known'
+      : n.at_start ? 'arm is at the start'
+        : `arm is ${n.error_deg}° from the start — use Go to start`;
+    $('#pr-now').textContent =
+      `${picked.name}: ${clock(picked.duration_s)} long, `
+      + `${(picked.samples || []).length} samples kept by the gateway, `
+      + `recorded ${new Date(picked.recorded_at * 1000).toLocaleString()}`
+      + `${picked.by ? ` by ${picked.by}` : ''} · ${where}`;
+    if (changed) sync();
+  };
+
+  const loadPicked = async () => {
+    const name = $('#pr-pick').value;
+    if (!name) { picked = null; paintNow(); return; }
+    try { picked = await api.get(`/api/v1/handguide/recordings/${name}`); }
+    catch (e) { picked = null; $('#pr-now').textContent = say(e); }
+    paintNow();
+  };
+
+  const paint = (s) => {
+    state = s;
+    const rec = s.recording;
+    const tag = $('#pr-tag');
+    if (rec) {
+      tag.className = 'tag warn';
+      tag.textContent = `RECORDING ${rec.name}`;
+      $('#pr-sub').textContent =
+        `${clock(rec.for_s)} of ${clock(rec.max_s)} · ${rec.samples} samples`;
+    } else {
+      tag.className = 'tag';
+      tag.textContent = `${s.items.length} recorded`;
+      const l = s.last;
+      $('#pr-sub').textContent = l
+        ? `last: ${l.name}, ended because ${l.stopped_because}`
+          + (l.ok ? '' : ` (controller: ${l.controller_stop})`) : '';
+    }
+    $('#pr-rec').hidden = !!rec;
+    $('#pr-name-wrap').hidden = !!rec;
+    $('#pr-finish').hidden = !rec;
+    const pick = $('#pr-pick');
+    const names = s.items.map((i) => i.name);
+    if (names.join() !== [...pick.options].map((o) => o.value).join()) {
+      const keep = pick.value;
+      pick.innerHTML = s.items.map((i) =>
+        `<option value="${esc(i.name)}">${esc(i.name)} · ${
+          clock(i.duration_s)}</option>`).join('');
+      if (names.includes(keep)) pick.value = keep;
+      loadPicked();
+    }
+  };
+
+  const refresh = async () => {
+    try {
+      paint(await api.get('/api/v1/handguide/recordings'));
+    } catch (e) {
+      $('#pr-tag').className = 'tag';
+      $('#pr-tag').textContent = e instanceof ApiError && e.status === 404
+        ? 'not on this gateway' : 'state unknown';
+      $('#pr-sub').textContent = e instanceof ApiError && e.status === 404
+        ? 'this gateway has no path recording yet' : say(e);
+    }
+  };
+
+  $('#pr-rec').onclick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      // 1. The arm goes compliant, with the gateway's own confirmation,
+      //    unless this console is already guiding it.
+      const g = await api.get('/api/v1/handguide?detail=false');
+      if (!g.session) {
+        const r = await enterGuide(api);
+        if (!r) return;
+        log('hand-guide started for a recording', 'warn');
+        if (onGuide) onGuide();
+      }
+      // 2. The controller starts recording.
+      const name = $('#pr-name').value.trim();
+      let r;
+      try {
+        r = await api.post('/api/v1/handguide/recordings', name ? { name } : {});
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 409 && name
+            && /exists/.test(say(e))
+            && await confirmGateway(say(e), {
+              title: `Record over ${name}?`, confirmLabel: 'Record over it' }))) {
+          throw e;
+        }
+        r = await api.post('/api/v1/handguide/recordings',
+          { name, overwrite: true });
+      }
+      $('#pr-name').value = '';
+      log(`recording ${r.recording.name}`, 'warn');
+      toast(`Recording ${r.recording.name}. Move the arm by hand, then press `
+        + 'Stop recording.', 'warn');
+    } catch (e) {
+      toast(say(e), 'err'); log(`record path: ${say(e)}`, 'err');
+    } finally { busy = false; refresh(); }
+  };
+
+  // Never gated: ends the recording and makes the arm hold position again.
+  $('#pr-finish').onclick = async () => {
+    let saved = null;
+    try {
+      const r = await api.post('/api/v1/handguide/recordings/finish', {});
+      saved = r.saved;
+    } catch (e) {
+      saved = e.body && e.body.detail && e.body.detail.saved;
+      toast(say(e), 'err'); log(`stop recording: ${say(e)}`, 'err');
+    }
+    try {
+      await api.post('/api/v1/handguide/exit', {});
+    } catch (e) {
+      toast(say(e), 'err'); log(`hand-guide exit: ${say(e)}`, 'err');
+    }
+    if (saved && saved.ok) {
+      log(`recorded ${saved.name}: ${clock(saved.duration_s)}`, 'ok');
+      toast(`Recorded ${saved.name} (${clock(saved.duration_s)}). `
+        + 'The arm holds its position.', 'ok');
+    }
+    if (onGuide) onGuide();
+    if (onSaved) onSaved();
+    await refresh();
+    if (saved) { $('#pr-pick').value = saved.name; loadPicked(); }
+  };
+
+  $('#pr-pick').onchange = loadPicked;
+
+  $('#pr-preview').onclick = () => {
+    if (!picked) return;
+    const waypoints = previewPoints(picked.samples);
+    if (!waypoints.length) { toast('This path has no samples to show.', 'warn'); return; }
+    document.dispatchEvent(new CustomEvent('fws-sim-run', {
+      detail: { waypoints, speed: 50 } }));
+  };
+
+  $('#pr-start').onclick = async () => {
+    if (!picked || !goToStart) return;
+    await goToStart(picked.start_pose, 5);
+    setTimeout(loadPicked, 1500);
+  };
+
+  $('#pr-play').onclick = async () => {
+    if (!picked || busy) return;
+    busy = true;
+    const name = picked.name;
+    const speed = Number($('#pr-speed').value) || 25;
+    const path = `/api/v1/handguide/recordings/${name}/replay`;
+    try {
+      let r;
+      try { r = await api.post(path, { speed }, { timeout: 60000 }); } catch (e) {
+        if (!(e instanceof ApiError && e.status === 400
+            && await confirmGateway(say(e), {
+              title: `Play ${name}?`,
+              confirmLabel: 'Cell is clear — play' }))) throw e;
+        r = await api.post(path, { speed, confirm: true }, { timeout: 60000 });
+      }
+      log(`replaying ${r.name} at ${r.speed}%`, 'warn');
+      toast(`Replaying ${r.name}. Stop is in the header.`, 'warn');
+    } catch (e) {
+      toast(say(e), 'err'); log(`replay: ${say(e)}`, 'err');
+    } finally { busy = false; loadPicked(); }
+  };
+
+  $('#pr-del').onclick = async () => {
+    if (!picked) return;
+    const name = picked.name;
+    if (!(await confirmGateway(
+      `This forgets ${name} on the gateway and on the controller, and its `
+      + `start pose ${picked.start_pose}.`,
+      { title: `Delete ${name}?`, confirmLabel: 'Delete' }))) return;
+    try {
+      const r = await api.del(`/api/v1/handguide/recordings/${name}`);
+      log(`deleted path ${name} (controller: ${r.controller})`, 'ok');
+      if (onSaved) onSaved();
+    } catch (e) { toast(say(e), 'err'); }
+    refresh();
+  };
+
+  // Once a second while recording, every five otherwise; the position
+  // against the start is re-read with the slow tick.
+  let n = 0;
+  setInterval(() => {
+    if (host.closest('section')?.hidden) return;
+    n += 1;
+    if (state && state.recording) refresh();
+    else if (n % 5 === 0) { refresh(); if (picked) loadPicked(); }
+  }, 1000);
+  paintNow();
+  refresh();
+  return { refresh };
+}
