@@ -169,6 +169,62 @@ MODELS.fr20 = {
   flange: [0, 0, 120],
 };
 
+/**
+ * A stand-in body for the active tool, as a mesh {v, f} in the last link's
+ * frame (mm), or null when the tool frame has no length to draw.
+ *
+ * It is drawn from the tool frame's offset alone: a mounting block on the
+ * flange, a body along the straight line to the TCP, and a disc whose outer
+ * face sits on the TCP. The length and direction are the controller's; the
+ * widths are not measured from any real tool.
+ */
+export function toolMesh(flange, offset) {
+  if (!offset) return null;
+  const d = [Number(offset[0]) || 0, Number(offset[1]) || 0, Number(offset[2]) || 0];
+  const L = Math.hypot(d[0], d[1], d[2]);
+  if (!(L >= 1)) return null;
+  const w = d.map((c) => c / L);
+  const ref = Math.abs(w[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  let u = [w[1] * ref[2] - w[2] * ref[1], w[2] * ref[0] - w[0] * ref[2],
+           w[0] * ref[1] - w[1] * ref[0]];
+  const un = Math.hypot(u[0], u[1], u[2]);
+  u = u.map((c) => c / un);
+  const t = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2],
+             w[0] * u[1] - w[1] * u[0]];
+  const SEG = 24;
+  const v = [], f = [];
+  const at = (s) => [flange[0] + w[0] * s, flange[1] + w[1] * s, flange[2] + w[2] * s];
+  const cyl = (s0, s1, r) => {
+    if (s1 - s0 < 0.5) return;
+    const a = at(s0), b = at(s1);
+    const ring = (p, k) => {
+      const c = Math.cos(2 * Math.PI * k / SEG) * r, s = Math.sin(2 * Math.PI * k / SEG) * r;
+      return [p[0] + c * u[0] + s * t[0], p[1] + c * u[1] + s * t[1], p[2] + c * u[2] + s * t[2]];
+    };
+    const o = v.length;
+    for (let k = 0; k < SEG; k++) v.push(ring(a, k), ring(b, k));
+    for (let k = 0; k < SEG; k++) {
+      const a0 = o + 2 * k, b0 = a0 + 1, a1 = o + 2 * ((k + 1) % SEG), b1 = a1 + 1;
+      f.push([a0, a1, b1], [a0, b1, b0]);
+    }
+    for (const [p, flip] of [[a, true], [b, false]]) {
+      const c = v.length;
+      v.push(p);
+      for (let k = 0; k < SEG; k++) v.push(ring(p, k));
+      for (let k = 0; k < SEG; k++) {
+        const i0 = c + 1 + k, i1 = c + 1 + (k + 1) % SEG;
+        f.push(flip ? [c, i1, i0] : [c, i0, i1]);
+      }
+    }
+  };
+  const mount = Math.min(40, L * 0.3);
+  const disc = Math.min(14, L * 0.15);
+  cyl(0, mount, 48);
+  cyl(mount, L - disc, 34);
+  cyl(L - disc, L, 66);
+  return { v, f };
+}
+
 /** Pick a model from the controller's reported model string. */
 export function modelFor(robotModel) {
   if (!robotModel) return MODELS.sim;

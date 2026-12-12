@@ -869,7 +869,8 @@ export class View3D {
 
     // Material per link: base + shoulder + wrist modules in graphite (0),
     // the two long tubes in light alloy (64), the tool flange in teal (128).
-    const MAT = [0, 0, 64, 64, 0, 0, 128];
+    // A mesh past the last link (the tool body) rides the last link's frame.
+    const MAT = [0, 0, 64, 64, 0, 0, 128, 64];
 
     const fb = this._fb;
     const inner = new Path2D();
@@ -877,7 +878,7 @@ export class View3D {
 
     for (let li = 0; li < this.meshes.length; li++) {
       const mesh = this.meshes[li];
-      const fr = this.frames[li];
+      const fr = this.frames[Math.min(li, this.frames.length - 1)];
       if (!mesh || !fr) continue;
       const { R, p } = fr;
       const r00 = R[0][0], r01 = R[0][1], r02 = R[0][2], px = p[0];

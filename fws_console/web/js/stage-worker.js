@@ -454,14 +454,15 @@ function drawMeshes(g) {
   const hn = Math.hypot(hx, hy, hz) || 1;
   hx /= hn; hy /= hn; hz /= hn;
 
-  const MAT = [0, 0, 64, 64, 0, 0, 128];
+  // A mesh past the last link (the tool body) rides the last link's frame.
+  const MAT = [0, 0, 64, 64, 0, 0, 128, 64];
 
   const inner = new Path2D();
   let nF = 0;
 
   for (let li = 0; li < meshes.length; li++) {
     const mesh = meshes[li];
-    const fr = frames[li];
+    const fr = frames[Math.min(li, frames.length - 1)];
     if (!mesh || !fr) continue;
     const { R, p } = fr;
     const r00 = R[0][0], r01 = R[0][1], r02 = R[0][2], px = p[0];
@@ -910,6 +911,10 @@ function glInit(canvas) {
  * (WebGL flat-look without provoking-vertex games), one VAO per link. */
 function glBuildLinks() {
   const g = gl;
+  // Rebuilt whenever the tool body changes: free the previous buffers.
+  for (const old of glp.links || []) {
+    if (old) { g.deleteVertexArray(old.vao); g.deleteBuffer(old.vbo); }
+  }
   glp.links = meshes.map((mesh) => {
     if (!mesh) return null;
     const nFaces = mesh.f.length / 3;
@@ -933,11 +938,11 @@ function glBuildLinks() {
     g.enableVertexAttribArray(glp.aNrm);
     g.vertexAttribPointer(glp.aNrm, 3, g.FLOAT, false, 24, 12);
     g.bindVertexArray(null);
-    return { vao, count: nFaces * 3 };
+    return { vao, vbo, count: nFaces * 3 };
   });
 }
 
-const GL_MAT = [0, 0, 1, 1, 0, 0, 2];
+const GL_MAT = [0, 0, 1, 1, 0, 0, 2, 1];
 
 function glDraw() {
   const g = gl;
@@ -970,7 +975,7 @@ function glDraw() {
 
   for (let li = 0; li < glp.links.length; li++) {
     const link = glp.links[li];
-    const fr = frames[li];
+    const fr = frames[Math.min(li, frames.length - 1)];
     if (!link || !fr) continue;
     const R = fr.R;
     g.uniformMatrix3fv(glp.uR, false, [   // column-major

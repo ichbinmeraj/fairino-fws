@@ -3,7 +3,7 @@
 import { Api, ApiError, Lease } from './api.js';
 import { Events, Stream } from './stream.js';
 import { View3D } from './view3d.js';
-import { MODELS, agreement, modelFor, verdict } from './kin.js';
+import { MODELS, agreement, modelFor, toolMesh, verdict } from './kin.js';
 import { initZones } from './zones.js';
 import { PANELS } from './panels.js';
 import { DEV_PANELS } from './devpanels.js';
@@ -783,6 +783,7 @@ function renderTickInner(f) {
       const tip = pts[pts.length - 1];
       err = Math.hypot(tip[0] - f.tcp[0], tip[1] - f.tcp[1], tip[2] - f.tcp[2]);
     }
+    if (toolKnown && err !== null && err >= 1.0) rereadToolFrame();
     const v = toolKnown || err === null || err < 1.0
       ? verdict(err)
       : { level: 'warn',
@@ -827,13 +828,26 @@ function lockModel(f) {
   setTimeout(() => view.fit(), 150);
 }
 
+let meshData = null;        // the arm's own link meshes, as fetched
+let meshModel = null;
+
 function loadMeshes(m) {
   if (!m.meshUrl) return;
   fetch(m.meshUrl).then((res) => (res.ok ? res.json() : null))
     .then((data) => {
-      if (data) { view.setMeshes(data, m.meshLinks); view.fit(); }
+      if (data) { meshData = data; meshModel = m; applyMeshes(); view.fit(); }
     })
     .catch(() => {});
+}
+
+/** Hand the view the arm's meshes plus a body for the active tool. The tool
+ * body is built from the tool frame's offset, so it is rebuilt whenever
+ * that offset changes; with no offset known, no tool is drawn. */
+function applyMeshes() {
+  if (!meshData || !meshModel) return;
+  const tool = toolKnown ? toolMesh(meshModel.flange, toolOffset) : null;
+  if (!tool) { view.setMeshes(meshData, meshModel.meshLinks); return; }
+  view.setMeshes({ ...meshData, tool }, [...meshModel.meshLinks, 'tool']);
 }
 
 let faultCode = '';
@@ -928,14 +942,28 @@ async function loadToolFrame() {
   try {
     const t = await api.get('/api/v1/frames/tool');
     if (t && t.offset) {
+      const was = toolKnown ? JSON.stringify(toolOffset) : null;
       toolOffset = t.offset;
       toolKnown = true;
-      log(`active tool ${t.active}: offset [${t.offset.slice(0, 3).join(', ')}] mm`);
+      if (JSON.stringify(toolOffset) !== was) {
+        log(`active tool ${t.active}: offset [${t.offset.slice(0, 3).join(', ')}] mm`);
+        applyMeshes();
+      }
     }
   } catch (e) {
     toolKnown = false;
     log(`tool frame unavailable: ${e.message}`, 'warn');
   }
+}
+
+/** The drawn tip and the reported TCP part ways when the active tool or its
+ * offset changed since it was read: read it again, at most every 5 s. */
+let toolRereadAt = 0;
+function rereadToolFrame() {
+  const now = Date.now();
+  if (now - toolRereadAt < 5000) return;
+  toolRereadAt = now;
+  loadToolFrame();
 }
 
 /** Refresh the auto/manual mode from the gateway. A gateway that cannot
@@ -1188,6 +1216,10 @@ function onGatewayEvent(e) {
           + `stopped renewing its lease`, 'err', true);
     log(`watchdog stop (${e.actor || 'unknown'}: ${e.reason || 'lapsed'})`,
         'err');
+    return;
+  }
+  if (kind === 'audit.frames.tool') {
+    loadToolFrame();               // the 3D tool follows the new offset
     return;
   }
   if (kind === 'fault.latched') {

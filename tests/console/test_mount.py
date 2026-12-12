@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -688,3 +689,50 @@ class TestNoLeftoverConflict:
                 if re.match(r"^(<{7}|>{7}|={7})( |$)", line):
                     bad.append(f"{f.name}:{n}")
         assert not bad, bad
+
+
+class TestToolInThe3dView:
+    """The arm's meshes stop at the flange. Without a body for the tool the
+    3D view shows a sander-carrying arm as a bare flange."""
+
+    js = WEB / "js"
+
+    def test_the_tool_body_runs_from_the_flange_to_the_tcp(self, tmp_path):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        shutil.copy(self.js / "kin.js", tmp_path / "kin.mjs")
+        (tmp_path / "run.mjs").write_text(
+            "import { toolMesh } from './kin.mjs';\n"
+            "const m = toolMesh([0, 0, 120], [0, 0, 128, 0, 0, 0]);\n"
+            "const z = m.v.map((p) => p[2]);\n"
+            "console.log(JSON.stringify({\n"
+            "  lo: Math.min(...z), hi: Math.max(...z),\n"
+            "  bad: m.f.flat().filter((i) => !(i >= 0 && i < m.v.length)).length,\n"
+            "  none: toolMesh([0, 0, 120], [0, 0, 0, 0, 0, 0]),\n"
+            "  unknown: toolMesh([0, 0, 120], null),\n"
+            "}));\n")
+        out = json.loads(subprocess.run(
+            [node, "run.mjs"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+        assert out["lo"] == pytest.approx(120)
+        assert out["hi"] == pytest.approx(248)
+        assert out["bad"] == 0
+        assert out["none"] is None and out["unknown"] is None
+
+    def test_the_tool_is_redrawn_when_its_frame_changes(self):
+        main = (self.js / "main.js").read_text()
+        assert "kind === 'audit.frames.tool'" in main
+        assert "rereadToolFrame()" in main
+        i = main.index("async function loadToolFrame()")
+        assert "applyMeshes();" in main[i:main.index("\n}\n", i)]
+
+    def test_every_renderer_draws_a_mesh_past_the_last_link(self):
+        view = (self.js / "view3d.js").read_text()
+        worker = (self.js / "stage-worker.js").read_text()
+        assert "this.frames[Math.min(li, this.frames.length - 1)]" in view
+        assert worker.count("frames[Math.min(li, frames.length - 1)]") == 2
