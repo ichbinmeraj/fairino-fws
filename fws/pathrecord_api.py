@@ -160,9 +160,16 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
         by = _holder(x_fws_control_token)
         audit("handguide.record.start", actor=by, name=name,
               period_ms=body.period_ms, tool=tool, wobj=wobj)
-        for method in ("SetTPDParam", "SetTPDStart"):
+        # Wire: (type 1 = joint positions, name, period_ms, DI mask, DO mask)
+        sends = (
+            ("SetTPDParam", lambda: d._call(
+                "SetTPDParam", 1, name, body.period_ms, 0, 0)),
+            ("SetTPDStart", lambda: d._call(
+                "SetTPDStart", 1, name, body.period_ms, 0, 0)),
+        )
+        for method, send in sends:
             try:
-                rtn = d._call(method, 1, name, body.period_ms, 0, 0)
+                rtn = send()
             except RobotError as e:
                 audit("handguide.record.refused", actor=by, name=name,
                       method=method, error=str(e))
