@@ -321,3 +321,55 @@ class TestUploadRefusedWhileAProgramRuns:
         r = client.put("/api/v1/programs/RAW_x.lua",
                        json={"content": LUA, "overwrite": True})
         assert r.status_code in (200, 201), r.text
+
+
+class TestALoadThatFailsSaysWhy:
+    """A Load pressed while go-to was still running answered a bare 502 on
+    the FR20 (2026-12-12) and left its text nowhere."""
+
+    @pytest.fixture(autouse=True)
+    def a_program(self, client):
+        r = client.put("/api/v1/programs/RAW_x.lua",
+                       json={"content": LUA, "overwrite": True})
+        assert r.status_code in (200, 201), r.text
+
+    @pytest.mark.parametrize("state, word", [(2, "running"), (3, "paused")])
+    def test_a_live_program_refuses_the_load_by_name(self, client, fake,
+                                                     state, word):
+        fake.state.program_state = state
+        r = client.post("/api/v1/programs/RAW_x.lua/load")
+        assert r.status_code == 409, r.text
+        assert word in r.json()["detail"]
+        assert "Nothing was loaded" in r.json()["detail"]
+
+    def test_the_controller_is_not_asked_to_load(self, client, fake):
+        before = fake.state.loaded_program
+        fake.state.program_state = 2
+        client.post("/api/v1/programs/RAW_x.lua/load")
+        assert fake.state.loaded_program == before
+
+    def test_select_is_refused_the_same_way(self, client, fake):
+        fake.state.program_state = 2
+        r = client.post("/api/v1/programs/RAW_x.lua/select",
+                        json={"start": False})
+        assert r.status_code == 409, r.text
+
+    def test_a_stopped_program_still_loads(self, client, fake):
+        fake.state.program_state = 1
+        r = client.post("/api/v1/programs/RAW_x.lua/load")
+        assert r.status_code == 200, r.text
+
+    def test_a_failed_load_is_in_the_audit_log(self, client, fake):
+        fake.state.program_state = 2
+        client.post("/api/v1/programs/RAW_x.lua/load")
+        rows = app_mod.audit.recent(50, "program.load_failed")
+        assert rows, "the failed load left no audit line"
+        assert rows[0]["status"] == 409
+        assert "running" in rows[0]["detail"]
+
+    def test_the_refusal_text_reaches_the_log(self, client, fake, caplog):
+        fake.state.program_state = 2
+        with caplog.at_level("WARNING", logger="fws.refusals"):
+            client.post("/api/v1/programs/RAW_x.lua/load")
+        assert any("-> 409" in m and "running" in m
+                   for m in caplog.messages), caplog.messages

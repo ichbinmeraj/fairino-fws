@@ -47,11 +47,26 @@ def program_path(name: str) -> str:
 def load_on_controller(d, name: str) -> str:
     """ProgramLoad by full path, then ask the controller what it loaded.
 
-    Raises HTTP 502 when the controller refuses, or accepts and then reports
-    another program: a load that answered 0 is not yet a loaded program.
+    Raises HTTP 409 while a program is running or paused, and 502 when the
+    controller refuses, or accepts and then reports another program: a load
+    that answered 0 is not yet a loaded program.
     Returns the path that was loaded.
     """
     path = program_path(name)
+    # A load into a live program is refused here, by name, and not left to
+    # whatever the controller answers: seen on the FR20 as a bare 502 with
+    # nothing to say why. An unreadable state is not a reason to refuse.
+    state = None
+    with contextlib.suppress(RobotError, IndexError, TypeError):
+        state = d._call("GetProgramState")[1]
+    if state in (2, 3):
+        running = None
+        with contextlib.suppress(RobotError, IndexError, TypeError):
+            running = d._call("GetLoadedProgram")[1]
+        raise HTTPException(409, (
+            f"a program is {PROGRAM_STATE[state]} on the controller"
+            f"{f' ({running})' if running else ''}. Wait for it to end or "
+            f"stop it, then load {name} again. Nothing was loaded."))
     try:
         rtn = d._call("ProgramLoad", path)
     except RobotError as e:
@@ -257,6 +272,17 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             raise HTTPException(422, "implausible program name")
         return name
 
+    def _load(name: str) -> None:
+        """Load, and leave a line in the audit log when it fails: a person
+        who reports "loading gave an error" needs the text to exist
+        somewhere after the page has dropped it."""
+        try:
+            load_on_controller(get_driver(), name)
+        except HTTPException as e:
+            audit("program.load_failed", name=name, status=e.status_code,
+                  detail=str(e.detail))
+            raise
+
     # ------------------------------------------------------------ programs
     @router.get("/programs")
     def list_programs():
@@ -351,7 +377,7 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                      x_fws_control_token: str | None = Header(default=None)):
         _lock("program", x_fws_control_token)
         name = _safe_name(name)
-        load_on_controller(get_driver(), name)
+        _load(name)
         audit("program.load", name=name)
         return {"loaded": name}
 
@@ -362,7 +388,7 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         as run: motion lock, confirmation, non-faulted controller."""
         _lock("program", x_fws_control_token)
         name = _safe_name(name)
-        load_on_controller(get_driver(), name)
+        _load(name)
         audit("program.select", name=name, start=req.start)
         out = {"selected": name, "started": False}
         if not req.start:
