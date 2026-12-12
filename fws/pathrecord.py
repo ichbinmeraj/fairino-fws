@@ -246,19 +246,24 @@ class PathRecorder:
         self._rec: dict[str, Any] | None = None
         self._last: dict[str, Any] | None = None
         self._replay: dict[str, Any] | None = None
+        #: A recording that is being closed: no longer sampled, not yet
+        #: saved. Still reported as the running one, so that nobody reads
+        #: "not recording" before there is a saved path to show.
+        self._closing: dict[str, Any] | None = None
         self._replay_looked = 0.0
 
     @property
     def active(self) -> bool:
-        return self._rec is not None
+        return self._rec is not None or self._closing is not None
 
     def running(self) -> dict[str, Any] | None:
         with self._lock:
-            r = self._rec
+            r = self._rec or self._closing
             if r is None:
                 return None
             return {"name": r["name"], "by": r["by"], "since": r["since"],
                     "period_ms": r["period_ms"],
+                    "closing": self._rec is None,
                     "for_s": round(time.time() - r["since"], 1),
                     "samples": len(r["samples"]),
                     "max_s": MAX_RECORD_S}
@@ -301,8 +306,18 @@ class PathRecorder:
             self._rec = None
             # A replay that a stop cut short has not been completed.
             self._replay = None
+            if r is not None:
+                self._closing = r
         if r is None:
             return None
+        try:
+            return self._close(r, reason, actor, driver)
+        finally:
+            with self._lock:
+                self._closing = None
+
+    def _close(self, r: dict[str, Any], reason: str, actor: str | None,
+               driver) -> dict[str, Any]:
         result, ok = "ok", True
         d = driver if driver is not None else self._driver()
         try:

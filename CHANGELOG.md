@@ -25,6 +25,9 @@
 - **A recording the controller faulted on is not a recording.** A fault just
   after the start refuses it; a fault at the finish marks it bad, and a bad
   recording is not replayed.
+- A recording that is being closed is reported as running (`closing: true`)
+  until its saved copy exists. For a moment the list said "not recording"
+  with nothing saved, which also failed a test by timing.
 - The replay program sends `MoveTPD(name, 0, speed)` as both vendor examples
   do. It sent blend 1. `smooth: true` on the replay request sends 1. Whether
   blend 1 raised the fault is not confirmed.
