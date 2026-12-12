@@ -60,6 +60,8 @@ from .metrics import render as render_metrics
 from .modbus import ModbusPool
 from .model_api import build as build_model_api
 from .move_api import build as build_move_api
+from .pathrecord import PathRecorder, PathStore
+from .pathrecord_api import build as build_pathrecord_api
 from .poses import PoseStore
 from .poses_api import build as build_poses_api
 from .programs_api import build as build_programs_api
@@ -141,6 +143,8 @@ async def _lifespan(_: FastAPI):
                  _backup_scheduler, _gripper_monitor):
         threading.Thread(target=loop, args=(done,), daemon=True).start()
     threading.Thread(target=handguide.monitor_loop, args=(done,),
+                     daemon=True).start()
+    threading.Thread(target=path_recorder.monitor_loop, args=(done,),
                      daemon=True).start()
     # The zone monitor ends with the app too, on the same flag.
     threading.Thread(
@@ -329,9 +333,22 @@ handguide = HandGuide(lambda: driver, lambda: telemetry, lambda: control,
 
 
 
+# Hand-guided paths: the controller records, the gateway keeps a copy it
+# can show and check (fws/pathrecord.py).
+PATHS_DIRNAME = "handguide_paths"
+path_store = PathStore(settings.server.data_dir / PATHS_DIRNAME)
+path_recorder = PathRecorder(
+    lambda: driver, lambda: telemetry, lambda: handguide,
+    lambda: path_store, lambda: poses,
+    lambda action, **kw: audit.record(action, **kw),
+    lambda kind, **kw: bus.publish(kind, **kw))
+
+
 def _leave_handguide_on_stop(stop_driver) -> str | None:
     """Every stop that halts motion also ends hand-guiding: the arm goes
     back to holding its position. Nothing is sent when nobody is guiding."""
+    # A recording ends with the hand-guiding it belongs to.
+    path_recorder.stop("a stop was issued", driver=stop_driver)
     left = handguide.leave_if_active("a stop was issued", driver=stop_driver)
     return None if left is None else left["result"]
 
@@ -387,6 +404,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
     global poses, recorder, records, snapshots, sanding, cell
+    global path_store
     global modbus_pool, signals, signal_io, gripper
     if new_settings is not None:
         settings = new_settings
@@ -421,6 +439,9 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         snapshots = _new_snapshots()
         handguide._session = None
         handguide._last_exit = None
+        path_store = PathStore(settings.server.data_dir / PATHS_DIRNAME)
+        path_recorder._rec = None
+        path_recorder._last = None
         zone_guard.store = ZoneStore(settings.server.data_dir / "zones.json")
         zone_guard.forget_model()
         zone_guard.monitor_state.update(inside={}, primed=False, joints=None)
@@ -490,6 +511,7 @@ def _stop_on_shutdown() -> None:
     # A compliant arm with no gateway watching it is left holding position,
     # whatever the stop_on_shutdown setting says about programs.
     try:
+        path_recorder.stop("the gateway is shutting down")
         handguide.leave_if_active("the gateway is shutting down")
     except Exception as e:
         print(f"[shutdown] hand-guide exit failed: {type(e).__name__}: {e}",
@@ -1558,6 +1580,13 @@ app.include_router(build_teach_api(
 app.include_router(build_handguide_api(
     lambda: handguide, lambda: driver, lambda: telemetry, lambda: poses,
     lambda: settings, lambda: control, _audit,
+))
+# Hand-guided paths: record what the hand did, and play it back.
+app.include_router(build_pathrecord_api(
+    lambda: path_recorder, lambda: path_store, lambda: handguide,
+    lambda: driver, lambda: telemetry, lambda: poses, lambda: settings,
+    lambda: control, _audit, _limits, lambda: LIMIT_MARGIN,
+    lambda: zone_guard,
 ))
 app.include_router(build_release_api(
     lambda: driver, lambda: settings, lambda: control, _audit,

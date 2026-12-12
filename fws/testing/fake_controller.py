@@ -78,6 +78,9 @@ LUA_BUILTINS: dict[str, tuple[int, int]] = {
     # missing here, so the fake answered "attempt to call global MoveJ (a
     # nil value)" for a function the firmware really has.
     "MoveJ": (29, 29),
+    # PROBED present at these arities (protocol/lua_firmware.py).
+    "LoadTPD": (1, 1),
+    "MoveTPD": (3, 3),
     "MoveL": (32, 33),
     "PTP": (1, 20),
     "SetDO": (2, 4),
@@ -290,6 +293,8 @@ class FakeController:
         self._threads: list[threading.Thread] = []
 
         self.calls: list[tuple[str, tuple]] = []      # for assertions in tests
+        self.tpd_recording: str | None = None
+        self.tpd_files: set[str] = set()
         # Per-method one-shot failure injection; see fail_once().
         self._fail_next: dict[str, int] = {}
         self._fail_with: dict[str, tuple[int, str]] = {}
@@ -636,6 +641,35 @@ class FakeController:
 
         def IsInDragTeach():
             return ok(1 if self.state.drag_teach else 0)
+
+        def SetTPDParam(kind, name, period_ms, di_choose, do_choose):
+            self._record("SetTPDParam", kind, name, period_ms, di_choose,
+                         do_choose)
+            if kind != 1 or period_ms not in (2, 4, 8):
+                return 4
+            return 0
+
+        def SetTPDStart(kind, name, period_ms, di_choose, do_choose):
+            """Trajectory recording. The simulated controller only keeps
+            the name; the path itself is whatever a test moves the joints
+            through."""
+            self._record("SetTPDStart", kind, name, period_ms, di_choose,
+                         do_choose)
+            if kind != 1 or period_ms not in (2, 4, 8):
+                return 4
+            self.tpd_recording = name
+            self.tpd_files.add(name)
+            return 0
+
+        def SetWebTPDStop():
+            self._record("SetWebTPDStop")
+            self.tpd_recording = None
+            return 0
+
+        def SetTPDDelete(name):
+            self._record("SetTPDDelete", name)
+            self.tpd_files.discard(name)
+            return 0
 
         def RobotEnable(state):
             self._record("RobotEnable", state)
@@ -1113,6 +1147,8 @@ class FakeController:
                    GetActualWObjNum, GetWObjOffset,
                    GetActualToolFlangePose, GetTargetPayload, ActGripper,
                    DragTeachSwitch, IsInDragTeach,
+                   SetTPDParam, SetTPDStart, SetWebTPDStop,
+                   SetTPDDelete,
                    GetActualTCPSpeed, GetTargetTCPSpeed,
                    GetActualTCPCompositeSpeed,
                    GetTargetTCPCompositeSpeed, GetMotionQueueLength,
