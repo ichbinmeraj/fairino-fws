@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added (hand-guided paths)
+- **Record a hand-guided path and play it back** (`fws/pathrecord.py`,
+  `/api/v1/handguide/recordings`). The controller records the path itself
+  (`SetTPDParam`, `SetTPDStart`, `SetWebTPDStop`) and replays it from a
+  generated program (`LoadTPD`, `MoveTPD` in `fws_replay.lua`). The gateway
+  keeps its own samples from the status stream: they are what a person sees
+  before a replay and what the joint limits and keep-out zones are checked
+  against. The first sample is saved as the pose `<name>_start`.
+- Recording starts only inside a hand-guide session, for the client that
+  opened it. It ends on `POST /handguide/recordings/finish` (never gated),
+  when hand-guiding ends, on any stop, after 300 s and on shutdown.
+- A replay takes the motion and program leases, the `goto_enabled` policy,
+  AUTO mode, a stopped interpreter, no fault, the arm within 0.5 deg of the
+  start, and a confirmation.
+- Not yet confirmed on our arms: no path has been recorded or replayed
+  through the gateway on a real controller. The vendor states no maximum
+  recording length.
+
 ### Added (sander over the network)
 - **OnRobot Sander through its Compute Box's Ethernet port**
   (`fws/onrobot.py`, hardware field `sander_link`). `POST /sanding/sander/on`

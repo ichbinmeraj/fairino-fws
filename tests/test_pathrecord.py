@@ -1,0 +1,260 @@
+"""Hand-guided paths: the controller records, the gateway keeps a copy, and
+a replay is checked before it runs.
+
+Everything runs against the simulated controller. Nothing here moves a robot.
+"""
+from __future__ import annotations
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fws import app as app_mod
+from fws import config as config_mod
+from fws import pathrecord as pr
+
+API = "/api/v1"
+REC = f"{API}/handguide/recordings"
+
+
+@pytest.fixture
+def client(fake, tmp_path):
+    app_mod.create_app(config_mod.load(**{
+        "robot.ip": fake.host,
+        "robot.rpc_port": fake.rpc_port,
+        "robot.telemetry_port": fake.stream_port,
+        "robot.upload_port": fake.upload_port,
+        "robot.download_port": fake.download_port,
+        "server.data_dir": str(tmp_path),
+    }))
+    with TestClient(app_mod.app) as c:
+        app_mod.control._leases.clear()
+        deadline = time.time() + 3
+        while time.time() < deadline and not c.get(
+                f"{API}/state").json().get("joints"):
+            time.sleep(0.05)
+        yield c
+        app_mod.control._leases.clear()
+
+
+def _lease(c):
+    tok = c.post(f"{API}/control", json={
+        "client_id": "meri", "domains": ["motion", "config", "program"],
+    }).json()["token"]
+    return {"X-FWS-Control-Token": tok}
+
+
+def _mode(c, h, mode):
+    r = c.put(f"{API}/robot/mode", headers=h,
+              json={"mode": mode, "confirm": True})
+    assert r.status_code == 200, r.text
+
+
+def _guide(c, h):
+    _mode(c, h, "manual")
+    r = c.post(f"{API}/handguide/enter", headers=h, json={"confirm": True})
+    assert r.status_code == 200, r.text
+
+
+def _names(fake, method):
+    return [tuple(c[1]) for c in fake.calls if c[0] == method]
+
+
+def _wait(pred, timeout=4.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if pred():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _record(c, fake, h, name="demo", move=True):
+    """Guide, record, move the simulated joints, stop, leave."""
+    _guide(c, h)
+    r = c.post(REC, headers=h, json={"name": name})
+    assert r.status_code == 201, r.text
+    if move:
+        start = list(fake.state.joints)
+        for k in range(1, 6):
+            fake.state.joints = [start[0] + 2.0 * k, *start[1:]]
+            time.sleep(0.15)
+    r = c.post(f"{REC}/finish")
+    assert r.status_code == 200, r.text
+    assert c.post(f"{API}/handguide/exit").status_code == 200
+    return r.json()["saved"]
+
+
+class TestRecording:
+    def test_it_needs_a_hand_guide_session(self, client, fake):
+        h = _lease(client)
+        r = client.post(REC, headers=h, json={"name": "demo"})
+        assert r.status_code == 409
+        assert "hand-guide" in r.json()["detail"]
+        assert _names(fake, "SetTPDStart") == []
+
+    def test_only_the_client_that_is_guiding_may_record(self, client, fake):
+        h = _lease(client)
+        _guide(client, h)
+        r = client.post(REC, json={"name": "demo"})        # no token
+        assert r.status_code in (423, 428)
+        assert _names(fake, "SetTPDStart") == []
+
+    def test_the_controller_records_and_the_gateway_keeps_a_copy(
+            self, client, fake):
+        h = _lease(client)
+        saved = _record(client, fake, h)
+        assert _names(fake, "SetTPDParam") == [(1, "demo", 4, 0, 0)]
+        assert _names(fake, "SetTPDStart") == [(1, "demo", 4, 0, 0)]
+        assert _names(fake, "SetWebTPDStop") == [()]
+        assert saved["ok"] and saved["samples"] >= 3
+        assert saved["start_pose_saved"] is True
+
+        one = client.get(f"{REC}/demo").json()
+        assert one["samples"][0][1:] == pytest.approx(one["start_joints"])
+        assert one["end_joints"][0] - one["start_joints"][0] == \
+            pytest.approx(10.0, abs=0.01)
+        assert client.get(f"{API}/poses/demo_start").status_code == 200
+        items = client.get(REC).json()["items"]
+        assert [i["name"] for i in items] == ["demo"]
+        assert isinstance(items[0]["samples"], int)
+
+    def test_a_bad_name_never_reaches_the_controller(self, client, fake):
+        h = _lease(client)
+        _guide(client, h)
+        r = client.post(REC, headers=h, json={"name": 'x"); os.exit('})
+        assert r.status_code == 422
+        assert _names(fake, "SetTPDStart") == []
+
+    def test_an_existing_path_is_not_recorded_over_by_accident(
+            self, client, fake):
+        h = _lease(client)
+        _record(client, fake, h, move=False)
+        _guide(client, h)
+        assert client.post(REC, headers=h,
+                           json={"name": "demo"}).status_code == 409
+        assert client.post(REC, headers=h, json={
+            "name": "demo", "overwrite": True}).status_code == 201
+
+    def test_stopping_is_never_gated(self, client, fake):
+        h = _lease(client)
+        _guide(client, h)
+        assert client.post(REC, headers=h,
+                           json={"name": "demo"}).status_code == 201
+        r = client.post(f"{REC}/finish")            # no token
+        assert r.status_code == 200
+        assert r.json()["saved"]["name"] == "demo"
+        assert client.post(f"{REC}/finish").json()["saved"] is None
+
+    def test_it_ends_when_hand_guiding_ends(self, client, fake):
+        h = _lease(client)
+        _guide(client, h)
+        client.post(REC, headers=h, json={"name": "demo"})
+        assert client.post(f"{API}/handguide/exit").status_code == 200
+        assert _wait(lambda: client.get(REC).json()["recording"] is None)
+        assert _names(fake, "SetWebTPDStop") == [()]
+        assert client.get(REC).json()["last"]["stopped_because"] == \
+            "hand-guiding ended"
+
+    def test_a_stop_ends_it(self, client, fake):
+        h = _lease(client)
+        _guide(client, h)
+        client.post(REC, headers=h, json={"name": "demo"})
+        assert client.post(f"{API}/motion/stop").status_code == 200
+        assert client.get(REC).json()["recording"] is None
+        assert _names(fake, "SetWebTPDStop") == [()]
+
+    def test_delete_forgets_it_everywhere(self, client, fake):
+        h = _lease(client)
+        _record(client, fake, h, move=False)
+        r = client.delete(f"{REC}/demo", headers=h)
+        assert r.status_code == 200, r.text
+        assert _names(fake, "SetTPDDelete") == [("demo",)]
+        assert client.get(f"{REC}/demo").status_code == 404
+        assert client.get(f"{API}/poses/demo_start").status_code == 404
+
+
+class TestReplay:
+    def _allow(self, c, h):
+        r = c.put(f"{API}/workflow/policy", headers=h,
+                  json={"goto_enabled": True, "by": "meri",
+                        "reason": "supervised test", "confirm": True})
+        assert r.status_code == 200, r.text
+
+    def _replay(self, c, h, **body):
+        return c.post(f"{REC}/demo/replay", headers=h,
+                      json={"confirm": True, **body})
+
+    def test_it_is_off_until_moves_from_here_are_allowed(self, client, fake):
+        h = _lease(client)
+        _record(client, fake, h)
+        r = self._replay(client, h)
+        assert r.status_code == 403
+        assert _names(fake, "ProgramRun") == []
+
+    def test_it_refuses_away_from_the_start(self, client, fake):
+        h = _lease(client)
+        _record(client, fake, h)
+        self._allow(client, h)
+        _mode(client, h, "auto")
+        time.sleep(0.3)
+        r = self._replay(client, h)
+        assert r.status_code == 409, r.text
+        d = r.json()["detail"]
+        assert d["code"] == "not_at_start" and d["start_pose"] == "demo_start"
+        assert d["error_deg"] == pytest.approx(10.0, abs=0.05)
+        assert _names(fake, "ProgramRun") == []
+
+    def test_it_runs_from_the_start_after_a_confirmation(self, client, fake):
+        h = _lease(client)
+        saved = _record(client, fake, h)
+        self._allow(client, h)
+        _mode(client, h, "auto")
+        fake.state.joints = list(saved["start_joints"])
+        time.sleep(0.3)
+        r = client.post(f"{REC}/demo/replay", headers=h, json={})
+        assert r.status_code == 400
+        assert "confirm=true" in r.json()["detail"]["message"]
+        assert _names(fake, "ProgramRun") == []
+
+        r = self._replay(client, h, speed=30)
+        assert r.status_code == 200, r.text
+        assert r.json()["loaded_program"] == "fws_replay.lua"
+        assert _names(fake, "ProgramLoad") == [("fws_replay.lua",)]
+        assert _names(fake, "ProgramRun") == [()]
+
+    def test_it_refuses_in_manual_mode_and_while_guiding(self, client, fake):
+        h = _lease(client)
+        saved = _record(client, fake, h)
+        self._allow(client, h)
+        fake.state.joints = list(saved["start_joints"])
+        time.sleep(0.3)
+        r = self._replay(client, h)                 # still manual
+        assert r.status_code == 409 and "AUTO" in r.json()["detail"]
+        _guide(client, h)
+        r = self._replay(client, h)
+        assert r.status_code == 409 and "hand-guide" in r.json()["detail"]
+        assert _names(fake, "ProgramRun") == []
+
+    def test_a_sample_outside_the_joint_limits_blocks_it(self, client, fake):
+        h = _lease(client)
+        saved = _record(client, fake, h)
+        self._allow(client, h)
+        _mode(client, h, "auto")
+        rec = app_mod.path_store.get("demo")
+        rec["samples"][2][1] = 9999.0
+        app_mod.path_store.save(rec)
+        fake.state.joints = list(saved["start_joints"])
+        time.sleep(0.3)
+        r = self._replay(client, h)
+        assert r.status_code == 409 and "J1" in r.json()["detail"]
+        assert _names(fake, "ProgramRun") == []
+
+
+class TestProgram:
+    def test_the_replay_program_names_only_the_path(self):
+        src = pr.replay_source("demo", 25)
+        assert 'LoadTPD("demo")' in src and 'MoveTPD("demo", 1, 25)' in src
+        with pytest.raises(pr.PathError):
+            pr.replay_source('a"b', 25)

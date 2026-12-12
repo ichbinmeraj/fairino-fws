@@ -1612,6 +1612,25 @@
         "title": "RenameBody",
         "type": "object"
       },
+      "ReplayBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "speed": {
+            "default": 25.0,
+            "description": "percent of the speed the hand moved at; 100 replays the path as it was recorded",
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Speed",
+            "type": "number"
+          }
+        },
+        "title": "ReplayBody",
+        "type": "object"
+      },
       "RestartRequest": {
         "properties": {
           "confirm": {
@@ -1767,6 +1786,43 @@
         "title": "RunRequest",
         "type": "object"
       },
+      "SanderLink": {
+        "description": "A sander switched over the network instead of by a controller output.\n\nonrobot_http: an OnRobot Compute Box, through the interface its own web\nclient uses (fws/onrobot.py). The box takes a target speed in rpm and\nreports the sander's state back.",
+        "properties": {
+          "device_id": {
+            "default": 0,
+            "description": "the sander's device number on the box",
+            "maximum": 7.0,
+            "minimum": 0.0,
+            "title": "Device Id",
+            "type": "integer"
+          },
+          "host": {
+            "description": "the box's private IPv4 address",
+            "maxLength": 15,
+            "title": "Host",
+            "type": "string"
+          },
+          "kind": {
+            "const": "onrobot_http",
+            "default": "onrobot_http",
+            "title": "Kind",
+            "type": "string"
+          },
+          "port": {
+            "default": 80,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "title": "SanderLink",
+        "type": "object"
+      },
       "SanderStartBody": {
         "properties": {
           "confirm": {
@@ -1908,6 +1964,17 @@
             ],
             "title": "Sander Kind",
             "type": "string"
+          },
+          "sander_link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SanderLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a sander switched over the network. When set, start, stop and speed go through it and speed_control is not used"
           },
           "sander_output": {
             "anyOf": [
@@ -2395,22 +2462,6 @@
           "percent"
         ],
         "title": "SpeedRequest",
-        "type": "object"
-      },
-      "StartBody": {
-        "properties": {
-          "name": {
-            "description": "letters, digits, dot, dash, underscore",
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "StartBody",
         "type": "object"
       },
       "SteppedBody": {
@@ -3189,6 +3240,37 @@
         "title": "InvokeRequest",
         "type": "object"
       },
+      "fws__pathrecord_api__StartBody": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 24,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "path name; left out, the next free path_NNN is used",
+            "title": "Name"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "record over a path of the same name",
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "period_ms": {
+            "default": 4,
+            "description": "the controller's sampling period: 2, 4 or 8",
+            "title": "Period Ms",
+            "type": "integer"
+          }
+        },
+        "title": "StartBody",
+        "type": "object"
+      },
       "fws__programs_api__UploadRequest": {
         "properties": {
           "content": {
@@ -3206,6 +3288,22 @@
           "content"
         ],
         "title": "UploadRequest",
+        "type": "object"
+      },
+      "fws__recorder_api__StartBody": {
+        "properties": {
+          "name": {
+            "description": "letters, digits, dot, dash, underscore",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "StartBody",
         "type": "object"
       },
       "fws__sanding_api__CheckBody": {
@@ -7379,6 +7477,293 @@
         ]
       }
     },
+    "/api/v1/handguide/recordings": {
+      "get": {
+        "description": "Recorded paths, newest first, and the recording that is running\nnow, if any.",
+        "operationId": "listing_api_v1_handguide_recordings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listing",
+        "tags": [
+          "handguide"
+        ]
+      },
+      "post": {
+        "description": "Start recording the path the hand takes. Only inside a hand-guide\nsession, for the client that opened it.",
+        "operationId": "start_api_v1_handguide_recordings_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/fws__pathrecord_api__StartBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "handguide"
+        ]
+      }
+    },
+    "/api/v1/handguide/recordings/finish": {
+      "post": {
+        "description": "Stop recording and keep the path. Never gated. This ends the\nrecording only: it is not a motion stop and is not named one.",
+        "operationId": "finish_api_v1_handguide_recordings_finish_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish",
+        "tags": [
+          "handguide"
+        ]
+      }
+    },
+    "/api/v1/handguide/recordings/{name}": {
+      "delete": {
+        "description": "Forget a path, on the gateway and on the controller.",
+        "operationId": "delete_api_v1_handguide_recordings__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete",
+        "tags": [
+          "handguide"
+        ]
+      },
+      "get": {
+        "description": "One path with the gateway's samples ([t, j1..j6], seconds and\ndegrees), and whether the arm stands at its start now.",
+        "operationId": "one_api_v1_handguide_recordings__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One",
+        "tags": [
+          "handguide"
+        ]
+      }
+    },
+    "/api/v1/handguide/recordings/{name}/replay": {
+      "post": {
+        "description": "Play a recorded path back, from its start.",
+        "operationId": "replay_api_v1_handguide_recordings__name__replay_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replay",
+        "tags": [
+          "handguide"
+        ]
+      }
+    },
     "/api/v1/history": {
       "get": {
         "description": "Every audited command (`source: command`) and every state change\nthe gateway noticed (`source: edge`), kept across restarts.",
@@ -10019,7 +10404,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StartBody"
+                "$ref": "#/components/schemas/fws__recorder_api__StartBody"
               }
             }
           },
@@ -11886,7 +12271,7 @@
     },
     "/api/v1/sanding/sander/off": {
       "post": {
-        "description": "Switch the sander off. Never gated by a lease or a confirmation,\nand sent on the stop path so it is not queued behind other calls.\n\nThis switches one output and is deliberately not named a stop: it\ndoes not touch motion. POST /api/v1/motion/stop needs no key and\nswitches the sander off as the first step of a full stop.",
+        "description": "Switch the sander off. Never gated by a lease or a confirmation,\nand sent on the stop path so it is not queued behind other calls.\n\nThis switches the sander and is deliberately not named a stop: it\ndoes not touch motion. POST /api/v1/motion/stop needs no key and\nswitches the sander off as the first step of a full stop.",
         "operationId": "sander_off_api_v1_sanding_sander_off_post",
         "responses": {
           "200": {
@@ -11906,7 +12291,7 @@
     },
     "/api/v1/sanding/sander/on": {
       "post": {
-        "description": "Start the sander at a speed. Starts a rotating tool; moves nothing.\n\nRefused unless a stop would switch it off again: the sander's output\nmust be in [safety] safe_outputs, and the motion lease must be held\nso the watchdog covers this client. Where an extraction input is\nmapped, it must read on.",
+        "description": "Start the sander at a speed. Starts a rotating tool; moves nothing.\n\nRefused unless a stop would switch it off again. With a network link\nevery gateway stop tells the box to stop the sander, and the start is\nonly sent while the sander's status feed answers. With a controller\noutput, that output must be in [safety] safe_outputs. Either way the\nmotion lease must be held so the watchdog covers this client, and\nwhere an extraction input is mapped it must read on.",
         "operationId": "sander_on_api_v1_sanding_sander_on_post",
         "parameters": [
           {
