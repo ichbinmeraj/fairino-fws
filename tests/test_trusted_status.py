@@ -577,6 +577,35 @@ class TestTheStopSaysWhetherTheSanderIsOff:
         assert row["read"] == 0 and row["confirmed"] is None
         assert "proves nothing yet" in row["why"]
 
+    def test_a_value_from_before_the_command_is_not_the_readback(self):
+        """A frame that left the controller before the output command can
+        arrive after the stop was asked for. Reading it as the result
+        reported an output that had just been switched off as still on,
+        and it did so only now and then."""
+        from fws import frames
+        from fws.config import SafeOutput
+        from fws.stopping import confirm_outputs
+
+        class Stream:
+            def __init__(self, level):
+                self.n, self.level = 0, level
+
+            def snapshot(self):
+                self.n += 1
+                return {"fresh": True, "ts": time.time() + 1,
+                        "trust": {"digital_out": self.level},
+                        "status": {"digital_out": 8 if self.n < 3 else 0}}
+
+        out = SafeOutput(kind="digital", index=3, safe_value=0)
+        untrusted = "not-" + frames.TRUSTED[0]
+        d = confirm_outputs(Stream(untrusted), [out], time.time())
+        assert d["outputs"][0]["read"] == 0
+        assert d["outputs"][0]["confirmed"] is None and d["confirmed"] is None
+        assert "_safe" not in d["outputs"][0]
+        trusted = frames.TRUSTED[0]
+        d = confirm_outputs(Stream(trusted), [out], time.time())
+        assert d["outputs"][0]["read"] == 0 and d["confirmed"] is True
+
     def test_confirmed_readback_confirms_off(self, client, robot):
         _confirm_outputs(client)
         robot.state.do[3] = 1

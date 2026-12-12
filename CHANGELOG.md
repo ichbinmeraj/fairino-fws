@@ -2,11 +2,20 @@
 
 ## [Unreleased]
 
+### Fixed (what a stop reports about its outputs)
+- **A stop could report an output it had just switched off as still on.**
+  The readback counted status frames newer than the stop REQUEST, so a frame
+  from before the output command was sometimes read as the result. It now
+  counts frames newer than the stop's commands, and keeps reading until the
+  value read is the safe one or the window closes, also for a field whose
+  position is not trusted on this firmware. The confirmation rule is
+  unchanged: an untrusted position still confirms nothing.
+
 ### Fixed (programs that were accepted and never ran)
 - **Go-to, replay and the Programs page loaded programs by bare file name.**
-  Measured on the FR20 (v3.8.1.1): the controller answers 0 to
-  `ProgramLoad("fws_goto.lua")`, reports that bare name as loaded, answers 0
-  to `ProgramRun`, and runs nothing. The gateway reported "moving". Programs
+  Observed on the FR20 (v3.8.1.1) in the gateway log, not in a controlled
+  test: the controller answers 0 to `ProgramLoad("fws_goto.lua")`, reports
+  that bare name as loaded, answers 0 to `ProgramRun`, and runs nothing. The gateway reported "moving". Programs
   are now loaded by full path (`/fruser/<name>`), as the vendor SDK does.
 - After a load the gateway asks the controller what it loaded and refuses to
   start anything else. After a start it watches for the interpreter to

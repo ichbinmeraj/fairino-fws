@@ -376,7 +376,7 @@ def _on_lease_lapse(reason: str, lease) -> None:
                     program="program" in held or "motion" in held,
                     motion="motion" in held, signals=signal_io)
     readback = confirm_outputs(telemetry, settings.safety.safe_outputs,
-                               issued_at)
+                               time.time())
     # The most important line the audit trail can hold: the gateway stopped
     # the arm on its own, because a client went away mid-move. It used to
     # exist ONLY as a print, so an incident review found the arm stopped and
@@ -1283,9 +1283,10 @@ def _stop_all() -> dict:
                      signals=signal_io)
 
 
-def _confirm_outputs(issued_at: float) -> dict:
-    """Read the safe outputs back from frames newer than the stop."""
-    return confirm_outputs(telemetry, settings.safety.safe_outputs, issued_at)
+def _confirm_outputs(sent_at: float) -> dict:
+    """Read the safe outputs back from frames newer than the stop's
+    commands."""
+    return confirm_outputs(telemetry, settings.safety.safe_outputs, sent_at)
 
 
 @app.post("/api/v1/motion/stop")
@@ -1299,12 +1300,12 @@ def stop():
     `ok` and `failed` for what got through, and `confirmed` for what the
     telemetry saw (null = unknown, never assumed).
     """
-    issued_at = time.time()
     out = _stop_all()
+    sent_at = time.time()     # the readback counts frames newer than this
     # Recorded AFTER the stop, unlike every other command: nothing may sit
     # between a stop request and the stop itself.
     audit.record("motion.stop", results=out["results"], ok=out["ok"])
-    readback = _confirm_outputs(issued_at)
+    readback = _confirm_outputs(sent_at)
     body = {
         "stop_requested": True,
         "ok": out["ok"],
@@ -1475,7 +1476,7 @@ _audit = lambda action, **kw: audit.record(action, **kw)   # noqa: E731
 app.include_router(build_control_api(
     lambda: driver, lambda: settings, lambda: capabilities,
     lambda: control, _audit, lambda: abortables,
-    lambda: telemetry, lambda issued_at: _confirm_outputs(issued_at),
+    lambda: telemetry, lambda sent_at: _confirm_outputs(sent_at),
     get_signals=lambda: signal_io,
 ))
 _status_router = build_status_api(

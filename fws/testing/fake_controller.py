@@ -922,10 +922,11 @@ class FakeController:
             return 0
 
         def ProgramLoad(name):
-            """MEASURED on the FR20 (v3.8.1.1): any name answers 0. Only a
-            full path under /fruser/ is a program the controller can run; a
-            bare file name is reported back as loaded and then runs
-            nothing."""
+            """OBSERVED on the FR20 (v3.8.1.1) in the gateway's log: any
+            name answers 0, and a bare file name is reported back as loaded
+            and then runs nothing. That a full path under /fruser/ runs is
+            what the vendor SDK examples do; it is not yet confirmed on
+            that arm."""
             self._record("ProgramLoad", name)
             self.state.loaded_program = self.program_load_keeps or name
             return 0
