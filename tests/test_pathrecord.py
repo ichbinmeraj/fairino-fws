@@ -49,6 +49,15 @@ def _mode(c, h, mode):
     r = c.put(f"{API}/robot/mode", headers=h,
               json={"mode": mode, "confirm": True})
     assert r.status_code == 200, r.text
+    if mode == "auto":
+        # A replay is refused until the global speed is known.
+        r = c.put(f"{API}/robot/speed", headers=h, json={"percent": 100})
+        assert r.status_code == 200, r.text
+
+
+def _speed(c, h, percent=100):
+    r = c.put(f"{API}/robot/speed", headers=h, json={"percent": percent})
+    assert r.status_code == 200, r.text
 
 
 def _guide(c, h):
@@ -496,6 +505,50 @@ class TestAnUnsmoothedReplayIsNotStarted:
         assert r.status_code == 409, r.text
         assert r.json()["detail"]["code"] == "unsmoothed_replay"
         assert _names(fake, "ProgramRun") == []
+
+
+class TestTheGlobalSpeedIsPartOfAReplay:
+    """MEASURED on the FR20 (2026-12-14): 25% on the card times a global
+    speed of 5% made a 20.8 s path take 22 min 40 s."""
+
+    def _ready(self, c, fake, h):
+        saved = _record(c, fake, h)
+        r = c.put(f"{API}/workflow/policy", headers=h,
+                  json={"goto_enabled": True, "by": "meri",
+                        "reason": "supervised test", "confirm": True})
+        assert r.status_code == 200, r.text
+        r = c.put(f"{API}/robot/mode", headers=h,
+                  json={"mode": "auto", "confirm": True})
+        assert r.status_code == 200, r.text
+        fake.state.joints = list(saved["start_joints"])
+        time.sleep(0.3)
+
+    def test_it_is_unknown_until_set_from_here(self, client, fake):
+        assert client.get(f"{API}/robot/speed").json()["known"] is False
+        h = _lease(client)
+        _speed(client, h, 40)
+        got = client.get(f"{API}/robot/speed").json()
+        assert got["percent"] == 40 and got["known"] and got["age_s"] < 5
+
+    def test_a_replay_is_refused_while_it_is_unknown(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        r = client.post(f"{REC}/demo/replay", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == "global_speed_unknown"
+        assert _names(fake, "ProgramRun") == []
+
+    def test_the_confirmation_says_how_long_it_will_take(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        _speed(client, h, 5)
+        r = client.post(f"{REC}/demo/replay", headers=h, json={"speed": 25})
+        d = r.json()["detail"]
+        assert r.status_code == 400 and d["global_speed"] == 5
+        dur = app_mod.path_store.get("demo")["duration_s"]
+        assert d["expected_s"] == pytest.approx(dur * 4 * 20, rel=0.01)
+        assert "1.25% of the recorded speed" in d["message"]
 
 
 class TestProgram:

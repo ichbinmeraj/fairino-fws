@@ -27,6 +27,7 @@ from . import pathrecord as pr
 from . import programs_api, workflow
 from .access import full_access
 from .control import LeaseRefused
+from .control_api import last_speed
 from .driver import RobotError
 from .files import TransferError, upload_lua
 from .lua_lint import fatal, lint_text
@@ -428,6 +429,17 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     prev = s[1:]
                 zones_checked = True
 
+        gs = last_speed(settings.server.data_dir)
+        if not gs["known"]:
+            raise HTTPException(409, {
+                "code": "global_speed_unknown",
+                "message": (
+                    "the robot's global speed has not been set from here, "
+                    "and the replay percentage multiplies it: at a global "
+                    "speed of 5% an FR20 took 22 minutes for a 20 s path. "
+                    "Set it first with PUT /api/v1/robot/speed.")})
+        expected_s = round(float(rec.get("duration_s") or 0.0) * 100.0
+                           / body.speed * 100.0 / gs["percent"], 1)
         if not (body.confirm or full_access()):
             raise HTTPException(400, {
                 "message": (
@@ -442,15 +454,18 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     f"controller answered no command, stops included, "
                     f"while a replay ran, and answered again when it "
                     f"ended. Only the E-stop or the pendant stops it. "
-                    f"The percentage multiplies the robot's global speed, "
-                    f"which this gateway cannot read: at a global speed "
-                    f"of 5% this replay takes about "
-                    f"{_minutes(rec.get('duration_s'), body.speed, 5)} and "
-                    f"at 100% about "
-                    f"{_minutes(rec.get('duration_s'), body.speed, 100)}. "
-                    f"Check the global speed, clear the cell, stand at "
-                    f"the E-stop, then resend with confirm=true"),
+                    f"The percentage multiplies the robot's global speed. "
+                    f"That was last set from here to {gs['percent']}% "
+                    f"({gs['age_s'] / 60:.0f} min ago; the pendant can "
+                    f"have changed it since), so the arm moves at about "
+                    f"{body.speed * gs['percent'] / 100:g}% of the "
+                    f"recorded speed and the replay takes about "
+                    f"{_minutes(rec.get('duration_s'), body.speed, gs['percent'])}. "
+                    f"Clear the cell, stand at the E-stop, then resend "
+                    f"with confirm=true"),
                 "no_remote_stop": True,
+                "global_speed": gs["percent"],
+                "expected_s": expected_s,
                 "duration_s": rec.get("duration_s"),
                 "samples": len(samples), "zones_checked": zones_checked})
 
@@ -508,11 +523,12 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                        "until the cause is fixed.")),
                 "fault": fault})
         get_recorder().replay_started(name, body.speed,
-                                      rec.get("duration_s"))
+                                      rec.get("duration_s"), expected_s)
         return {
             "moving": True, "name": name, "speed": body.speed,
             "fault_watch_s": pr.FAULT_WATCH_S,
             "no_remote_stop": True,
+            "global_speed": gs["percent"], "expected_s": expected_s,
             "duration_s": rec.get("duration_s"),
             "loaded_program": REPLAY_PROGRAM,
             "previous_program": previous,

@@ -402,11 +402,13 @@ class PathRecorder:
 
     # ---------------------------------------------------- replay follow-up
     def replay_started(self, name: str, speed: float,
-                       duration_s: float | None) -> None:
+                       duration_s: float | None,
+                       expected_s: float | None = None) -> None:
         """Remember a started replay, so its end can be judged."""
         with self._lock:
             self._replay = {"name": name, "speed": speed,
                             "since": time.time(), "duration_s": duration_s,
+                            "expected_s": expected_s,
                             "stop_asked": False, "answers": None,
                             "probed": time.time()}
 
@@ -425,6 +427,7 @@ class PathRecorder:
                     "since": w["since"],
                     "for_s": round(time.time() - w["since"], 1),
                     "recorded_s": w["duration_s"],
+                    "expected_s": w["expected_s"],
                     "controller_answers": w["answers"],
                     "stop_asked": w["stop_asked"]}
 

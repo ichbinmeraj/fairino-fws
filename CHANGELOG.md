@@ -19,6 +19,11 @@
   it under `replaying` with `controller_answers` and `stop_asked`; a stop
   that was sent no longer ends the follow-up, and a second replay is
   refused while one runs.
+- **The global speed is part of a replay.** `GET /robot/speed` gives the
+  value last set through the gateway with its age (the controller is not
+  asked; no read of it is known on this firmware). A replay is refused
+  while it is unknown, and the confirmation names it, the resulting speed
+  and the expected duration.
 - **Replay sends blend 1 again**, as it did before the change to 0. A
   request with `smooth: false` is refused.
 
