@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import threading
 import time
 
@@ -20,8 +21,10 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import capabilities as caps_mod
 from . import config as config_mod
@@ -178,6 +181,26 @@ app = FastAPI(
 # in the log -- the same answer a bug gets. Neither is a bug in the gateway:
 # a TransportError means the controller did not answer (503, try again once
 # it is back), a ControllerFault means it answered and refused (502).
+refusal_log = logging.getLogger("fws.refusals")
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _say_why(request: Request, exc: StarletteHTTPException):
+    """Write the reason for a refusal where it can be read afterwards.
+
+    The access log keeps the status and drops the text, so "it gave an
+    error" could not be answered from the journal. Logged for anything that
+    was asked to change something, and for every 5xx. The path is logged
+    without its query string; a refusal text names no credential.
+    """
+    if exc.status_code >= 500 or (exc.status_code >= 400
+                                  and request.method not in ("GET", "HEAD")):
+        refusal_log.warning("%s %s -> %s: %s", request.method,
+                            request.url.path, exc.status_code,
+                            logsafe.redact(str(exc.detail)))
+    return await http_exception_handler(request, exc)
+
+
 @app.exception_handler(TransportError)
 async def _transport_error(request: Request, exc: TransportError):
     from fastapi.responses import JSONResponse
