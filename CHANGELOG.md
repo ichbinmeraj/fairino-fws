@@ -7,6 +7,18 @@
   `MoveTPD` blend 0 was still creeping after 20 minutes on a 20.8 s path,
   and the controller's command port stopped answering, so three stops from
   the gateway failed. The arm was stopped by hand.
+- MEASURED on that run: the controller answered no command while
+  `MoveTPD` ran (22 minutes) and answered again when the program ended.
+  Three stops from the gateway timed out. And the replay percentage
+  multiplies the robot's global speed, which stood at 5%: 25% of 5%.
+- **The confirmation before a replay says so**: stop from here may not
+  work, only the E-stop or the pendant does, and how long the replay takes
+  at 5% and at 100% global speed.
+- **A replay is followed until its program has really ended**, by the
+  status stream, however long it takes. `GET /handguide/recordings` lists
+  it under `replaying` with `controller_answers` and `stop_asked`; a stop
+  that was sent no longer ends the follow-up, and a second replay is
+  refused while one runs.
 - **Replay sends blend 1 again**, as it did before the change to 0. A
   request with `smooth: false` is refused.
 

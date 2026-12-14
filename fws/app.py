@@ -465,6 +465,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         path_store = PathStore(settings.server.data_dir / PATHS_DIRNAME)
         path_recorder._rec = None
         path_recorder._last = None
+        path_recorder._replay = None
         zone_guard.store = ZoneStore(settings.server.data_dir / "zones.json")
         zone_guard.forget_model()
         zone_guard.monitor_state.update(inside={}, primed=False, joints=None)

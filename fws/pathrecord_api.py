@@ -65,6 +65,14 @@ class ReplayBody(BaseModel):
 START_SETTLE_S = 0.3
 
 
+def _minutes(duration_s, speed_pct: float, global_pct: float) -> str:
+    """How long a replay takes, in words."""
+    if not duration_s:
+        return "an unknown time"
+    s = float(duration_s) * 100.0 / speed_pct * 100.0 / global_pct
+    return f"{s:.0f} s" if s < 120 else f"{s / 60:.0f} min"
+
+
 def _fault(d) -> dict | None:
     """The controller's fault as code and text, or None when it has none.
     A fault that cannot be read is reported as none: it stops nothing here
@@ -126,6 +134,7 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
         return {
             "recording": get_recorder().running(),
             "last": get_recorder().last(),
+            "replaying": get_recorder().replaying(),
             "items": get_store().list(),
             "periods_ms": list(pr.PERIODS_MS),
             "max_record_s": pr.MAX_RECORD_S,
@@ -287,6 +296,11 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
         _gate("program", x_fws_control_token)
         if get_recorder().active:
             raise HTTPException(409, "a path is being recorded; stop it first")
+        running = get_recorder().replaying()
+        if running:
+            raise HTTPException(409, (
+                f"{running['name']} is being replayed since "
+                f"{running['for_s']:.0f} s and has not been seen to end."))
         if get_guide().active:
             raise HTTPException(409, (
                 "the arm is in hand-guide mode. Stop hand-guiding first; a "
@@ -423,8 +437,20 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     f"whole path. The checks used the gateway's copy "
                     f"({len(samples)} samples), which is coarser than the "
                     f"controller's recording. It also replaces the loaded "
-                    f"program with {REPLAY_PROGRAM}. Clear the cell, keep "
-                    f"the E-stop in reach, then resend with confirm=true"),
+                    f"program with {REPLAY_PROGRAM}. "
+                    f"STOP FROM HERE MAY NOT WORK: on the FR20 the "
+                    f"controller answered no command, stops included, "
+                    f"while a replay ran, and answered again when it "
+                    f"ended. Only the E-stop or the pendant stops it. "
+                    f"The percentage multiplies the robot's global speed, "
+                    f"which this gateway cannot read: at a global speed "
+                    f"of 5% this replay takes about "
+                    f"{_minutes(rec.get('duration_s'), body.speed, 5)} and "
+                    f"at 100% about "
+                    f"{_minutes(rec.get('duration_s'), body.speed, 100)}. "
+                    f"Check the global speed, clear the cell, stand at "
+                    f"the E-stop, then resend with confirm=true"),
+                "no_remote_stop": True,
                 "duration_s": rec.get("duration_s"),
                 "samples": len(samples), "zones_checked": zones_checked})
 
@@ -486,13 +512,16 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
         return {
             "moving": True, "name": name, "speed": body.speed,
             "fault_watch_s": pr.FAULT_WATCH_S,
+            "no_remote_stop": True,
             "duration_s": rec.get("duration_s"),
             "loaded_program": REPLAY_PROGRAM,
             "previous_program": previous,
             "zones_checked": zones_checked,
-            "note": (f"{REPLAY_PROGRAM} is now the loaded program. Watch "
-                     f"GET /api/v1/execution for the end of the replay; "
-                     f"stop with POST /api/v1/safety/stop."),
+            "note": (f"{REPLAY_PROGRAM} is now the loaded program. On the "
+                     f"FR20 the controller answered no command while a "
+                     f"replay ran: stop it with the E-stop or the pendant. "
+                     f"GET /api/v1/handguide/recordings shows the replay "
+                     f"under 'replaying' until it has ended."),
         }
 
     return router

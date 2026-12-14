@@ -326,6 +326,32 @@ class TestAReplayThatFaults:
             5, "handguide.replay.ended"))
         assert not app_mod.path_store.get("demo").get("replayed")
 
+    def test_a_running_replay_is_listed_until_it_ends(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        r = client.post(f"{REC}/demo/replay", headers=h, json={})
+        d = r.json()["detail"]
+        assert r.status_code == 400 and d["no_remote_stop"] is True
+        assert "E-stop or the pendant" in d["message"]
+        assert "global speed" in d["message"]
+        assert self._replay(client, h).status_code == 200
+        now = client.get(REC).json()["replaying"]
+        assert now["name"] == "demo" and now["stop_asked"] is False
+        r = self._replay(client, h)
+        assert r.status_code == 409 and "being replayed" in r.json()["detail"]
+        fake.state.program_state = 1
+        assert _wait(lambda: client.get(REC).json()["replaying"] is None)
+
+    def test_a_stop_that_ended_nothing_leaves_it_listed(self, client, fake):
+        """MEASURED on the FR20: stops timed out and the replay ran on."""
+        h = _lease(client)
+        self._ready(client, fake, h)
+        assert self._replay(client, h).status_code == 200
+        app_mod.path_recorder.stop("a stop was issued")   # reached nothing
+        time.sleep(1.5)
+        now = client.get(REC).json()["replaying"]
+        assert now and now["stop_asked"] is True
+
     def test_a_stop_proves_nothing(self, client, fake):
         h = _lease(client)
         saved = self._ready(client, fake, h)
