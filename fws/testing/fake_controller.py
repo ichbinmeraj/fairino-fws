@@ -297,8 +297,18 @@ class FakeController:
         # take, and a start it answers 0 to but does not run.
         self.program_load_keeps: str | None = None
         self.program_run_does_nothing = False
+        #: (main, sub): a started program is seen running, then the
+        #: controller faults and nothing moves. OBSERVED on the FR20 for a
+        #: replay: 1/12 about 0.7 s after ProgramRun.
+        self.program_run_faults: tuple[int, int] | None = None
+        self.program_run_faults_after_s = 0.3
+        #: (main, sub) latched when a recording is started or closed.
+        self.tpd_start_faults: tuple[int, int] | None = None
+        self.tpd_stop_faults: tuple[int, int] | None = None
         self.tpd_recording: str | None = None
         self.tpd_files: set[str] = set()
+        self.tpd_starts: dict[str, list[float]] = {}
+        self.tpd_start_shift_deg = 0.0
         # Per-method one-shot failure injection; see fail_once().
         self._fail_next: dict[str, int] = {}
         self._fail_with: dict[str, tuple[int, str]] = {}
@@ -630,6 +640,25 @@ class FakeController:
                 return [112, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
             return ok(*joints)
 
+        def GetInverseKinRef(kind, pose, ref):
+            if len(pose) != 6 or len(ref) != 6:
+                raise Fault(-502, "GetInverseKinRef expects two 6-vectors")
+            try:
+                joints = kinematics.inverse(list(pose), list(ref))
+            except kinematics.Unreachable:
+                return [112, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            return ok(*joints)
+
+        def GetTPDStartPose(name):
+            """ASSUMED form: [0, x, y, z, rx, ry, rz]. Not yet confirmed on
+            hardware. A name with no file latches 13/15, as measured on
+            another cell."""
+            self._record("GetTPDStartPose", name)
+            if name not in self.tpd_starts:
+                self.latch_fault(13, 15)
+                return 14
+            return ok(*kinematics.forward(self.tpd_starts[name]))
+
         # -- control -----------------------------------------------------
         def Mode(state):
             self._record("Mode", state)
@@ -661,18 +690,30 @@ class FakeController:
                          do_choose)
             if kind != 1 or period_ms not in (2, 4, 8):
                 return 4
+            if self.tpd_start_faults:
+                self.latch_fault(*self.tpd_start_faults)
+                return 0
             self.tpd_recording = name
             self.tpd_files.add(name)
+            # The controller's first point: where the arm is now, moved by
+            # tpd_start_shift_deg on J1 to stand in for a hand that moved
+            # the arm before the gateway's first look.
+            j = list(self.state.joints)
+            j[0] -= self.tpd_start_shift_deg
+            self.tpd_starts[name] = j
             return 0
 
         def SetWebTPDStop():
             self._record("SetWebTPDStop")
             self.tpd_recording = None
+            if self.tpd_stop_faults:
+                self.latch_fault(*self.tpd_stop_faults)
             return 0
 
         def SetTPDDelete(name):
             self._record("SetTPDDelete", name)
             self.tpd_files.discard(name)
+            self.tpd_starts.pop(name, None)
             return 0
 
         def RobotEnable(state):
@@ -939,6 +980,11 @@ class FakeController:
                     self.state.loaded_program.startswith("/fruser/")):
                 return 0                # accepted, and nothing runs
             self.state.program_state = 2
+            if self.program_run_faults:
+                def fault(code=self.program_run_faults):
+                    self.latch_fault(*code)
+                    self.state.program_state = 1
+                threading.Timer(self.program_run_faults_after_s, fault).start()
             return 0
 
         def ProgramPause():
@@ -1160,7 +1206,7 @@ class FakeController:
                    GetActualToolFlangePose, GetTargetPayload, ActGripper,
                    DragTeachSwitch, IsInDragTeach,
                    SetTPDParam, SetTPDStart, SetWebTPDStop,
-                   SetTPDDelete,
+                   SetTPDDelete, GetTPDStartPose, GetInverseKinRef,
                    GetActualTCPSpeed, GetTargetTCPSpeed,
                    GetActualTCPCompositeSpeed,
                    GetTargetTCPCompositeSpeed, GetMotionQueueLength,

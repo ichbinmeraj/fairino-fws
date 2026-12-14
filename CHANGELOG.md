@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+### Fixed (a replay that faulted and was reported as moving)
+- Measured on the FR20 (v3.8.1.1), from the controller's own log: every
+  replay was seen running and the controller raised 1/12 ("The contents of
+  the tpd file are inconsistent") within a second, with no motion. The
+  gateway answered "moving". The log shows why: the arm stood on the
+  gateway's first 10 Hz sample, and the recording's own first point was
+  15.6 mm and 1.5 deg away. The hand had moved the arm in between.
+- **The start of a path is now the first point the controller recorded.**
+  After a clean stop the gateway asks for it (`GetTPDStartPose`), solves the
+  joints near its own first sample (`GetInverseKinRef`) and uses that for
+  the start pose, go-to and the at-start check. A recording made before
+  this is corrected at its next replay, which then asks for go-to again.
+  NOT YET CONFIRMED on v3.8.1.1: the form of `GetTPDStartPose`'s answer.
+  When the controller cannot say, the first sample is kept and the
+  recording says so.
+- **Replay now watches for a fault for 2 s after the start** and answers 502
+  with the controller's fault text instead of "moving".
+- **A path that has never completed a replay plays at 25% or slower.** It
+  counts as completed when its program ended without a fault with the arm
+  at the end of the path; a stop, a fault or an arm elsewhere proves nothing.
+- **A recording the controller faulted on is not a recording.** A fault just
+  after the start refuses it; a fault at the finish marks it bad, and a bad
+  recording is not replayed.
+- A recording that is being closed is reported as running (`closing: true`)
+  until its saved copy exists. For a moment the list said "not recording"
+  with nothing saved, which also failed a test by timing.
+- The replay program sends `MoveTPD(name, 0, speed)` as both vendor examples
+  do. It sent blend 1. `smooth: true` on the replay request sends 1. Whether
+  blend 1 raised the fault is not confirmed.
+
 ### Fixed (a program load that failed without saying why)
 - **A load while a program is running or paused is refused with 409 and a
   sentence**, before the controller is asked. Observed on the FR20

@@ -1619,6 +1619,12 @@
             "title": "Confirm",
             "type": "boolean"
           },
+          "smooth": {
+            "default": false,
+            "description": "MoveTPD's blend argument: false sends 0 as the vendor examples do, true sends 1",
+            "title": "Smooth",
+            "type": "boolean"
+          },
           "speed": {
             "default": 25.0,
             "description": "percent of the speed the hand moved at; 100 replays the path as it was recorded",
