@@ -49,6 +49,15 @@ def _mode(c, h, mode):
     r = c.put(f"{API}/robot/mode", headers=h,
               json={"mode": mode, "confirm": True})
     assert r.status_code == 200, r.text
+    if mode == "auto":
+        # A replay is refused until the global speed is known.
+        r = c.put(f"{API}/robot/speed", headers=h, json={"percent": 100})
+        assert r.status_code == 200, r.text
+
+
+def _speed(c, h, percent=100):
+    r = c.put(f"{API}/robot/speed", headers=h, json={"percent": percent})
+    assert r.status_code == 200, r.text
 
 
 def _guide(c, h):
@@ -326,6 +335,32 @@ class TestAReplayThatFaults:
             5, "handguide.replay.ended"))
         assert not app_mod.path_store.get("demo").get("replayed")
 
+    def test_a_running_replay_is_listed_until_it_ends(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        r = client.post(f"{REC}/demo/replay", headers=h, json={})
+        d = r.json()["detail"]
+        assert r.status_code == 400 and d["no_remote_stop"] is True
+        assert "E-stop or the pendant" in d["message"]
+        assert "global speed" in d["message"]
+        assert self._replay(client, h).status_code == 200
+        now = client.get(REC).json()["replaying"]
+        assert now["name"] == "demo" and now["stop_asked"] is False
+        r = self._replay(client, h)
+        assert r.status_code == 409 and "being replayed" in r.json()["detail"]
+        fake.state.program_state = 1
+        assert _wait(lambda: client.get(REC).json()["replaying"] is None)
+
+    def test_a_stop_that_ended_nothing_leaves_it_listed(self, client, fake):
+        """MEASURED on the FR20: stops timed out and the replay ran on."""
+        h = _lease(client)
+        self._ready(client, fake, h)
+        assert self._replay(client, h).status_code == 200
+        app_mod.path_recorder.stop("a stop was issued")   # reached nothing
+        time.sleep(1.5)
+        now = client.get(REC).json()["replaying"]
+        assert now and now["stop_asked"] is True
+
     def test_a_stop_proves_nothing(self, client, fake):
         h = _lease(client)
         saved = self._ready(client, fake, h)
@@ -451,6 +486,50 @@ class TestTheStartIsTheControllersFirstPoint:
         assert app_mod.path_store.get("demo")["start_source"] == "controller"
 
 
+class TestTheGlobalSpeedIsPartOfAReplay:
+    """MEASURED on the FR20 (2026-12-14): 25% on the card times a global
+    speed of 5% made a 20.8 s path take 22 min 40 s."""
+
+    def _ready(self, c, fake, h):
+        saved = _record(c, fake, h)
+        r = c.put(f"{API}/workflow/policy", headers=h,
+                  json={"goto_enabled": True, "by": "meri",
+                        "reason": "supervised test", "confirm": True})
+        assert r.status_code == 200, r.text
+        r = c.put(f"{API}/robot/mode", headers=h,
+                  json={"mode": "auto", "confirm": True})
+        assert r.status_code == 200, r.text
+        fake.state.joints = list(saved["start_joints"])
+        time.sleep(0.3)
+
+    def test_it_is_unknown_until_set_from_here(self, client, fake):
+        assert client.get(f"{API}/robot/speed").json()["known"] is False
+        h = _lease(client)
+        _speed(client, h, 40)
+        got = client.get(f"{API}/robot/speed").json()
+        assert got["percent"] == 40 and got["known"] and got["age_s"] < 5
+
+    def test_a_replay_is_refused_while_it_is_unknown(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        r = client.post(f"{REC}/demo/replay", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == "global_speed_unknown"
+        assert _names(fake, "ProgramRun") == []
+
+    def test_the_confirmation_says_how_long_it_will_take(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        _speed(client, h, 5)
+        r = client.post(f"{REC}/demo/replay", headers=h, json={"speed": 25})
+        d = r.json()["detail"]
+        assert r.status_code == 400 and d["global_speed"] == 5
+        dur = app_mod.path_store.get("demo")["duration_s"]
+        assert d["expected_s"] == pytest.approx(dur * 4 * 20, rel=0.01)
+        assert "1.25% of the recorded speed" in d["message"]
+
+
 class TestProgram:
     def test_the_replay_program_names_only_the_path(self):
         src = pr.replay_source("demo", 25)
@@ -458,3 +537,21 @@ class TestProgram:
         assert 'MoveTPD("demo", 1, 25)' in pr.replay_source("demo", 25, True)
         with pytest.raises(pr.PathError):
             pr.replay_source('a"b', 25)
+
+
+class TestToolInputsThatDoNotExist:
+    """OBSERVED on the FR20: a read of tool input 3 answered error 75 in
+    the second a 7/7 fault appeared. The vendor range is 0 to 1."""
+
+    def test_an_index_past_the_flange_never_reaches_the_controller(
+            self, client, fake):
+        before = len(fake.calls)
+        r = client.get(f"{API}/io/tool/digital/inputs/3")
+        assert r.status_code == 422, r.text
+        assert "was not asked" in r.json()["detail"]
+        assert not [c for c in fake.calls[before:] if c[0] == "GetToolDI"]
+
+    def test_the_two_real_inputs_still_read(self, client, fake):
+        for i in (0, 1):
+            assert client.get(
+                f"{API}/io/tool/digital/inputs/{i}").status_code == 200

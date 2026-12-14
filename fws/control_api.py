@@ -6,6 +6,7 @@ feature check the capability map first and return 501 if it is absent.
 from __future__ import annotations
 
 import contextlib
+import pathlib
 import time
 from typing import Any, Literal
 
@@ -19,6 +20,7 @@ from .frames import TRUSTED
 from .protocol.error_codes import ERROR_CODES, describe
 from .status import robot_status
 from .stopping import safe_stop
+from .workflow import JsonFile
 
 router = APIRouter(prefix="/api/v1", tags=["control-layer"])
 
@@ -68,6 +70,33 @@ class WorkFrameRequest(BaseModel):
     offset: list[float] = Field(min_length=6, max_length=6)
     ref_frame: int = Field(default=0, ge=0, le=14)
     confirm: bool = Field(default=False)
+
+
+#: Tool-flange digital inputs, by the vendor SDK's range for GetToolDI.
+TOOL_DI = (0, 1)
+SPEED_FILENAME = "robot_speed.json"
+
+
+def remember_speed(data_dir, percent: int) -> None:
+    """Keep the global speed that was just set, across restarts. A failure
+    to write is not a failure of the command that was sent."""
+    f = JsonFile(pathlib.Path(data_dir) / SPEED_FILENAME, {})
+    f.data.update({"percent": int(percent), "set_at": time.time()})
+    with contextlib.suppress(OSError):
+        f.save()
+
+
+def last_speed(data_dir) -> dict[str, Any]:
+    f = JsonFile(pathlib.Path(data_dir) / SPEED_FILENAME, {})
+    pct, at = f.data.get("percent"), f.data.get("set_at")
+    return {
+        "percent": pct, "set_at": at,
+        "age_s": None if at is None else round(time.time() - at, 1),
+        "known": pct is not None,
+        "source": "last value set through this gateway",
+        "note": ("not read from the controller; the pendant can change the "
+                 "global speed without this gateway seeing it"),
+    }
 
 
 class SpeedRequest(BaseModel):
@@ -257,6 +286,14 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
     @router.get("/io/tool/digital/inputs/{index}")
     def tool_digital_input(index: int):
         _cap("io.tool_digital_in")
+        # The vendor SDK gives the range as 0 to 1. OBSERVED on the FR20
+        # (v3.8.1.1), one coincidence and not proof: index 3 answered
+        # error 75 in the same second the controller raised 7/7.
+        if index not in TOOL_DI:
+            raise HTTPException(422, (
+                f"tool digital input {index} does not exist: the tool "
+                f"flange has inputs {TOOL_DI[0]} and {TOOL_DI[-1]}. The "
+                f"controller was not asked."))
         v = _ok(get_driver()._call("GetToolDI", index, 0), "GetToolDI")
         return {"index": index, "value": int(v[0])}
 
@@ -517,7 +554,16 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         _lock("motion", x_fws_control_token)
         _ok(get_driver()._call("SetSpeed", int(req.percent)), "SetSpeed")
         audit("robot.speed", percent=req.percent)
-        return {"percent": req.percent}
+        remember_speed(get_settings().server.data_dir, int(req.percent))
+        return {"percent": int(req.percent)}
+
+    @router.get("/robot/speed")
+    def get_speed():
+        """The global speed LAST SET THROUGH THIS GATEWAY, with its age.
+        The controller is not asked: no read of it is known on this
+        firmware, and the pendant can change it without the gateway
+        seeing. Unknown until it has been set from here once."""
+        return last_speed(get_settings().server.data_dir)
 
     # ---------------------------------------------------- recovered from RPC
     @router.get("/robot/velocity")

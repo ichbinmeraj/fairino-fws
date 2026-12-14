@@ -27,6 +27,7 @@ from . import pathrecord as pr
 from . import programs_api, workflow
 from .access import full_access
 from .control import LeaseRefused
+from .control_api import last_speed
 from .driver import RobotError
 from .files import TransferError, upload_lua
 from .lua_lint import fatal, lint_text
@@ -55,13 +56,21 @@ class ReplayBody(BaseModel):
                     "the path as it was recorded")
     smooth: bool = Field(
         default=False,
-        description="MoveTPD's blend argument: false sends 0 as the vendor "
-                    "examples do, true sends 1")
+        description="MoveTPD's blend argument: false sends 0, which is what "
+                    "has run on the FR20; true sends 1, not yet run there")
     confirm: bool = False
 
 
 #: How long after SetTPDStart the fault state is read.
 START_SETTLE_S = 0.3
+
+
+def _minutes(duration_s, speed_pct: float, global_pct: float) -> str:
+    """How long a replay takes, in words."""
+    if not duration_s:
+        return "an unknown time"
+    s = float(duration_s) * 100.0 / speed_pct * 100.0 / global_pct
+    return f"{s:.0f} s" if s < 120 else f"{s / 60:.0f} min"
 
 
 def _fault(d) -> dict | None:
@@ -125,6 +134,7 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
         return {
             "recording": get_recorder().running(),
             "last": get_recorder().last(),
+            "replaying": get_recorder().replaying(),
             "items": get_store().list(),
             "periods_ms": list(pr.PERIODS_MS),
             "max_record_s": pr.MAX_RECORD_S,
@@ -286,6 +296,11 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
         _gate("program", x_fws_control_token)
         if get_recorder().active:
             raise HTTPException(409, "a path is being recorded; stop it first")
+        running = get_recorder().replaying()
+        if running:
+            raise HTTPException(409, (
+                f"{running['name']} is being replayed since "
+                f"{running['for_s']:.0f} s and has not been seen to end."))
         if get_guide().active:
             raise HTTPException(409, (
                 "the arm is in hand-guide mode. Stop hand-guiding first; a "
@@ -405,6 +420,18 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     prev = s[1:]
                 zones_checked = True
 
+        gs = last_speed(settings.server.data_dir)
+        if not gs["known"]:
+            raise HTTPException(409, {
+                "code": "global_speed_unknown",
+                "message": (
+                    "the robot's global speed has not been set from here, "
+                    "and the replay percentage multiplies it: at a global "
+                    "speed of 5% an FR20 took 22 minutes for a 20 s path "
+                    "and answered no command meanwhile. "
+                    "Set it first with PUT /api/v1/robot/speed.")})
+        expected_s = round(float(rec.get("duration_s") or 0.0) * 100.0
+                           / body.speed * 100.0 / gs["percent"], 1)
         if not (body.confirm or full_access()):
             raise HTTPException(400, {
                 "message": (
@@ -414,8 +441,24 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     f"whole path. The checks used the gateway's copy "
                     f"({len(samples)} samples), which is coarser than the "
                     f"controller's recording. It also replaces the loaded "
-                    f"program with {REPLAY_PROGRAM}. Clear the cell, keep "
-                    f"the E-stop in reach, then resend with confirm=true"),
+                    f"program with {REPLAY_PROGRAM}. "
+                    f"STOP FROM HERE MAY NOT WORK: in one very slow "
+                    f"replay on the FR20 the controller answered no "
+                    f"command, stops included, until it ended, and a stop "
+                    f"during a replay has not been tried. Count on the "
+                    f"E-stop or the pendant only. "
+                    f"The percentage multiplies the robot's global speed. "
+                    f"That was last set from here to {gs['percent']}% "
+                    f"({gs['age_s'] / 60:.0f} min ago; the pendant can "
+                    f"have changed it since), so the arm moves at about "
+                    f"{body.speed * gs['percent'] / 100:g}% of the "
+                    f"recorded speed and the replay takes about "
+                    f"{_minutes(rec.get('duration_s'), body.speed, gs['percent'])}. "
+                    f"Clear the cell, stand at the E-stop, then resend "
+                    f"with confirm=true"),
+                "no_remote_stop": True,
+                "global_speed": gs["percent"],
+                "expected_s": expected_s,
                 "duration_s": rec.get("duration_s"),
                 "samples": len(samples), "zones_checked": zones_checked})
 
@@ -473,17 +516,21 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                        "until the cause is fixed.")),
                 "fault": fault})
         get_recorder().replay_started(name, body.speed,
-                                      rec.get("duration_s"))
+                                      rec.get("duration_s"), expected_s)
         return {
             "moving": True, "name": name, "speed": body.speed,
             "fault_watch_s": pr.FAULT_WATCH_S,
+            "no_remote_stop": True,
+            "global_speed": gs["percent"], "expected_s": expected_s,
             "duration_s": rec.get("duration_s"),
             "loaded_program": REPLAY_PROGRAM,
             "previous_program": previous,
             "zones_checked": zones_checked,
-            "note": (f"{REPLAY_PROGRAM} is now the loaded program. Watch "
-                     f"GET /api/v1/execution for the end of the replay; "
-                     f"stop with POST /api/v1/safety/stop."),
+            "note": (f"{REPLAY_PROGRAM} is now the loaded program. A stop "
+                     f"from here may not reach the controller during a "
+                     f"replay: count on the E-stop or the pendant. "
+                     f"GET /api/v1/handguide/recordings shows the replay "
+                     f"under 'replaying' until it has ended."),
         }
 
     return router

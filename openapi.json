@@ -1621,7 +1621,7 @@
           },
           "smooth": {
             "default": false,
-            "description": "MoveTPD's blend argument: false sends 0 as the vendor examples do, true sends 1",
+            "description": "MoveTPD's blend argument: false sends 0, which is what has run on the FR20; true sends 1, not yet run there",
             "title": "Smooth",
             "type": "boolean"
           },
@@ -11118,6 +11118,24 @@
       }
     },
     "/api/v1/robot/speed": {
+      "get": {
+        "description": "The global speed LAST SET THROUGH THIS GATEWAY, with its age.\nThe controller is not asked: no read of it is known on this\nfirmware, and the pendant can change it without the gateway\nseeing. Unknown until it has been set from here once.",
+        "operationId": "get_speed_api_v1_robot_speed_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Speed",
+        "tags": [
+          "control-layer"
+        ]
+      },
       "put": {
         "description": "Global speed override, percent.",
         "operationId": "set_speed_api_v1_robot_speed_put",
