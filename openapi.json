@@ -1441,52 +1441,6 @@
         "title": "PoseBody",
         "type": "object"
       },
-      "ProgramBody": {
-        "properties": {
-          "dwell_ms": {
-            "default": 0,
-            "description": "pause at each pose",
-            "maximum": 60000.0,
-            "minimum": 0.0,
-            "title": "Dwell Ms",
-            "type": "integer"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "upload under this name instead of returning the source",
-            "title": "Name"
-          },
-          "poses": {
-            "description": "pose names, in order of travel",
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "title": "Poses",
-            "type": "array"
-          },
-          "speed": {
-            "default": 20.0,
-            "description": "percent of configured speed",
-            "exclusiveMinimum": 0.0,
-            "maximum": 100.0,
-            "title": "Speed",
-            "type": "number"
-          }
-        },
-        "required": [
-          "poses"
-        ],
-        "title": "ProgramBody",
-        "type": "object"
-      },
       "PromptRequest": {
         "properties": {
           "dry_run": {
@@ -3277,6 +3231,52 @@
         "title": "StartBody",
         "type": "object"
       },
+      "fws__poses_api__ProgramBody": {
+        "properties": {
+          "dwell_ms": {
+            "default": 0,
+            "description": "pause at each pose",
+            "maximum": 60000.0,
+            "minimum": 0.0,
+            "title": "Dwell Ms",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "upload under this name instead of returning the source",
+            "title": "Name"
+          },
+          "poses": {
+            "description": "pose names, in order of travel",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Poses",
+            "type": "array"
+          },
+          "speed": {
+            "default": 20.0,
+            "description": "percent of configured speed",
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Speed",
+            "type": "number"
+          }
+        },
+        "required": [
+          "poses"
+        ],
+        "title": "ProgramBody",
+        "type": "object"
+      },
       "fws__programs_api__UploadRequest": {
         "properties": {
           "content": {
@@ -3355,6 +3355,70 @@
           "panel"
         ],
         "title": "PlanBody",
+        "type": "object"
+      },
+      "fws__sanding_api__ProgramBody": {
+        "properties": {
+          "corners": {
+            "description": "four taught poses, in order round the surface: 1 to 2 along the strokes, 1 to 4 across them",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Corners",
+            "type": "array"
+          },
+          "lift_mm": {
+            "default": 50.0,
+            "description": "height of a dry run off the surface",
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000.0,
+            "title": "Lift Mm",
+            "type": "number"
+          },
+          "mode": {
+            "default": "dry_run",
+            "enum": [
+              "dry_run",
+              "contact"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandingRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipe_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Name"
+          },
+          "speed_pct": {
+            "default": 10.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Speed Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "corners"
+        ],
+        "title": "ProgramBody",
         "type": "object"
       },
       "fws__snapshots_api__PlanBody": {
@@ -9411,7 +9475,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProgramBody"
+                "$ref": "#/components/schemas/fws__poses_api__ProgramBody"
               }
             }
           },
@@ -11891,6 +11955,46 @@
         ]
       }
     },
+    "/api/v1/sanding/program": {
+      "post": {
+        "description": "Lua source for sanding lanes on a surface taught by its four\ncorners. Today this is the DRY RUN only: the lanes in the air, no\nforce call, sander untouched. Nothing is uploaded or run: upload it\nwith PUT /programs/{name}, then take it through\n/release/programs/{name}/check.",
+        "operationId": "program_api_v1_sanding_program_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/fws__sanding_api__ProgramBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Program",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
     "/api/v1/sanding/readiness": {
       "get": {
         "description": "What still stands between this cell and a sanding run.\n\n`ready` covers what software can see. It is not permission to run:\nguarding, extraction interlocks and the first strokes at low force\nare decided at the cell.",
@@ -12366,6 +12470,50 @@
           }
         },
         "summary": "Sander On",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/surface": {
+      "post": {
+        "description": "The rectangle four taught poses describe, with what is wrong with\nit. A read of stored poses; nothing is sent to the robot.",
+        "operationId": "taught_surface_api_v1_sanding_surface_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Corners",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Taught Surface",
         "tags": [
           "sanding"
         ]
