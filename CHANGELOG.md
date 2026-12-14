@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed (a program load that failed without saying why)
+- **A load while a program is running or paused is refused with 409 and a
+  sentence**, before the controller is asked. Observed on the FR20
+  (v3.8.1.1): a Load pressed while go-to was still running answered 502 once
+  and loaded fine seconds later. The cause is inferred from the timing, not
+  confirmed; the text of that 502 was kept nowhere.
+- A failed load from the Programs page is recorded in the audit log as
+  `program.load_failed`, with its status and text.
+- The reason for every refused change, and for every 5xx, is written to the
+  server log (`fws.refusals`). The access log kept only the status.
+
 ### Fixed (what a stop reports about its outputs)
 - **A stop could report an output it had just switched off as still on.**
   The readback counted status frames newer than the stop REQUEST, so a frame
