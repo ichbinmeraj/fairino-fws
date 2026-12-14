@@ -486,27 +486,6 @@ class TestTheStartIsTheControllersFirstPoint:
         assert app_mod.path_store.get("demo")["start_source"] == "controller"
 
 
-class TestAnUnsmoothedReplayIsNotStarted:
-    """With blend 0 the FR20 crept for over 20 minutes on a 20.8 s path and
-    its command port went silent (2026-12-14). Cause not confirmed."""
-
-    def test_smooth_false_is_refused(self, client, fake):
-        h = _lease(client)
-        saved = _record(client, fake, h)
-        r = client.put(f"{API}/workflow/policy", headers=h,
-                       json={"goto_enabled": True, "by": "meri",
-                             "reason": "supervised test", "confirm": True})
-        assert r.status_code == 200, r.text
-        _mode(client, h, "auto")
-        fake.state.joints = list(saved["start_joints"])
-        time.sleep(0.3)
-        r = client.post(f"{REC}/demo/replay", headers=h,
-                        json={"confirm": True, "smooth": False})
-        assert r.status_code == 409, r.text
-        assert r.json()["detail"]["code"] == "unsmoothed_replay"
-        assert _names(fake, "ProgramRun") == []
-
-
 class TestTheGlobalSpeedIsPartOfAReplay:
     """MEASURED on the FR20 (2026-12-14): 25% on the card times a global
     speed of 5% made a 20.8 s path take 22 min 40 s."""
@@ -554,7 +533,7 @@ class TestTheGlobalSpeedIsPartOfAReplay:
 class TestProgram:
     def test_the_replay_program_names_only_the_path(self):
         src = pr.replay_source("demo", 25)
-        assert 'LoadTPD("demo")' in src and 'MoveTPD("demo", 1, 25)' in src
-        assert 'MoveTPD("demo", 0, 25)' in pr.replay_source("demo", 25, False)
+        assert 'LoadTPD("demo")' in src and 'MoveTPD("demo", 0, 25)' in src
+        assert 'MoveTPD("demo", 1, 25)' in pr.replay_source("demo", 25, True)
         with pytest.raises(pr.PathError):
             pr.replay_source('a"b', 25)

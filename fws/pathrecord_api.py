@@ -55,10 +55,9 @@ class ReplayBody(BaseModel):
         description="percent of the speed the hand moved at; 100 replays "
                     "the path as it was recorded")
     smooth: bool = Field(
-        default=True,
-        description="MoveTPD's blend argument: true sends 1. false sends 0, "
-                    "which left an FR20 creeping with a silent command "
-                    "port; it needs full access")
+        default=False,
+        description="MoveTPD's blend argument: false sends 0, which is what "
+                    "has run on the FR20; true sends 1, not yet run there")
     confirm: bool = False
 
 
@@ -322,14 +321,6 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     f"{name} was not closed cleanly on the controller "
                     f"({rec.get('controller_stop')}), so its file there "
                     f"cannot be relied on. Record it again.")})
-        if not body.smooth and not full_access():
-            raise HTTPException(409, {
-                "code": "unsmoothed_replay",
-                "message": (
-                    "a replay with smooth=false is not started from here. "
-                    "On the FR20 it left the arm creeping for over 20 "
-                    "minutes with the controller's command port silent, so "
-                    "no stop from the gateway reached it.")})
         if (not rec.get("replayed") and body.speed > pr.UNPROVEN_MAX_PCT
                 and not full_access()):
             raise HTTPException(409, {
@@ -436,7 +427,8 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                 "message": (
                     "the robot's global speed has not been set from here, "
                     "and the replay percentage multiplies it: at a global "
-                    "speed of 5% an FR20 took 22 minutes for a 20 s path. "
+                    "speed of 5% an FR20 took 22 minutes for a 20 s path "
+                    "and answered no command meanwhile. "
                     "Set it first with PUT /api/v1/robot/speed.")})
         expected_s = round(float(rec.get("duration_s") or 0.0) * 100.0
                            / body.speed * 100.0 / gs["percent"], 1)
@@ -450,10 +442,11 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     f"({len(samples)} samples), which is coarser than the "
                     f"controller's recording. It also replaces the loaded "
                     f"program with {REPLAY_PROGRAM}. "
-                    f"STOP FROM HERE MAY NOT WORK: on the FR20 the "
-                    f"controller answered no command, stops included, "
-                    f"while a replay ran, and answered again when it "
-                    f"ended. Only the E-stop or the pendant stops it. "
+                    f"STOP FROM HERE MAY NOT WORK: in one very slow "
+                    f"replay on the FR20 the controller answered no "
+                    f"command, stops included, until it ended, and a stop "
+                    f"during a replay has not been tried. Count on the "
+                    f"E-stop or the pendant only. "
                     f"The percentage multiplies the robot's global speed. "
                     f"That was last set from here to {gs['percent']}% "
                     f"({gs['age_s'] / 60:.0f} min ago; the pendant can "
@@ -533,9 +526,9 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
             "loaded_program": REPLAY_PROGRAM,
             "previous_program": previous,
             "zones_checked": zones_checked,
-            "note": (f"{REPLAY_PROGRAM} is now the loaded program. On the "
-                     f"FR20 the controller answered no command while a "
-                     f"replay ran: stop it with the E-stop or the pendant. "
+            "note": (f"{REPLAY_PROGRAM} is now the loaded program. A stop "
+                     f"from here may not reach the controller during a "
+                     f"replay: count on the E-stop or the pendant. "
                      f"GET /api/v1/handguide/recordings shows the replay "
                      f"under 'replaying' until it has ended."),
         }

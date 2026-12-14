@@ -2,30 +2,26 @@
 
 ## [Unreleased]
 
-### Fixed (a replay that crept and silenced the controller)
-- OBSERVED on the FR20 (v3.8.1.1), cause not confirmed: a replay sent with
-  `MoveTPD` blend 0 was still creeping after 20 minutes on a 20.8 s path,
-  and the controller's command port stopped answering, so three stops from
-  the gateway failed. The arm was stopped by hand.
-- MEASURED on that run: the controller answered no command while
-  `MoveTPD` ran (22 minutes) and answered again when the program ended.
-  Three stops from the gateway timed out. And the replay percentage
-  multiplies the robot's global speed, which stood at 5%: 25% of 5%.
-- **The confirmation before a replay says so**: stop from here may not
-  work, only the E-stop or the pendant does, and how long the replay takes
-  at 5% and at 100% global speed.
-- **A replay is followed until its program has really ended**, by the
-  status stream, however long it takes. `GET /handguide/recordings` lists
-  it under `replaying` with `controller_answers` and `stop_asked`; a stop
-  that was sent no longer ends the follow-up, and a second replay is
-  refused while one runs.
+### Fixed (a replay at 1.25% of its speed, and a silent controller)
+- MEASURED on the FR20 (v3.8.1.1): the replay percentage multiplies the
+  robot's global speed. With the global speed at 5%, Play at 25% took
+  22 min 40 s for a 20.8 s path, and for that whole run the controller
+  answered no command: three stops from the gateway timed out. With the
+  global speed at 100% three replays ran correctly (25%: about 82 s, 100%:
+  about 20 s), ended on the exact end point, and the controller kept
+  answering. A stop pressed during a replay has not been tried.
 - **The global speed is part of a replay.** `GET /robot/speed` gives the
   value last set through the gateway with its age (the controller is not
   asked; no read of it is known on this firmware). A replay is refused
   while it is unknown, and the confirmation names it, the resulting speed
   and the expected duration.
-- **Replay sends blend 1 again**, as it did before the change to 0. A
-  request with `smooth: false` is refused.
+- **The confirmation before a replay says that stop from here may not
+  work** and to count on the E-stop or the pendant.
+- **A replay is followed until its program has really ended**, by the
+  status stream, however long it takes. `GET /handguide/recordings` lists
+  it under `replaying` with `controller_answers` and `stop_asked`; a stop
+  that was sent no longer ends the follow-up, and a second replay is
+  refused while one runs.
 
 ### Fixed (a replay that faulted and was reported as moving)
 - Measured on the FR20 (v3.8.1.1), from the controller's own log: every
