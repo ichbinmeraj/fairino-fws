@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed (a replay that crept and silenced the controller)
+- OBSERVED on the FR20 (v3.8.1.1), cause not confirmed: a replay sent with
+  `MoveTPD` blend 0 was still creeping after 20 minutes on a 20.8 s path,
+  and the controller's command port stopped answering, so three stops from
+  the gateway failed. The arm was stopped by hand.
+- **Replay sends blend 1 again**, as it did before the change to 0. A
+  request with `smooth: false` is refused.
+
 ### Fixed (a replay that faulted and was reported as moving)
 - Measured on the FR20 (v3.8.1.1), from the controller's own log: every
   replay was seen running and the controller raised 1/12 ("The contents of

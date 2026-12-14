@@ -54,9 +54,10 @@ class ReplayBody(BaseModel):
         description="percent of the speed the hand moved at; 100 replays "
                     "the path as it was recorded")
     smooth: bool = Field(
-        default=False,
-        description="MoveTPD's blend argument: false sends 0 as the vendor "
-                    "examples do, true sends 1")
+        default=True,
+        description="MoveTPD's blend argument: true sends 1. false sends 0, "
+                    "which left an FR20 creeping with a silent command "
+                    "port; it needs full access")
     confirm: bool = False
 
 
@@ -306,6 +307,14 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     f"{name} was not closed cleanly on the controller "
                     f"({rec.get('controller_stop')}), so its file there "
                     f"cannot be relied on. Record it again.")})
+        if not body.smooth and not full_access():
+            raise HTTPException(409, {
+                "code": "unsmoothed_replay",
+                "message": (
+                    "a replay with smooth=false is not started from here. "
+                    "On the FR20 it left the arm creeping for over 20 "
+                    "minutes with the controller's command port silent, so "
+                    "no stop from the gateway reached it.")})
         if (not rec.get("replayed") and body.speed > pr.UNPROVEN_MAX_PCT
                 and not full_access()):
             raise HTTPException(409, {

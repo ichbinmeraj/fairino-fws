@@ -1620,8 +1620,8 @@
             "type": "boolean"
           },
           "smooth": {
-            "default": false,
-            "description": "MoveTPD's blend argument: false sends 0 as the vendor examples do, true sends 1",
+            "default": true,
+            "description": "MoveTPD's blend argument: true sends 1. false sends 0, which left an FR20 creeping with a silent command port; it needs full access",
             "title": "Smooth",
             "type": "boolean"
           },
