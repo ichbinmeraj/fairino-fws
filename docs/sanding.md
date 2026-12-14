@@ -133,3 +133,20 @@ a run: force hardware, a live force signal, a force program proven by hand
 (for `robot_ft`), the sander covered by the stop, extraction, a recipe that
 passes, and a counted disc. Ready means what software can see is in place. It
 is not permission to run.
+
+## A program from four taught corners (dry run)
+
+Teach four poses with the pad lying flat on the corners of the surface, in
+order round it: 1 to 2 is the stroke direction, 1 to 4 is across it. Then:
+
+- `POST /api/v1/sanding/surface` with the four pose names returns the
+  measured rectangle and what is wrong with it.
+- `POST /api/v1/sanding/program` with `corners`, a `recipe` or `recipe_name`,
+  `lift_mm` (20 to 300, default 50) and `speed_pct` returns Lua source for
+  the lanes in the air. Upload it with `PUT /programs/{name}` and take it
+  through the release checks like any other program.
+
+This is a dry run: no force call, and the sander is not switched. The contact
+program is refused until the constant-force call has been proven by hand on
+the firmware in the cell, and straight moves are refused while
+`features.enable_movel` is off.

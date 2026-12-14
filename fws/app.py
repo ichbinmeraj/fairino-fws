@@ -1525,6 +1525,7 @@ app.include_router(build_sanding_api(
     lambda ts: any(e["ts"] >= ts and e["action"].endswith("stop")
                    and not e["action"].startswith("sanding.")
                    for e in audit.recent(200)),
+    get_poses=lambda: poses,
 ))
 register_open_path(SANDING_UI_PATH)
 # Generic invoker and controller file manager. fws/invoke.py owns the gating

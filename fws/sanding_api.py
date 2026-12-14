@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import hashlib
 import pathlib
 import threading
 import time
@@ -24,12 +25,14 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import onrobot, stopping
+from . import onrobot, sanding_program, sequences, stopping
 from . import sanding as model
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
+from .lua_lint import fatal, lint_text
 from .onrobot import OnRobotSander, SanderLinkError
+from .poses import PoseError
 from .sanding import (
     Panel,
     ProvenForceProgram,
@@ -86,6 +89,19 @@ class PlanBody(BaseModel):
     panel: Panel
 
 
+class ProgramBody(BaseModel):
+    corners: list[str] = Field(
+        min_length=4, max_length=4,
+        description="four taught poses, in order round the surface: 1 to 2 "
+                    "along the strokes, 1 to 4 across them")
+    recipe: SandingRecipe | None = None
+    recipe_name: str | None = None
+    mode: sanding_program.Mode = "dry_run"
+    lift_mm: float = Field(default=50.0, gt=0, le=1000,
+                           description="height of a dry run off the surface")
+    speed_pct: float = Field(default=10.0, gt=0, le=100)
+
+
 class DiscChangeBody(BaseModel):
     grit: int = Field(ge=16, le=5000)
     note: str = Field(default="", max_length=200)
@@ -116,7 +132,7 @@ class SanderStartBody(BaseModel):
 
 def build(get_driver, get_telemetry, get_settings, get_store,
           get_control, audit, stopped_since=lambda ts: False,
-          make_link=OnRobotSander) -> APIRouter:
+          make_link=OnRobotSander, get_poses=None) -> APIRouter:
     router = APIRouter()
     link_box: dict[str, Any] = {}
     link_lock = threading.Lock()
@@ -328,6 +344,89 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         except ValueError as e:
             _refuse(e)
         return _plan(_recipe(name)[1], panel)
+
+    # ------------------------------------------------------------- program
+    def _solve(pose: list[float], ref: list[float]) -> list[float]:
+        """Joints for a base-frame pose, nearest the reference. A
+        calculation on the controller; it moves nothing."""
+        try:
+            r = get_driver()._call("GetInverseKinRef", 0,
+                                   [float(v) for v in pose],
+                                   [float(v) for v in ref[:6]])
+        except (RobotError, OSError) as e:
+            raise SandingError(
+                f"the controller did not solve the joints ({e})") from e
+        if not isinstance(r, list) or r[0] != 0 or len(r) < 7:
+            raise SandingError(
+                f"the robot cannot reach {[round(v, 1) for v in pose[:3]]} "
+                f"mm with the taught orientation (the controller answered "
+                f"{r[0] if isinstance(r, list) and r else r!r})")
+        return [float(v) for v in r[1:7]]
+
+    def _corners(names: list[str]):
+        if get_poses is None:
+            raise HTTPException(503, "this gateway has no pose store")
+        out = []
+        for n in names:
+            try:
+                out.append(get_poses().get(n))
+            except PoseError as e:
+                _refuse(e, 404)
+        return out
+
+    @api.post("/surface")
+    def taught_surface(corners: list[str]):
+        """The rectangle four taught poses describe, with what is wrong with
+        it. A read of stored poses; nothing is sent to the robot."""
+        if len(corners) != 4:
+            raise HTTPException(422, "give exactly four pose names")
+        try:
+            out = sanding_program.surface(_corners(corners))
+        except SandingError as e:
+            _refuse(e)
+        return {k: v for k, v in out.items() if not k.startswith("_")}
+
+    @api.post("/program")
+    def program(body: ProgramBody):
+        """Lua source for sanding lanes on a surface taught by its four
+        corners. Today this is the DRY RUN only: the lanes in the air, no
+        force call, sander untouched. Nothing is uploaded or run: upload it
+        with PUT /programs/{name}, then take it through
+        /release/programs/{name}/check."""
+        if (body.recipe is None) == (body.recipe_name is None):
+            raise HTTPException(422, "give exactly one of recipe or "
+                                     "recipe_name")
+        recipe = body.recipe or _recipe(body.recipe_name or "")[1]
+        corners = _corners(body.corners)
+        hw = _store().hardware()
+        try:
+            surf = sanding_program.surface(corners)
+            panel = Panel(length_mm=surf["length_mm"],
+                          width_mm=surf["width_mm"])
+            plan = model.plan(recipe, hw, panel)
+            out = sanding_program.generate(
+                corners, plan, _solve, mode=body.mode, lift_mm=body.lift_mm,
+                speed_pct=body.speed_pct,
+                allow_linear=(get_settings().features.enable_movel
+                              or full_access()),
+                name=body.recipe_name or "unsaved recipe")
+        except (SandingError, ValueError) as e:
+            _refuse(e)
+        try:
+            software = get_driver().version().software
+        except (RobotError, ValueError, TypeError):
+            software = None
+        out["warnings"] += sequences.firmware_warnings(
+            software, set(out["functions"]))
+        out["source"] += "\n"
+        out["sha256"] = hashlib.sha256(out["source"].encode()).hexdigest()
+        out["lint_errors"] = [str(f) for f in fatal(lint_text(out["source"]))]
+        out["plan"] = {k: plan[k] for k in (
+            "stroke_count", "sanding_path_m", "link_path_m", "area_m2")}
+        out["recipe_hash"] = model.recipe_hash(recipe)
+        out["next"] = ("PUT /api/v1/programs/{name} to upload, then "
+                       "POST /api/v1/release/programs/{name}/check")
+        return out
 
     # ---------------------------------------------------------------- disc
     def _disc_view() -> dict[str, Any]:
