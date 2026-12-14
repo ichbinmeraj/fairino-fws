@@ -440,7 +440,10 @@ async function io(root, api, log, toast) {
   const tdi = root.querySelector('#tdi');
   const readInputs = () => readFamily(di, 'digital_in', 'DI', N,
     (i) => `/api/v1/io/digital/inputs/${i}`);
-  const readTool = () => readFamily(tdi, 'tool_digital_in', 'TDI', 4,
+  // The tool flange has two digital inputs, 0 and 1 (vendor SDK range).
+  // Indices 2 and 3 were read too; on the FR20 a read of index 3 answered
+  // error 75 in the second the controller raised a 7/7 fault.
+  const readTool = () => readFamily(tdi, 'tool_digital_in', 'TDI', 2,
     (i) => `/api/v1/io/tool/digital/inputs/${i}`);
 
   root.querySelector('#di-refresh').onclick = () => { readInputs(); readTool(); };
