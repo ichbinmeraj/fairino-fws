@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added (a sanding program from four taught corners, dry run only)
+- `POST /sanding/surface` measures the rectangle four taught poses describe
+  and refuses points that are not one flat rectangle, or that were taught
+  with the pad not lying flat.
+- `POST /sanding/program` places the recipe's coverage lanes on that surface
+  and returns Lua source: one joint move, then straight moves along the
+  lanes, every target solved by the controller's own inverse kinematics.
+  Today this is the DRY RUN only, lifted 20 to 300 mm off the surface, with
+  no force call and nothing that switches the sander. Nothing is uploaded or
+  run.
+- NOT BUILT, on purpose: `mode: "contact"` is refused. FT_Control has no
+  measured argument list on any firmware here, and it has to be proven by
+  hand first. Straight moves stay refused while `features.enable_movel` is
+  off.
+
 ### Fixed (a read of a tool input that does not exist)
 - `GET /io/tool/digital/inputs/{index}` answers 422 for an index other than
   0 or 1 and does not ask the controller. OBSERVED on the FR20, one
