@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed (a read of a tool input that does not exist)
+- `GET /io/tool/digital/inputs/{index}` answers 422 for an index other than
+  0 or 1 and does not ask the controller. OBSERVED on the FR20, one
+  coincidence and not proof: a read of index 3 answered error 75 in the
+  second the controller raised 7/7 "The tpd file creation failed".
+
 ### Fixed (a replay at 1.25% of its speed, and a silent controller)
 - MEASURED on the FR20 (v3.8.1.1): the replay percentage multiplies the
   robot's global speed. With the global speed at 5%, Play at 25% took

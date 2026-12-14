@@ -537,3 +537,21 @@ class TestProgram:
         assert 'MoveTPD("demo", 1, 25)' in pr.replay_source("demo", 25, True)
         with pytest.raises(pr.PathError):
             pr.replay_source('a"b', 25)
+
+
+class TestToolInputsThatDoNotExist:
+    """OBSERVED on the FR20: a read of tool input 3 answered error 75 in
+    the second a 7/7 fault appeared. The vendor range is 0 to 1."""
+
+    def test_an_index_past_the_flange_never_reaches_the_controller(
+            self, client, fake):
+        before = len(fake.calls)
+        r = client.get(f"{API}/io/tool/digital/inputs/3")
+        assert r.status_code == 422, r.text
+        assert "was not asked" in r.json()["detail"]
+        assert not [c for c in fake.calls[before:] if c[0] == "GetToolDI"]
+
+    def test_the_two_real_inputs_still_read(self, client, fake):
+        for i in (0, 1):
+            assert client.get(
+                f"{API}/io/tool/digital/inputs/{i}").status_code == 200

@@ -72,6 +72,8 @@ class WorkFrameRequest(BaseModel):
     confirm: bool = Field(default=False)
 
 
+#: Tool-flange digital inputs, by the vendor SDK's range for GetToolDI.
+TOOL_DI = (0, 1)
 SPEED_FILENAME = "robot_speed.json"
 
 
@@ -284,6 +286,14 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
     @router.get("/io/tool/digital/inputs/{index}")
     def tool_digital_input(index: int):
         _cap("io.tool_digital_in")
+        # The vendor SDK gives the range as 0 to 1. OBSERVED on the FR20
+        # (v3.8.1.1), one coincidence and not proof: index 3 answered
+        # error 75 in the same second the controller raised 7/7.
+        if index not in TOOL_DI:
+            raise HTTPException(422, (
+                f"tool digital input {index} does not exist: the tool "
+                f"flange has inputs {TOOL_DI[0]} and {TOOL_DI[-1]}. The "
+                f"controller was not asked."))
         v = _ok(get_driver()._call("GetToolDI", index, 0), "GetToolDI")
         return {"index": index, "value": int(v[0])}
 
