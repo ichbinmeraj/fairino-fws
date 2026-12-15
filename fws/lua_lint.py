@@ -29,7 +29,9 @@ silently refusing to start it. Neither tells you which line was wrong.
                         before any motion, dangerous after -- flagged, not banned
   no Get/SetSysVarvalue the lower-case-v spellings are absent (measured); the
                         correct Lua spelling is verified separately
-  MoveL takes 33 args   flat prototype on this firmware
+  MoveL takes 33 args   flat prototype on v3.8.5.1; 30 on v3.8.1.1, which has
+                        no blendRMode, oacc or velAccParamMode (measured on the
+                        FR20: the compiler refuses 33 and accepts 30)
   MoveJ takes 29 args
   known functions only  every global call is checked against the measured
                         firmware table, at the arity it is called with
@@ -75,6 +77,20 @@ BANNED_PATTERNS: list[tuple[str, str, str, str]] = [
 ]
 
 ARITY_RULES: dict[str, int] = {"MoveL": 33, "MoveJ": 29}
+
+# The same call has a different shape on an older controller. Each entry is a
+# compiler verdict from real hardware, not the manual: on v3.8.1.1 a 33-argument
+# MoveL is refused ("bad argument #33 to MoveL") and the 30-argument form of the
+# manual's own example compiles. A firmware not listed here gets ARITY_RULES.
+ARITY_BY_FIRMWARE: dict[str, dict[str, int]] = {
+    "v3.8.5.1": {"MoveL": 33, "MoveJ": 29},
+    "v3.8.1.1": {"MoveL": 30, "MoveJ": 29},
+}
+
+
+def arity_rules(firmware: str | None = None) -> dict[str, int]:
+    """The argument counts the compiler on `firmware` accepts."""
+    return ARITY_BY_FIRMWARE.get(firmware or "", ARITY_RULES)
 
 
 @dataclass
@@ -142,7 +158,8 @@ def _call_arity(text: str, name: str, start: int) -> int | None:
 
 
 def lint_text(source: str,
-              known_functions: dict[str, int] | None = None) -> list[Finding]:
+              known_functions: dict[str, int] | None = None,
+              firmware: str | None = None) -> list[Finding]:
     findings: list[Finding] = []
     lines = source.splitlines()
 
@@ -180,7 +197,7 @@ def lint_text(source: str,
     # Arity checks run on the whole text (these calls span many lines) but on
     # code with comments removed -- see _strip_comments_keeping_lines.
     code_only = _strip_comments_keeping_lines(source)
-    for name, expected in ARITY_RULES.items():
+    for name, expected in arity_rules(firmware).items():
         for match in re.finditer(rf"\b{name}\s*\(", code_only):
             arity = _call_arity(code_only, name, match.start())
             if arity is not None and arity != expected:
@@ -226,6 +243,7 @@ def lint_syntax(path: Path) -> list[Finding]:
 
 
 def lint_file(path: Path,
-              known_functions: dict[str, int] | None = None) -> list[Finding]:
+              known_functions: dict[str, int] | None = None,
+              firmware: str | None = None) -> list[Finding]:
     source = Path(path).read_text("utf-8", errors="replace")
-    return lint_text(source, known_functions) + lint_syntax(Path(path))
+    return lint_text(source, known_functions, firmware) + lint_syntax(Path(path))

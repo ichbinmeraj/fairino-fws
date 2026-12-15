@@ -168,3 +168,25 @@ class TestTheEndpoint:
                          json={"source": source,
                                "check_known_functions": False}).json()
         assert on["warnings"] > off["warnings"]
+
+
+MOVEL_30 = "MoveL(" + ", ".join(["0"] * 30) + ")\n"
+MOVEL_33 = "MoveL(" + ", ".join(["0"] * 33) + ")\n"
+
+
+class TestArityFollowsTheFirmware:
+    """v3.8.1.1 (the FR20) refuses a 33-argument MoveL and compiles 30."""
+
+    def test_30_argument_movel_passes_on_3811(self):
+        assert not fatal(lint_text(MOVEL_30, firmware="v3.8.1.1"))
+
+    def test_33_argument_movel_is_fatal_on_3811(self):
+        assert "MoveL arity" in _rules(fatal(lint_text(MOVEL_33, firmware="v3.8.1.1")))
+
+    def test_33_stays_the_rule_on_3851_and_by_default(self):
+        assert not fatal(lint_text(MOVEL_33, firmware="v3.8.5.1"))
+        assert not fatal(lint_text(MOVEL_33))
+        assert "MoveL arity" in _rules(fatal(lint_text(MOVEL_30)))
+
+    def test_an_unknown_firmware_gets_the_default(self):
+        assert "MoveL arity" in _rules(fatal(lint_text(MOVEL_30, firmware="v9.9.9")))

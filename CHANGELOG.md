@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Fixed (the lint refused a straight move the FR20 compiles)
+- MEASURED on the FR20 (v3.8.1.1): the controller refuses a 33-argument
+  `MoveL` ("bad argument #33 to MoveL") and compiles the 30-argument form,
+  the one without blendRMode, oacc and velAccParamMode. The lint held 33
+  for every controller, so the release check counted two errors on a
+  program the controller had accepted, and under `enforce` it could not be
+  released.
+- The argument counts now follow the firmware: 33 on v3.8.5.1, 30 on
+  v3.8.1.1, 33 where the firmware is unknown. The release check uses the
+  version the controller reports; `POST /lua/lint` takes it as `firmware`.
+- NOT CHANGED: the generators (`sequences.movel`, the sanding dry run) still
+  write the 33-argument form, so what they write is for v3.8.5.1 only.
+
 ### Added (a sanding program from four taught corners, dry run only)
 - `POST /sanding/surface` measures the rectangle four taught poses describe
   and refuses points that are not one flat rectangle, or that were taught
