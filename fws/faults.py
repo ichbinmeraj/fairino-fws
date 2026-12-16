@@ -224,6 +224,61 @@ OBSERVED: dict[tuple[int, int], str] = {
                "test when FT_Control tilted the pad past its max_ang of 3 deg."),
 }
 
+# Seen on our hardware where the documented meaning does NOT fit, or is not
+# known to apply. Shown instead of the table's text on that firmware.
+SEEN_ON: dict[tuple[int, int], dict[str, str]] = {
+    (1, 149): {
+        "3.8.1": ("FR20, firmware 3.8.1.1, 16 Dec 2026: latched whenever force "
+                  "control started pressing at the end of a descent, and while "
+                  "arming FT_Guard. The controller's own fault recording shows "
+                  "J5 moving smoothly to 90.000 deg: a commanded move, not a "
+                  "sensor glitch. Cause not found."),
+    },
+}
+
+# Faults the manual of an older firmware does not list. The 3.9.2 meaning is
+# then not given at all: it would be a label from another firmware.
+NOT_IN_MANUAL: dict[str, frozenset[tuple[int, int]]] = {
+    # The 3.8.1 manual has no 1/149 (checked 16 Dec 2026, sanding thread).
+    "3.8.1": frozenset({(1, 149)}),
+}
+
+#: The firmware the fault table was written for.
+TABLE_FIRMWARE = (3, 9, 2)
+
+#: Robot software of the controller the gateway is talking to, set by the
+#: app whenever it reads the version. describe_fault() uses it when no
+#: software is passed.
+CURRENT_SOFTWARE: str | None = None
+
+
+def _series(software: str | None) -> tuple[int, ...] | None:
+    """'v3.8.1.1' -> (3, 8, 1, 1); None when not readable."""
+    import re
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?", str(software or ""))
+    if not m:
+        return None
+    return tuple(int(g) for g in m.groups() if g is not None)
+
+
+def _key(series: tuple[int, ...]) -> str:
+    return ".".join(str(v) for v in series[:3])
+
+
+def _applies(main: int, sub: int,
+             software: str | None) -> tuple[str, str | None]:
+    """How far the 3.9.2 table can be trusted on this firmware:
+    ("table", None)       firmware 3.9.2 or later, or not known;
+    ("older", key)        older firmware, the code is not known to differ;
+    ("not_listed", key)   the older firmware's manual does not list it."""
+    series = _series(software)
+    if series is None or series[:3] >= TABLE_FIRMWARE:
+        return "table", None
+    key = _key(series)
+    if (main, sub) in NOT_IN_MANUAL.get(key, frozenset()):
+        return "not_listed", key
+    return "older", key
+
 _FORCE_AXES = {113: "X", 114: "Y", 115: "Z", 116: "RX", 117: "RY", 118: "RZ"}
 
 
@@ -281,11 +336,17 @@ def _advice(main: int, sub: int, resettable: bool | None) -> str | None:
     return text
 
 
-def describe_fault(main: int, sub: int) -> dict[str, Any]:
+def describe_fault(main: int, sub: int,
+                   software: str | None = None) -> dict[str, Any]:
     """The meaning of a controller fault, for a person and for a program.
 
-    Always answers; an unknown pair says so rather than guessing."""
+    Always answers; an unknown pair says so rather than guessing. The table
+    is Fairino's 3.9.2 one: on older robot software a meaning is marked
+    uncertain, and a code that firmware's manual does not list gets no
+    meaning at all (`certainty` says which)."""
     main, sub = int(main), int(sub)
+    if software is None:
+        software = CURRENT_SOFTWARE
     out: dict[str, Any] = {
         "code": f"{main}/{sub}", "main": main, "sub": sub,
         "faulted": bool(main or sub),
@@ -305,7 +366,38 @@ def describe_fault(main: int, sub: int) -> dict[str, Any]:
         "what_to_do": _advice(main, sub, resettable),
         "observed": OBSERVED.get((main, sub)),
         "source": SOURCE,
+        "software": software,
     })
+    applies, key = _applies(main, sub, software)
+    seen = SEEN_ON.get((main, sub), {}).get(key or "")
+    if seen:
+        out["seen_on_this_firmware"] = seen
+    if applies == "table":
+        out["certainty"] = "documented" if entry else "unknown"
+        if OBSERVED.get((main, sub)):
+            out["certainty"] = "observed"
+    elif applies == "older":
+        out["certainty"] = "uncertain" if entry else "unknown"
+        if OBSERVED.get((main, sub)):
+            out["certainty"] = "observed"
+        elif entry:
+            out["note"] = (f"meaning from the 3.9.2 table; robot software "
+                           f"{software} may number its faults differently")
+    else:                                            # not_listed
+        out.update({
+            "certainty": "unknown",
+            "description": None,
+            "table_3_9_2_says": desc,
+            "what_to_do": (
+                "Fairino's manual for this robot software does not list "
+                f"{main}/{sub}, so the 3.9.2 meaning is not given here. Note "
+                "what the arm was doing, keep the controller's own fault data "
+                "(System settings, 15 s around the fault), and ask Fairino."),
+            "note": (f"{main}/{sub} is not in the manual for robot software "
+                     f"{key}; the 3.9.2 table's text "
+                     f"({desc!r}) may not apply"),
+        })
+        out["resettable"] = None
     if entry is None:
         out["note"] = (
             f"{main}/{sub} is not in the 3.9.2 fault table"
@@ -314,12 +406,16 @@ def describe_fault(main: int, sub: int) -> dict[str, Any]:
     return out
 
 
-def summary(main: int, sub: int) -> str:
+def summary(main: int, sub: int, software: str | None = None) -> str:
     """One line: "1/117 Command point error: Constant force control - ..."."""
-    d = describe_fault(main, sub)
+    d = describe_fault(main, sub, software)
     if not d["faulted"]:
         return "no fault"
     text = d["description"] or d["group"] or "not in the fault table"
+    if d.get("certainty") == "uncertain":
+        text += " (3.9.2 meaning, uncertain on this firmware)"
+    elif d.get("table_3_9_2_says"):
+        text += " (not in this firmware's manual; meaning unknown)"
     head = f"{d['code']} {d['group']}: " if d["group"] and d["description"] \
         else f"{d['code']} "
     return head + text

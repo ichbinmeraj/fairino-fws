@@ -100,3 +100,41 @@ class TestTheApi:
         assert kind == "fault.latched"
         assert kw["text"].startswith("1/117 Command point error")
         assert kw["resettable"] is True and "max_ang" in kw["what_to_do"]
+
+
+class TestPerFirmware:
+    """The fault table is Fairino's 3.9.2 one. On older robot software a
+    meaning is uncertain, and a code the older manual does not list gets no
+    3.9.2 label (1/149 on the FR20's 3.8.1.1, 16 Dec 2026)."""
+
+    def test_1_149_on_3_8_1_gets_no_3_9_label(self):
+        from fws.faults import describe_fault, summary
+        d = describe_fault(1, 149, "v3.8.1.1")
+        assert d["description"] is None and d["certainty"] == "unknown"
+        assert d["resettable"] is None
+        assert "status word" in d["table_3_9_2_says"]
+        assert "not in the manual" in d["note"]
+        assert "commanded move" in d["seen_on_this_firmware"]
+        assert "status word" not in summary(1, 149, "v3.8.1.1")
+
+    def test_3_9_and_later_keep_the_table(self):
+        from fws.faults import describe_fault
+        for sw in ("v3.9.2", "V4.0.2-QX"):
+            d = describe_fault(1, 149, sw)
+            assert d["certainty"] == "documented"
+            assert "status word" in d["description"]
+
+    def test_older_firmware_marks_meanings_uncertain(self):
+        from fws.faults import describe_fault, summary
+        d = describe_fault(4, 2, "v3.8.5.1")
+        assert d["certainty"] == "uncertain" and d["description"]
+        assert "uncertain" in summary(4, 2, "v3.8.5.1")
+
+    def test_observed_on_our_firmware_stays_observed(self):
+        from fws.faults import describe_fault
+        assert describe_fault(1, 117, "v3.8.1.1")["certainty"] == "observed"
+
+    def test_the_controllers_software_is_the_default(self, monkeypatch):
+        from fws import faults
+        monkeypatch.setattr(faults, "CURRENT_SOFTWARE", "v3.8.1.1")
+        assert faults.describe_fault(1, 149)["description"] is None
