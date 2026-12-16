@@ -36,6 +36,9 @@ FAILURE_WINDOW_S = 10.0
 # trips the breaker, and every worker thread piles up on the lock. Stop calls
 # do not use this: they wait as long as it takes, at the front of the queue.
 LOCK_WAIT_S = 10.0
+#: A call that holds the connection longer than this is recorded: every other
+#: call, a stop included, waited behind it.
+SLOW_CALL_S = 0.5
 _DEFAULT_WAIT = object()   # sentinel: use the driver's own lock wait
 
 
@@ -215,6 +218,11 @@ class RobotDriver:
         # Used to gather evidence about the status frame (fws/trust.py). It
         # runs with the driver lock released and can never fail a call.
         self.on_sent = None
+        # Called as on_slow(method, held_s) when a call held the connection
+        # longer than SLOW_CALL_S. Never fails a call.
+        self.on_slow = None
+        self.slow_calls: dict[str, Any] = {"count": 0, "worst_s": 0.0,
+                                           "by_method": {}, "last": None}
         self._lock = PriorityLock()
         self._lock_wait_s = lock_wait_s
         # Circuit breaker. See _call: after this many consecutive transport
@@ -293,6 +301,7 @@ class RobotDriver:
                     f"{method}: not attempted -- the driver was busy for "
                     f"{wait:.1f} s with other calls. Try again; a stop is "
                     f"never refused this way.")
+        held_from = time.monotonic()
         try:
             try:
                 result = getattr(self._rpc, method)(*args)
@@ -326,10 +335,29 @@ class RobotDriver:
                 self._note_version(result)
         finally:
             self._lock.release()
+            self._note_held(method, time.monotonic() - held_from)
         if self.on_sent is not None:
             with contextlib.suppress(Exception):
                 self.on_sent(method, args, result)
         return result
+
+    def _note_held(self, method: str, held_s: float) -> None:
+        """Record a call that kept everyone else waiting. On the FR20 a
+        status gap of 1.2 s every 15 s was seen with nothing in the access
+        log to explain it (16 Dec 2026); this names the call."""
+        if held_s <= SLOW_CALL_S:
+            return
+        with contextlib.suppress(Exception):
+            s = self.slow_calls
+            s["count"] += 1
+            s["worst_s"] = max(s["worst_s"], round(held_s, 3))
+            m = s["by_method"].setdefault(method, {"count": 0, "worst_s": 0.0})
+            m["count"] += 1
+            m["worst_s"] = max(m["worst_s"], round(held_s, 3))
+            s["last"] = {"method": method, "held_s": round(held_s, 3),
+                         "at": time.time()}
+            if self.on_slow is not None:
+                self.on_slow(method, held_s)
 
     # -- firmware ---------------------------------------------------------
     def _note_version(self, result: Any) -> None:
