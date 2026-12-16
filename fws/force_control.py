@@ -24,9 +24,24 @@ So this module keeps only what the gateway can know:
 
 The lint rule at the bottom asks every program that switches force control
 on to switch it off first, so no program inherits the mode.
+
+Force motion after a force-limit fault (FR20, 3.8.1.1, 16 Dec 2026, from
+the controller's own log): after a 1/115 in the middle of a pressing
+stroke, EVERY later move made while FT_Control was on started with a
+garbage first target from the controller's own planner (wrist to 0/90/0,
+J2/J3 jumping 12-17 deg, the TCP target about 20 cm away). The speed check
+tripped (1/20), the drives switched off (1/149). Force control switched on
+while standing still was fine, and FT_Control(0, ...) did not clear it; a
+controller restart is the one known way. So after any force-group fault
+the gateway keeps a "force motion suspect" mark, on disk so a gateway
+restart does not forget it, and refuses to start a program that moves
+with force control on until a person states the controller was restarted.
 """
 from __future__ import annotations
 
+import contextlib
+import json
+import pathlib
 import re
 import threading
 import time
@@ -40,6 +55,9 @@ from typing import Any
 #: Its cause on the FR20 is not settled.
 FORCE_FAULTS: frozenset[tuple[int, int]] = frozenset(
     {(1, s) for s in range(113, 119)} | {(1, 149)})
+
+#: Where the force-motion block is kept, in the gateway's data directory.
+FORCE_STATE_FILENAME = "force_control.json"
 
 #: The program the off command is sent as.
 OFF_PROGRAM = "fws_ft_off.lua"
@@ -90,10 +108,64 @@ class _Mark:
 class ForceControlState:
     """What the gateway knows about the controller's force-control mode."""
 
-    def __init__(self) -> None:
+    def __init__(self, path: str | pathlib.Path | None = None) -> None:
         self._lock = threading.Lock()
         self._mark = _Mark("unknown", None,
                            "nothing seen since the gateway started")
+        self._path = pathlib.Path(path) if path else None
+        self._suspect: dict[str, Any] | None = self._load()
+
+    # -- force motion suspect (kept on disk) ---------------------------------
+    def _load(self) -> dict[str, Any] | None:
+        if self._path is None or not self._path.exists():
+            return None
+        try:
+            data = json.loads(self._path.read_text())
+        except (OSError, ValueError):
+            # Unreadable: fail closed, a person clears it after a restart.
+            return {"since": None, "fault": None,
+                    "reason": f"{self._path.name} could not be read; "
+                              "assuming force motion is not safe"}
+        sus = data.get("suspect") if isinstance(data, dict) else None
+        return sus if isinstance(sus, dict) else None
+
+    def _save(self) -> None:
+        if self._path is None:
+            return
+        tmp = self._path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"suspect": self._suspect}, indent=1))
+        tmp.replace(self._path)
+
+    @property
+    def force_motion_blocked(self) -> bool:
+        with self._lock:
+            return self._suspect is not None
+
+    def note_restarted(self, actor: str | None, note: str) -> dict[str, Any] | None:
+        """A person states the controller was restarted. Returns the mark
+        it cleared, or None when there was none."""
+        with self._lock:
+            old, self._suspect = self._suspect, None
+            if old is not None:
+                old = {**old, "cleared_at": time.time(), "cleared_by": actor,
+                       "note": note}
+            with contextlib.suppress(OSError):
+                self._save()
+        return old
+
+    def suspect_dict(self) -> dict[str, Any]:
+        with self._lock:
+            sus = dict(self._suspect) if self._suspect else None
+        if sus is None:
+            return {"blocked": False}
+        return {
+            "blocked": True, **sus,
+            "what_is_refused": ("starting a program that moves while "
+                                "FT_Control is on (direct calls and helpers)"),
+            "what_to_do": ("Restart the controller (power-cycle), then "
+                           "confirm it: POST /api/v1/force/control/restarted. "
+                           "FT_Control(0, ...) does not clear this."),
+        }
 
     def note_fault(self, main: int, sub: int) -> bool:
         """Feed every latched fault. True when it marks force control as
@@ -101,6 +173,17 @@ class ForceControlState:
         if (int(main), int(sub)) not in FORCE_FAULTS:
             return False
         with self._lock:
+            if self._suspect is None:
+                self._suspect = {
+                    "since": time.time(), "fault": f"{main}/{sub}",
+                    "reason": (
+                        f"fault {main}/{sub}: on the FR20 (3.8.1.1) a "
+                        "force-limit fault left the controller's planner "
+                        "giving a wrong first target to every move made "
+                        "with force control on, until a restart"),
+                }
+                with contextlib.suppress(OSError):
+                    self._save()
             self._mark = _Mark(
                 "may_be_on", time.time(),
                 f"fault {main}/{sub} ended or refused a force-controlled "
@@ -133,6 +216,7 @@ class ForceControlState:
                              "record"),
             "off_available": off_source(software) is not None,
             "off_measured_on": measured_firmware(),
+            "force_motion": self.suspect_dict(),
         }
         if m.state == "may_be_on":
             out["what_to_do"] = (
@@ -141,6 +225,29 @@ class ForceControlState:
                 "program calls FT_Control(0, ...) before its first move. "
                 "This does not fix a fault whose cause still holds.")
         return out
+
+
+# ------------------------------------------------------- force motion scan
+_MOTION = re.compile(r"\b(Move\w*|Circle|SPTP|SLIN|SCIRC|NewSplinePoint|"
+                     r"Servo\w*|SplinePTP|SplineLINE|SplineCIRC)\s*\(")
+
+
+def moves_under_force(code_only: str) -> int | None:
+    """Line of the first motion call in a program that also switches force
+    control on, else None.
+
+    Deliberately coarse: any FT_Control whose first argument is not a
+    literal 0 counts as on (a variable may be 1), and any motion anywhere in
+    such a program counts. A program that only stands still under force
+    control passes. Used only while force motion is suspect, where a false
+    refusal costs a restart and a missed one can throw the arm.
+    """
+    if not any(_ft_kind(m.group(1)) == "on" for m in _FT.finditer(code_only)):
+        return None
+    for no, line in enumerate(code_only.splitlines(), start=1):
+        if _MOTION.search(line):
+            return no
+    return None
 
 
 # ----------------------------------------------------------------- lint rule

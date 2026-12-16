@@ -1645,6 +1645,29 @@
         "title": "RestartRequest",
         "type": "object"
       },
+      "RestartedRequest": {
+        "description": "A person's statement that the controller was power-cycled.",
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "required: you state the controller itself was restarted (not only the gateway or the Pi)",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "who restarted it and when, for the audit log",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "RestartedRequest",
+        "type": "object"
+      },
       "RestoreBody": {
         "properties": {
           "approval_code": {
@@ -6853,6 +6876,64 @@
           }
         },
         "summary": "Force Control Off",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/control/restarted": {
+      "post": {
+        "description": "Clear the force-motion block after a controller restart.\n\nAfter a force-group fault the gateway refuses programs that move with\nforce control on (see GET /force/control, `force_motion`). Robot\nsoftware 3.8 gives no way to tell a controller restart from a network\ndrop, so a person states it here. Sends nothing to the controller.",
+        "operationId": "force_control_restarted_api_v1_force_control_restarted_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestartedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Force Control Restarted",
         "tags": [
           "force"
         ]

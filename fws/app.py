@@ -56,7 +56,7 @@ from .files_api import build as build_files_api
 from .firmware_api import build as build_firmware_api
 from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
-from .force_control import ForceControlState
+from .force_control import FORCE_STATE_FILENAME, ForceControlState
 from .gripper_api import build as build_gripper_api
 from .grippers import Gripper
 from .handguide import HandGuide
@@ -296,7 +296,8 @@ edges = EdgeDetector(bus)
 #: The program heartbeat's writer, while the app runs (fws/heartbeat.py).
 _heartbeat: dict[str, typing.Any] = {"ticker": None}
 #: Whether the controller may still have force control switched on.
-force_state = ForceControlState()
+force_state = ForceControlState(
+    settings.server.data_dir / FORCE_STATE_FILENAME)
 # Every audited command is also pushed, so a client learns what
 # happened as it happens instead of polling for it.
 audit.on_record = bus.publish
@@ -491,7 +492,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     if new_settings is not None:
         settings = new_settings
         # A new controller: nothing is known about its force-control mode.
-        force_state = ForceControlState()
+        force_state = ForceControlState(
+            settings.server.data_dir / FORCE_STATE_FILENAME)
         # Latch the developer switch before anything can consult it.
         set_full_access(settings.features.full_access)
         driver = RobotDriver(settings.robot.ip,
