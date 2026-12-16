@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added (the controller profile, for generators and agents)
+- `GET /api/v1/system/profile`: one versioned, read-only document with
+  what a program generator or a local agent must know about this
+  controller: the arm, the robot software and how well it is proven, the
+  status-frame layout and field trust, which RPC call shapes fit, the
+  measured Lua table for this firmware (or a plain "none measured", never
+  another firmware's), how far the fault table applies, the refused calls,
+  what froze a controller on site, the stops that work without the gateway,
+  and whether force control can be switched off here.
+
 ### Fixed (a 3.9 fault label on 3.8 firmware)
 - Fault meanings now depend on the controller's robot software. The table
   is Fairino's 3.9.2 one; on older software a meaning is marked

@@ -13545,6 +13545,26 @@
         "summary": "Health"
       }
     },
+    "/api/v1/system/profile": {
+      "get": {
+        "description": "Everything a program generator or an agent must know about this\ncontroller, in one versioned document. Read-only.",
+        "operationId": "profile_api_v1_system_profile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Profile",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/v1/system/recovery": {
       "get": {
         "description": "Is the controller back, and how far through booting is it?\nAnswers against the boot baseline, not a single ping.",
