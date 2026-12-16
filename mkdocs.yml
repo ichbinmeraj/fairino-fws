@@ -81,4 +81,5 @@ nav:
   - Reference:
       - Reference & deployment: reference-and-deployment.md
       - Versioning & contract: versioning.md
+      - Firmware support: firmware-support.md
       - WebSocket streams: websockets.md

@@ -1,0 +1,275 @@
+"""Which robot software FWS supports, and what each Fairino release changes
+for it.
+
+fws/firmware.py answers "what shape does this firmware expect for a call?"
+from the SDK Fairino publishes. This module answers the operator's questions
+one level up:
+
+    is the firmware on this arm supported, and how well?
+    which release are we moving to, and why?
+    what does each release change for FWS, the console and generated programs?
+
+It is hand-maintained. tests/test_support_matrix.py fails when
+fws/protocol/firmware_wire.py gains a release this matrix does not describe,
+so regenerating the call table forces a decision here. The weekly release
+watch (tools/fairino_watch.py, .github/workflows/fairino-watch.yml) opens an
+issue when Fairino publishes a release, which is the prompt to do both.
+
+Served at GET /api/v1/system/support and summarised in /system/profile.
+Stdlib only.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from . import firmware as fw
+from .protocol.firmware_wire import RELEASES
+
+MATRIX_VERSION = 1
+#: When a person last checked this file against Fairino's change log.
+REVIEWED = "2026-12-16"
+
+#: The oldest release whose controller can stop the arm by itself when the
+#: gateway's connection drops (SetRobotStopOnComDisc / GetRobotStopOnComDisc
+#: first appear in the SDK for 3.9.4). Below it the only controller-side
+#: watchdog is a heartbeat inside the running Lua program.
+COMMS_LOSS_STOP_FROM = "3.9.4"
+
+#: From this release Fairino's change log says "Lua file input takes only a
+#: name, not a path". FWS loads by full path (/fruser/x.lua), which is what
+#: 3.8 needs: a bare name answered 0 there and ran nothing. Documented, not
+#: measured; programs_api switches on program_load_form().
+PROGRAM_LOAD_NAME_ONLY_FROM = "3.9.7"
+
+#: The release the upgrade plan moves the arms to. Documented only until an
+#: arm runs it; then its exact build goes into firmware.SITE_VERIFIED.
+UPGRADE_TARGET = "3.9.8"
+
+# -- status ------------------------------------------------------------------
+VERIFIED = "verified"
+TARGET = "upgrade_target"
+DOCUMENTED = "documented"
+UNLISTED = "unlisted"
+UNKNOWN = "unknown"
+
+STATUSES: dict[str, str] = {
+    VERIFIED: "this exact build runs on one of our arms and FWS has been "
+              "measured against it (status frame, call shapes, Lua, faults)",
+    TARGET: "the release we plan to upgrade to; FWS knows its call shapes "
+            "from Fairino's SDK, but nothing was measured on a robot yet",
+    DOCUMENTED: "Fairino published an SDK for it, so FWS knows its call "
+                "shapes; never run here. Usable with care, not supported",
+    UNLISTED: "not in FWS's release table: only calls that never changed "
+              "shape are sent. Regenerate the table and review this matrix",
+    UNKNOWN: "the controller did not report a readable version",
+}
+
+
+@dataclass(frozen=True)
+class Release:
+    version: str
+    date: str | None
+    #: What the release changes for FWS, the console or generated programs.
+    #: Only what matters to us; Fairino's change log has the rest.
+    for_fws: tuple[str, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "date": self.date,
+            "comms_loss_stop": _at_least(self.version, COMMS_LOSS_STOP_FROM),
+            "for_fws": list(self.for_fws),
+        }
+
+
+def _key(v: str) -> tuple[int, ...]:
+    return tuple(int(p) for p in v.split("."))
+
+
+def _at_least(v: str, floor: str) -> bool:
+    return _key(v) >= _key(floor)
+
+
+# Sources: Fairino change log (CobotsManual/version_intro, read 16 Dec 2026)
+# and a diff of firmware_wire.HISTORY for the calls FWS sends. Dates are the
+# change log's. "Shape" means the XML-RPC argument list FWS sends.
+_RELEASES: tuple[Release, ...] = (
+    Release("3.7.6", None, (
+        "oldest release in the call table; from here on Fairino allows a "
+        "direct upgrade to any later release",)),
+    Release("3.7.8", None),
+    Release("3.8.0", None),
+    Release("3.8.1", "2025-04-14", (
+        "the FR20 runs build 3.8.1.1: 429-byte status frame",
+        "SDK can download logs and the all-data-source backup",)),
+    Release("3.8.2", "2025-05-29", ("MoveL shape becomes 12 or 13",)),
+    Release("3.8.3", "2025-06-27", ("ServoJ shape becomes 8",)),
+    Release("3.8.4", "2025-07-18", ("MoveL shape becomes 13",)),
+    Release("3.8.5", "2025-08-19", (
+        "the FR5 runs build 3.8.5.1: 433-byte status frame",
+        "MoveL and MoveC may be sent as one flat list ([33], [58])",
+        "3.8.4.1 notes allow a downgrade only to 3.7.6-3.8.4",)),
+    Release("3.8.6", "2025-09-19", (
+        "per-slot reads GetToolCoordWithID / GetWObjCoordWithID / "
+        "GetTargetPayloadWithID appear; SetLoadCoord shape becomes 4",)),
+    Release("3.8.7", "2025-10-21", (
+        "FT_Control shape becomes 14",
+        "backups from here on can be imported by 3.9.2 and later",)),
+    Release("3.8.7.1", None),
+    Release("3.9.0", "2025-11-27", (
+        "status frame grows to 657 bytes (8083 manual V3.9.0); layout "
+        "documented only",
+        "WebApp 2.0; user configuration backup and rollback",)),
+    Release("3.9.1", "2025-12-30"),
+    Release("3.9.2", "2026-01-26", (
+        "the fault table FWS decodes with (Appendix 1) is this release's",
+        "imports backup packages only from 3.8.7 onward: a 3.8.1.1 or "
+        "3.8.5.1 backup cannot be restored into it",
+        "FT_RotInsertion shape becomes 8",)),
+    Release("3.9.3", "2026-02-11", (
+        "SetOutputResetCtlBoxDO / AO take 2 arguments (reload flag)",
+        "ServoCart shape becomes 9",)),
+    Release("3.9.4", "2026-04-08", (
+        "controller comms-loss stop: SetRobotStopOnComDisc / "
+        "GetRobotStopOnComDisc",
+        "overspeed now stops with an error and disables the arm",)),
+    Release("3.9.5", "2026-04-24", (
+        "controller 'safety stop' function; DO/AO read-back instructions",)),
+    Release("3.9.6", "2026-05-26", ("DI deceleration reworked",)),
+    Release("3.9.7", "2026-06-25", (
+        "Lua file input takes a name only, not a path: FWS loads programs "
+        "by full path (/fruser/x.lua), so ProgramLoad must be re-checked",
+        "MoveL is sent only as a flat list of 31, 33 or 34 values; MoveC "
+        "only as [58]",
+        "Lua print(); gripper drop detection stops motion",)),
+    Release("3.9.8", "2026-07-27", (
+        "tool/work frame and payload set and get over the SDK and 8080",
+        "Lua files over 50 MB can be uploaded",
+        "GetLuaList dropped; GetLuaListPrepare / GetLuaNameWithID appear "
+        "(all stay refused: they wedged the RPC channel)",
+        "upgrade target: newest 3.9 build on the distributor's download "
+        "list",)),
+    Release("3.9.9", "2026-09-01", (
+        "safety configuration needs a password and produces a PDF report",
+        "FT_FindSurface 8, FT_SpiralSearch 6, FT_LinInsertion 7 "
+        "arguments",)),
+    Release("4.0.0", "2026-09-23", (
+        "WebApp moves to HTTPS; the command protocol gets a certificate; "
+        "integrity check at start-up. FWS speaks plain XML-RPC: check "
+        "whether 20003 still accepts it before going to 4.0",)),
+    Release("4.0.1", "2026-10-27", (
+        "configurable safety-stop pause/resume; backup upload and factory "
+        "restore over port 8082",)),
+    Release("4.0.2", "2026-11-27", (
+        "factory reset needs the safety password; backup import can skip "
+        "safety parameters",
+        "WeaveSetPara 16 and DataPackageUpgrade 2 arguments",)),
+)
+
+MATRIX: dict[str, Release] = {r.version: r for r in _RELEASES}
+
+
+def unlisted_in_matrix() -> list[str]:
+    """Releases in the call table that this matrix does not describe."""
+    return [r[0] for r in RELEASES if r[0] not in MATRIX]
+
+
+def program_load_form(version: fw.FirmwareVersion | None) -> str | None:
+    """How ProgramLoad wants the program named on this firmware:
+    "full_path" (/fruser/x.lua), "name_only" (x.lua), or None if unknown."""
+    if version is None:
+        return None
+    if version.parts >= _key(PROGRAM_LOAD_NAME_ONLY_FROM):
+        return "name_only"
+    return "full_path"
+
+
+def facts(version: fw.FirmwareVersion | None) -> dict[str, Any]:
+    """Per-firmware behaviour other modules switch on. Each fact says how
+    it is known."""
+    return {
+        "comms_loss_stop": {
+            "value": (None if version is None
+                      else version.parts >= _key(COMMS_LOSS_STOP_FROM)),
+            "from": COMMS_LOSS_STOP_FROM,
+            "known_by": "SDK call table (first sent for 3.9.4)",
+        },
+        "program_load": {
+            "value": program_load_form(version),
+            "from": PROGRAM_LOAD_NAME_ONLY_FROM,
+            "known_by": ("measured on 3.8.5.1 and 3.8.1.1 (full path); "
+                         "Fairino change log 3.9.7 (name only), not measured"),
+        },
+    }
+
+
+def status_of(version: fw.FirmwareVersion | None) -> str:
+    if version is None:
+        return UNKNOWN
+    if str(version) in fw.SITE_VERIFIED:
+        return VERIFIED
+    release = version.release
+    if release is None or release not in MATRIX:
+        return UNLISTED
+    if release == UPGRADE_TARGET:
+        return TARGET
+    return DOCUMENTED
+
+
+def _controller(software: str | None,
+                version: fw.FirmwareVersion | None) -> dict[str, Any]:
+    status = status_of(version)
+    release = version.release if version is not None else None
+    entry = MATRIX.get(release) if release else None
+    newer = ([r.as_dict() for r in _RELEASES
+              if version is not None and _key(r.version) > version.parts]
+             if version is not None else [])
+    return {
+        "software": software,
+        "version": str(version) if version is not None else None,
+        "status": status,
+        "meaning": STATUSES[status],
+        "arm_on_site": fw.SITE_VERIFIED.get(str(version)) if version else None,
+        "comms_loss_stop": (None if version is None
+                            else version.parts >= _key(COMMS_LOSS_STOP_FROM)),
+        "release": entry.as_dict() if entry else None,
+        "facts": facts(version),
+        "newer_releases": newer,
+    }
+
+
+def summary(software: str | None,
+            version: fw.FirmwareVersion | None) -> dict[str, Any]:
+    """The short block in GET /system/profile."""
+    c = _controller(software, version)
+    return {
+        "status": c["status"],
+        "comms_loss_stop": c["comms_loss_stop"],
+        "upgrade_target": UPGRADE_TARGET,
+        "program_load": program_load_form(version),
+        "newer_releases": [r["version"] for r in c["newer_releases"]],
+        "detail": "GET /api/v1/system/support",
+    }
+
+
+def report(software: str | None,
+           version: fw.FirmwareVersion | None) -> dict[str, Any]:
+    """The whole matrix, plus where the connected controller sits in it."""
+    return {
+        "matrix_version": MATRIX_VERSION,
+        "reviewed": REVIEWED,
+        "statuses": STATUSES,
+        "verified_on_site": dict(fw.SITE_VERIFIED),
+        "comms_loss_stop_from": COMMS_LOSS_STOP_FROM,
+        "upgrade_target": UPGRADE_TARGET,
+        "this_controller": _controller(software, version),
+        "releases": [r.as_dict() for r in _RELEASES],
+        "sources": {
+            "change_log": "https://fairino-doc-en.readthedocs.io/latest/"
+                          "CobotsManual/version_intro.html",
+            "call_shapes": "fws/protocol/firmware_wire.py (one SDK tag per "
+                           "robot software release)",
+            "release_watch": ".github/workflows/fairino-watch.yml",
+        },
+    }
