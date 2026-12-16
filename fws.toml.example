@@ -141,3 +141,10 @@ counter_var = 19
 lost_var = 20
 period_s = 0.5
 timeout_ms = 3000
+
+[fault_logs]
+# After each fault, fetch the controller's own log (rblog.tar.gz) and keep it
+# in data_dir/fault_logs with the lines that name a fault or an error. A read.
+fetch_on_fault = true
+delay_s = 5.0
+keep = 20

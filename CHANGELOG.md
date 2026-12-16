@@ -47,6 +47,19 @@
   negative target on this site, so a positive one pulls or pushes the
   wrong way. Both rules check only the Lua shapes measured on 3.8.1.1
   (FT_Guard 26, FT_Control 24 arguments) and literal values.
+### Added (the controller's own log, kept for every fault)
+- On 16 Dec the cause of the FR20's 1/149 faults was found only in the
+  controller's own log, by hand, hours later. Now, a few seconds after
+  each fault's rising edge, the gateway fetches rblog.tar.gz and keeps it
+  in `data_dir/fault_logs` with the lines that name a fault or an error,
+  linked to the flight recording of the same fault. If the controller
+  refuses the download while faulted, it is fetched again once the fault
+  clears. A read; it changes nothing on the controller.
+- `GET /api/v1/errors/logs`, `GET /api/v1/errors/logs/{id}` (the lines),
+  `GET /api/v1/errors/logs/{id}/archive` (the whole archive) and
+  `POST /api/v1/errors/logs` (fetch now, with a reason; audited).
+- `[fault_logs]` settings: `fetch_on_fault` (on), `delay_s`, `keep`.
+
 ### Fixed (one file transfer at a time)
 - The controller has one file-transfer service, and two transfers at once
   collided on site; an upload into a busy service once wedged a controller

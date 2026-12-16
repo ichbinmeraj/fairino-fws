@@ -318,6 +318,24 @@ class RecordsSettings(BaseModel):
     )
 
 
+class FaultLogSettings(BaseModel):
+    """The controller's own log, fetched after every fault
+    (fws/fault_evidence.py). A read; it changes nothing on the controller."""
+
+    fetch_on_fault: bool = Field(
+        default=True,
+        description="Fetch rblog.tar.gz a few seconds after each fault's "
+                    "rising edge and keep it in data_dir/fault_logs. It "
+                    "takes the gateway's one file-transfer slot for a few "
+                    "seconds, so an upload at that moment waits.")
+    delay_s: float = Field(
+        default=5.0, ge=1.0, le=60.0,
+        description="Wait after the fault before fetching, so the "
+                    "controller has written its records.")
+    keep: int = Field(default=20, ge=1, le=500,
+                      description="Fault logs kept; the oldest go first.")
+
+
 class BackupSettings(BaseModel):
     """Kept backups in server.data_dir/backups. Taking one only reads the
     controller."""
@@ -675,6 +693,7 @@ class Settings(BaseSettings):
     backup: BackupSettings = Field(default_factory=BackupSettings)
     prompt: PromptSettings = Field(default_factory=PromptSettings)
     heartbeat: HeartbeatSettings = Field(default_factory=HeartbeatSettings)
+    fault_logs: FaultLogSettings = Field(default_factory=FaultLogSettings)
 
     def audit_file(self) -> pathlib.Path | None:
         """The resolved audit path: relative names sit in server.data_dir."""

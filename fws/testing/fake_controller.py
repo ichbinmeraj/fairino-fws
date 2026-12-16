@@ -450,6 +450,8 @@ class FakeController:
             self.state.error_main = main
             self.state.error_sub = sub
             self.state.moving = False
+            # What the controller's own log says, as rblog.tar.gz carries it.
+            self.lua_log.append(f"[FATAL] fake controller: fault {main}/{sub}")
 
     # ------------------------------------------------------- scenario API
     # The STABLE surface for tests outside this package. Everything else on
