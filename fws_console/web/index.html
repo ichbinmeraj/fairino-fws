@@ -85,7 +85,10 @@
   <main id="main">
     <div class="banner danger" id="fault-banner" role="alert">
       <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
-      <span id="fault-banner-text"><b>Controller fault.</b></span>
+      <span class="fault-banner-body">
+        <span id="fault-banner-text"><b>Controller fault.</b></span>
+        <span id="fault-banner-todo" class="small"></span>
+      </span>
       <span class="spacer"></span>
       <button class="btn btn-sm" id="fault-banner-reset">Reset faults</button>
     </div>
