@@ -19,6 +19,14 @@
   states the controller was power-cycled, which clears the block. It
   sends nothing to the controller and is audited.
 - `GET /api/v1/force/control` carries the block as `force_motion`.
+### Added (lint rules from the 16 Dec force faults)
+- FT_Guard with a negative threshold is now a lint error: both margins are
+  distances from the current force, and a negative one made an empty
+  window that faulted 1/149 the instant the guard armed on the FR20.
+- FT_Control with a positive Fz target (Fz selected) warns: pressing is a
+  negative target on this site, so a positive one pulls or pushes the
+  wrong way. Both rules check only the Lua shapes measured on 3.8.1.1
+  (FT_Guard 26, FT_Control 24 arguments) and literal values.
 
 ### Added (the controller profile, for generators and agents)
 - `GET /api/v1/system/profile`: one versioned, read-only document with

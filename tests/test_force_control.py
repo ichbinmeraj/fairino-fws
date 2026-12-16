@@ -345,3 +345,34 @@ class TestForceMotionApi:
             actions = [e["action"] for e in
                        c.get(f"{API}/events").json()["events"]]
             assert "force.motion_unblocked" in actions
+class TestForceArguments:
+    GUARD_OK = ("FT_Guard(1, 1, 0, 0, 1, 0, 0, 0,  0, 0, -30, 0, 0, 0,  "
+                "0, 0, 10, 0, 0, 0,  0, 0, 10, 0, 0, 0)")
+
+    def _rules(self, src):
+        return {f.rule: f for f in lint_text(src)}
+
+    def test_positive_guard_margins_pass(self):
+        assert "FT_Guard margin negative" not in self._rules(self.GUARD_OK)
+
+    def test_a_negative_guard_margin_is_refused(self):
+        bad = self.GUARD_OK.replace("0, 0, 10, 0, 0, 0)", "0, 0, -5, 0, 0, 0)")
+        f = self._rules(bad)["FT_Guard margin negative"]
+        assert f.severity == "error" and "-5" in f.detail and "1/149" in f.detail
+
+    def test_guard_off_is_not_checked(self):
+        off = self.GUARD_OK.replace("FT_Guard(1,", "FT_Guard(0,").replace(
+            "0, 0, 10, 0, 0, 0)", "0, 0, -5, 0, 0, 0)")
+        assert "FT_Guard margin negative" not in self._rules(off)
+
+    def test_a_positive_fz_target_warns(self):
+        pull = ON.replace("-30", "30")
+        f = self._rules(pull)["FT_Control pulls instead of pressing"]
+        assert f.severity == "warning" and "+30" in f.detail
+
+    def test_pressing_and_off_say_nothing(self):
+        rules = self._rules(f"{OFF}\n{ON}\n{OFF}\n")
+        assert "FT_Control pulls instead of pressing" not in rules
+
+    def test_other_argument_counts_are_left_alone(self):
+        assert "FT_Guard margin negative" not in self._rules("FT_Guard(1, 1, -5)")
