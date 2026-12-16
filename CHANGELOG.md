@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added (force control the controller may still have on)
+- `FT_Control(1, ...)` stays on in the controller until `FT_Control(0, ...)`
+  runs, and robot software 3.8 cannot read it back. After a force-group
+  fault (1/113..1/118, 1/149) `GET /force/control` now says force control
+  MAY still be on, the event stream publishes `force.control_may_be_on`,
+  and the reset answer carries the same note.
+- `POST /force/control/off` runs a one-line program with no motion in it
+  (`fws_ft_off.lua`), only where the Lua form of FT_Control is measured
+  (3.8.1.1, the FR20), only with the interpreter stopped and no fault
+  latched, and with confirm=true. It reports "off" only after the program
+  was seen ending with no fault.
+- The Lua linter warns when a program switches force control on before (or
+  without ever) switching it off. Helpers such as `force_on()` are followed.
+- NOT CLAIMED: that a leftover mode caused the 1/149 faults on the FR20 on
+  16 Dec 2026. Switching it off and on in the air was clean afterwards and
+  1/149 still came back when force control started pressing. The cause is
+  open.
+
 ### Added (a sanding program from four taught corners, dry run only)
 - `POST /sanding/surface` measures the rectangle four taught poses describe
   and refuses points that are not one flat rectangle, or that were taught

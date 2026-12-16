@@ -54,6 +54,7 @@ from .files_api import build as build_files_api
 from .firmware_api import build as build_firmware_api
 from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
+from .force_control import ForceControlState
 from .gripper_api import build as build_gripper_api
 from .grippers import Gripper
 from .handguide import HandGuide
@@ -278,6 +279,8 @@ capabilities = Capabilities(driver)
 audit = AuditLog()
 bus = EventBus()
 edges = EdgeDetector(bus)
+#: Whether the controller may still have force control switched on.
+force_state = ForceControlState()
 # Every audited command is also pushed, so a client learns what
 # happened as it happens instead of polling for it.
 audit.on_record = bus.publish
@@ -468,9 +471,11 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
     global poses, recorder, records, snapshots, sanding, cell
     global path_store
-    global modbus_pool, signals, signal_io, gripper
+    global modbus_pool, signals, signal_io, gripper, force_state
     if new_settings is not None:
         settings = new_settings
+        # A new controller: nothing is known about its force-control mode.
+        force_state = ForceControlState()
         # Latch the developer switch before anything can consult it.
         set_full_access(settings.features.full_access)
         driver = RobotDriver(settings.robot.ip,
@@ -739,6 +744,13 @@ def _error_poller(done: threading.Event):
             with contextlib.suppress(Exception):
                 records.observe_fault(main, sub)
             edges.fault(main, sub)
+            # A program ended by a force fault never reached its
+            # FT_Control(0, ...) line, and 3.8 cannot read the mode back.
+            # Marked on the edge, or on the first reading after start-up.
+            if edges._faulted and not was_faulted \
+                    and force_state.note_fault(main, sub):
+                bus.publish("force.control_may_be_on", main=main, sub=sub,
+                            what_to_do=force_state.as_dict()["what_to_do"])
             # The seconds BEFORE the fault are the ones worth having, and
             # they are already in the ring. Dump on the rising edge only.
             if edges._faulted and was_faulted is False:
@@ -1397,6 +1409,12 @@ def reset_errors():
         "waited_s": round(time.monotonic() - t0, 2),
         "before": {"main": before[0], "sub": before[1]},
     }
+    # A force-limit fault can leave FT_Control on; the reset does not
+    # switch it off, so say so where the operator is looking.
+    force_state.note_fault(*before)
+    if force_state.may_be_on:
+        out["force_control"] = force_state.as_dict(
+            getattr(driver, "software", None))
     if not cleared:
         from .faults import describe_fault
         d = describe_fault(main, sub)
@@ -1700,6 +1718,7 @@ app.include_router(build_programs_api(
 app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,
     get_records=lambda: records,
+    get_force_state=lambda: force_state,
 ))
 app.include_router(lua_router)
 # Sanding: hardware profile, recipes, coverage, disc life and the sander's
