@@ -29,10 +29,10 @@ from .access import full_access
 from .control import LeaseRefused
 from .control_api import last_speed
 from .driver import RobotError
+from .faults import summary
 from .files import TransferError, upload_lua
 from .lua_lint import fatal, lint_text
 from .poses import PoseError
-from .protocol.error_codes import describe
 from .telemetry import FRESH_S
 
 PREFIX = "/api/v1"
@@ -83,9 +83,8 @@ def _fault(d) -> dict | None:
         return None
     if not (main or sub):
         return None
-    text = describe(sub).get("description") if sub else None
     return {"main": main, "sub": sub, "code": f"{main}/{sub}",
-            "text": f"{main}/{sub}" + (f": {text}" if text else "")}
+            "text": summary(main, sub)}
 
 
 def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
