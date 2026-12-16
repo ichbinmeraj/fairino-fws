@@ -14,6 +14,13 @@
   off, with the last command beside it. Without a link it is the last
   command, marked as not read back and, after a restart, as recorded
   before it.
+### Fixed (a fault that follows another)
+- On 16 Dec the FR20 latched 1/20 (Cartesian overspeed) and then 1/149
+  without reading healthy in between. Only the first change was an edge,
+  so a force-group code arriving second never marked force control or
+  the force-motion block. The poller now reports such a change as
+  `fault.followed` (with `after`, the code it replaced; the first is the
+  likely cause) and feeds it to the force-control record.
 
 ### Added (no force motion after a force-limit fault until a restart)
 - On the FR20 (3.8.1.1), after a 1/115 in the middle of a pressing

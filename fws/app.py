@@ -756,6 +756,7 @@ def _error_poller(done: threading.Event):
             main, sub = driver.error_code()
             # Fault meanings depend on the robot software (fws/faults.py).
             faults_mod.CURRENT_SOFTWARE = getattr(driver, "software", None)
+            before = (_errors.get("main") or 0, _errors.get("sub") or 0)
             _errors.update(main=main, sub=sub, ok=True, msg=None)
             _compare_error_codes(main, sub)
             was_faulted = edges._faulted
@@ -771,6 +772,19 @@ def _error_poller(done: threading.Event):
                     and force_state.note_fault(main, sub):
                 bus.publish("force.control_may_be_on", main=main, sub=sub,
                             what_to_do=force_state.as_dict()["what_to_do"])
+            # One fault replacing another without the arm reading healthy
+            # (16 Dec: 1/20 Cartesian overspeed, then 1/149). The edge above
+            # sees only the first; the first is the likely cause, and a later
+            # force-group code must still mark force control.
+            if was_faulted and edges._faulted and before != (main, sub) \
+                    and any(before):
+                bus.publish("fault.followed", main=main, sub=sub,
+                            after=f"{before[0]}/{before[1]}",
+                            text=faults_mod.summary(main, sub),
+                            first_is_likely_cause=True)
+                if force_state.note_fault(main, sub):
+                    bus.publish("force.control_may_be_on", main=main, sub=sub,
+                                what_to_do=force_state.as_dict()["what_to_do"])
             # The seconds BEFORE the fault are the ones worth having, and
             # they are already in the ring. Dump on the rising edge only.
             if edges._faulted and was_faulted is False:
