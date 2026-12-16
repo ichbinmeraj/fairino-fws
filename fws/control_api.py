@@ -440,8 +440,10 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                                [float(v) for v in req.offset],
                                req.frame_type, req.install,
                                req.tool_id, req.load_num), "SetToolCoord")
+        holder = get_control().held_by("config")
         audit("frames.tool", frame_id=frame_id, offset=req.offset,
-              frame_type=req.frame_type, install=req.install)
+              frame_type=req.frame_type, install=req.install,
+              actor=holder.client_id if holder else "anonymous")
         out: dict[str, Any] = {"frame_id": frame_id, "offset": req.offset,
                                "frame_type": req.frame_type,
                                "note": "pass this tool number with each "
@@ -479,8 +481,10 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         _ok(get_driver()._call("SetWObjCoord", frame_id,
                                [float(v) for v in req.offset],
                                req.ref_frame), "SetWObjCoord")
+        holder = get_control().held_by("config")
         audit("frames.work", frame_id=frame_id, offset=req.offset,
-              ref_frame=req.ref_frame)
+              ref_frame=req.ref_frame,
+              actor=holder.client_id if holder else "anonymous")
         return {"frame_id": frame_id, "offset": req.offset,
                 "ref_frame": req.ref_frame}
 

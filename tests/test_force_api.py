@@ -258,6 +258,7 @@ class TestTheSensorFrame:
         assert row["slot"] == 10
         assert row["mount_angle_deg"] == 45
         assert row["install"] == "robot end"
+        assert row["written_by"] == "engineer"
 
     def test_a_slot_rewritten_as_a_tool_is_no_longer_a_sensor(self, kept):
         kept.put("/api/v1/frames/tool/10", json={
