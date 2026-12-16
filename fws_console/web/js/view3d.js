@@ -7,6 +7,10 @@
 import { drawZones, zonesSig } from './zonedraw.js';
 
 const RAD = Math.PI / 180;
+// Camera distance limits, mm. Close enough to read a tool flange, far
+// enough to see a long arm on its whole cell.
+const DIST_MIN = 250;
+const DIST_MAX = 8000;
 const AXIS_COLORS = ['#ff5d5d', '#54d17a', '#5aa2ff'];
 
 /**
@@ -71,6 +75,12 @@ export class View3D {
     this.meshes = null;   // per-link {v: Float64Array, f: Uint16Array}
     this.trail = [];
     this.zc = 0;      // vertical centre, follows the pose (smoothed)
+    // The orbit pivot is (tx, ty, zc). While `follow` is on it sits on the
+    // base axis and zc tracks the arm; the first pan or cursor zoom hands
+    // the pivot to the user until a preset, fit or double-click resets it.
+    this.tx = 0;
+    this.ty = 0;
+    this.follow = true;
 
     // Offload rendering to a worker when the browser can: the page thread
     // then never rasterises a triangle, so jog buttons, charts and DOM
@@ -149,8 +159,12 @@ export class View3D {
   _post(msg) { this.worker.postMessage(msg); }
 
   _camera() {
-    this._post({ type: 'camera', yaw: this.yaw, pitch: this.pitch,
-                 dist: this.dist });
+    // While following, the worker eases zc itself from the pose; once the
+    // user owns the pivot the page's zc is the truth and travels along.
+    const m = { type: 'camera', yaw: this.yaw, pitch: this.pitch,
+                dist: this.dist, tx: this.tx, ty: this.ty, follow: this.follow };
+    if (!this.follow) m.zc = this.zc;
+    this._post(m);
   }
 
   /** Coalesce redraw requests to one paint per display frame. Purely a
@@ -187,9 +201,24 @@ export class View3D {
   }
 
   _bindOrbit() {
-    // Pointer-events orbit with two-pointer pinch zoom for touch.
+    // CAD-style navigation, the same on mouse, trackpad and touch:
+    //   left drag            orbit about the pivot
+    //   right / middle drag  pan (also shift + left drag)
+    //   wheel / pinch        zoom toward the point under the cursor
+    //   two-finger drag      pan while pinching
+    //   double-click         pivot on the arm point under the cursor, or
+    //                        re-frame the whole arm when there is none
     const active = new Map();
-    let pinchDist = 0;
+    let pinch = null;   // {d, cx, cy} of the two touch points
+    let mode = 'orbit';
+    let grab = 0;       // depth (mm past the pivot plane) of the grabbed point
+
+    const local = (e) => {
+      const r = this.c.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
+
+    this.c.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.c.addEventListener('pointerdown', (e) => {
       // A grab has full authority: kill any preset fly-to instantly so the
@@ -198,39 +227,128 @@ export class View3D {
       this.c.setPointerCapture(e.pointerId);
       if (this.onGrab) this.onGrab();
       active.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (active.size === 1) {
+        mode = (e.button === 1 || e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+        if (e.button === 1) e.preventDefault();   // no autoscroll widget
+        // Pan at the depth of what was grabbed, so the arm under the
+        // pointer sticks to it instead of sliding faster or slower.
+        const [x, y] = local(e);
+        const hit = mode === 'pan' ? this.pick(x, y) : null;
+        grab = hit ? this.project(hit)[2] : 0;
+      }
       if (active.size === 2) {
         const [a, b] = [...active.values()];
-        pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y),
+                  cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
       }
     });
-    const end = (e) => { active.delete(e.pointerId); };
+    const end = (e) => {
+      active.delete(e.pointerId);
+      if (active.size < 2) pinch = null;
+    };
     this.c.addEventListener('pointerup', end);
     this.c.addEventListener('pointercancel', end);
 
     this.c.addEventListener('pointermove', (e) => {
       const prev = active.get(e.pointerId);
       if (!prev) return;
-      if (active.size === 1) {
-        this.yaw += (e.clientX - prev.x) * 0.01;
-        this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch + (e.clientY - prev.y) * 0.01));
-      }
+      const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
       active.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (active.size === 2) {
+      if (active.size === 1) {
+        if (mode === 'pan') this.pan(dx, dy, grab);
+        else {
+          this.yaw += dx * 0.01;
+          this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch + dy * 0.01));
+        }
+      } else if (active.size === 2 && pinch) {
         const [a, b] = [...active.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinchDist > 0) {
-          this.dist = Math.max(700, Math.min(5000, this.dist * pinchDist / d));
-        }
-        pinchDist = d;
+        const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        const r = this.c.getBoundingClientRect();
+        this.pan(cx - pinch.cx, cy - pinch.cy);
+        if (pinch.d > 0 && d > 0) this.zoomAt(pinch.d / d, cx - r.left, cy - r.top);
+        pinch = { d, cx, cy };
       }
       this._schedule();
     });
 
     this.c.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.dist = Math.max(700, Math.min(5000, this.dist * (1 + Math.sign(e.deltaY) * 0.12)));
+      // Proportional, not one fixed step per event: a trackpad sends many
+      // small deltas, a mouse a few large ones, and both should feel the
+      // same. Lines and pages are scaled to pixels first.
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      const dy = Math.max(-150, Math.min(150, e.deltaY * unit));
+      const [x, y] = local(e);
+      this.zoomAt(Math.exp(dy * 0.0012), x, y);
       this._schedule();
     }, { passive: false });
+
+    this.c.addEventListener('dblclick', (e) => {
+      const [x, y] = local(e);
+      const hit = this.pick(x, y);
+      if (hit) this.centreOn(hit);
+      else this.fit();
+    });
+  }
+
+  /** Camera right and up axes in world space (unit vectors). */
+  _axes() {
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    return [[cy, -sy, 0], [sy * sp, cy * sp, cp]];
+  }
+
+  /** Move the pivot in the camera plane by a camera-frame offset in mm. */
+  _shift(ax, az) {
+    const [r, u] = this._axes();
+    this.tx += r[0] * ax + u[0] * az;
+    this.ty += r[1] * ax + u[1] * az;
+    this.zc += r[2] * ax + u[2] * az;
+    this.follow = false;
+  }
+
+  /** Pan so the scene follows the pointer by (dx, dy) screen pixels, exact
+   * at `depth` mm behind the pivot plane (0 = the pivot itself). */
+  pan(dx, dy, depth = 0) {
+    if (!dx && !dy) return;
+    const f = Math.min(this.w, this.h) * 2.2;
+    const k = Math.max(80, this.dist + depth) / f;
+    this._shift(-dx * k, dy * k);
+  }
+
+  /** Zoom by `factor` (<1 closer) keeping whatever lies under the screen
+   * point (x, y) under it. The camera slides along the ray through that
+   * pixel, so this holds for every depth on the ray, not only the pivot
+   * plane: the arm, the floor and the tool under the cursor all stay put. */
+  zoomAt(factor, x, y) {
+    const next = Math.max(DIST_MIN, Math.min(DIST_MAX, this.dist * factor));
+    const step = this.dist - next;
+    if (!step) return;
+    const f = Math.min(this.w, this.h) * 2.2;
+    const ox = x - this.w / 2, oy = this.h / 2 - y;
+    this._shift(ox * step / f, oy * step / f);
+    this.dist = next;
+  }
+
+  /** The arm point (joint, tool tip or trail sample) nearest the screen
+   * point (x, y) within a finger's width, or null. */
+  pick(x, y, radius = 28) {
+    const pts = (this.points || []).concat(this.trail || []);
+    let best = null, bd = radius * radius;
+    for (const p of pts) {
+      const [sx, sy, depth] = this.project(p);
+      if (this.dist + depth < 80) continue;
+      const d = (sx - x) ** 2 + (sy - y) ** 2;
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  /** Fly the pivot onto a world point, keeping the orbit and zoom. */
+  centreOn(p) {
+    this._flyTo({ yaw: this.yaw, pitch: this.pitch, dist: this.dist,
+                  zc: p[2], tx: p[0], ty: p[1] });
   }
 
   /** Fixed viewpoints, cockpit-style: each flies to a framed view. */
@@ -255,9 +373,11 @@ export class View3D {
    * with a margin at the GIVEN orbit — projected, not guessed from a
    * bounding sphere. Pure: does not disturb the live camera. */
   _solveFit(yaw, pitch) {
-    const saved = [this.yaw, this.pitch, this.dist, this.zc];
+    const saved = [this.yaw, this.pitch, this.dist, this.zc, this.tx, this.ty];
     this.yaw = yaw;
     this.pitch = pitch;
+    this.tx = 0;
+    this.ty = 0;
     let dist = 2100;
     let zc = this.zc;
     if (this.points && this.points.length) {
@@ -277,18 +397,19 @@ export class View3D {
             Math.abs(sy - this.h / 2) / (this.h * 0.32));
         }
         if (worst < 1e-6) break;
-        this.dist = Math.max(700, Math.min(5000, this.dist * worst));
+        this.dist = Math.max(DIST_MIN, Math.min(DIST_MAX, this.dist * worst));
       }
       dist = this.dist;
     }
-    [this.yaw, this.pitch, this.dist, this.zc] = saved;
-    return { yaw, pitch, dist, zc };
+    [this.yaw, this.pitch, this.dist, this.zc, this.tx, this.ty] = saved;
+    return { yaw, pitch, dist, zc, tx: 0, ty: 0, follow: true };
   }
 
   _applyCamera() {
     if (this.worker) {
       this._post({ type: 'camera', yaw: this.yaw, pitch: this.pitch,
-                   dist: this.dist, zc: this.zc });
+                   dist: this.dist, zc: this.zc, tx: this.tx, ty: this.ty,
+                   follow: this.follow });
       return;
     }
     this.draw();
@@ -302,10 +423,16 @@ export class View3D {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.yaw = t.yaw; this.pitch = t.pitch;
       this.dist = t.dist; this.zc = t.zc;
+      this.tx = t.tx ?? this.tx; this.ty = t.ty ?? this.ty;
+      if (t.follow !== undefined) this.follow = t.follow;
       this._applyCamera();
       return;
     }
-    const s = { yaw: this.yaw, pitch: this.pitch, dist: this.dist, zc: this.zc };
+    const s = { yaw: this.yaw, pitch: this.pitch, dist: this.dist, zc: this.zc,
+                tx: this.tx, ty: this.ty };
+    const ttx = t.tx ?? s.tx, tty = t.ty ?? s.ty;
+    // Hold the pivot still during the flight; following resumes on landing.
+    this.follow = false;
     // Shortest yaw path so LEFT -> RIGHT swings 180°, not 340°.
     const TAU = Math.PI * 2;
     const dyaw = ((t.yaw - s.yaw + Math.PI) % TAU + TAU) % TAU - Math.PI;
@@ -320,6 +447,9 @@ export class View3D {
       this.pitch = s.pitch + (t.pitch - s.pitch) * e;
       this.dist = s.dist + (t.dist - s.dist) * e;
       this.zc = s.zc + (t.zc - s.zc) * e;
+      this.tx = s.tx + (ttx - s.tx) * e;
+      this.ty = s.ty + (tty - s.ty) * e;
+      if (u >= 1 && t.follow !== undefined) this.follow = t.follow;
       this._applyCamera();
       if (u < 1) raf = requestAnimationFrame(tick);
       else this._flyCancel = null;
@@ -363,9 +493,10 @@ export class View3D {
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
 
     // Yaw about z, then pitch, into a camera frame looking down -y.
-    const x1 = p[0] * cy - p[1] * sy;
-    const y1 = p[0] * sy + p[1] * cy;
-    const z1 = p[2] - this.zc;             // centre on the arm, wherever it is
+    const px = p[0] - this.tx, py = p[1] - this.ty;
+    const x1 = px * cy - py * sy;
+    const y1 = px * sy + py * cy;
+    const z1 = p[2] - this.zc;             // centre on the pivot
 
     const y2 = y1 * cp - z1 * sp;          // depth toward the camera
     const z2 = y1 * sp + z1 * cp;
@@ -419,7 +550,7 @@ export class View3D {
     this.model = model;
     this.frames = frames || null;
     if (this.worker) {
-      if (points) {
+      if (points && this.follow) {
         // Mirror the worker's easing so fit() frames from the same centre.
         let zlo = 0, zhi = 0;
         for (const q of points) {
@@ -442,8 +573,10 @@ export class View3D {
       // Ease exactly as before, but snap the last 0.05 mm: an asymptote
       // that never lands keeps every parked frame "different" and defeats
       // the identical-frame skip below.
-      const dz = target - this.zc;
-      this.zc += Math.abs(dz) < 0.05 ? dz : dz * 0.08;
+      if (this.follow) {
+        const dz = target - this.zc;
+        this.zc += Math.abs(dz) < 0.05 ? dz : dz * 0.08;
+      }
       const tip = points[points.length - 1];
       const last = this.trail[this.trail.length - 1];
       if (!last || Math.hypot(tip[0] - last[0], tip[1] - last[1], tip[2] - last[2]) > 3) {
@@ -532,7 +665,8 @@ export class View3D {
             + Math.round(p[2] * 10) * (i * 3 + 3);
       }
     }
-    const sig = `${this.yaw},${this.pitch},${this.dist},${this.zc.toFixed(1)},${this.w},`
+    const sig = `${this.yaw},${this.pitch},${this.dist},${this.zc.toFixed(1)},`
+      + `${this.tx.toFixed(1)},${this.ty.toFixed(1)},${this.w},`
       + `${this.h},${!this.points},${ph},${this.trail.length},`
       + `${this.meshes ? 1 : 0},${this._isDark()},${this._hl ?? -1},`
       + `${this._ghost ? this._ghost[this._ghost.length - 1].map(Math.round) : 'g0'},`
@@ -857,7 +991,7 @@ export class View3D {
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const foc = Math.min(this.w, this.h) * 2.2;
     const hw = this.w / 2, hh = this.h / 2;
-    const zc = this.zc, dist = this.dist;
+    const zc = this.zc, dist = this.dist, tx = this.tx, ty = this.ty;
 
     // Camera-locked key light over the viewer's left shoulder, plus the
     // light/view half-vector for the specular term.
@@ -888,8 +1022,8 @@ export class View3D {
 
       for (let i = 0; i < v.length; i += 3) {
         const x = v[i], y = v[i + 1], z = v[i + 2];
-        const wx = r00 * x + r01 * y + r02 * z + px;
-        const wy = r10 * x + r11 * y + r12 * z + py;
+        const wx = r00 * x + r01 * y + r02 * z + px - tx;
+        const wy = r10 * x + r11 * y + r12 * z + py - ty;
         const wz = r20 * x + r21 * y + r22 * z + pz;
         const x1 = wx * cyw - wy * syw;
         const y1 = wx * syw + wy * cyw;

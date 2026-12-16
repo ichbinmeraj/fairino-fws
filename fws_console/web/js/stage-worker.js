@@ -24,6 +24,8 @@ let yaw = -35 * Math.PI / 180;
 let pitch = 22 * Math.PI / 180;
 let dist = 2100;
 let zc = 0;
+// Orbit pivot is (tx, ty, zc); while `follow` is on, zc eases to the pose.
+let tx = 0, ty = 0, follow = true;
 let points = null;       // [[x,y,z],...]
 let frames = null;       // [{R:[[..]],p:[..]}]
 let model = null;        // {reach, isSim}
@@ -142,8 +144,9 @@ const NEAR = 80;
 function project(p) {
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const x1 = p[0] * cy - p[1] * sy;
-  const y1 = p[0] * sy + p[1] * cy;
+  const px = p[0] - tx, py = p[1] - ty;
+  const x1 = px * cy - py * sy;
+  const y1 = px * sy + py * cy;
   const z1 = p[2] - zc;
   const y2 = y1 * cp - z1 * sp;
   const z2 = y1 * sp + z1 * cp;
@@ -472,8 +475,8 @@ function drawMeshes(g) {
 
     for (let i = 0; i < v.length; i += 3) {
       const x = v[i], y = v[i + 1], z = v[i + 2];
-      const wx = r00 * x + r01 * y + r02 * z + px;
-      const wy = r10 * x + r11 * y + r12 * z + py;
+      const wx = r00 * x + r01 * y + r02 * z + px - tx;
+      const wy = r10 * x + r11 * y + r12 * z + py - ty;
       const wz = r20 * x + r21 * y + r22 * z + pz;
       const x1 = wx * cyw - wy * syw;
       const y1 = wx * syw + wy * cyw;
@@ -573,7 +576,7 @@ function draw() {
           + Math.round(p[2] * 10) * (i * 3 + 3);
     }
   }
-  const now = `${yaw},${pitch},${dist},${zc.toFixed(1)},${W},${H},`
+  const now = `${yaw},${pitch},${dist},${zc.toFixed(1)},${tx.toFixed(1)},${ty.toFixed(1)},${W},${H},`
     + `${!points},${ph},${trail.length},${meshes ? 1 : 0},${theme.dark},${hl},${ghostSig()},${zonesSig(zones)}`;
   if (now === sig) return;
   sig = now;
@@ -618,7 +621,7 @@ function drawGLLayers() {
           + Math.round(p[2] * 10) * (i * 3 + 3);
     }
   }
-  const now = `${yaw},${pitch},${dist},${zc.toFixed(1)},${W},${H},`
+  const now = `${yaw},${pitch},${dist},${zc.toFixed(1)},${tx.toFixed(1)},${ty.toFixed(1)},${W},${H},`
     + `${!points},${ph},${trail.length},${meshes ? 1 : 0},${theme.dark},${hl},${ghostSig()},${zonesSig(zones)}`;
   if (now === sig) return;
   sig = now;
@@ -743,8 +746,10 @@ function handleMessage(m) {
       // Same easing + snap as the page renderer.
       const zs = points.map((p) => p[2]).concat([0]);
       const target = (Math.min(...zs) + Math.max(...zs)) / 2;
-      const dz = target - zc;
-      zc += Math.abs(dz) < 0.05 ? dz : dz * 0.08;
+      if (follow) {
+        const dz = target - zc;
+        zc += Math.abs(dz) < 0.05 ? dz : dz * 0.08;
+      }
       const tip = points[points.length - 1];
       const last = trail[trail.length - 1];
       if (!last || Math.hypot(tip[0] - last[0], tip[1] - last[1], tip[2] - last[2]) > 3) {
@@ -759,6 +764,8 @@ function handleMessage(m) {
     case 'camera':
       yaw = m.yaw; pitch = m.pitch; dist = m.dist;
       if (m.zc !== undefined) zc = m.zc;
+      if (m.tx !== undefined) { tx = m.tx; ty = m.ty; }
+      if (m.follow !== undefined) follow = m.follow;
       schedule();
       break;
     case 'ghost':
@@ -798,10 +805,11 @@ uniform vec3 uT;        // link translation (world mm)
 uniform vec2 uCamYaw;   // cos, sin
 uniform vec2 uCamPitch; // cos, sin
 uniform vec4 uCam;      // dist, zc, f, unused
+uniform vec2 uPan;      // pivot x, y (world mm)
 uniform vec2 uHalf;     // W/2, H/2
 out vec3 vNrm;          // world-space smoothed normal
 void main() {
-  vec3 w = uR * aPos + uT;
+  vec3 w = uR * aPos + uT - vec3(uPan, 0.0);
   float x1 = w.x * uCamYaw.x - w.y * uCamYaw.y;
   float y1 = w.x * uCamYaw.y + w.y * uCamYaw.x;
   float z1 = w.z - uCam.y;
@@ -899,7 +907,7 @@ function glInit(canvas) {
     aPos: g.getAttribLocation(prog, 'aPos'),
     aNrm: g.getAttribLocation(prog, 'aNrm'),
     uR: u('uR'), uT: u('uT'), uCamYaw: u('uCamYaw'), uCamPitch: u('uCamPitch'),
-    uCam: u('uCam'), uHalf: u('uHalf'), uEye: u('uEye'), uLight: u('uLight'),
+    uCam: u('uCam'), uPan: u('uPan'), uHalf: u('uHalf'), uEye: u('uEye'), uLight: u('uLight'),
     uHalfVec: u('uHalfVec'), uMat: u('uMat'), uDark: u('uDark'),
     uHl: u('uHl'), uAccent: u('uAccent'),
     uInterior: u('uInterior'),
@@ -957,6 +965,7 @@ function glDraw() {
   g.uniform2f(glp.uCamYaw, cy, sy);
   g.uniform2f(glp.uCamPitch, cp, sp);
   g.uniform4f(glp.uCam, dist, zc, f, 0);
+  g.uniform2f(glp.uPan, tx, ty);
   g.uniform2f(glp.uHalf, W / 2, H / 2);
 
   const vwx = -sy * cp, vwy = -cy * cp, vwz = sp;

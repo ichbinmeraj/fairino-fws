@@ -471,6 +471,10 @@ const SHORTCUTS = [
   ['Esc', 'STOP the robot (works without control) · close the palette'],
   ['g then 1…9', 'Go to the nth panel'],
   ['?', 'This sheet'],
+  ['Drag', '3D view: orbit around the pivot'],
+  ['Right-drag', '3D view: pan (also middle-drag, Shift+drag, two-finger drag)'],
+  ['Wheel', '3D view: zoom toward the point under the cursor (also pinch)'],
+  ['Double-click', '3D view: pivot on the arm point under the cursor; on empty space, re-frame the arm'],
 ];
 
 let goPrefix = false;
