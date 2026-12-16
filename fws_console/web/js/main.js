@@ -15,6 +15,7 @@ import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
 import { sanderCard } from './sander.js';
 import { currentFault } from './faultinfo.js';
+import { forceBanner, OFF_CONFIRM } from './forcectl.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import {
   closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
@@ -440,6 +441,7 @@ async function resetFaults() {
     btns.forEach((b, i) => { b.innerHTML = labels[i]; });
   }
   if (r === RUN_FAILED || !r) return;
+  refreshForceControl();
   if (r.cleared) {
     toast('Fault cleared', 'ok');
     log(`fault ${r.before ? `${r.before.main}/${r.before.sub} ` : ''}cleared`, 'ok');
@@ -460,6 +462,33 @@ async function resetFaults() {
   toast(msg, 'err', true);
   log(msg, 'err');
 }
+/* Force control the controller may still have on. An older gateway has
+ * no such route: the card stays hidden. */
+async function refreshForceControl() {
+  let s = null;
+  try { s = await api.forceControl(); } catch { s = null; }
+  const b = forceBanner(s);
+  $('force-banner').classList.toggle('show', b.show);
+  if (!b.show) return;
+  $('force-banner-text').textContent = b.text;
+  const btn = $('force-banner-off');
+  btn.disabled = !b.offEnabled;
+  btn.title = b.offTitle;
+}
+
+$('force-banner-off').onclick = async () => {
+  const ok = await dialog({
+    title: 'Switch force control off', body: OFF_CONFIRM,
+    confirmLabel: 'Switch off',
+  });
+  if (ok === false) return;
+  const r = await run('switch force control off', () => api.forceControlOff());
+  if (r === RUN_FAILED || !r) { refreshForceControl(); return; }
+  toast('Force control switched off', 'ok');
+  log(`force control switched off (${r.loaded_program} is now loaded)`, 'ok');
+  refreshForceControl();
+};
+
 $('btn-reset').onclick = resetFaults;
 $('fault-banner-reset').onclick = resetFaults;
 $('btn-stop').onclick = () => doStop('STOP');
@@ -1362,6 +1391,7 @@ async function boot() {
 
   await loadToolFrame();
   await loadMode();
+  refreshForceControl();
 
   stream.connect();
   events.onEvent = onGatewayEvent;
@@ -1413,6 +1443,11 @@ function onGatewayEvent(e) {
     toast(`Fault ${text}`, 'err');
     log(`fault latched ${text}`, 'err');
     if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) ALL_PANELS.faults.refresh();
+    return;
+  }
+  if (kind === 'force.control_may_be_on') {
+    log(`force control may still be on (fault ${e.main}/${e.sub})`, 'warn');
+    refreshForceControl();
     return;
   }
   if (kind === 'fault.cleared') {

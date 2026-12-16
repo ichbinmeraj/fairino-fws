@@ -488,6 +488,8 @@ tbody tr:last-child td { border-bottom: none; }
 #fault-banner .btn { border-color: rgba(255,255,255,0.5); background: none; color: #fff; }
 #fault-banner .fault-banner-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 #fault-banner-todo:empty { display: none; }
+#force-banner { display: none; margin: -4px 0 14px; }
+#force-banner.show { display: flex; }
 #fault-banner-todo { opacity: 0.92; max-width: 110ch; }
 .fault-head { display: flex; align-items: center; gap: 10px; }
 .fault-desc { margin: 10px 0 4px; font-size: var(--fs-lg); line-height: 1.45; }

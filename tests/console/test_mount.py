@@ -937,3 +937,56 @@ class TestToolInputsThatExist:
         src = (WEB / "js" / "panels.js").read_text()
         assert "'tool_digital_in', 'TDI', 2," in src
         assert "'tool_digital_in', 'TDI', 4," not in src
+
+
+class TestForceControlCard:
+    """Force control the controller may still have on (fairino-fws #37)."""
+
+    js = WEB / "js"
+
+    def _card(self, tmp_path, arg):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        shutil.copy(self.js / "forcectl.js", tmp_path / "forcectl.js")
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        (tmp_path / "run.js").write_text(
+            "const { forceBanner } = await import('./forcectl.js');\n"
+            f"console.log(JSON.stringify(forceBanner({json.dumps(arg)})));\n")
+        return json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+
+    def test_hidden_unless_it_may_be_on(self, tmp_path):
+        assert self._card(tmp_path, None) == {"show": False}
+        for state in ("unknown", "off_sent"):
+            assert self._card(tmp_path, {"state": state})["show"] is False
+
+    def test_names_the_fault_and_offers_the_off(self, tmp_path):
+        out = self._card(tmp_path, {"state": "may_be_on", "fault": "1/115",
+                                    "off_available": True})
+        assert out["show"] is True and "1/115" in out["text"]
+        assert out["offEnabled"] is True and "No motion" in out["offTitle"]
+
+    def test_no_measured_off_disables_the_button_and_says_why(self, tmp_path):
+        out = self._card(tmp_path, {"state": "may_be_on", "fault": "1/149",
+                                    "off_available": False,
+                                    "off_measured_on": ["3.8.1.1"]})
+        assert out["offEnabled"] is False
+        assert "3.8.1.1" in out["offTitle"]
+
+    def test_it_never_claims_the_cause_of_1_149(self):
+        src = (self.js / "forcectl.js").read_text()
+        out_text = src.split("export function forceBanner")[1]
+        assert "causes" not in out_text and "caused" not in out_text
+
+    def test_the_page_has_the_card_and_main_wires_it(self):
+        html = (WEB / "index.html").read_text()
+        assert 'id="force-banner"' in html and 'id="force-banner-off"' in html
+        main = (self.js / "main.js").read_text()
+        assert "force.control_may_be_on" in main
+        assert "refreshForceControl()" in main
