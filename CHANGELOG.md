@@ -47,6 +47,14 @@
   negative target on this site, so a positive one pulls or pushes the
   wrong way. Both rules check only the Lua shapes measured on 3.8.1.1
   (FT_Guard 26, FT_Control 24 arguments) and literal values.
+### Fixed (one file transfer at a time)
+- The controller has one file-transfer service, and two transfers at once
+  collided on site; an upload into a busy service once wedged a controller
+  until a reboot. Nothing in the gateway stopped two at once: a program
+  upload, a read-back for a run gate and a controller-log fetch could
+  overlap. Every transfer (Lua upload and download, point tables, the
+  controller log) now takes one gateway-wide slot. A second waits up to
+  15 s, then is refused with what holds the slot and for how long.
 
 ### Added (the controller profile, for generators and agents)
 - `GET /api/v1/system/profile`: one versioned, read-only document with
