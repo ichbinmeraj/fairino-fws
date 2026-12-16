@@ -12,6 +12,7 @@ import { TEACH_PANELS } from './teach.js';
 import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
 import { sanderCard } from './sander.js';
+import { currentFault } from './faultinfo.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import {
   closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
@@ -895,15 +896,37 @@ function applyMeshes() {
 }
 
 let faultCode = '';
+
+/* The stream carries only the two numbers; the gateway knows what they
+ * mean. Ask once per new fault, and drop the answer if the fault changed
+ * while the request was out. */
+async function explainBanner(code) {
+  let f;
+  try { f = await currentFault(api); } catch { return; }
+  if (code !== faultCode || !f || !f.faulted || f.code !== code) return;
+  $('fault-banner-text').innerHTML =
+    `<b>Controller fault ${esc(f.code)}</b> ${esc(f.description || f.group
+      || 'not in the fault table')}. `
+    + '<a href="#faults" style="color:inherit">Details</a>';
+  const todo = [];
+  if (f.resettable === false) todo.push('A reset does not clear this fault.');
+  if (f.what_to_do) todo.push(f.what_to_do);
+  $('fault-banner-todo').textContent = todo.join(' ');
+  $('fault-banner-reset').title = f.resettable === false
+    ? 'The manual says a reset does not clear this fault' : '';
+}
+
 function renderFault(f) {
   const faulted = Boolean(f.error_main || f.error_sub);
   const code = `${f.error_main}/${f.error_sub}`;
   if (faulted && (!faultShown || code !== faultCode)) {
     faultCode = code;
     $('fault-banner-text').innerHTML =
-      `<b>Controller fault</b> — main ${f.error_main}, sub ${f.error_sub}. ` +
-      `<a href="#faults" style="color:inherit">Open the Faults tab</a> for the code table.`;
+      `<b>Controller fault ${code}</b> ` +
+      `<a href="#faults" style="color:inherit">Open the Faults tab</a>`;
+    $('fault-banner-todo').textContent = '';
     $('fault-banner').classList.add('show');
+    explainBanner(code);
     setStatus('sc-fault', 'bad', code);
     faultShown = true;
   } else if (!faulted && faultShown) {
@@ -1278,12 +1301,15 @@ function onGatewayEvent(e) {
     return;
   }
   if (kind === 'fault.latched') {
-    toast(`Fault ${e.main}/${e.sub} latched`, 'err');
-    log(`fault latched ${e.main}/${e.sub}`, 'err');
+    const text = e.text || `${e.main}/${e.sub}`;
+    toast(`Fault ${text}`, 'err');
+    log(`fault latched ${text}`, 'err');
+    if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) ALL_PANELS.faults.refresh();
     return;
   }
   if (kind === 'fault.cleared') {
     log('fault cleared', 'ok');
+    if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) ALL_PANELS.faults.refresh();
     return;
   }
   if (kind === 'telemetry.down') {
