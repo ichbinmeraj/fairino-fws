@@ -12,6 +12,7 @@ import json
 import logging
 import threading
 import time
+import typing
 
 from fastapi import (
     FastAPI,
@@ -120,6 +121,33 @@ _ERROR_POLL_INTERVAL_S = 0.5
 logsafe.install()
 
 
+#: How late the event loop may wake before it counts as stalled. While it is
+#: stalled no HTTP request is handled, POST /motion/stop included.
+LOOP_STALL_S = 0.25
+_loop_stalls: dict[str, typing.Any] = {"count": 0, "worst_s": 0.0, "last": None}
+
+
+async def _watch_event_loop(tick_s: float = 0.1) -> None:
+    """Notice when something blocks the event loop, and say so.
+
+    A blocked loop answers nothing: not the stop, not a status poll. That
+    was invisible until a stop took 2.5 s to be handled (16 Dec 2026). Each
+    stall is counted, shown in GET /system/health, and published as a
+    gateway.stall event so it lands in the history next to what it delayed.
+    """
+    while True:
+        before = time.monotonic()
+        await asyncio.sleep(tick_s)
+        late = time.monotonic() - before - tick_s
+        if late > LOOP_STALL_S:
+            _loop_stalls["count"] += 1
+            _loop_stalls["worst_s"] = max(_loop_stalls["worst_s"],
+                                          round(late, 3))
+            _loop_stalls["last"] = {"at": time.time(), "late_s": round(late, 3)}
+            with contextlib.suppress(Exception):
+                bus.publish("gateway.stall", late_s=round(late, 3))
+
+
 @contextlib.asynccontextmanager
 async def _lifespan(_: FastAPI):
     """Start telemetry, control and the fault poller; stop them on shutdown.
@@ -155,9 +183,11 @@ async def _lifespan(_: FastAPI):
             bus.publish, _stop_all,
             lambda action, **kw: audit.record(action, **kw), done),
         daemon=True).start()
+    lag_task = asyncio.create_task(_watch_event_loop())
     try:
         yield
     finally:
+        lag_task.cancel()
         done.set()
         _stop_on_shutdown()
         control.close()
@@ -867,6 +897,9 @@ def health():
         "frame_hz": t.get("frame_hz"),
         "control_watchdog": wd,
         "controller_watchdog": cw,
+        # Times the event loop woke late: while it is blocked no request is
+        # handled, a stop included.
+        "event_loop_stalls": dict(_loop_stalls, threshold_s=LOOP_STALL_S),
         "status_fields_unconfirmed": unconfirmed,
         "config": settings.summary(),
     }
@@ -1083,6 +1116,7 @@ def _limits() -> list[tuple[float, float]] | None:
 
 
 _LIMITS: list[tuple[float, float]] | None = None
+LIMITS_RETRY_S = 5.0
 
 
 @app.get("/api/v1/robot/limits")
@@ -1254,8 +1288,8 @@ def reset_errors():
 
 
 # ----------------------------------------------------------------- stop path
-def _confirm_standstill(window_s: float = 1.0, tol: float = 0.05,
-                        consecutive: int = 3,
+def _confirm_standstill(window_s: float = 1.5, tol: float = 0.02,
+                        hold_s: float = 0.4,
                         max_age_s: float = 0.3) -> bool | None:
     """Confirm standstill from the 8083 stream.
 
@@ -1266,6 +1300,14 @@ def _confirm_standstill(window_s: float = 1.0, tol: float = 0.05,
     Only NEW frames count. When the stream drops, the last joint values stay
     in the snapshot; comparing those with themselves used to report
     "standstill confirmed" while the gateway could see nothing at all.
+
+    Still means: every joint stayed within `tol` degrees of where it was at
+    the start of the still run, for at least `hold_s` of new frames. This
+    used to compare each frame with the one before it, 0.05 degrees per
+    frame: at about 10 frames a second any joint slower than 0.5 deg/s
+    passed, so a slow probe descent on the FR20 (a few mm/s) read as
+    "standstill confirmed" (16 Dec 2026). Measuring from an anchor catches
+    a slow move however small its steps.
     """
     def fresh(snap: dict) -> bool:
         ts = snap.get("ts")
@@ -1275,7 +1317,8 @@ def _confirm_standstill(window_s: float = 1.0, tol: float = 0.05,
     first = telemetry.snapshot()
     if not fresh(first):
         return None
-    prev, prev_frames, still = first["joints"], first.get("frames"), 0
+    anchor, anchor_ts = first["joints"], first["ts"]
+    prev_frames = first.get("frames")
     seen_new = False
     deadline = time.monotonic() + window_s
     while time.monotonic() < deadline:
@@ -1286,14 +1329,13 @@ def _confirm_standstill(window_s: float = 1.0, tol: float = 0.05,
         if snap.get("frames") == prev_frames:
             continue                # no new frame yet; nothing learned
         seen_new = True
+        prev_frames = snap.get("frames")
         cur = snap["joints"]
-        if max(abs(a - b) for a, b in zip(cur, prev, strict=True)) < tol:
-            still += 1
-            if still >= consecutive:
-                return True
-        else:
-            still = 0
-        prev, prev_frames = cur, snap.get("frames")
+        if max(abs(a - b) for a, b in zip(cur, anchor, strict=True)) >= tol:
+            anchor, anchor_ts = cur, snap["ts"]     # moved: start again here
+            continue
+        if snap["ts"] - anchor_ts >= hold_s:
+            return True
     # No new frame in the whole window: the stream is connected but silent,
     # so nothing is known. False is kept for "frames arrived and showed
     # motion".
@@ -1389,8 +1431,22 @@ async def ws_state(ws: WebSocket):
         await ws.close(code=1008)   # policy violation
         return
     await ws.accept(subprotocol=subprotocol)
+    # The soft limits come from the controller. Reading them here, on the
+    # event loop, blocked EVERY request (POST /motion/stop included) for as
+    # long as the driver lock was held by another call, ten times a second
+    # per open console, whenever the limits were not cached yet. A stop sent
+    # during a 16 Dec 2026 probe took 2.5 s to be handled. So they are read
+    # off the loop, and the stream carries None until they arrive.
+    limits_task: asyncio.Task | None = None
+    limits_tried = 0.0
     try:
         while True:
+            if (_LIMITS is None and limits_task is None
+                    and time.monotonic() - limits_tried > LIMITS_RETRY_S):
+                limits_tried = time.monotonic()
+                limits_task = asyncio.create_task(asyncio.to_thread(_limits))
+            if limits_task is not None and limits_task.done():
+                limits_task = None     # the result is in _LIMITS, or retried
             t = telemetry.snapshot()
             # Spread the snapshot rather than listing keys, so the stream cannot
             # drift into a subset of the REST view.
@@ -1399,7 +1455,7 @@ async def ws_state(ws: WebSocket):
                 "force": t.get("ft"),
                 "error_main": _errors.get("main"),
                 "error_sub": _errors.get("sub"),
-                "limits": _limits(),
+                "limits": _LIMITS,
                 # The frame's timestamp and its age at send, so a client can
                 # tell a fresh frame from a stale repeat without diffing the
                 # values a parked arm sends identically. None before frame one.
