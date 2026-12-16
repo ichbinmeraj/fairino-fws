@@ -428,3 +428,33 @@ class TestTheSander:
         assert fake.calls[0][0] == "SetDO" and tuple(fake.calls[0][1][:2]) == (3, 0)
         # and the page must not go on saying the sander was commanded on
         assert c.get(f"{P}/sander").json()["last_command"]["commanded"] == "off"
+
+
+class TestSanderRecordSurvivesARestart:
+    def test_the_last_command_is_kept_across_a_gateway_restart(
+            self, fake, tmp_path):
+        import shutil
+        first, second = tmp_path / "a", tmp_path / "b"
+        first.mkdir()
+        c = _client(fake, first, safe_outputs=(3,))
+        h = _setup(c, extraction_input=None)
+        assert c.post(f"{P}/sander/on", headers=h,
+                      json={"confirm": True}).status_code == 200
+        st = c.get(f"{P}/sander").json()["state"]
+        assert st == {"value": "on",
+                      "source": "commanded by the gateway, not read back"}
+        # A restart is a new process reading the same files: give a fresh
+        # data directory the same files, so nothing in memory carries over.
+        shutil.copytree(first, second)
+        c2 = _client(fake, second, safe_outputs=(3,))
+        s = c2.get(f"{P}/sander").json()
+        assert s["last_command"]["commanded"] == "on"
+        assert s["state"]["value"] == "on"
+        assert "before the gateway's last restart" in s["state"]["source"]
+        c2.post(f"{P}/sander/off")
+        assert c2.get(f"{P}/sander").json()["state"]["value"] == "off"
+
+    def test_no_record_is_unknown(self, fake, tmp_path):
+        c = _client(fake, tmp_path, safe_outputs=(3,))
+        _setup(c, extraction_input=None)
+        assert c.get(f"{P}/sander").json()["state"]["value"] == "unknown"

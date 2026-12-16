@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Fixed (the sander's state across a restart and a lost link)
+- On 16 Dec the sander's box dropped off the network (eth2 no carrier),
+  and after a gateway restart the gateway no longer knew what it had last
+  commanded, so every run had to be started on a person's word. The last
+  sander command is now kept in `data_dir/sander_state.json`: a gateway
+  restart does not stop a sander, so it must not forget one either.
+- `GET /api/v1/sanding/sander` gains `state`: one answer (on, off or
+  unknown) and where it comes from. With a network link it is read from
+  the sander's own feed; when the feed is silent it is `unknown`, never
+  off, with the last command beside it. Without a link it is the last
+  command, marked as not read back and, after a restart, as recorded
+  before it.
+
 ### Added (no force motion after a force-limit fault until a restart)
 - On the FR20 (3.8.1.1), after a 1/115 in the middle of a pressing
   stroke, the controller's own log showed every later move made with
