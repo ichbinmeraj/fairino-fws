@@ -339,8 +339,44 @@ function reflectMode() {
     modeState === null ? '?' : modeState);
 }
 
-$('btn-reset').onclick = () => run('reset faults', () => api.resetErrors());
-$('fault-banner-reset').onclick = () => run('reset faults', () => api.resetErrors());
+/** Reset, then say what happened. The gateway waits up to a few seconds
+ * for the controller (an FR20 force-control fault took that long to clear,
+ * and an answer read at once sent the operator back to the button six
+ * times). A fault that comes straight back is the cause still holding:
+ * pressing again will not help, so say what will. */
+async function resetFaults() {
+  const btns = [$('btn-reset'), $('fault-banner-reset')];
+  const labels = btns.map((b) => b.innerHTML);
+  btns.forEach((b) => { b.textContent = 'Resetting…'; });
+  let r;
+  try {
+    r = await run('reset faults', () => api.resetErrors());
+  } finally {
+    btns.forEach((b, i) => { b.innerHTML = labels[i]; });
+  }
+  if (r === RUN_FAILED || !r) return;
+  if (r.cleared) {
+    toast('Fault cleared', 'ok');
+    log(`fault ${r.before ? `${r.before.main}/${r.before.sub} ` : ''}cleared`, 'ok');
+    return;
+  }
+  const code = `${r.error_main}/${r.error_sub}`;
+  if (r.relatched === undefined) {
+    // An older gateway reads the code at once and cannot tell.
+    toast(`Fault ${code} still shows. The controller can take a few seconds `
+      + 'to clear it: wait for the banner before pressing again.', 'warn', true);
+    return;
+  }
+  const head = r.relatched
+    ? `Fault ${code} came straight back: its cause still holds, so pressing `
+      + 'reset again will not help.'
+    : `Fault ${code} is still latched: ${r.why || ''}`;
+  const msg = `${head} ${r.what_to_do || ''}`.trim();
+  toast(msg, 'err', true);
+  log(msg, 'err');
+}
+$('btn-reset').onclick = resetFaults;
+$('fault-banner-reset').onclick = resetFaults;
 $('btn-stop').onclick = () => doStop('STOP');
 
 /** Stop, from the header button or Esc.
