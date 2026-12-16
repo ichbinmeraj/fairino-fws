@@ -224,7 +224,7 @@ def build(get_driver, get_settings, get_control, audit) -> APIRouter:
         table = LUA_FIRMWARE.get(fw or "")
         known = ({n: e.documented_arity for n, e in table.items() if e.present}
                  if table else None)
-        findings = lint_text(text, known)
+        findings = lint_text(text, known, firmware=fw)
         problems = fatal(findings)
         lint = {
             "ok": not problems,

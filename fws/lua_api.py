@@ -187,6 +187,12 @@ class LintRequest(BaseModel):
         description="also flag global calls that this firmware's measured "
                     "function table does not have. Off if your program calls "
                     "into something FWS has not probed.")
+    firmware: str | None = Field(
+        default=None, max_length=32,
+        description="the controller's software version, for example v3.8.1.1. "
+                    "Argument counts differ between versions: MoveL takes 33 "
+                    "on v3.8.5.1 and 30 on v3.8.1.1. Left out, the check uses "
+                    "the probed version.")
 
 
 @router.post("/lint")
@@ -204,7 +210,8 @@ def lint_lua(req: LintRequest):
         error    the program will not run, or is known to break the controller:
                  the '%' and '#' operators this parser predates, os/io/require,
                  a bare PrintMsg (absent on v3.8.5.1), a MoveL that is not 33
-                 arguments, a MoveJ that is not 29.
+                 arguments (30 on v3.8.1.1: say which with `firmware`), a
+                 MoveJ that is not 29.
         warning  it will probably run, but nobody has proven it here: string.*
                  appears in the programs that have run only inside error paths
                  that never fired, and error() raised while a move is executing
@@ -220,11 +227,12 @@ def lint_lua(req: LintRequest):
             for name, entry in LUA_FIRMWARE.get(PROBED_FIRMWARE, {}).items()
             if entry.present
         }
-    findings = lint_text(req.source, known)
+    fw = req.firmware or PROBED_FIRMWARE
+    findings = lint_text(req.source, known, firmware=fw)
     problems = fatal(findings)
     return {
         "ok": not problems,
-        "firmware": PROBED_FIRMWARE,
+        "firmware": fw,
         "errors": len(problems),
         "warnings": len(findings) - len(problems),
         "findings": [
