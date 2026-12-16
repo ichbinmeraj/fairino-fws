@@ -981,11 +981,33 @@ def _from(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
+_refused_at: dict[tuple[str, str], float] = {}
+REFUSED_EVERY_S = 10.0
+
+
+def _note_refused(client_id: str, e: Conflict, address: str | None) -> None:
+    """Tell the holder that someone else asked for control.
+
+    Without this, a console left holding control blocked an agent's upload
+    with 423 and nobody at the cell knew anyone was waiting. Recorded once
+    per asker and domain every REFUSED_EVERY_S, so a client retrying in a
+    loop does not flood the history. The holder decides; nothing is
+    released here."""
+    key = (client_id, e.domain)
+    now = time.time()
+    if now - _refused_at.get(key, 0.0) < REFUSED_EVERY_S:
+        return
+    _refused_at[key] = now
+    audit.record("control.refused", actor=client_id, domain=e.domain,
+                 holder=e.holder.client_id, address=address)
+
+
 @app.post("/api/v1/control", status_code=201)
 def control_acquire(req: AcquireRequest, request: Request):
     try:
         lease = control.acquire(req.client_id, req.domains, req.ttl_s)
     except Conflict as e:
+        _note_refused(req.client_id, e, _from(request))
         raise HTTPException(423, {
             "message": f"'{e.domain}' is already held",
             "holder": e.holder.as_dict(),
