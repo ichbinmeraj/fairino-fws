@@ -72,6 +72,7 @@ from .pathrecord import PathRecorder, PathStore
 from .pathrecord_api import build as build_pathrecord_api
 from .poses import PoseStore
 from .poses_api import build as build_poses_api
+from .profile_api import build as build_profile_api
 from .programs_api import build as build_programs_api
 from .prompt_api import TemplateBuilder
 from .prompt_api import build as build_prompt_api
@@ -1766,6 +1767,7 @@ app.include_router(build_force_api(
     get_force_state=lambda: force_state,
 ))
 app.include_router(lua_router)
+app.include_router(build_profile_api(lambda: driver, lambda: telemetry))
 # Sanding: hardware profile, recipes, coverage, disc life and the sander's
 # own output. The page is static and holds no key, so it loads without one;
 # every number on it comes from the API above.
