@@ -12,6 +12,7 @@ import json
 import logging
 import threading
 import time
+import typing
 
 from fastapi import (
     FastAPI,
@@ -1239,17 +1240,75 @@ def jog_linear(req: LinearJogRequest,
     }
 
 
+#: How long a reset waits for the controller to report the fault gone. The
+#: FR20 took up to a few seconds after a force-control limit (16 Dec 2026):
+#: read at once, the answer was "still faulted" and the operator pressed
+#: reset again, six times.
+RESET_SETTLE_S = 3.0
+RESET_POLL_S = 0.2
+
+
 @app.post("/api/v1/errors/reset")
 def reset_errors():
-    """Clear latched faults. The condition that caused them may still hold."""
+    """Clear latched faults, and wait up to RESET_SETTLE_S to see the result.
+
+    `cleared` is true once the controller reports no fault. `relatched`
+    means it cleared and then came back: the cause still holds (a force
+    limit still exceeded, an arm still past a soft limit), so pressing
+    reset again will not help; `what_to_do` says what will. Faults the
+    manual lists as not resettable say so too.
+    """
     audit.record("errors.reset")
     try:
+        before = driver.error_code()
         driver.reset_errors()
-        main, sub = driver.error_code()
     except RobotError as e:
         raise HTTPException(503, str(e)) from e
-    return {"error_main": main, "error_sub": sub,
-            "cleared": main == 0 and sub == 0}
+    t0 = time.monotonic()
+    main, sub = before
+    seen_clear = False
+    relatched = False
+    while True:
+        try:
+            main, sub = driver.error_code()
+        except RobotError as e:
+            raise HTTPException(503, str(e)) from e
+        if main == 0 and sub == 0:
+            seen_clear = True
+            # Hold on a moment longer: a cause that still holds latches the
+            # fault again within a poll or two.
+            if time.monotonic() - t0 >= 0.6:
+                break
+        elif seen_clear:
+            relatched = True
+            break
+        if time.monotonic() - t0 >= RESET_SETTLE_S:
+            break
+        time.sleep(RESET_POLL_S)
+    cleared = main == 0 and sub == 0
+    _errors.update(main=main, sub=sub, ok=True)
+    out: dict[str, typing.Any] = {
+        "error_main": main, "error_sub": sub, "cleared": cleared,
+        "relatched": relatched,
+        "waited_s": round(time.monotonic() - t0, 2),
+        "before": {"main": before[0], "sub": before[1]},
+    }
+    if not cleared:
+        from .faults import describe_fault
+        d = describe_fault(main, sub)
+        out["fault"] = d
+        if relatched:
+            out["why"] = ("the fault cleared and came straight back: what "
+                          "caused it still holds. Pressing reset again will "
+                          "not help.")
+        elif d.get("resettable") is False:
+            out["why"] = ("the manual lists this fault as one a reset does "
+                          "not clear.")
+        else:
+            out["why"] = (f"the controller still reported the fault after "
+                          f"{RESET_SETTLE_S:g} s.")
+        out["what_to_do"] = d.get("what_to_do")
+    return out
 
 
 
