@@ -1198,6 +1198,7 @@ const TABS = [
   ['api', 'API', 'i-api'],
   ['files', 'Files', 'i-files'],
   ['system', 'System', 'i-system'],
+  ['controller', 'Controller', 'i-system'],
   ['capabilities', 'Capabilities', 'i-caps'],
   ['audit', 'Audit', 'i-audit'],
 ];
