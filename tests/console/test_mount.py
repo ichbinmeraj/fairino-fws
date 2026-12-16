@@ -990,3 +990,56 @@ class TestForceControlCard:
         main = (self.js / "main.js").read_text()
         assert "force.control_may_be_on" in main
         assert "refreshForceControl()" in main
+
+
+class TestFaultCertainty:
+    """Fault meanings per firmware (fairino-fws #39)."""
+
+    js = WEB / "js"
+
+    def _render(self, tmp_path, fault):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        for name in ("faultinfo", "ui"):
+            shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        (tmp_path / "run.js").write_text(
+            "globalThis.document = { addEventListener() {} };\n"
+            "const { faultHtml, faultLine } = await import('./faultinfo.js');\n"
+            f"const f = {json.dumps(fault)};\n"
+            "console.log(JSON.stringify([faultHtml(f), faultLine(f)]));\n")
+        return json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+
+    def test_a_code_the_firmware_manual_lacks_gets_no_3_9_label(self, tmp_path):
+        html, line = self._render(tmp_path, {
+            "faulted": True, "code": "1/149", "group": "Command point error",
+            "description": None, "resettable": None, "certainty": "unknown",
+            "software": "v3.8.1.1",
+            "table_3_9_2_says": "Joint status word feedback abnormal",
+            "seen_on_this_firmware": "J5 moving smoothly to 90.000 deg",
+            "note": "1/149 is not in the manual for robot software 3.8.1"})
+        assert "meaning unknown on v3.8.1.1" in html
+        assert "not used as the meaning here" in html
+        assert "J5 moving smoothly" in html
+        assert "status word" not in line and "meaning unknown" in line
+
+    def test_an_older_firmware_meaning_is_marked_uncertain(self, tmp_path):
+        html, _ = self._render(tmp_path, {
+            "faulted": True, "code": "4/2", "group": "Collision",
+            "description": "Collision detected on axis 2", "resettable": True,
+            "certainty": "uncertain", "software": "v3.8.5.1"})
+        assert "3.9.2 meaning, uncertain on v3.8.5.1" in html
+
+    def test_an_older_gateway_still_renders(self, tmp_path):
+        html, _ = self._render(tmp_path, {
+            "faulted": True, "code": "1/117", "group": "Command point error",
+            "description": "RY over max angle", "resettable": True,
+            "observed": "FR20, 16 Dec"})
+        assert "seen on our robots" in html
