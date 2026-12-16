@@ -1553,6 +1553,31 @@
         "title": "RecipeBody",
         "type": "object"
       },
+      "ReferenceRequest": {
+        "description": "Which frame force readings and force-control axes are expressed in.",
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "required: FT_Control, FT_Guard and FT_FindSurface take their axes from this frame, so a program written for one frame pushes along the wrong axis in the other",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "frame": {
+            "description": "tool: axes turn with the tool (the sensor frame's own axes); base: axes stay fixed to the robot base",
+            "enum": [
+              "tool",
+              "base"
+            ],
+            "title": "Frame",
+            "type": "string"
+          }
+        },
+        "required": [
+          "frame"
+        ],
+        "title": "ReferenceRequest",
+        "type": "object"
+      },
       "RenameBody": {
         "properties": {
           "to": {
@@ -6626,6 +6651,26 @@
         ]
       }
     },
+    "/api/v1/force/frame": {
+      "get": {
+        "description": "Where the force sensor sits and which axes its numbers use.\n\nTwo separate settings, often confused:\n\n- the SENSOR FRAME says where the sensor is mounted: a tool slot\n  written with type 1 (sensor), its offset from the flange to the\n  sensor's measuring origin, and rz its turn about the flange axis.\n  The payload identification (FT_PdIdenRecord) is told which slot.\n- the REFERENCE FRAME (FT_SetRCS) says whether readings and the\n  force-control axes turn with the tool or stay fixed to the base.\n\nFairino gives no way to read either back, so this answers from this\ngateway's own record of what it wrote, and says when it has none.",
+        "operationId": "force_frame_api_v1_force_frame_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Force Frame",
+        "tags": [
+          "force"
+        ]
+      }
+    },
     "/api/v1/force/payload": {
       "get": {
         "description": "The sensor's payload compensation and the robot's, side\nby side. They are set by different commands and can\ndisagree.",
@@ -6697,6 +6742,64 @@
           }
         },
         "summary": "Set Payload",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/reference": {
+      "put": {
+        "description": "Choose the frame force readings and force-control axes use\n(FT_SetRCS). A force program written for one frame pushes along a\ndifferent axis in the other, so this asks for confirmation.",
+        "operationId": "set_reference_api_v1_force_reference_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Reference",
         "tags": [
           "force"
         ]

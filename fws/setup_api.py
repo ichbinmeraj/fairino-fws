@@ -747,7 +747,9 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
                 continue
             last[int(slot)] = {"at": e["ts"], "by": e.get("actor"),
                                "value": d.get("offset", d.get("written")),
-                               "via": e["kind"]}
+                               "via": e["kind"],
+                               # 1 = a force sensor frame, 0 = a tool (TCP)
+                               "frame_type": d.get("frame_type", 0)}
         rows = []
         for n in range(lo, hi + 1):
             value, source = None, None

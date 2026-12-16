@@ -1514,6 +1514,7 @@ app.include_router(build_programs_api(
 ))
 app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,
+    get_records=lambda: records,
 ))
 app.include_router(lua_router)
 # Sanding: hardware profile, recipes, coverage, disc life and the sander's
