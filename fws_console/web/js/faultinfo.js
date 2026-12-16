@@ -20,8 +20,30 @@ export async function currentFault(api) {
 /** One short line, for a toast or the banner. */
 export function faultLine(f) {
   if (!f || !f.faulted) return 'no fault';
-  const what = f.description || f.group;
+  const what = f.description
+    || (f.table_3_9_2_says ? `${f.group || ''} (meaning unknown on this firmware)`.trim()
+      : f.group);
   return what ? `${f.code} ${what}` : `${f.code} (not in the fault table)`;
+}
+
+/** How far the meaning can be trusted on this robot software
+ * (fairino-fws #39). An older gateway sends no certainty: nothing shown. */
+function certaintyTag(f) {
+  const sw = f.software ? ` on ${esc(f.software)}` : '';
+  switch (f.certainty) {
+    case 'observed':
+      return '<span class="tag ok">seen on our robots</span>';
+    case 'documented':
+      return `<span class="tag">documented${sw}</span>`;
+    case 'uncertain':
+      return `<span class="tag warn" title="Fairino's 3.9.2 table; this `
+        + `robot software may number its faults differently">3.9.2 meaning, `
+        + `uncertain${sw}</span>`;
+    case 'unknown':
+      return `<span class="tag warn">meaning unknown${sw}</span>`;
+    default:
+      return '';
+  }
 }
 
 function resetTag(r) {
@@ -48,8 +70,13 @@ export function faultHtml(f) {
     <p class="fault-desc">${esc(f.description
       || f.note || 'This code is not in the fault table.')}</p>
     <div style="margin:6px 0 10px">${resetTag(f.resettable)}
-      ${f.observed ? '<span class="tag ok" title="'
-        + esc(f.observed) + '">seen on our robots</span>' : ''}</div>
+      ${f.certainty ? certaintyTag(f) : (f.observed ? '<span class="tag ok" title="'
+        + esc(f.observed) + '">seen on our robots</span>' : '')}</div>
+    ${f.seen_on_this_firmware ? `<div class="fault-todo"><b>Seen on this
+      firmware</b><p>${esc(f.seen_on_this_firmware)}</p></div>` : ''}
+    ${f.table_3_9_2_says ? `<p class="small faint">Fairino's 3.9.2 table
+      calls this “${esc(f.table_3_9_2_says)}”. That manual is for another
+      firmware, so it is not used as the meaning here.</p>` : ''}
     ${f.what_to_do ? `<div class="fault-todo"><b>What to do</b>
       <p>${esc(f.what_to_do)}</p></div>` : ''}
     ${f.observed ? `<p class="small faint">${esc(f.observed)}</p>` : ''}`;
