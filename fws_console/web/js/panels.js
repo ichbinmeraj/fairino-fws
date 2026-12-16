@@ -7,7 +7,7 @@
 
 import { ApiError } from './api.js';
 import { ioNamesCard, releaseCard } from './release.js';
-import { block, confirmGateway, skeleton } from './ui.js';
+import { block, confirmGateway, dialog, skeleton } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -515,6 +515,12 @@ async function force(root, api, log, toast) {
           tool unloaded, or the reading will lie by exactly that much.</div>`)}
       ${card('Payload', `<div id="f-pay"></div>`)}
       <div class="card" style="grid-column:1/-1">
+        <h2>Sensor frame
+          <span class="spacer"></span>
+          <span class="small faint">where the sensor sits, and which axes its numbers use</span></h2>
+        <div id="f-frame">${skeleton(3)}</div>
+      </div>
+      <div class="card" style="grid-column:1/-1">
         <h2>Force strategies
           <span class="spacer"></span>
           <span class="small faint">why these have no endpoint</span></h2>
@@ -539,9 +545,10 @@ async function force(root, api, log, toast) {
 
   try {
     const c = await api.get('/api/v1/force/config');
-    root.querySelector('#f-cfg').textContent =
-      `sensor ${JSON.stringify(c.sensor)} · fields ${c.sensor_fields.join(', ')}`;
+    root.querySelector('#f-cfg').innerHTML = sensorConfigHtml(c);
   } catch (e) { root.querySelector('#f-cfg').textContent = e.message; }
+
+  await sensorFrame(root.querySelector('#f-frame'), api, log, toast);
 
   try {
     const p = await api.get('/api/v1/force/payload');
@@ -572,16 +579,201 @@ async function force(root, api, log, toast) {
       `<pre class="jsonview">${esc(JSON.stringify(st, null, 2))}</pre>`;
   } catch (e) { root.querySelector('#f-strat').textContent = e.message; }
 
-  const activate = (on) => api.post('/api/v1/force/activate', { enable: on, confirm: true })
-    .then(() => { log(`force sensor ${on ? 'activated' : 'deactivated'}`, 'ok'); refreshFt(); },
-          (e) => fail(log, toast, `activate: ${e.message}`));
+  // The gateway takes {state: 0|1}; this used to send {enable}, which the
+  // gateway refused every time, so the buttons never worked.
+  const activate = async (on) => {
+    if (!on && !await dialog({
+      title: 'Deactivate the force sensor?',
+      body: '<p>Force guards, constant-force control and compliance stop '
+        + 'working while the sensor is off. Programs that rely on them will '
+        + 'not notice.</p>',
+      confirmLabel: 'Deactivate', danger: true,
+    })) return;
+    api.post('/api/v1/force/activate', { state: on ? 1 : 0, confirm: true })
+      .then(() => { log(`force sensor ${on ? 'activated' : 'deactivated'}`, 'ok'); refreshFt(); },
+            (e) => fail(log, toast, `activate: ${e.message}`));
+  };
   root.querySelector('#f-on').onclick = () => activate(true);
   root.querySelector('#f-off').onclick = () => activate(false);
 
-  root.querySelector('#f-zero').onclick = () =>
-    api.post('/api/v1/force/zero', {})
+  // Zero needs confirm=true; sending {} was refused every time.
+  root.querySelector('#f-zero').onclick = async () => {
+    if (!await dialog({
+      title: 'Zero the force sensor?',
+      body: '<p>The current reading becomes zero. Do it with the tool hanging '
+        + 'free, nothing touching it, and the arm still. Anything pressing on '
+        + 'the tool now is baked into every later reading.</p>',
+      confirmLabel: 'Zero now',
+    })) return;
+    api.post('/api/v1/force/zero', { confirm: true })
       .then(() => { log('force sensor zeroed', 'ok'); refreshFt(); },
             (e) => fail(log, toast, e.message));
+  };
+}
+
+// Manufacturer codes from the Fairino SDK manual (FT_SetConfig).
+const FT_MAKERS = {
+  17: 'Kunwei', 19: 'Aerospace 11th Academy', 20: 'ATI', 21: 'Zhongke MiDot',
+  22: 'Weihang Minxin', 23: 'NBIT', 24: 'XJC', 26: 'NSR',
+};
+
+function sensorConfigHtml(c) {
+  const v = Array.isArray(c.sensor) ? c.sensor : null;
+  if (!v) return `<span class="small">${esc(c.sensor?.unavailable || 'not reported')}</span>`;
+  // Label with the gateway's own field list. The manual documents a leading
+  // sensor number as well; when it is there, drop it.
+  const fields = c.sensor_fields || ['company', 'device', 'softversion', 'bus'];
+  const vals = v.length === fields.length + 1 ? v.slice(1) : v;
+  const rows = fields.map((k, i) => {
+    let extra = '';
+    if (k === 'company' && FT_MAKERS[vals[i]]) {
+      extra = ` <span class="faint">${esc(FT_MAKERS[vals[i]])}, per the SDK manual's list</span>`;
+    }
+    return `<dt>${esc(k)}</dt><dd>${esc(vals[i] ?? '—')}${extra}</dd>`;
+  }).join('');
+  return `<dl class="kv">${rows}</dl>`;
+}
+
+/** The sensor's mounting frame and the frame its numbers are expressed in.
+ *
+ * Two settings that are easy to mix up, and neither can be read back from
+ * the controller, so this shows what the gateway itself last wrote. With no
+ * teach pendant at the cell this card is the only place to set them. */
+async function sensorFrame(host, api, log, toast) {
+  let f;
+  try {
+    f = await api.get('/api/v1/force/frame');
+  } catch (e) {
+    host.innerHTML = `<div class="small">${e.status === 404
+      ? 'This gateway is too old for the sensor frame page (needs GET /force/frame).'
+      : esc(e.message)}</div>`;
+    return;
+  }
+  const ref = f.reference || {};
+  const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : '');
+  const sensors = f.sensor_frames || [];
+  const used = new Set(sensors.map((r) => r.slot));
+  const firstFree = [10, 11, 12, 13, 14, 15, 9, 8].find((n) => !used.has(n) && n !== f.active_tool) || 10;
+  host.innerHTML = `
+    <div class="grid cols-2">
+      <div>
+        <h3 class="sub">Reference frame <span class="faint small">FT_SetRCS</span></h3>
+        <p class="small dim">Which axes force readings and force control (FT_Control,
+          FT_Guard, FT_FindSurface) use. <b>Tool</b>: the axes turn with the tool, so
+          "press along Z" always means along the tool. <b>Base</b>: the axes stay
+          fixed to the robot base.</p>
+        <div class="row">
+          <div class="seg" id="ff-ref" role="group" aria-label="Reference frame">
+            <button data-ref="tool" aria-pressed="${ref.frame === 'tool'}" data-cmd="1">Tool</button>
+            <button data-ref="base" aria-pressed="${ref.frame === 'base'}" data-cmd="1">Base</button>
+          </div>
+          <span class="small ${ref.known ? '' : 'warn-text'}">${ref.known
+            ? `set to <b>${esc(ref.frame)}</b> by ${esc(ref.set_by || '?')}, ${esc(when(ref.set_at))}`
+            : 'unknown: the controller cannot report it'}</span>
+        </div>
+        ${ref.known ? '' : `<div class="small faint" style="margin-top:6px">${esc(ref.why || '')}</div>`}
+      </div>
+      <div>
+        <h3 class="sub">Sensor mounting <span class="faint small">a tool slot of type "sensor"</span></h3>
+        <p class="small dim">Where the sensor's measuring point sits relative to the flange,
+          and how far it is turned about the flange axis. Payload identification
+          is told which slot this is.</p>
+        ${sensors.length ? `<table class="ff-table"><thead><tr>
+            <th>slot</th><th>offset mm</th><th>turned</th><th>mounted</th><th>written</th></tr></thead>
+          <tbody>${sensors.map((r) => `<tr>
+            <td>${r.slot}${r.slot === f.active_tool ? ' <span class="tag warn">active tool</span>' : ''}</td>
+            <td class="mono">${r.offset.slice(0, 3).map((v) => Number(v).toFixed(1)).join(', ')}</td>
+            <td class="mono">${Number(r.mount_angle_deg ?? 0).toFixed(1)}°</td>
+            <td>${esc(r.install)}</td>
+            <td class="small faint">${esc(r.written_by || '')} ${esc(when(r.written_at))}</td></tr>`).join('')}
+          </tbody></table>`
+          : '<div class="small faint">No sensor frame written through this gateway yet. '
+            + 'One set on a teach pendant or the web app does not show here.</div>'}
+        <details style="margin-top:10px"><summary class="small">Write a sensor frame</summary>
+          <div class="form-grid" style="margin-top:8px">
+            <label>Slot <input id="ff-slot" type="number" min="1" max="15" value="${firstFree}"></label>
+            <label>Height above flange, mm <input id="ff-z" type="number" step="0.1" value="0"></label>
+            <label>Turned about the flange axis, ° <input id="ff-rz" type="number" step="0.5" value="0"></label>
+            <label>Mounted <select id="ff-install">
+              <option value="0">on the robot end</option><option value="1">outside the robot</option></select></label>
+          </div>
+          <div class="small warn-text" style="margin:8px 0">Writing a tool slot can make it the
+            ACTIVE tool (seen on the FR20): jogging then works around the sensor, not your
+            tool. The console offers to put your tool back afterwards.</div>
+          <button class="btn btn-sm" id="ff-write" data-cmd="1">Write sensor frame</button>
+        </details>
+      </div>
+    </div>`;
+
+  host.querySelectorAll('#ff-ref button').forEach((b) => {
+    b.onclick = async () => {
+      const frame = b.dataset.ref;
+      if (ref.known && ref.frame === frame) return;
+      if (!await dialog({
+        title: `Use the ${frame} frame for force?`,
+        body: `<p>Force readings and every force-control command will use the
+          <b>${frame}</b> frame's axes. A force program written for the other
+          frame would push along a different direction.</p>`,
+        confirmLabel: `Use ${frame} frame`, danger: true,
+      })) return;
+      try {
+        await api.put('/api/v1/force/reference', { frame, confirm: true });
+        log(`force reference frame: ${frame}`, 'ok');
+        sensorFrame(host, api, log, toast);
+      } catch (e) { fail(log, toast, `reference frame: ${e.message}`); }
+    };
+  });
+
+  host.querySelector('#ff-write').onclick = async () => {
+    const slot = parseInt(host.querySelector('#ff-slot').value, 10);
+    const z = parseFloat(host.querySelector('#ff-z').value) || 0;
+    const rz = parseFloat(host.querySelector('#ff-rz').value) || 0;
+    const install = parseInt(host.querySelector('#ff-install').value, 10);
+    if (!(slot >= 1 && slot <= 15)) { toast('Slot must be 1 to 15', 'err'); return; }
+    // Remember the working tool so it can be put back if the write
+    // makes the sensor slot active.
+    let before = null;
+    try { before = await api.get('/api/v1/frames/tool'); } catch { /* best effort */ }
+    if (before && before.active === slot) {
+      toast(`Tool ${slot} is your active tool. Pick another slot for the sensor.`, 'err', true);
+      return;
+    }
+    if (!await dialog({
+      title: `Write sensor frame to slot ${slot}?`,
+      body: `<p>Slot ${slot} becomes a <b>sensor</b> frame: ${z} mm above the flange,
+        turned ${rz}°. Whatever slot ${slot} held is replaced.</p>`,
+      confirmLabel: 'Write', danger: true,
+    })) return;
+    let r;
+    try {
+      r = await api.put(`/api/v1/frames/tool/${slot}`, {
+        offset: [0, 0, z, 0, 0, rz], frame_type: 1, install, confirm: true,
+      });
+    } catch (e) { fail(log, toast, `sensor frame: ${e.message}`); return; }
+    log(`sensor frame written to slot ${slot}`, 'ok');
+    const nowActive = r.active_tool_after;
+    if (before && before.offset && nowActive === slot && before.active !== slot) {
+      const keep = await dialog({
+        title: `Slot ${slot} is now the active tool`,
+        body: `<p>The write made the sensor frame the active tool, so jogging now
+          works around the sensor. Put tool ${before.active}
+          (${before.offset.map((v) => Number(v).toFixed(1)).join(', ')}) back as
+          the active tool by writing it again?</p>`,
+        confirmLabel: `Put tool ${before.active} back`,
+      });
+      if (keep) {
+        try {
+          await api.put(`/api/v1/frames/tool/${before.active}`, {
+            offset: before.offset.map(Number), frame_type: 0, install: 0, confirm: true,
+          });
+          log(`tool ${before.active} is the active tool again`, 'ok');
+        } catch (e) { fail(log, toast, `put tool back: ${e.message}`); }
+      } else {
+        toast(`Slot ${slot} (sensor) is the active tool`, 'warn', true);
+      }
+    }
+    sensorFrame(host, api, log, toast);
+  };
 }
 
 // --- Capabilities --------------------------------------------------------
