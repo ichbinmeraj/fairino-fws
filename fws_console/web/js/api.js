@@ -70,6 +70,11 @@ export class Api {
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (this.apiKey) headers['X-API-Key'] = this.apiKey;
     if (this.token) headers['X-FWS-Control-Token'] = this.token;
+    // When this console last asked the robot to do something. The idle
+    // release reads it; heartbeats are bookkeeping, not work.
+    if (method !== 'GET' && !path.includes('/control/heartbeat')) {
+      this.lastWriteAt = Date.now();
+    }
 
     // A gateway on the far side of a tunnel can hang rather than refuse.
     // Without this the UI has no way back to a usable state. Track WHY we

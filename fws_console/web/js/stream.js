@@ -156,6 +156,13 @@ export class Events {
 
   connect() {
     this.closed = false;
+    // One socket at a time. Boot connected once from setApiKey and again
+    // from main, and both sockets stayed open: every event was handled
+    // twice (two watchdog toasts, two log lines). A replaced socket must
+    // also not schedule a retry of its own when it closes.
+    const old = this.ws;
+    this.ws = null;
+    if (old) try { old.close(); } catch { /* already gone */ }
     let ws;
     try {
       ws = new WebSocket(`${this.wsOrigin}/ws/events`,
@@ -171,7 +178,7 @@ export class Events {
       if (!e || e.kind === 'keepalive') return;
       this.onEvent(e);
     };
-    ws.onclose = () => { if (!this.closed) this._retry(); };
+    ws.onclose = () => { if (!this.closed && this.ws === ws) this._retry(); };
     ws.onerror = () => { try { ws.close(); } catch { /* onclose handles it */ } };
   }
 
