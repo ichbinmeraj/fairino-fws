@@ -6,6 +6,7 @@
 // wish it returned.
 
 import { ApiError } from './api.js';
+import { currentFault, faultHtml } from './faultinfo.js';
 import { ioNamesCard, releaseCard } from './release.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
 
@@ -45,17 +46,22 @@ function saveText(name, text) {
 
 async function faults(root, api, log, toast) {
   root.innerHTML = `
-    <div class="grid cols-3">
-      ${card('Current fault', `<div id="fault-now" class="mono">${skeleton(2)}</div>`)}
-      <div class="card" style="grid-column:span 2">
-        <h2>Error code lookup
+    <div class="grid" style="grid-template-columns:minmax(280px,1fr) minmax(0,2fr)">
+      ${card('Current fault', `<div id="fault-now">${skeleton(3)}</div>`)}
+      <div class="card">
+        <h2>Look up a code
+          <span class="seg" id="code-src" style="margin-left:10px">
+            <button data-src="faults" aria-pressed="true"
+              title="What the controller is in: the main/sub pair it reports">Controller faults</button>
+            <button data-src="codes" aria-pressed="false"
+              title="What an SDK call answers when it fails">Call return codes</button>
+          </span>
           <span class="spacer"></span>
           <span class="small dim" id="code-count"></span></h2>
-        <input id="code-q" type="search" placeholder="Search code or text…"
+        <input id="code-q" type="search" placeholder="Search a code (1/117) or words (collision, force)…"
                style="width:100%;margin-bottom:10px">
         <div class="scroll" style="max-height:430px"><table>
-          <thead><tr><th>Code</th><th style="text-align:left">Meaning</th>
-          <th style="text-align:left">What to do</th></tr></thead>
+          <thead id="code-head"></thead>
           <tbody id="code-rows"></tbody>
         </table></div>
         <div class="small faint" id="code-caveat" style="margin-top:8px"></div>
@@ -65,40 +71,92 @@ async function faults(root, api, log, toast) {
   const now = root.querySelector('#fault-now');
   const refreshNow = async () => {
     try {
-      const e = await api.errors();
-      now.innerHTML = e.faulted
-        ? `<span class="tag bad">FAULTED — main ${e.raw.main}, sub ${e.raw.sub}</span>`
-        : `<span class="tag ok">no fault</span>
-           <div class="small dim" style="margin-top:8px">raw ${e.raw.main} / ${e.raw.sub}</div>`;
+      now.innerHTML = faultHtml(await currentFault(api));
     } catch (err) { now.textContent = err.message; }
   };
   await refreshNow();
   faults.refresh = refreshNow;
 
-  let codes = [];
-  try {
-    const r = await api.get('/api/v1/errors/codes?limit=300');
-    codes = r.codes || [];
-    root.querySelector('#code-caveat').textContent = r.caveat || '';
-  } catch (err) { log(`error table: ${err.message}`, 'err'); }
+  // Two tables with two numberings. Controller faults are main/sub PAIRS;
+  // return codes are single numbers an SDK call answers with. Showing the
+  // second under "error codes" once made 7/7 read as a TPD file error.
+  const tables = { faults: null, codes: null };
+  let src = 'faults';
+  const load = async (which) => {
+    if (tables[which]) return tables[which];
+    if (which === 'faults') {
+      try {
+        const r = await api.get('/api/v1/errors/faults');
+        tables.faults = { rows: r.faults || [], caveat: `${r.source}. ${r.caveat}` };
+      } catch (err) {
+        tables.faults = { rows: [], caveat: err.status === 404
+          ? 'This gateway does not serve the controller fault table yet. '
+            + 'Update fairino-fws to see what a main/sub code means.'
+          : err.message };
+      }
+    } else {
+      try {
+        const r = await api.get('/api/v1/errors/codes?limit=300');
+        tables.codes = { rows: r.codes || [], caveat: r.caveat || '' };
+      } catch (err) {
+        tables.codes = { rows: [], caveat: err.message };
+        log(`return-code table: ${err.message}`, 'err');
+      }
+    }
+    return tables[which];
+  };
 
   const rows = root.querySelector('#code-rows');
+  const head = root.querySelector('#code-head');
   const count = root.querySelector('#code-count');
-  const render = (q = '') => {
-    const needle = q.trim().toLowerCase();
-    const hit = needle
-      ? codes.filter((c) => String(c.code).includes(needle)
-          || (c.description || '').toLowerCase().includes(needle))
-      : codes;
-    count.textContent = `${hit.length} of ${codes.length}`;
-    rows.innerHTML = hit.slice(0, 200).map((c) => `
-      <tr><td>${c.code}</td>
-      <td style="text-align:left">${esc(c.description)}</td>
-      <td style="text-align:left" class="small dim">${esc(c.process || '')}</td></tr>`).join('')
-      || `<tr><td colspan="3">${empty('i-inbox', 'nothing matches')}</td></tr>`;
+  const render = async () => {
+    const t = await load(src);
+    const needle = root.querySelector('#code-q').value.trim().toLowerCase();
+    root.querySelector('#code-caveat').textContent = t.caveat;
+    let hit = t.rows;
+    if (src === 'faults') {
+      head.innerHTML = `<tr><th>Code</th><th style="text-align:left">Meaning</th>
+        <th style="text-align:left">Reset</th><th style="text-align:left">What to do</th></tr>`;
+      if (needle) {
+        hit = hit.filter((f) => f.code === needle || String(f.main) === needle
+          || `${f.group} ${f.description} ${f.what_to_do || ''}`
+            .toLowerCase().includes(needle));
+      }
+      rows.innerHTML = hit.map((f) => `
+        <tr><td class="mono">${esc(f.code)}</td>
+        <td style="text-align:left">${esc(f.description)}
+          <div class="small faint">${esc(f.group)}${f.observed ? ' · seen on our robots' : ''}</div></td>
+        <td style="text-align:left" class="small">${f.resettable === true ? 'yes'
+          : f.resettable === false ? '<b>no</b>' : '?'}</td>
+        <td style="text-align:left" class="small dim">${esc(f.what_to_do || '')}</td></tr>`).join('')
+        || `<tr><td colspan="4">${empty('i-inbox', 'nothing matches')}</td></tr>`;
+    } else {
+      head.innerHTML = `<tr><th>Code</th><th style="text-align:left">Meaning</th>
+        <th style="text-align:left">What to do</th></tr>`;
+      if (needle) {
+        hit = hit.filter((c) => String(c.code).includes(needle)
+          || (c.description || '').toLowerCase().includes(needle));
+      }
+      rows.innerHTML = hit.slice(0, 200).map((c) => `
+        <tr><td>${c.code}</td>
+        <td style="text-align:left">${esc(c.description)}</td>
+        <td style="text-align:left" class="small dim">${esc(c.process || '')}</td></tr>`).join('')
+        || `<tr><td colspan="3">${empty('i-inbox', 'nothing matches')}</td></tr>`;
+    }
+    count.textContent = `${hit.length} of ${t.rows.length}`;
   };
-  render();
-  root.querySelector('#code-q').oninput = (e) => render(e.target.value);
+  await render();
+  root.querySelector('#code-q').oninput = () => render();
+  for (const b of root.querySelectorAll('#code-src button')) {
+    b.onclick = () => {
+      if (src === b.dataset.src) return;
+      src = b.dataset.src;
+      for (const x of b.parentElement.children) {
+        x.setAttribute('aria-pressed', String(x === b));
+      }
+      render();
+    };
+  }
 }
 
 // --- Programs ------------------------------------------------------------
@@ -157,6 +215,12 @@ async function programs(root, api, log, toast) {
       <dt>Loaded</dt><dd class="mono">${esc(x.loaded || '—')}</dd>
       <dt>Line</dt><dd>${esc(x.current_line ?? '—')}</dd>`;
     rel.onExecution(x);
+    // Mark the loaded program in the list. The controller may report a
+    // path (/fruser/name.lua); the list holds bare names.
+    const loadedName = String(x.loaded || '').split('/').pop();
+    for (const tr of root.querySelectorAll('tr[data-row]')) {
+      tr.classList.toggle('is-loaded', !!loadedName && tr.dataset.row === loadedName);
+    }
     // The buttons follow the state the gateway just reported. An unknown
     // state blocks nothing: the gateway's own answer then decides.
     const s = x.state;
@@ -205,13 +269,14 @@ async function programs(root, api, log, toast) {
       rows.innerHTML = list.map((p) => {
         const md5 = (p.md5 || '').slice(0, 10);
         return `
-        <tr><td style="text-align:left" class="mono">${esc(p.name)}</td>
+        <tr data-row="${esc(p.name)}"><td style="text-align:left" class="mono">${esc(p.name)}
+          <span class="tag ok loaded-tag">loaded</span></td>
         <td>${p.bytes ?? '?'}</td>
         <td class="small faint mono">${esc(md5)}${md5 ? '…' : ''}</td>
         <td style="text-align:right;white-space:nowrap">
           <button class="btn btn-sm btn-ghost" data-dl="${esc(p.name)}">download</button>
-          <button class="btn btn-sm" data-cmd="1" data-load="${esc(p.name)}">load</button>
-          <button class="btn btn-sm" data-cmd="1" data-sel="${esc(p.name)}">select</button>
+          <button class="btn btn-sm" data-cmd="1" data-load="${esc(p.name)}"
+            title="Load it on the controller. Nothing moves until Run.">load</button>
           <button class="btn btn-sm btn-ghost" data-rel="${esc(p.name)}">release</button>
           ${source === 'gateway' ? `
           <button class="btn btn-sm btn-ghost" data-val="${esc(p.name)}">validate</button>
@@ -235,10 +300,6 @@ async function programs(root, api, log, toast) {
           } catch (e) { fail(log, toast, `download ${name}: ${e.message}`); }
           finally { b.disabled = false; }
         };
-      }
-      for (const b of root.querySelectorAll('[data-sel]')) {
-        b.onclick = () => api.post(`/api/v1/programs/${encodeURIComponent(b.dataset.sel)}/select`, {})
-          .then(() => log(`selected ${b.dataset.sel}`, 'ok'), (e) => fail(log, toast, e.message));
       }
       for (const b of root.querySelectorAll('[data-rel]')) {
         b.onclick = () => rel.show(b.dataset.rel);

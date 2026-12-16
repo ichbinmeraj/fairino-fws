@@ -3,7 +3,9 @@
 import { Api, ApiError, Lease } from './api.js';
 import { Events, Stream } from './stream.js';
 import { View3D } from './view3d.js';
-import { MODELS, agreement, modelFor, toolMesh, verdict } from './kin.js';
+import {
+  MODELS, agreement, armId, modelFor, modelFromGateway, toolMesh, verdict,
+} from './kin.js';
 import { initZones } from './zones.js';
 import { PANELS } from './panels.js';
 import { DEV_PANELS } from './devpanels.js';
@@ -12,9 +14,10 @@ import { TEACH_PANELS } from './teach.js';
 import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
 import { sanderCard } from './sander.js';
+import { currentFault } from './faultinfo.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import {
-  closePalette, dialog, openPalette, paletteOpen, registerPalette,
+  closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
   shortcutsSheet,
 } from './ui.js';
 
@@ -39,6 +42,10 @@ let enabledState = null;            // null = unknown until first command
 let modeState = null;               // 'auto' | 'manual' | null = unknown
 let modeSource = '';                // where GET /robot/mode said its answer came from
 let programRunning = null;          // from the frame; null until first seen
+let programState = 0;               // wire value: 1 stopped, 2 running, 3 paused
+let lastMoveAt = 0;                 // when the joints last moved, ms
+let lastJoints = null;
+let leaseAcquiredAt = 0;            // ms, so a fresh lease is never "idle"
 let leaseExpiresAt = 0;             // epoch seconds, for the local countdown
 let leaseTtl = 30;
 
@@ -98,6 +105,80 @@ function toast(msg, kind = '', sticky = false) {
   host.append(el);
   while (host.childElementCount > 5) host.firstElementChild.remove();
   if (!sticky) setTimeout(() => el.remove(), 6000);
+}
+
+/** A toast that asks for a choice. Stays until a button is pressed or the
+ * caller removes it; clicking the body does not dismiss it, so a stray
+ * click cannot answer the question. */
+function askCard(title, body, actions, kind = 'warn') {
+  const host = $('toasts');
+  const el = document.createElement('div');
+  el.className = `toast ask ${kind}`;
+  const text = document.createElement('div');
+  text.className = 'ask-text';
+  const t = document.createElement('strong');
+  t.textContent = title;
+  const b = document.createElement('span');
+  b.className = 'ask-body';
+  b.textContent = body;
+  const row = document.createElement('div');
+  row.className = 'ask-actions';
+  for (const [label, fn, primary] of actions) {
+    const btn = document.createElement('button');
+    btn.className = primary ? 'btn btn-primary btn-sm' : 'btn btn-sm';
+    btn.textContent = label;
+    btn.onclick = async (ev) => { ev.stopPropagation(); el.remove(); await fn(); };
+    row.append(btn);
+  }
+  text.append(t, b, row);
+  el.append(text);
+  el.setBody = (msg) => { b.textContent = msg; };
+  host.append(el);
+  return el;
+}
+
+/* A program just arrived on the controller from somewhere else (an agent,
+ * a script, another console). Before this the person at the cell had to
+ * notice it, open Programs, wait for the FTP listing and pick it by hand.
+ * One card per name: a second upload of the same file replaces the card. */
+const offers = new Map();
+function offerProgram(name, actor) {
+  offers.get(name)?.remove();
+  const host = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast offer';
+  const text = document.createElement('div');
+  text.innerHTML = `<b>New program on the robot</b><br><span class="mono">${esc(name)}</span>`
+    + (actor && actor !== 'anonymous' ? ` <span class="faint">from ${esc(actor)}</span>` : '');
+  const row = document.createElement('div');
+  row.className = 'toast-actions';
+  const load = document.createElement('button');
+  load.className = 'btn btn-sm btn-primary';
+  load.textContent = lease.held ? 'Load it' : 'Take control and load';
+  load.title = 'Loads it on the controller. Nothing moves until you press Run.';
+  load.disabled = readOnly;
+  const later = document.createElement('button');
+  later.className = 'btn btn-sm btn-ghost';
+  later.textContent = 'Not now';
+  row.append(load, later);
+  el.append(text, row);
+  const close = () => { el.remove(); if (offers.get(name) === el) offers.delete(name); };
+  later.onclick = close;
+  load.onclick = async () => {
+    load.disabled = true;
+    const r = await run(`loaded ${name}`, async () => {
+      if (!lease.held) await lease.acquire();
+      await api.post(`/api/v1/programs/${encodeURIComponent(name)}/load`, {});
+    });
+    if (r === RUN_FAILED) { load.disabled = false; return; }
+    close();
+    for (const id of ['programs', 'develop']) {
+      if (ALL_PANELS[id] && ALL_PANELS[id].refresh) ALL_PANELS[id].refresh();
+    }
+  };
+  offers.set(name, el);
+  host.append(el);
+  while (host.childElementCount > 5) host.firstElementChild.remove();
 }
 
 /* ---------------------------------------------------------------- log */
@@ -194,10 +275,13 @@ lease.onChange = (state, info) => {
       leaseExpiresAt = Date.now() / 1000 + leaseTtl;
     }
     ring.classList.remove('lost');
+    if (!leaseAcquiredAt) leaseAcquiredAt = Date.now();
     $('lease-title').textContent = 'In control';
     $('lease-sub').textContent = 'renews automatically';
     setStatus('sc-lease', 'ok', 'held');
   } else if (state === 'lost') {
+    leaseAcquiredAt = 0;
+    dropIdleCard();
     ring.classList.add('lost');
     $('lease-arc').style.strokeDashoffset = String(ARC_LEN);
     $('lease-title').textContent = 'Control LOST';
@@ -218,6 +302,8 @@ lease.onChange = (state, info) => {
     toast(msg, 'err', true);
     log(msg, 'err');
   } else {
+    leaseAcquiredAt = 0;
+    dropIdleCard();
     ring.classList.remove('lost');
     $('lease-arc').style.strokeDashoffset = String(ARC_LEN);
     $('lease-title').textContent = 'Observing';
@@ -712,6 +798,14 @@ stream.onFrame = (f) => {
   // Wire program state: 1 stopped, 2 running, 3 paused. The mode toggle
   // locks while running; the edge is detected here so the (DOM-wide)
   // syncControls runs on change, not at 10 Hz.
+  if (typeof f.program_state === 'number') programState = f.program_state;
+  if (f.joints) {
+    // Moving, by any hand: a jog, a program, or someone dragging the arm.
+    if (lastJoints && f.joints.some((q, i) => Math.abs(q - lastJoints[i]) > 0.02)) {
+      lastMoveAt = Date.now();
+    }
+    lastJoints = f.joints;
+  }
   const running = f.program_state === 2;
   if (running !== programRunning) {
     programRunning = running;
@@ -851,15 +945,37 @@ function applyMeshes() {
 }
 
 let faultCode = '';
+
+/* The stream carries only the two numbers; the gateway knows what they
+ * mean. Ask once per new fault, and drop the answer if the fault changed
+ * while the request was out. */
+async function explainBanner(code) {
+  let f;
+  try { f = await currentFault(api); } catch { return; }
+  if (code !== faultCode || !f || !f.faulted || f.code !== code) return;
+  $('fault-banner-text').innerHTML =
+    `<b>Controller fault ${esc(f.code)}</b> ${esc(f.description || f.group
+      || 'not in the fault table')}. `
+    + '<a href="#faults" style="color:inherit">Details</a>';
+  const todo = [];
+  if (f.resettable === false) todo.push('A reset does not clear this fault.');
+  if (f.what_to_do) todo.push(f.what_to_do);
+  $('fault-banner-todo').textContent = todo.join(' ');
+  $('fault-banner-reset').title = f.resettable === false
+    ? 'The manual says a reset does not clear this fault' : '';
+}
+
 function renderFault(f) {
   const faulted = Boolean(f.error_main || f.error_sub);
   const code = `${f.error_main}/${f.error_sub}`;
   if (faulted && (!faultShown || code !== faultCode)) {
     faultCode = code;
     $('fault-banner-text').innerHTML =
-      `<b>Controller fault</b> — main ${f.error_main}, sub ${f.error_sub}. ` +
-      `<a href="#faults" style="color:inherit">Open the Faults tab</a> for the code table.`;
+      `<b>Controller fault ${code}</b> ` +
+      `<a href="#faults" style="color:inherit">Open the Faults tab</a>`;
+    $('fault-banner-todo').textContent = '';
     $('fault-banner').classList.add('show');
+    explainBanner(code);
     setStatus('sc-fault', 'bad', code);
     faultShown = true;
   } else if (!faulted && faultShown) {
@@ -1168,7 +1284,22 @@ async function boot() {
     const r = await api.robot();
     $('sc-robot-name').textContent = r.model || 'unknown robot';
     log(`connected to ${r.model} (${r.software})`);
-    const named = modelFor(r.model);
+    let named = modelFor(r.model);
+    if (named === MODELS.sim && armId(r.model)) {
+      // An FR arm this console has no built-in model for (FR3, FR10, FR16,
+      // FR30, …): the gateway serves one fitted to the controller itself.
+      try {
+        const fitted = modelFromGateway(await api.get('/api/v1/model'));
+        if (fitted) { MODELS[fitted.id] = fitted; named = fitted; }
+      } catch (e) {
+        log(`no kinematic model for ${r.model} yet: ${e.message}`, 'warn');
+      }
+    }
+    if (r.arm && r.arm.spec) {
+      const s = r.arm.spec;
+      $('sc-robot-name').title = `${s.label}: ${s.rated_payload_kg} kg rated `
+        + `(${s.max_payload_kg} kg max), ${s.reach_mm} mm reach`;
+    }
     const set = named === MODELS.sim ? [MODELS.sim] : [named, MODELS.sim];
     candidates = set.map((m) => ({ model: m, sum: 0, n: 0 }));
     model = named;
@@ -1218,17 +1349,35 @@ function onGatewayEvent(e) {
         'err');
     return;
   }
+  if (kind === 'audit.control.refused') {
+    onControlAsked(e);
+    return;
+  }
   if (kind === 'audit.frames.tool') {
     loadToolFrame();               // the 3D tool follows the new offset
     return;
   }
+  // A Lua program written to the controller, through either upload route.
+  // The gateway carries a detail named kind as item_kind (fairino-fws #29);
+  // before that fix these events never arrived at all.
+  const lua = kind === 'audit.program.upload'
+    || (kind === 'audit.file.upload' && e.item_kind === 'lua');
+  if (lua && e.name) {
+    log(`${e.name} uploaded to the controller by ${e.actor || 'a client'}`, 'ok');
+    offerProgram(e.name, e.actor);
+    if (ALL_PANELS.programs && ALL_PANELS.programs.refresh) ALL_PANELS.programs.refresh();
+    return;
+  }
   if (kind === 'fault.latched') {
-    toast(`Fault ${e.main}/${e.sub} latched`, 'err');
-    log(`fault latched ${e.main}/${e.sub}`, 'err');
+    const text = e.text || `${e.main}/${e.sub}`;
+    toast(`Fault ${text}`, 'err');
+    log(`fault latched ${text}`, 'err');
+    if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) ALL_PANELS.faults.refresh();
     return;
   }
   if (kind === 'fault.cleared') {
     log('fault cleared', 'ok');
+    if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) ALL_PANELS.faults.refresh();
     return;
   }
   if (kind === 'telemetry.down') {
@@ -1256,6 +1405,111 @@ function onGatewayEvent(e) {
 // commanding controls need gating against the current lease.
 document.addEventListener('fws-sync', () => syncControls());
 
+/* ------------------------------------------------------ idle release */
+
+/* Holding control blocks everyone else: the operator panel, an agent
+ * uploading a program, a second laptop. Nobody at the cell can see which
+ * forgotten tab holds it, and there is no teach pendant to take it back.
+ * So the console lets go by itself once it has been idle for a while.
+ *
+ * Idle means: no command from this page, the joints still, and no program
+ * running or paused. A running program never counts as idle, because the
+ * lease is that program's dead-man: releasing it would leave the program
+ * with nobody whose disappearance stops it.
+ *
+ * Releasing on purpose does not fire the watchdog, so nothing stops. */
+const IDLE_KEY = 'fws-idle-release-min';
+const IDLE_WARN_S = 30;
+let idleCard = null;
+let idleDeadline = 0;
+let keptAt = 0;
+
+function idleMinutes() {
+  try {
+    const v = Number(localStorage.getItem(IDLE_KEY));
+    return Number.isFinite(v) && localStorage.getItem(IDLE_KEY) !== null ? v : 5;
+  } catch { return 5; }
+}
+
+function setIdleMinutes(min) {
+  try { localStorage.setItem(IDLE_KEY, String(min)); } catch { /* private mode */ }
+  log(min ? `control is released after ${min} min idle`
+          : 'control is kept while idle', 'ok');
+}
+
+function dropIdleCard() {
+  idleCard?.remove();
+  idleCard = null;
+  idleDeadline = 0;
+}
+
+function programBusy() {
+  return programState === 2 || programState === 3;
+}
+
+/** Seconds this console has done nothing with the control it holds. */
+function idleFor() {
+  const last = Math.max(api.lastWriteAt || 0, lastMoveAt, leaseAcquiredAt, keptAt);
+  return (Date.now() - last) / 1000;
+}
+
+function checkIdle() {
+  const min = idleMinutes();
+  if (!lease.held || !min || readOnly || commanding || programBusy()) {
+    dropIdleCard();
+    return;
+  }
+  const idle = idleFor();
+  if (idle < min * 60) {
+    dropIdleCard();                  // something happened: the card is moot
+    return;
+  }
+  if (!idleCard) {
+    idleDeadline = Date.now() + IDLE_WARN_S * 1000;
+    idleCard = askCard('Releasing control',
+      '', [
+        ['Keep control', () => { keptAt = Date.now(); dropIdleCard(); }, true],
+        ['Release now', () => releaseIdle()],
+      ]);
+  }
+  const left = Math.max(0, Math.round((idleDeadline - Date.now()) / 1000));
+  const quiet = idle < 120 ? `${Math.round(idle)} s` : `${Math.floor(idle / 60)} min`;
+  idleCard.setBody(`Nothing has happened here for ${quiet}. Control is `
+    + `released in ${left} s so others can take it. Nothing stops.`);
+  if (left <= 0) releaseIdle();
+}
+
+async function releaseIdle() {
+  dropIdleCard();
+  if (!lease.held || programBusy()) return;
+  await run('released control (idle)', () => lease.release());
+  log(`released control after ${idleMinutes()} min idle`, 'ok');
+}
+
+setInterval(checkIdle, 1000);
+
+/** Someone else asked for control that this console holds. */
+function onControlAsked(e) {
+  if (!lease.held || e.holder !== lease.clientId) return;
+  const who = e.actor || 'Another client';
+  const where = e.address ? ` (${e.address})` : '';
+  log(`${who}${where} asked for ${e.domain || 'control'}`, 'warn');
+  if (document.querySelector('.toast.ask[data-asker="' + CSS.escape(who) + '"]')) return;
+  const busy = programBusy();
+  const card = askCard(`${who}${where} asks for control`,
+    busy
+      ? 'They were turned away because this console holds control. A program '
+        + 'is running, so release after it ends: until then this console is '
+        + 'what stops it if the connection drops.'
+      : 'They were turned away because this console holds control. '
+        + 'Releasing does not stop anything.',
+    busy
+      ? [['OK', () => {}, true]]
+      : [['Release control', () => run('released control', () => lease.release()), true],
+         ['Keep it', () => { keptAt = Date.now(); }]]);
+  card.dataset.asker = who;
+}
+
 /* ------------------------------------------------------- palette sources */
 
 registerPalette(() => TABS.map(([id, label]) => ({
@@ -1265,6 +1519,10 @@ registerPalette(() => TABS.map(([id, label]) => ({
 registerPalette(() => [
   { group: 'Action', label: lease.held ? 'Release control' : 'Take control',
     run: () => $('btn-lease').click() },
+  { group: 'Action', label: idleMinutes()
+      ? `Keep control while idle (now released after ${idleMinutes()} min)`
+      : 'Release control after 5 min idle',
+    run: () => setIdleMinutes(idleMinutes() ? 0 : 5) },
   { group: 'Action', label: 'STOP the robot', hint: 'Esc',
     run: () => $('btn-stop').click() },
   { group: 'Action', label: 'Reset faults', run: () => $('btn-reset').click() },
