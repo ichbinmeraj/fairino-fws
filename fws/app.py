@@ -41,6 +41,7 @@ from .commands_api import build_router
 from .control import DOMAINS, MAX_TTL_S, Conflict, ControlLock, LeaseRefused
 from .control_api import build as build_control_api
 from .driver import (
+    SLOW_CALL_S,
     ControllerFault,
     LockBusy,
     RobotDriver,
@@ -253,11 +254,20 @@ driver = RobotDriver(settings.robot.ip,
                          settings.robot.trust_unlisted_firmware))
 
 
+def _note_slow_call(method: str, held_s: float) -> None:
+    """A controller call held the connection long enough to delay others,
+    a stop included. Published so it sits in the history next to the gap."""
+    with contextlib.suppress(Exception):
+        bus.publish("driver.slow_call", method=method,
+                    held_s=round(held_s, 3))
+
+
 def _make_telemetry() -> Telemetry:
     """The status reader, with its evidence store, wired to the driver so
     commands the gateway sends become evidence about the frame."""
     trust = FieldTrust(settings.server.data_dir / "telemetry_trust.json")
     driver.on_sent = trust.observe_command
+    driver.on_slow = _note_slow_call
     return Telemetry(settings.robot.ip, port=settings.robot.telemetry_port,
                      trust=trust, fresh_s=settings.safety.telemetry_max_age_s)
 
@@ -900,6 +910,10 @@ def health():
         # Times the event loop woke late: while it is blocked no request is
         # handled, a stop included.
         "event_loop_stalls": dict(_loop_stalls, threshold_s=LOOP_STALL_S),
+        # Calls that held the one controller connection long enough to make
+        # every other call wait, the stop path included.
+        "slow_controller_calls": dict(driver.slow_calls,
+                                      threshold_s=SLOW_CALL_S),
         "status_fields_unconfirmed": unconfirmed,
         "config": settings.summary(),
     }

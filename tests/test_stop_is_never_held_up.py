@@ -112,3 +112,34 @@ class TestStandstillMeansStill:
     def test_a_still_arm_is_standstill(self, monkeypatch):
         self._feed(monkeypatch, 0.0)
         assert app_mod._confirm_standstill(window_s=0.8) is True
+
+
+class TestSlowControllerCallsAreNamed:
+    """A 1.2 s status gap every 15 s on the FR20 had nothing in the access
+    log to explain it. The call that held the connection is now named."""
+
+    def test_a_slow_call_is_recorded_and_published(self, client, fake,
+                                                   monkeypatch):
+        seen = []
+        monkeypatch.setattr(app_mod.driver, "on_slow",
+                            lambda m, s: seen.append((m, s)))
+        before = app_mod.driver.slow_calls["count"]
+        real = app_mod.driver._rpc
+
+        class Slow:
+            def __getattr__(self, name):
+                fn = getattr(real, name)
+
+                def call(*a):
+                    if name == "GetSoftwareVersion":
+                        time.sleep(0.6)
+                    return fn(*a)
+                return call
+
+        monkeypatch.setattr(app_mod.driver, "_rpc", Slow())
+        app_mod.driver._call("GetSoftwareVersion")
+        assert app_mod.driver.slow_calls["count"] >= before + 1
+        assert "GetSoftwareVersion" in app_mod.driver.slow_calls["by_method"]
+        assert seen and seen[-1][0] == "GetSoftwareVersion"
+        d = client.get("/api/v1/system/health").json()
+        assert "GetSoftwareVersion" in d["slow_controller_calls"]["by_method"]
