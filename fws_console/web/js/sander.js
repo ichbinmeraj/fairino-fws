@@ -91,15 +91,26 @@ export function sanderCard(host, api, log, toast) {
       if (live.temperature_c != null) bits.push(`${live.temperature_c} °C`);
       if (live.warning) why.push('The sander reports a warning.');
     } else if (live) {
-      tag.className = 'tag'; tag.textContent = 'state unknown';
+      tag.className = 'tag bad'; tag.textContent = 'state UNKNOWN';
       why.push(`The sander's status feed is not answering${
         live.feed ? ` (${live.feed})` : ''}. Start is refused until it does.`);
+      // A lost link is never "off": say what was last commanded.
+      const last = (s.state && s.state.last_command)
+        ?? (s.last_command || {}).commanded;
+      if (last === 'on') {
+        why.push('It was last commanded ON. It may still be spinning: check '
+          + 'it by eye before anyone goes near it.');
+      }
     } else {
       // A sander on a controller output cannot be read back.
       const c = s.last_command || {};
-      tag.className = 'tag';
-      tag.textContent = c.commanded === 'on'
-        ? 'commanded on — not read back' : 'commanded off — not read back';
+      tag.className = c.commanded === 'on' ? 'tag warn' : 'tag';
+      tag.textContent = c.commanded == null ? 'no record — unknown'
+        : c.commanded === 'on' ? 'commanded on — not read back'
+          : 'commanded off — not read back';
+      if (s.state && s.state.source && /restart/.test(s.state.source)) {
+        why.push('Recorded before the gateway last restarted.');
+      }
     }
     const ext = s.extraction;
     if (ext && ext.state !== 'unmapped' && ext.running !== true) {

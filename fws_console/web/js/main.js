@@ -1491,6 +1491,13 @@ function onGatewayEvent(e) {
     }
     return;
   }
+  if (kind === 'fault.followed') {
+    const text = e.text || `${e.main}/${e.sub}`;
+    log(`fault ${text} followed ${e.after}; the first is the likely cause`, 'err');
+    toast(`Fault ${e.main}/${e.sub} after ${e.after} (the first is the likely cause)`, 'err');
+    if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) ALL_PANELS.faults.refresh();
+    return;
+  }
   if (kind === 'force.control_may_be_on') {
     log(`force control may still be on (fault ${e.main}/${e.sub})`, 'warn');
     refreshForceControl();

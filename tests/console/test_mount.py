@@ -670,6 +670,17 @@ class TestButtonsFollowLiveState:
         assert "block($('#sd-on')" in sander
         assert "block($('#sd-off')" not in sander
 
+    def test_a_lost_sander_link_is_never_shown_as_off(self):
+        sander = (self.js / "sander.js").read_text()
+        assert "state UNKNOWN" in sander
+        assert "It was last commanded ON" in sander
+        assert "no record — unknown" in sander
+
+    def test_a_fault_that_follows_another_is_shown(self):
+        main = (self.js / "main.js").read_text()
+        assert "kind === 'fault.followed'" in main
+        assert "the first is the likely cause" in main
+
     def test_deleting_a_program_asks_first(self):
         panels = (self.js / "panels.js").read_text()
         i = panels.index("querySelectorAll('[data-del]')")
