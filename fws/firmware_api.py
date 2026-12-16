@@ -49,6 +49,7 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "SetAO": ("3",), "SetDO": ("4",), "SetForceSensorPayload": ("1",),
     "SetForceSensorPayloadCog": ("3",), "SetLoadWeight": ("2",),
     "SetRobotStopOnComDisc": ("1",), "SetSpeed": ("1",),
+    "SetSysVarValue": ("2",),
     "SetTPDDelete": ("1",), "SetTPDParam": ("5",), "SetTPDStart": ("5",),
     "SetToolAO": ("3",),
     "SetToolCoord": ("6",), "SetToolDO": ("4",), "SetWObjCoord": ("3",),

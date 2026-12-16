@@ -23,8 +23,8 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from . import handguide as hg
+from . import heartbeat, programs_api, workflow
 from . import pathrecord as pr
-from . import programs_api, workflow
 from .access import full_access
 from .control import LeaseRefused
 from .control_api import last_speed
@@ -470,7 +470,7 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
         with contextlib.suppress(RobotError, IndexError, TypeError):
             previous = d._call("GetLoadedProgram")[1] or None
         try:
-            upload_lua(d, REPLAY_PROGRAM, source.encode())
+            upload_lua(d, REPLAY_PROGRAM, heartbeat.wrap(source).encode())
         except (TransferError, RobotError) as e:
             raise HTTPException(502, f"could not upload the replay: {e}") \
                 from e

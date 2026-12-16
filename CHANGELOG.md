@@ -15,6 +15,19 @@
 - Every answer carries `certainty` (observed, documented, uncertain,
   unknown) and the `software` it was decoded for.
 
+### Added (a heartbeat inside generated programs, off by default)
+- Robot software 3.8 has no controller-side stop on lost communication, so
+  nothing stops a running program if the Pi or the gateway dies. With
+  `[heartbeat] enabled`, the gateway changes system variable 19 every
+  0.5 s, and every program FWS generates and uploads (go-to, replay,
+  template and prompt builds) carries a Lua watcher thread: when the counter
+  stands still for 3 s it drives `[safety] safe_outputs` safe and raises a
+  flag, and the check before every move ends the program. Programs a person
+  uploads are not changed. `GET /api/v1/safety/heartbeat` shows it.
+- NOT PROVEN on a controller, and therefore off: the Lua spellings, the
+  aux-thread form, whether a program with a watcher ends by itself, and
+  what it does to blending. `docs/heartbeat.md` has the bench test.
+
 ### Added (force control the controller may still have on)
 - `FT_Control(1, ...)` stays on in the controller until `FT_Control(0, ...)`
   runs, and robot software 3.8 cannot read it back. After a force-group
