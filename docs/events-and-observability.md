@@ -130,7 +130,9 @@ Every message carries `kind`, `seq`, `ts`, and fields specific to the kind:
 |---|---|---|
 | `audit.*` | any audited command (`audit.motion.jog`, `audit.watchdog.stop`, …) | the audit record's fields |
 | `fault.latched` | a fault appears | `main`, `sub` |
+| `fault.followed` | a fault replaces another without the arm reading healthy; the first is the likely cause | `main`, `sub`, `after`, `text` |
 | `fault.cleared` | the fault clears | `main`, `sub` |
+| `force.control_may_be_on` | a force-group fault (1/113..118, 1/149) latched or followed | `main`, `sub`, `what_to_do` |
 | `program.state` | program state changes | `was`, `now` |
 | `telemetry.down` / `telemetry.up` | the 8083 link drops / returns | — |
 | `recording.dumped` | the flight recorder wrote a fault dump | `file`, `main`, `sub` |

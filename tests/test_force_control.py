@@ -139,6 +139,15 @@ def fr20():
         yield controller
 
 
+def _settled(timeout_s: float = 3.0) -> None:
+    """Wait for the poller's first healthy reading: a fault latched before
+    it is not an edge (and the edge detector is one per process)."""
+    t0 = time.monotonic()
+    while app_mod.edges._faulted is not False and \
+            time.monotonic() - t0 < timeout_s:
+        time.sleep(0.05)
+
+
 def _end_off_program_when_run(fake, timeout_s: float = 5.0) -> threading.Thread:
     """The fake interpreter runs forever; end the one-line program the way
     the controller would."""
@@ -160,6 +169,7 @@ class TestApi:
     def test_a_force_fault_is_marked_by_the_poller(self, fr20):
         with _client_for(fr20) as c:
             assert c.get(f"{API}/force/control").json()["state"] == "unknown"
+            _settled()
             fr20.latch_fault(1, 117)
             deadline = time.monotonic() + 3.0
             while time.monotonic() < deadline:
@@ -376,3 +386,30 @@ class TestForceArguments:
 
     def test_other_argument_counts_are_left_alone(self):
         assert "FT_Guard margin negative" not in self._rules("FT_Guard(1, 1, -5)")
+
+
+class TestFaultBursts:
+    def test_a_force_fault_after_another_fault_still_marks_and_is_published(
+            self, fr20):
+        """16 Dec: 1/20 Cartesian overspeed first, then 1/149."""
+        with _client_for(fr20) as c:
+            _settled()
+            sub = app_mod.bus.subscribe(["fault"])
+            fr20.latch_fault(1, 20)
+            time.sleep(1.2)
+            assert not c.get(f"{API}/force/control").json()["force_motion"]["blocked"]
+            fr20.latch_fault(1, 149)
+            deadline = time.monotonic() + 3.0
+            d = {}
+            while time.monotonic() < deadline:
+                d = c.get(f"{API}/force/control").json()
+                if d["force_motion"]["blocked"]:
+                    break
+                time.sleep(0.1)
+            assert d["force_motion"]["blocked"] and d["fault"] == "1/149"
+            seen = []
+            while (e := sub.get(timeout=0.2)) is not None:
+                seen.append(e)
+            sub.close()
+            followed = [e for e in seen if e["kind"] == "fault.followed"]
+            assert followed and followed[0]["after"] == "1/20"
