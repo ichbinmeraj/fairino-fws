@@ -6,6 +6,7 @@
 // wish it returned.
 
 import { ApiError } from './api.js';
+import { controllerRows } from './controller.js';
 import { currentFault, faultHtml } from './faultinfo.js';
 import { ioNamesCard, releaseCard } from './release.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
@@ -881,6 +882,36 @@ async function capabilities(root, api, log, toast) {
   }
 }
 
+// --- Controller ----------------------------------------------------------
+
+async function controller(root, api, log) {
+  root.innerHTML = card('Controller',
+    '<div id="ctl-body" class="dim">reading…</div>',
+    '<span class="spacer"></span><button class="btn btn-sm btn-ghost" id="ctl-refresh">'
+    + '<svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>');
+  const get = (path) => api.get(path).catch(() => null);
+  const refresh = async () => {
+    const [firmware, health, heartbeat, force, watchdog] = await Promise.all([
+      get('/api/v1/system/firmware'), get('/api/v1/system/health'),
+      get('/api/v1/safety/heartbeat'), get('/api/v1/force/control'),
+      get('/api/v1/safety/controller-watchdog')]);
+    const rows = controllerRows({ firmware, health, heartbeat, force, watchdog });
+    const groups = [...new Set(rows.map((r) => r.group))];
+    const body = root.querySelector('#ctl-body');
+    body.className = 'grid cols-3';
+    body.innerHTML = groups.map((g) => card(g, `<table class="cap-table"><tbody>${
+      rows.filter((r) => r.group === g).map((r) => `<tr>
+        <td style="text-align:left">${esc(r.label)}
+          ${r.detail ? `<div class="small faint"${r.more ? ` title="${esc(r.more)}"` : ''}>${esc(r.detail)}</div>` : ''}</td>
+        <td style="text-align:right"><span class="tag ${r.tone}">${esc(r.value)}</span></td>
+      </tr>`).join('')}</tbody></table>`)).join('');
+    log('controller card read', 'ok');
+  };
+  root.querySelector('#ctl-refresh').onclick = refresh;
+  refresh();
+  controller.refresh = refresh;
+}
+
 // --- Audit ---------------------------------------------------------------
 
 async function audit(root, api, log, toast) {
@@ -912,4 +943,4 @@ async function audit(root, api, log, toast) {
   audit.refresh = refresh;
 }
 
-export const PANELS = { faults, programs, io, force, capabilities, audit };
+export const PANELS = { faults, programs, io, force, capabilities, controller, audit };

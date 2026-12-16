@@ -1043,3 +1043,63 @@ class TestFaultCertainty:
             "description": "RY over max angle", "resettable": True,
             "observed": "FR20, 16 Dec"})
         assert "seen on our robots" in html
+
+
+class TestControllerCard:
+    """One place for what the controller is and how far to trust it (G9)."""
+
+    js = WEB / "js"
+
+    def _rows(self, tmp_path, arg):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        shutil.copy(self.js / "controller.js", tmp_path / "controller.js")
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        (tmp_path / "run.js").write_text(
+            "const { controllerRows } = await import('./controller.js');\n"
+            f"console.log(JSON.stringify(controllerRows({json.dumps(arg)})));\n")
+        rows = json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+        return {r["label"]: r for r in rows}
+
+    def test_nothing_reported_is_never_shown_as_fine(self, tmp_path):
+        rows = self._rows(tmp_path, {})
+        for label in ("Robot software", "Call shapes", "Layout",
+                      "Controller comms-loss stop", "Program heartbeat",
+                      "Mode in the controller"):
+            assert rows[label]["value"] == "not reported"
+            assert rows[label]["tone"] == "warn"
+
+    def test_a_stale_frame_and_a_misfit_call_are_bad(self, tmp_path):
+        rows = self._rows(tmp_path, {
+            "firmware": {"software": "v3.8.1.1", "level": "verified",
+                         "calls": [{"method": "MoveL", "verdict": "does not fit"},
+                                   {"method": "Mode", "verdict": "fits"}]},
+            "health": {"frame_len": 429, "frame_layout": "v3.8.1.1",
+                       "frame_hz": 9.8, "stream_fresh": False,
+                       "stream_age_s": 2.1, "status_fields_unconfirmed": []}})
+        assert rows["Call shapes"]["tone"] == "bad"
+        assert "MoveL" in rows["Call shapes"]["detail"]
+        assert rows["Rate"]["tone"] == "bad" and "Stale" in rows["Rate"]["detail"]
+
+    def test_heartbeat_and_force_state(self, tmp_path):
+        rows = self._rows(tmp_path, {
+            "heartbeat": {"enabled": True, "proven": False,
+                          "writer": {"ok": False}},
+            "force": {"state": "may_be_on", "reason": "fault 1/115"},
+            "watchdog": {"supported": False}})
+        assert rows["Program heartbeat"]["value"] == "on, writes FAILING"
+        assert rows["Program heartbeat"]["tone"] == "bad"
+        assert rows["Mode in the controller"]["value"] == "may still be ON"
+        assert "3.9.4" in rows["Controller comms-loss stop"]["detail"]
+
+    def test_the_tab_is_wired(self):
+        assert 'data-tab="controller"' in (WEB / "index.html").read_text()
+        assert "['controller', 'Controller'" in (self.js / "main.js").read_text()
+        assert "controller," in (self.js / "panels.js").read_text()
