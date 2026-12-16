@@ -132,3 +132,12 @@ warn_insecure_robot_ports = true
 # keep = 30                 # stored versions, not nights: only changes are stored
 # restore_enabled = true    # each restore still needs a plan and the approval
 #                           # code written on this host
+
+[heartbeat]
+# A stop inside every program FWS generates (docs/heartbeat.md). Off until
+# the bench test has passed on this arm.
+enabled = false
+counter_var = 19
+lost_var = 20
+period_s = 0.5
+timeout_ms = 3000

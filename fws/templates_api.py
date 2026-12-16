@@ -26,6 +26,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from . import heartbeat
 from .control import LeaseRefused
 from .driver import RobotError
 from .files import TransferError, upload_lua
@@ -208,7 +209,7 @@ def build_router(get_driver, get_settings, get_poses, get_control,
                 f"a program is {PROGRAM_STATE.get(code, 'active')} on the "
                 f"controller; stop it before uploading {name}"))
         try:
-            info = upload_lua(d, name, source)
+            info = upload_lua(d, name, heartbeat.wrap(source))
         except (TransferError, RobotError) as e:
             raise HTTPException(502, f"{name} was not uploaded: {e}") from e
 

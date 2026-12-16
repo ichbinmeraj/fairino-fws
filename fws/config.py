@@ -614,6 +614,32 @@ class _FileSource(PydanticBaseSettingsSource):
         return getattr(self.settings_cls, "_pending_file_data", {}) or {}
 
 
+class HeartbeatSettings(BaseModel):
+    """A heartbeat inside the programs FWS generates (fws/heartbeat.py).
+
+    Off until the bench test in docs/heartbeat.md has passed on the arm."""
+
+    enabled: bool = Field(
+        default=False,
+        description="Write the heartbeat and add the watcher to generated "
+                    "programs (go-to, sequences, sanding). The Lua parts are "
+                    "not yet proven on robot software 3.8: see "
+                    "docs/heartbeat.md before switching this on.")
+    counter_var: int = Field(
+        default=19, ge=1, le=20,
+        description="System variable the gateway changes every period_s.")
+    lost_var: int = Field(
+        default=20, ge=1, le=20,
+        description="System variable the program's watcher sets to 1 when "
+                    "the counter stops changing.")
+    period_s: float = Field(default=0.5, ge=0.1, le=2.0)
+    timeout_ms: int = Field(
+        default=3000, ge=500, le=30000,
+        description="How long the counter may stand still before the program "
+                    "stops. Above the FR20's 1.22 s stall (gap G2) with "
+                    "margin.")
+
+
 class Settings(BaseSettings):
     """Complete FWS configuration."""
 
@@ -648,6 +674,7 @@ class Settings(BaseSettings):
     records: RecordsSettings = Field(default_factory=RecordsSettings)
     backup: BackupSettings = Field(default_factory=BackupSettings)
     prompt: PromptSettings = Field(default_factory=PromptSettings)
+    heartbeat: HeartbeatSettings = Field(default_factory=HeartbeatSettings)
 
     def audit_file(self) -> pathlib.Path | None:
         """The resolved audit path: relative names sit in server.data_dir."""

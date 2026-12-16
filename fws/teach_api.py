@@ -42,7 +42,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from . import handguide, programs_api, sequences, workflow
+from . import handguide, heartbeat, programs_api, sequences, workflow
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -308,7 +308,7 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
             previous = d._call("GetLoadedProgram")[1] or None
 
         try:
-            upload_lua(d, GOTO_PROGRAM, source.encode())
+            upload_lua(d, GOTO_PROGRAM, heartbeat.wrap(source).encode())
         except (TransferError, RobotError) as e:
             raise HTTPException(502, f"could not upload the move: {e}") from e
         report = programs_api.HOOKS["check_path"](GOTO_PROGRAM)
