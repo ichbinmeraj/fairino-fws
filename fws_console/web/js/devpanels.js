@@ -801,8 +801,11 @@ async function config(root, apiClient, log, toast) {
       ${card('Flange pose', `<div id="cf-flange" class="small dim">${skeleton(3)}</div>`)}
       ${card('Active frames', `<div id="cf-active" class="small dim">${skeleton(3)}</div>`)}
       ${card('Joint torques', `<div id="cf-torque" class="small dim">${skeleton(3)}</div>`)}
-      ${card('Tool frames', `<div id="cf-tool" class="small dim">${skeleton(3)}</div>`)}
-      ${card('Work frames', `<div id="cf-work" class="small dim">${skeleton(3)}</div>`)}
+      <div class="card" style="grid-column:1/-1">
+        <h2>Tool and work frame slots <span class="spacer"></span>
+          <span class="small faint">which numbers are taken, and by what</span></h2>
+        <div id="cf-slots" class="small dim">${skeleton(4)}</div>
+      </div>
       ${card('Gripper', `<div id="cf-grip" class="small dim">${skeleton(3)}</div>`)}
       <div class="card">
         <h2>Payload</h2>
@@ -855,6 +858,60 @@ async function config(root, apiClient, log, toast) {
     }
   };
 
+  // Every slot, not only the active one: with no teach pendant on site this
+  // is the only place to see which tool and work frame numbers are free.
+  const fmt = (v) => (v ? v.map((x) => Number(x).toFixed(1)).join('  ') : '');
+  const when = (t) => new Date(t * 1000).toLocaleString();
+  const slotTable = (title, sec, zeroLabel) => `
+    <div style="min-width:0">
+      <div class="small" style="margin:0 0 6px"><b>${title}</b>
+        <span class="faint">· active ${sec.active ?? '?'}</span></div>
+      <div class="scroll"><table class="slot-table">
+        <thead><tr><th>#</th><th style="text-align:left">Value (x y z rx ry rz)</th>
+          <th style="text-align:left">Known from</th></tr></thead>
+        <tbody>${sec.slots.map((r) => {
+          const lw = r.last_written_here;
+          const from = [
+            r.source ? esc(r.source) : '',
+            r.cell_name ? `cell model: <b>${esc(r.cell_name)}</b>` : '',
+            lw ? `written here ${esc(when(lw.at))} by ${esc(lw.by || '?')}` : '',
+          ].filter(Boolean).join('<br>') || (r.slot === 0
+            ? `<span class="faint">${zeroLabel}</span>`
+            : '<span class="faint">not known</span>');
+          const value = r.value || (lw && lw.value) || null;
+          return `<tr class="${r.active ? 'is-active' : ''}">
+            <td class="mono">${r.slot}${r.active ? ' <span class="tag ok">active</span>' : ''}</td>
+            <td style="text-align:left" class="mono small">${esc(fmt(value))}
+              ${!r.value && lw && lw.value ? '<span class="faint"> (as written)</span>' : ''}</td>
+            <td style="text-align:left" class="small dim">${from}</td></tr>`;
+        }).join('')}</tbody></table></div>
+    </div>`;
+  const loadSlots = async () => {
+    const el = root.querySelector('#cf-slots');
+    try {
+      const r = await apiClient.get('/api/v1/frames/slots');
+      el.innerHTML = `
+        ${r.note ? `<div class="banner warn" style="margin:0 0 10px"><span class="small">${esc(r.note)}</span></div>` : ''}
+        <div class="slot-grid">
+          ${slotTable('Tool frames', r.tools, 'the flange, no tool')}
+          ${slotTable('Work frames', r.frames, 'the robot base')}
+        </div>`;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        // An older gateway: show the active frames as before.
+        const [t, w] = await Promise.all([
+          apiClient.get('/api/v1/frames/tool').catch((x) => ({ error: x.message })),
+          apiClient.get('/api/v1/frames/work').catch((x) => ({ error: x.message })),
+        ]);
+        el.innerHTML = `<div class="small faint" style="margin-bottom:6px">This
+          gateway shows only the active frames; update fairino-fws for every slot.</div>
+          ${jsonBlock({ tool: t, work: w })}`;
+      } else {
+        el.innerHTML = `<div class="banner warn"><span class="small">${esc(e.message)}</span></div>`;
+      }
+    }
+  };
+
   const reload = async () => {
     load('/api/v1/robot/state', '#cf-state');
     load('/api/v1/robot/velocity', '#cf-vel');
@@ -868,8 +925,7 @@ async function config(root, apiClient, log, toast) {
       <dl class="kv">${Object.entries(r.joint_torque_nm || {})
         .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v} Nm</dd>`).join('')}</dl>
       <div class="small faint" style="margin-top:6px">${esc(r.source || '')}</div>`);
-    load('/api/v1/frames/tool', '#cf-tool');
-    load('/api/v1/frames/work', '#cf-work');
+    loadSlots();
     load('/api/v1/gripper', '#cf-grip', (r) => `
       <dl class="kv">${['position', 'speed', 'current', 'voltage', 'temperature']
         .map((k) => `<dt>${k}</dt><dd>${r[k]?.value ?? '—'}</dd>`).join('')}

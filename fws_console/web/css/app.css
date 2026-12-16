@@ -1210,6 +1210,10 @@ section[data-tab="setup"] details > summary { cursor: pointer; color: var(--dim)
 #btn-zones { width: auto; padding: 0 12px; font-size: var(--fs-sm); }
 #btn-zones[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
+/* Config: tool and work frame slots side by side */
+.slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+.slot-table tr.is-active td { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+
 /* Programs: the loaded program is marked in the list */
 tr .loaded-tag { display: none; margin-left: 8px; }
 tr.is-loaded .loaded-tag { display: inline-block; }
