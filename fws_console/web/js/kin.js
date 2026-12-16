@@ -226,10 +226,46 @@ export function toolMesh(flange, offset) {
 }
 
 /** Pick a model from the controller's reported model string. */
+/** 'FR20-V1-002(V6.0)' -> 'fr20', 'FR3-WML…' -> 'fr3-wml', else null.
+ * The same rule as the gateway's fws/arms.py, so both name an arm alike.
+ * An exact id, never a substring: 'FR30' is not an FR3, and an FR5-WML
+ * (1900 mm) must not be drawn with the FR5's 922 mm lengths. */
+export function armId(robotModel) {
+  const m = /FR\s*-?(\d+)(?:\s*-?\s*(WML|WMS))?/i.exec(robotModel || '');
+  if (!m) return null;
+  const size = `fr${Number(m[1])}`;
+  return m[2] ? `${size}-${m[2].toLowerCase()}` : size;
+}
+
 export function modelFor(robotModel) {
-  if (!robotModel) return MODELS.sim;
-  if (/FR20/i.test(robotModel)) return MODELS.fr20;
-  return /FR5/i.test(robotModel) ? MODELS.fr5 : MODELS.sim;
+  const id = armId(robotModel);
+  return (id && MODELS[id]) || MODELS.sim;
+}
+
+/**
+ * A model for any FR arm, from the gateway's GET /api/v1/model. Every FR
+ * arm has the FR5's chain STRUCTURE; only the lengths differ, and a gateway
+ * that has no built-in model for this arm fits them from the controller's
+ * own GetForwardKin. So the FR5's frame and point code draws it exactly,
+ * as a skeleton: there is no shell for these arms.
+ */
+export function modelFromGateway(desc) {
+  if (!desc || !Array.isArray(desc.chain) || desc.chain.length !== 6) return null;
+  const id = desc.model || 'arm';
+  const rms = desc.rms_mm;
+  return {
+    ...MODELS.fr5,
+    id,
+    label: `${id.toUpperCase()} (${desc.measured_how && /startup/.test(desc.measured_how)
+      ? 'measured on this controller' : 'measured'})`,
+    note: `Fitted to this controller’s own GetForwardKin`
+      + (rms != null ? `: ${Number(rms).toFixed(2)} mm RMS over ${desc.samples} poses.` : '.'),
+    reach: desc.reach_mm || MODELS.fr5.reach,
+    meshUrl: null,
+    meshLinks: null,
+    chain: desc.chain.map((l) => ({ xyz: l.xyz_mm, twist: l.twist_rad })),
+    flange: desc.flange_mm,
+  };
 }
 
 /**

@@ -3,7 +3,9 @@
 import { Api, ApiError, Lease } from './api.js';
 import { Events, Stream } from './stream.js';
 import { View3D } from './view3d.js';
-import { MODELS, agreement, modelFor, toolMesh, verdict } from './kin.js';
+import {
+  MODELS, agreement, armId, modelFor, modelFromGateway, toolMesh, verdict,
+} from './kin.js';
 import { initZones } from './zones.js';
 import { PANELS } from './panels.js';
 import { DEV_PANELS } from './devpanels.js';
@@ -12,9 +14,10 @@ import { TEACH_PANELS } from './teach.js';
 import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
 import { sanderCard } from './sander.js';
+import { currentFault } from './faultinfo.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import {
-  closePalette, dialog, openPalette, paletteOpen, registerPalette,
+  closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
   shortcutsSheet,
 } from './ui.js';
 
@@ -98,6 +101,50 @@ function toast(msg, kind = '', sticky = false) {
   host.append(el);
   while (host.childElementCount > 5) host.firstElementChild.remove();
   if (!sticky) setTimeout(() => el.remove(), 6000);
+}
+
+/* A program just arrived on the controller from somewhere else (an agent,
+ * a script, another console). Before this the person at the cell had to
+ * notice it, open Programs, wait for the FTP listing and pick it by hand.
+ * One card per name: a second upload of the same file replaces the card. */
+const offers = new Map();
+function offerProgram(name, actor) {
+  offers.get(name)?.remove();
+  const host = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast offer';
+  const text = document.createElement('div');
+  text.innerHTML = `<b>New program on the robot</b><br><span class="mono">${esc(name)}</span>`
+    + (actor && actor !== 'anonymous' ? ` <span class="faint">from ${esc(actor)}</span>` : '');
+  const row = document.createElement('div');
+  row.className = 'toast-actions';
+  const load = document.createElement('button');
+  load.className = 'btn btn-sm btn-primary';
+  load.textContent = lease.held ? 'Load it' : 'Take control and load';
+  load.title = 'Loads it on the controller. Nothing moves until you press Run.';
+  load.disabled = readOnly;
+  const later = document.createElement('button');
+  later.className = 'btn btn-sm btn-ghost';
+  later.textContent = 'Not now';
+  row.append(load, later);
+  el.append(text, row);
+  const close = () => { el.remove(); if (offers.get(name) === el) offers.delete(name); };
+  later.onclick = close;
+  load.onclick = async () => {
+    load.disabled = true;
+    const r = await run(`loaded ${name}`, async () => {
+      if (!lease.held) await lease.acquire();
+      await api.post(`/api/v1/programs/${encodeURIComponent(name)}/load`, {});
+    });
+    if (r === RUN_FAILED) { load.disabled = false; return; }
+    close();
+    for (const id of ['programs', 'develop']) {
+      if (ALL_PANELS[id] && ALL_PANELS[id].refresh) ALL_PANELS[id].refresh();
+    }
+  };
+  offers.set(name, el);
+  host.append(el);
+  while (host.childElementCount > 5) host.firstElementChild.remove();
 }
 
 /* ---------------------------------------------------------------- log */
@@ -851,15 +898,37 @@ function applyMeshes() {
 }
 
 let faultCode = '';
+
+/* The stream carries only the two numbers; the gateway knows what they
+ * mean. Ask once per new fault, and drop the answer if the fault changed
+ * while the request was out. */
+async function explainBanner(code) {
+  let f;
+  try { f = await currentFault(api); } catch { return; }
+  if (code !== faultCode || !f || !f.faulted || f.code !== code) return;
+  $('fault-banner-text').innerHTML =
+    `<b>Controller fault ${esc(f.code)}</b> ${esc(f.description || f.group
+      || 'not in the fault table')}. `
+    + '<a href="#faults" style="color:inherit">Details</a>';
+  const todo = [];
+  if (f.resettable === false) todo.push('A reset does not clear this fault.');
+  if (f.what_to_do) todo.push(f.what_to_do);
+  $('fault-banner-todo').textContent = todo.join(' ');
+  $('fault-banner-reset').title = f.resettable === false
+    ? 'The manual says a reset does not clear this fault' : '';
+}
+
 function renderFault(f) {
   const faulted = Boolean(f.error_main || f.error_sub);
   const code = `${f.error_main}/${f.error_sub}`;
   if (faulted && (!faultShown || code !== faultCode)) {
     faultCode = code;
     $('fault-banner-text').innerHTML =
-      `<b>Controller fault</b> — main ${f.error_main}, sub ${f.error_sub}. ` +
-      `<a href="#faults" style="color:inherit">Open the Faults tab</a> for the code table.`;
+      `<b>Controller fault ${code}</b> ` +
+      `<a href="#faults" style="color:inherit">Open the Faults tab</a>`;
+    $('fault-banner-todo').textContent = '';
     $('fault-banner').classList.add('show');
+    explainBanner(code);
     setStatus('sc-fault', 'bad', code);
     faultShown = true;
   } else if (!faulted && faultShown) {
@@ -1168,7 +1237,22 @@ async function boot() {
     const r = await api.robot();
     $('sc-robot-name').textContent = r.model || 'unknown robot';
     log(`connected to ${r.model} (${r.software})`);
-    const named = modelFor(r.model);
+    let named = modelFor(r.model);
+    if (named === MODELS.sim && armId(r.model)) {
+      // An FR arm this console has no built-in model for (FR3, FR10, FR16,
+      // FR30, …): the gateway serves one fitted to the controller itself.
+      try {
+        const fitted = modelFromGateway(await api.get('/api/v1/model'));
+        if (fitted) { MODELS[fitted.id] = fitted; named = fitted; }
+      } catch (e) {
+        log(`no kinematic model for ${r.model} yet: ${e.message}`, 'warn');
+      }
+    }
+    if (r.arm && r.arm.spec) {
+      const s = r.arm.spec;
+      $('sc-robot-name').title = `${s.label}: ${s.rated_payload_kg} kg rated `
+        + `(${s.max_payload_kg} kg max), ${s.reach_mm} mm reach`;
+    }
     const set = named === MODELS.sim ? [MODELS.sim] : [named, MODELS.sim];
     candidates = set.map((m) => ({ model: m, sum: 0, n: 0 }));
     model = named;
@@ -1222,13 +1306,27 @@ function onGatewayEvent(e) {
     loadToolFrame();               // the 3D tool follows the new offset
     return;
   }
+  // A Lua program written to the controller, through either upload route.
+  // The gateway carries a detail named kind as item_kind (fairino-fws #29);
+  // before that fix these events never arrived at all.
+  const lua = kind === 'audit.program.upload'
+    || (kind === 'audit.file.upload' && e.item_kind === 'lua');
+  if (lua && e.name) {
+    log(`${e.name} uploaded to the controller by ${e.actor || 'a client'}`, 'ok');
+    offerProgram(e.name, e.actor);
+    if (ALL_PANELS.programs && ALL_PANELS.programs.refresh) ALL_PANELS.programs.refresh();
+    return;
+  }
   if (kind === 'fault.latched') {
-    toast(`Fault ${e.main}/${e.sub} latched`, 'err');
-    log(`fault latched ${e.main}/${e.sub}`, 'err');
+    const text = e.text || `${e.main}/${e.sub}`;
+    toast(`Fault ${text}`, 'err');
+    log(`fault latched ${text}`, 'err');
+    if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) ALL_PANELS.faults.refresh();
     return;
   }
   if (kind === 'fault.cleared') {
     log('fault cleared', 'ok');
+    if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) ALL_PANELS.faults.refresh();
     return;
   }
   if (kind === 'telemetry.down') {
