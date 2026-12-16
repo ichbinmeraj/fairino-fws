@@ -15,7 +15,7 @@ import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
 import { sanderCard } from './sander.js';
 import { currentFault } from './faultinfo.js';
-import { forceBanner, OFF_CONFIRM } from './forcectl.js';
+import { forceBanner, OFF_CONFIRM, RESTART_CONFIRM } from './forcectl.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import {
   closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
@@ -472,9 +472,28 @@ async function refreshForceControl() {
   if (!b.show) return;
   $('force-banner-text').textContent = b.text;
   const btn = $('force-banner-off');
+  btn.hidden = s.state !== 'may_be_on';
   btn.disabled = !b.offEnabled;
   btn.title = b.offTitle;
+  const rb = $('force-banner-restarted');
+  rb.hidden = !b.blocked;
+  rb.title = b.restartTitle;
 }
+
+$('force-banner-restarted').onclick = async () => {
+  const note = await dialog({
+    title: 'Controller was restarted', body: RESTART_CONFIRM,
+    confirmLabel: 'Confirm restart',
+    input: { value: '', placeholder: 'who restarted it, and when' },
+  });
+  if (note === false) return;
+  if (!note || note.length < 3) { toast('Write who restarted it and when', 'err'); return; }
+  const r = await run('confirm controller restart', () => api.forceControlRestarted(note));
+  if (r === RUN_FAILED || !r) { refreshForceControl(); return; }
+  toast(r.cleared ? 'Force motion unblocked' : 'Nothing was blocked', 'ok');
+  log(`controller restart confirmed: ${note}`, 'ok');
+  refreshForceControl();
+};
 
 $('force-banner-off').onclick = async () => {
   const ok = await dialog({

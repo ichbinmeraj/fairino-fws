@@ -984,6 +984,28 @@ class TestForceControlCard:
         out_text = src.split("export function forceBanner")[1]
         assert "causes" not in out_text and "caused" not in out_text
 
+    def test_a_force_motion_block_shows_with_the_restart_button(self, tmp_path):
+        out = self._card(tmp_path, {
+            "state": "off_sent",
+            "force_motion": {"blocked": True, "fault": "1/115"}})
+        assert out["show"] is True and out["blocked"] is True
+        assert "1/115" in out["text"] and "Restart the controller" in out["text"]
+        assert "power-cycled" in out["restartTitle"]
+
+    def test_no_block_means_no_restart_button(self, tmp_path):
+        out = self._card(tmp_path, {"state": "may_be_on", "fault": "1/115",
+                                    "off_available": True,
+                                    "force_motion": {"blocked": False}})
+        assert out["blocked"] is False and "blocked" not in out["text"]
+
+    def test_the_restart_button_is_wired(self):
+        html = (WEB / "index.html").read_text()
+        assert 'id="force-banner-restarted"' in html
+        main = (self.js / "main.js").read_text()
+        assert "forceControlRestarted(note)" in main
+        api = (self.js / "api.js").read_text()
+        assert "/api/v1/force/control/restarted" in api
+
     def test_the_page_has_the_card_and_main_wires_it(self):
         html = (WEB / "index.html").read_text()
         assert 'id="force-banner"' in html and 'id="force-banner-off"' in html
@@ -1075,6 +1097,18 @@ class TestControllerCard:
                       "Mode in the controller"):
             assert rows[label]["value"] == "not reported"
             assert rows[label]["tone"] == "warn"
+
+    def test_a_force_motion_block_is_bad(self, tmp_path):
+        rows = self._rows(tmp_path, {"force": {
+            "state": "off_sent",
+            "force_motion": {"blocked": True, "fault": "1/115",
+                             "what_to_do": "Restart the controller"}}})
+        row = rows["Moves with force control on"]
+        assert row["tone"] == "bad" and "1/115" in row["value"]
+        assert "Restart" in row["detail"]
+        ok = self._rows(tmp_path, {"force": {"state": "unknown",
+                                             "force_motion": {"blocked": False}}})
+        assert ok["Moves with force control on"]["tone"] == "ok"
 
     def test_a_stale_frame_and_a_misfit_call_are_bad(self, tmp_path):
         rows = self._rows(tmp_path, {

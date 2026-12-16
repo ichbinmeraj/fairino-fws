@@ -90,6 +90,11 @@ export function controllerRows({ firmware, health, heartbeat, force,
       || f.state) : null,
     f && f.state === 'may_be_on' ? 'bad' : '',
     f ? (f.reason || '') : '');
+  const fm = f && f.force_motion;
+  add('Force control', 'Moves with force control on',
+    fm ? (fm.blocked ? `BLOCKED since ${fm.fault || 'a force fault'}` : 'allowed') : null,
+    fm ? (fm.blocked ? 'bad' : 'ok') : 'warn',
+    fm && fm.blocked ? (fm.what_to_do || '') : '');
 
   // --- What held the controller up
   if (h && h.slow_controller_calls) {

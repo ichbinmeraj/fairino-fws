@@ -154,6 +154,9 @@ export class Api {
   // Force control the controller may still have on (fairino-fws #37).
   forceControl() { return this.get('/api/v1/force/control'); }
   forceControlOff() { return this.post('/api/v1/force/control/off', { confirm: true }); }
+  forceControlRestarted(note) {
+    return this.post('/api/v1/force/control/restarted', { confirm: true, note });
+  }
   stop()         { return this.post('/api/v1/motion/stop', {}); }
 
   jog(joint, direction, step, vel) {
