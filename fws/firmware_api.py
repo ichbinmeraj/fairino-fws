@@ -20,7 +20,7 @@ from .capabilities import PROBES
 # tests/test_firmware.py reads the source and fails if this drifts.
 GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "ActGripper": ("2",), "DragTeachSwitch": ("1",),
-    "FT_Activate": ("1",), "FT_SetZero": ("1",),
+    "FT_Activate": ("1",), "FT_SetRCS": ("2",), "FT_SetZero": ("1",),
     "FileDelete": ("2",), "FileDownload": ("2",), "FileUpload": ("2",),
     "GetAI": ("2",), "GetActualJointPosDegree": ("1",),
     "GetActualTCPNum": ("1",), "GetActualTCPPose": ("1",),
