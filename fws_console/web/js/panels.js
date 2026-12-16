@@ -8,6 +8,7 @@
 import { ApiError } from './api.js';
 import { controllerRows } from './controller.js';
 import { currentFault, faultHtml } from './faultinfo.js';
+import { faultLogDetailHtml, faultLogsHtml } from './faultlogs.js';
 import { ioNamesCard, releaseCard } from './release.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
 
@@ -48,7 +49,14 @@ function saveText(name, text) {
 async function faults(root, api, log, toast) {
   root.innerHTML = `
     <div class="grid" style="grid-template-columns:minmax(280px,1fr) minmax(0,2fr)">
+      <div>
       ${card('Current fault', `<div id="fault-now">${skeleton(3)}</div>`)}
+      ${card("Controller's own log", `<div id="fault-logs">${skeleton(2)}</div>
+        <div id="fault-log-detail"></div>`,
+        `<span class="spacer"></span>
+         <button class="btn btn-sm" id="fault-log-fetch"
+           title="Fetch the controller log now. A read: nothing on the robot changes.">Fetch now</button>`)}
+      </div>
       <div class="card">
         <h2>Look up a code
           <span class="seg" id="code-src" style="margin-left:10px">
@@ -75,8 +83,58 @@ async function faults(root, api, log, toast) {
       now.innerHTML = faultHtml(await currentFault(api));
     } catch (err) { now.textContent = err.message; }
   };
+  const logsEl = root.querySelector('#fault-logs');
+  const detailEl = root.querySelector('#fault-log-detail');
+  const refreshLogs = async () => {
+    let r = null;
+    try { r = await api.faultLogs(); } catch (err) {
+      if (err.status !== 404) { logsEl.textContent = err.message; return; }
+    }
+    logsEl.innerHTML = faultLogsHtml(r);
+    for (const tr of logsEl.querySelectorAll('tr[data-log]')) {
+      tr.onclick = async () => {
+        const id = tr.dataset.log;
+        try {
+          detailEl.innerHTML = faultLogDetailHtml(await api.faultLog(id))
+            + '<button class="btn btn-sm" id="fault-log-save">Save the whole archive</button>';
+          detailEl.querySelector('#fault-log-save').onclick = async () => {
+            try {
+              const blob = await api.getBlob(
+                `/api/v1/errors/logs/${encodeURIComponent(id)}/archive`);
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `${id}_rblog.tar.gz`;
+              document.body.append(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (err) { fail(log, toast, err.message); }
+          };
+        } catch (err) { fail(log, toast, err.message); }
+      };
+    }
+  };
+  root.querySelector('#fault-log-fetch').onclick = async () => {
+    const reason = await dialog({
+      title: "Fetch the controller's log",
+      body: '<p>A read: nothing on the robot changes. It takes the '
+        + "controller's one file-transfer slot for a few seconds.</p>",
+      confirmLabel: 'Fetch',
+      input: { value: '', placeholder: 'why (for the audit log)' },
+    });
+    if (reason === false) return;
+    if (!reason || reason.length < 3) { fail(log, toast, 'Write why, for the audit log'); return; }
+    try {
+      const r = await api.fetchFaultLog(reason);
+      log(`controller log kept: ${r.id}`, 'ok');
+      if (toast) toast('Controller log fetched', 'ok');
+    } catch (err) { fail(log, toast, err.message); }
+    refreshLogs();
+  };
   await refreshNow();
-  faults.refresh = refreshNow;
+  await refreshLogs();
+  faults.refresh = async () => { await refreshNow(); await refreshLogs(); };
 
   // Two tables with two numberings. Controller faults are main/sub PAIRS;
   // return codes are single numbers an SDK call answers with. Showing the

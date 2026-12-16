@@ -1137,3 +1137,59 @@ class TestControllerCard:
         assert 'data-tab="controller"' in (WEB / "index.html").read_text()
         assert "['controller', 'Controller'" in (self.js / "main.js").read_text()
         assert "controller," in (self.js / "panels.js").read_text()
+
+
+class TestFaultLogs:
+    """The controller's own log per fault (fairino-fws fault evidence)."""
+
+    js = WEB / "js"
+
+    def _call(self, tmp_path, fn, arg):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        shutil.copy(self.js / "faultlogs.js", tmp_path / "faultlogs.js")
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        (tmp_path / "run.js").write_text(
+            f"const m = await import('./faultlogs.js');\n"
+            f"console.log(JSON.stringify(m.{fn}({json.dumps(arg)})));\n")
+        return json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+
+    def test_an_older_gateway_says_so(self, tmp_path):
+        assert "Update fairino-fws" in self._call(tmp_path, "faultLogsHtml", None)
+
+    def test_kept_logs_are_listed_and_clickable(self, tmp_path):
+        html = self._call(tmp_path, "faultLogsHtml", {
+            "logs": [{"id": "20261216T173931Z_1-115", "fault": "1/115",
+                      "fault_at": 1797442771, "lines": 3}],
+            "fetch": {"enabled": True, "pending": None}})
+        assert 'data-log="20261216T173931Z_1-115"' in html
+        assert "1/115" in html and "3 lines" in html
+
+    def test_a_refused_fetch_is_explained(self, tmp_path):
+        html = self._call(tmp_path, "faultLogsHtml", {
+            "logs": [], "fetch": {"enabled": True, "pending": {
+                "fault": "1/149", "waiting_for": "the fault to clear",
+                "last_refusal": "error 14"}}})
+        assert "1/149" in html and "the fault to clear" in html
+        assert "error 14" in html
+
+    def test_lines_are_escaped(self, tmp_path):
+        html = self._call(tmp_path, "faultLogDetailHtml", {
+            "fault": "1/149", "fetched_at": 1797442800,
+            "lines": {"rblog/a.log": ["<script>FATAL</script>"]},
+            "recording": "fault-1.jsonl", "note": "n"})
+        assert "<script>" not in html and "&lt;script&gt;FATAL" in html
+        assert "fault-1.jsonl" in html
+
+    def test_the_faults_tab_wires_it(self):
+        panels = (self.js / "panels.js").read_text()
+        assert "faultLogsHtml" in panels and "#fault-log-fetch" in panels
+        api = (self.js / "api.js").read_text()
+        assert "/api/v1/errors/logs" in api

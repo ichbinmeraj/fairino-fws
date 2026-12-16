@@ -1236,3 +1236,8 @@ tr .loaded-tag { display: none; margin-left: 8px; }
 tr.is-loaded .loaded-tag { display: inline-block; }
 tr.is-loaded td { background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .deck-note { margin: 6px 0 0; line-height: 1.4; }
+
+/* Fault logs: rows open the controller's own lines. */
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: var(--hover, rgba(127,127,127,.08)); }
+.warn-text { color: var(--warn); }

@@ -153,6 +153,19 @@ export class Api {
   resetErrors()  { return this.post('/api/v1/errors/reset', {}); }
   // Force control the controller may still have on (fairino-fws #37).
   forceControl() { return this.get('/api/v1/force/control'); }
+  /** A binary download (an archive) with this console's key. */
+  async getBlob(path) {
+    const headers = {};
+    if (this.apiKey) headers['X-API-Key'] = this.apiKey;
+    const res = await fetch(this.base + path, { headers });
+    if (!res.ok) throw new ApiError(res.status, { detail: await res.text() }, path);
+    return res.blob();
+  }
+  faultLogs() { return this.get('/api/v1/errors/logs'); }
+  faultLog(id) { return this.get(`/api/v1/errors/logs/${encodeURIComponent(id)}`); }
+  fetchFaultLog(reason) {
+    return this.request('POST', '/api/v1/errors/logs', { reason }, { timeout: 180000 });
+  }
   forceControlOff() { return this.post('/api/v1/force/control/off', { confirm: true }); }
   forceControlRestarted(note) {
     return this.post('/api/v1/force/control/restarted', { confirm: true, note });

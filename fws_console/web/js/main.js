@@ -1484,7 +1484,11 @@ function onGatewayEvent(e) {
     const text = e.text || `${e.main}/${e.sub}`;
     toast(`Fault ${text}`, 'err');
     log(`fault latched ${text}`, 'err');
-    if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) ALL_PANELS.faults.refresh();
+    if (ALL_PANELS.faults && ALL_PANELS.faults.refresh) {
+      ALL_PANELS.faults.refresh();
+      // The gateway fetches the controller's own log a few seconds later.
+      setTimeout(() => ALL_PANELS.faults.refresh(), 12000);
+    }
     return;
   }
   if (kind === 'force.control_may_be_on') {
