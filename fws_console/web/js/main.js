@@ -3,7 +3,9 @@
 import { Api, ApiError, Lease } from './api.js';
 import { Events, Stream } from './stream.js';
 import { View3D } from './view3d.js';
-import { MODELS, agreement, modelFor, toolMesh, verdict } from './kin.js';
+import {
+  MODELS, agreement, armId, modelFor, modelFromGateway, toolMesh, verdict,
+} from './kin.js';
 import { initZones } from './zones.js';
 import { PANELS } from './panels.js';
 import { DEV_PANELS } from './devpanels.js';
@@ -1168,7 +1170,22 @@ async function boot() {
     const r = await api.robot();
     $('sc-robot-name').textContent = r.model || 'unknown robot';
     log(`connected to ${r.model} (${r.software})`);
-    const named = modelFor(r.model);
+    let named = modelFor(r.model);
+    if (named === MODELS.sim && armId(r.model)) {
+      // An FR arm this console has no built-in model for (FR3, FR10, FR16,
+      // FR30, …): the gateway serves one fitted to the controller itself.
+      try {
+        const fitted = modelFromGateway(await api.get('/api/v1/model'));
+        if (fitted) { MODELS[fitted.id] = fitted; named = fitted; }
+      } catch (e) {
+        log(`no kinematic model for ${r.model} yet: ${e.message}`, 'warn');
+      }
+    }
+    if (r.arm && r.arm.spec) {
+      const s = r.arm.spec;
+      $('sc-robot-name').title = `${s.label}: ${s.rated_payload_kg} kg rated `
+        + `(${s.max_payload_kg} kg max), ${s.reach_mm} mm reach`;
+    }
     const set = named === MODELS.sim ? [MODELS.sim] : [named, MODELS.sim];
     candidates = set.map((m) => ({ model: m, sum: 0, n: 0 }));
     model = named;
