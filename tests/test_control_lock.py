@@ -85,6 +85,25 @@ class TestLockSemantics:
         assert r.status_code == 423
         assert r.json()["detail"]["holder"]["client_id"] == "first"
 
+    def test_the_holder_learns_someone_asked(self, client):
+        """A console left holding control blocked an agent's upload with 423
+        and nobody at the cell knew anyone was waiting."""
+        app_mod._refused_at.clear()
+        client.post("/api/v1/control",
+                    json={"client_id": "console", "domains": ["program"]})
+        for _ in range(3):           # a retry loop is recorded once
+            r = client.post("/api/v1/control",
+                            json={"client_id": "agent", "domains": ["program"]})
+            assert r.status_code == 423
+        rows = [e for e in app_mod.audit.recent(200)
+                if e["action"] == "control.refused"]
+        assert len(rows) == 1
+        assert rows[0]["actor"] == "agent"
+        assert rows[0]["holder"] == "console"
+        assert rows[0]["domain"] == "program"
+        # Nothing was released on the asker's behalf.
+        assert client.get("/api/v1/control").json()["holders"]
+
     def test_domains_are_independent(self, client):
         client.post("/api/v1/control",
                     json={"client_id": "hmi", "domains": ["config"]})
