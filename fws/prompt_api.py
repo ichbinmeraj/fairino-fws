@@ -37,6 +37,7 @@ from typing import Any, Protocol
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from . import heartbeat
 from .control import LeaseRefused
 from .driver import RobotError
 from .files import TransferError, upload_lua
@@ -560,7 +561,7 @@ def build(get_driver, get_settings, get_control, get_poses, audit,
                 "a program is running or paused on the controller; stop it "
                 "before deploying"))
         try:
-            info = upload_lua(d, name, body)
+            info = upload_lua(d, name, heartbeat.wrap(body))
         except (TransferError, RobotError) as e:
             raise HTTPException(502, f"upload failed: {e}") from e
         index.record(name, bytes=info["bytes"], md5=info["md5"],

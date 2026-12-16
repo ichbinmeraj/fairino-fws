@@ -11728,6 +11728,23 @@
         ]
       }
     },
+    "/api/v1/safety/heartbeat": {
+      "get": {
+        "description": "The heartbeat inside FWS-generated programs (gap G3).\n\nOn robot software 3.8 nothing outside the controller can stop a running\nprogram once the Pi or the gateway dies. With [heartbeat] enabled, the\ngateway changes a system variable every period_s, and every program FWS\ngenerates watches it: safe outputs off and the program ended when it\nstands still for timeout_ms. Off by default until the bench test in\ndocs/heartbeat.md has passed.",
+        "operationId": "heartbeat_status_api_v1_safety_heartbeat_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Heartbeat Status"
+      }
+    },
     "/api/v1/safety/output-reset": {
       "put": {
         "description": "Make the controller drop its control-box outputs whenever the\nrobot stops or pauses, and not restore them on resume.\n\nThis is what switches a sander or spray gun off when the stop comes\nfrom the controller itself, with the gateway gone. The firmware has\nno call to read the setting back, so the answer reports what was\nsent, not what is stored.",

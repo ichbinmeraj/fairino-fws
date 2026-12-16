@@ -30,6 +30,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import capabilities as caps_mod
 from . import config as config_mod
 from . import frames, logsafe, stopping
+from . import heartbeat as heartbeat_mod
 from . import release as release_mod
 from .access import full_access, set_full_access
 from .auth import KeyStore, is_open_path, register_open_path
@@ -171,6 +172,14 @@ async def _lifespan(_: FastAPI):
     # app they were started for and kept polling whatever driver and status
     # reader came next.
     done = threading.Event()
+    heartbeat_mod.configure(settings)
+    ticker = None
+    if settings.heartbeat.enabled:
+        ticker = heartbeat_mod.HeartbeatTicker(
+            lambda: driver, settings.heartbeat.counter_var,
+            settings.heartbeat.period_s)
+        ticker.start()
+    _heartbeat["ticker"] = ticker
     threading.Thread(target=_safe_probe, daemon=True).start()
     for loop in (_error_poller, _recorder_sampler, _cross_checker,
                  _backup_scheduler, _gripper_monitor):
@@ -191,6 +200,9 @@ async def _lifespan(_: FastAPI):
     finally:
         lag_task.cancel()
         done.set()
+        if ticker is not None:
+            ticker.stop()
+        _heartbeat["ticker"] = None
         _stop_on_shutdown()
         control.close()
         telemetry.close()
@@ -279,6 +291,8 @@ capabilities = Capabilities(driver)
 audit = AuditLog()
 bus = EventBus()
 edges = EdgeDetector(bus)
+#: The program heartbeat's writer, while the app runs (fws/heartbeat.py).
+_heartbeat: dict[str, typing.Any] = {"ticker": None}
 #: Whether the controller may still have force control switched on.
 force_state = ForceControlState()
 # Every audited command is also pushed, so a client learns what
@@ -1362,6 +1376,34 @@ def jog_linear(req: LinearJogRequest,
 #: reset again, six times.
 RESET_SETTLE_S = 3.0
 RESET_POLL_S = 0.2
+
+
+@app.get("/api/v1/safety/heartbeat")
+def heartbeat_status():
+    """The heartbeat inside FWS-generated programs (gap G3).
+
+    On robot software 3.8 nothing outside the controller can stop a running
+    program once the Pi or the gateway dies. With [heartbeat] enabled, the
+    gateway changes a system variable every period_s, and every program FWS
+    generates watches it: safe outputs off and the program ended when it
+    stands still for timeout_ms. Off by default until the bench test in
+    docs/heartbeat.md has passed.
+    """
+    hb = settings.heartbeat
+    ticker = _heartbeat["ticker"]
+    return {
+        "enabled": hb.enabled,
+        "added_to_generated_programs": heartbeat_mod.active(),
+        "counter_var": hb.counter_var, "lost_var": hb.lost_var,
+        "period_s": hb.period_s, "timeout_ms": hb.timeout_ms,
+        "writer": ticker.as_dict() if ticker else None,
+        "safe_outputs": [o.model_dump() for o in settings.safety.safe_outputs],
+        "proven": False,
+        "note": ("not yet bench-tested on robot software 3.8: see "
+                 "docs/heartbeat.md. Programs you upload yourself do not "
+                 "get it; generated ones (go-to, replay, templates, prompt "
+                 "builds) do while it is enabled."),
+    }
 
 
 @app.post("/api/v1/errors/reset")
