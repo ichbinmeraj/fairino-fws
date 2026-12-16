@@ -3734,6 +3734,26 @@
         ]
       }
     },
+    "/api/v1/arms": {
+      "get": {
+        "description": "Every FR arm the gateway knows by its vendor numbers, and which\none this controller is.",
+        "operationId": "arm_catalogue_api_v1_arms_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Arm Catalogue",
+        "tags": [
+          "model"
+        ]
+      }
+    },
     "/api/v1/backup": {
       "get": {
         "description": "What this controller can produce, and what each contains.",
@@ -9123,10 +9143,16 @@
             "name": "name",
             "required": false,
             "schema": {
-              "default": "fr5",
-              "maxLength": 64,
-              "title": "Name",
-              "type": "string"
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
             }
           }
         ],
