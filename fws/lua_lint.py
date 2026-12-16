@@ -31,6 +31,8 @@ silently refusing to start it. Neither tells you which line was wrong.
                         correct Lua spelling is verified separately
   MoveL takes 33 args   flat prototype on this firmware
   MoveJ takes 29 args
+  force off first      a program that switches FT_Control on must switch it
+                        off before (a warning): the mode outlives the program
   known functions only  every global call is checked against the measured
                         firmware table, at the arity it is called with
 
@@ -45,6 +47,8 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from .force_control import force_off_first
 
 ERROR = "error"        # will not run, or is known to break the controller
 WARNING = "warning"    # runs, but nobody has proven it on this firmware
@@ -189,6 +193,17 @@ def lint_text(source: str,
                     line_no, f"{name} arity",
                     f"this firmware takes exactly {expected} arguments, found {arity}",
                     lines[line_no - 1] if line_no <= len(lines) else "", ERROR))
+
+    force = force_off_first(code_only)
+    if force is not None:
+        problem, line_no = force
+        findings.append(Finding(
+            line_no, "force control not switched off first",
+            f"this program {problem}. FT_Control stays on in the controller "
+            "until FT_Control(0, ...) runs, so a program that ended early "
+            "can leave it on for the next one, and robot software 3.8 cannot "
+            "read it back. Call the off form before the first move",
+            lines[line_no - 1] if line_no <= len(lines) else "", WARNING))
 
     if known_functions:
         declared = set(re.findall(r"\blocal\s+function\s+([A-Za-z_][\w]*)", code_only))

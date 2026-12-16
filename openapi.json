@@ -402,6 +402,18 @@
         "title": "EnterBody",
         "type": "object"
       },
+      "ForceOffRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "required: this replaces the loaded program with a one-line program and runs it",
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "ForceOffRequest",
+        "type": "object"
+      },
       "ForceProgramBody": {
         "properties": {
           "at": {
@@ -6033,7 +6045,7 @@
     },
     "/api/v1/errors/reset": {
       "post": {
-        "description": "Clear latched faults. The condition that caused them may still hold.",
+        "description": "Clear latched faults, and wait up to RESET_SETTLE_S to see the result.\n\n`cleared` is true once the controller reports no fault. `relatched`\nmeans it cleared and then came back: the cause still holds (a force\nlimit still exceeded, an arm still past a soft limit), so pressing\nreset again will not help; `what_to_do` says what will. Faults the\nmanual lists as not resettable say so too.",
         "operationId": "reset_errors_api_v1_errors_reset_post",
         "responses": {
           "200": {
@@ -6763,6 +6775,84 @@
           }
         },
         "summary": "Force Config",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/control": {
+      "get": {
+        "description": "Whether the controller may still have force control (FT_Control)\nswitched on.\n\nRobot software 3.8 cannot report it, so this is the gateway's own\nrecord: a force-limit fault (1/113..1/118) or 1/149 marks it\n\"may_be_on\" until it is switched off through POST\n/force/control/off. Whether a mode left on causes the 1/149 seen on\nthe FR20 is not settled.",
+        "operationId": "force_control_state_api_v1_force_control_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Force Control State",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/control/off": {
+      "post": {
+        "description": "Switch force control off: run FT_Control(0, ...) as a one-line\nprogram with no motion in it.\n\nSent only where the Lua call shape is measured on this firmware, only\nwith the interpreter stopped and no fault latched (reset first), and\nit replaces the loaded program, so it asks for confirmation.",
+        "operationId": "force_control_off_api_v1_force_control_off_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForceOffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Force Control Off",
         "tags": [
           "force"
         ]

@@ -8,6 +8,7 @@ GET /force/strategies.
 from __future__ import annotations
 
 import contextlib
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
@@ -66,6 +67,9 @@ class ActivateRequest(BaseModel):
     confirm: bool = Field(default=False)
 
 
+#: How long the off program gets to run and end.
+OFF_SETTLE_S = 3.0
+
 # FT_SetRCS's first argument. The SDK manual lists only these two.
 REFERENCE_CODES = {"tool": 0, "base": 1}
 
@@ -77,8 +81,15 @@ WRITE_ACTIVATES = ("On the FR20 (robot software 3.8.1.1) writing a tool slot "
                    "not documented by Fairino.")
 
 
+class ForceOffRequest(BaseModel):
+    confirm: bool = Field(
+        default=False,
+        description="required: this replaces the loaded program with a "
+                    "one-line program and runs it")
+
+
 def build(get_driver, get_telemetry, get_control, audit,
-          get_records=None) -> APIRouter:
+          get_records=None, get_force_state=None) -> APIRouter:
     """Resolve dependencies at call time so create_app can rebind them."""
 
     def _lock(domain: str, token: str | None) -> None:
@@ -364,6 +375,118 @@ def build(get_driver, get_telemetry, get_control, audit,
                 "note": "readings from GET /sensors/force now use this "
                         "frame; re-zero with the tool free if you compare "
                         "against values taken before"}
+
+    # ------------------------------------------------- leftover force control
+    def _software() -> str | None:
+        try:
+            return get_driver().version().software
+        except (RobotError, ValueError, TypeError, AttributeError):
+            return None
+
+    def _state():
+        if get_force_state is None:
+            raise HTTPException(501, "force-control state is not tracked by "
+                                     "this gateway")
+        return get_force_state()
+
+    @router.get("/force/control")
+    def force_control_state():
+        """Whether the controller may still have force control (FT_Control)
+        switched on.
+
+        Robot software 3.8 cannot report it, so this is the gateway's own
+        record: a force-limit fault (1/113..1/118) or 1/149 marks it
+        "may_be_on" until it is switched off through POST
+        /force/control/off. Whether a mode left on causes the 1/149 seen on
+        the FR20 is not settled.
+        """
+        return _state().as_dict(_software())
+
+    @router.post("/force/control/off")
+    def force_control_off(req: ForceOffRequest,
+                          x_fws_control_token: str | None = Header(default=None)):
+        """Switch force control off: run FT_Control(0, ...) as a one-line
+        program with no motion in it.
+
+        Sent only where the Lua call shape is measured on this firmware, only
+        with the interpreter stopped and no fault latched (reset first), and
+        it replaces the loaded program, so it asks for confirmation.
+        """
+        from . import programs_api
+        from .files import TransferError, upload_lua
+        from .force_control import OFF_PROGRAM, off_source
+        from .lua_lint import fatal, lint_text
+
+        state = _state()
+        software = _software()
+        source = off_source(software)
+        if source is None:
+            raise HTTPException(409, (
+                f"no measured Lua form of FT_Control for robot software "
+                f"{software or 'unknown'}; the gateway sends the off command "
+                f"only where it is measured "
+                f"({', '.join(state.as_dict()['off_measured_on'])}). Put "
+                f"FT_Control(0, ...) at the start of your own program instead"))
+        if not (req.confirm or full_access()):
+            raise HTTPException(422, (
+                f"confirm=true required: this replaces the loaded program "
+                f"with {OFF_PROGRAM} (one FT_Control(0, ...) line, no motion) "
+                f"and runs it"))
+        _lock("program", x_fws_control_token)
+        d = get_driver()
+        try:
+            main, sub = d.error_code()
+        except RobotError as e:
+            raise HTTPException(503, f"cannot read fault state: {e}") from e
+        if main or sub:
+            raise HTTPException(409, (
+                f"fault {main}/{sub} is latched; the controller will not run "
+                f"a program until it is reset. Reset first "
+                f"(POST /api/v1/errors/reset), then switch force control off"))
+        problems = fatal(lint_text(source))
+        if problems:                                   # pragma: no cover
+            raise HTTPException(500, f"off program failed lint: {problems[0]}")
+        previous = None
+        with contextlib.suppress(RobotError, IndexError, TypeError):
+            previous = d._call("GetLoadedProgram")[1] or None
+        try:
+            upload_lua(d, OFF_PROGRAM, source.encode())
+        except (TransferError, RobotError) as e:
+            raise HTTPException(502, f"could not upload {OFF_PROGRAM}: {e}") from e
+        holder = get_control().held_by("program")
+        actor = holder.client_id if holder else "anonymous"
+        audit("force.control_off", program=OFF_PROGRAM, software=software,
+              previous_program=previous, actor=actor)
+        programs_api.load_on_controller(d, OFF_PROGRAM)
+        programs_api.run_on_controller(d, expect_running=False)
+        # One line: wait for the interpreter to come back to "stopped" and
+        # for no fault, so "off" is reported only once it ran.
+        ended, fault = False, (0, 0)
+        deadline = time.monotonic() + OFF_SETTLE_S
+        while time.monotonic() < deadline:
+            time.sleep(0.2)
+            with contextlib.suppress(RobotError, IndexError, TypeError):
+                fault = tuple(d.error_code())
+                if d._call("GetProgramState")[1] == 1:
+                    ended = True
+                    break
+        if fault != (0, 0):
+            raise HTTPException(502, (
+                f"{OFF_PROGRAM} ran and the controller raised {fault[0]}/"
+                f"{fault[1]}; force control is NOT known to be off"))
+        if not ended:
+            raise HTTPException(502, (
+                f"{OFF_PROGRAM} was started but not seen ending within "
+                f"{OFF_SETTLE_S:g} s; force control is NOT known to be off"))
+        state.note_off(actor)
+        return {
+            "off": True, "loaded_program": OFF_PROGRAM,
+            "previous_program": previous,
+            "force_control": state.as_dict(software),
+            "note": (f"{OFF_PROGRAM} is now the loaded program. Load "
+                     f"{previous or 'your program'} again before the next "
+                     f"run."),
+        }
 
     # --------------------------------------------------------- the boundary
     @router.get("/force/strategies")
