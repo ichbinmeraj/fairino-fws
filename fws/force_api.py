@@ -7,7 +7,8 @@ GET /force/strategies.
 """
 from __future__ import annotations
 
-from typing import Any
+import contextlib
+from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -47,12 +48,37 @@ class ZeroRequest(BaseModel):
     confirm: bool = Field(default=False)
 
 
+class ReferenceRequest(BaseModel):
+    """Which frame force readings and force-control axes are expressed in."""
+
+    frame: Literal["tool", "base"] = Field(
+        description="tool: axes turn with the tool (the sensor frame's "
+                    "own axes); base: axes stay fixed to the robot base")
+    confirm: bool = Field(
+        default=False,
+        description="required: FT_Control, FT_Guard and FT_FindSurface "
+                    "take their axes from this frame, so a program written "
+                    "for one frame pushes along the wrong axis in the other")
+
+
 class ActivateRequest(BaseModel):
     state: int = Field(ge=0, le=1, description="0 = off, 1 = on")
     confirm: bool = Field(default=False)
 
 
-def build(get_driver, get_telemetry, get_control, audit) -> APIRouter:
+# FT_SetRCS's first argument. The SDK manual lists only these two.
+REFERENCE_CODES = {"tool": 0, "base": 1}
+
+# What the sanding work on the FR20 (firmware 3.8.1.1) showed, 16 Dec 2026:
+# writing a tool slot with SetToolCoord also makes that slot the active tool.
+WRITE_ACTIVATES = ("On the FR20 (robot software 3.8.1.1) writing a tool slot "
+                   "also made it the ACTIVE tool, so jogging and every move "
+                   "without an explicit tool number then used it. Observed, "
+                   "not documented by Fairino.")
+
+
+def build(get_driver, get_telemetry, get_control, audit,
+          get_records=None) -> APIRouter:
     """Resolve dependencies at call time so create_app can rebind them."""
 
     def _lock(domain: str, token: str | None) -> None:
@@ -233,6 +259,111 @@ def build(get_driver, get_telemetry, get_control, audit) -> APIRouter:
         _call("FT_Activate", int(req.state))
         audit("force.activate", state=req.state)
         return {"active": bool(req.state)}
+
+    # ------------------------------------------------------- sensor frame
+    def _history(kind: str, limit: int = 200) -> list[dict[str, Any]]:
+        if get_records is None:
+            return []
+        with contextlib.suppress(Exception):
+            return get_records().events(kind=kind, limit=limit,
+                                        newest_first=True)
+        return []
+
+    def _read(method: str, *args: Any) -> list | None:
+        try:
+            r = get_driver()._call(method, *args)
+        except Exception:  # a read here is best effort
+            return None
+        if isinstance(r, list) and r and r[0] == 0:
+            return r[1:]
+        return None
+
+    @router.get("/force/frame")
+    def force_frame():
+        """Where the force sensor sits and which axes its numbers use.
+
+        Two separate settings, often confused:
+
+        - the SENSOR FRAME says where the sensor is mounted: a tool slot
+          written with type 1 (sensor), its offset from the flange to the
+          sensor's measuring origin, and rz its turn about the flange axis.
+          The payload identification (FT_PdIdenRecord) is told which slot.
+        - the REFERENCE FRAME (FT_SetRCS) says whether readings and the
+          force-control axes turn with the tool or stay fixed to the base.
+
+        Fairino gives no way to read either back, so this answers from this
+        gateway's own record of what it wrote, and says when it has none.
+        """
+        ref_rows = _history("force.reference", 1)
+        reference: dict[str, Any] = {"frame": None, "known": False}
+        if ref_rows:
+            e = ref_rows[0]
+            d = e.get("data") or {}
+            reference = {"frame": d.get("frame"), "known": True,
+                         "set_at": e["ts"], "set_by": e.get("actor")}
+        else:
+            reference["why"] = (
+                "the controller has no command to read this back, and this "
+                "gateway has not set it. The SDK examples run with the tool "
+                "frame; set it here once so it is known")
+        sensors: dict[int, dict[str, Any]] = {}
+        typed: set[int] = set()
+        for e in _history("frames.tool"):
+            d = e.get("data") or {}
+            slot = d.get("frame_id")
+            if slot is None or int(slot) in typed:
+                continue
+            typed.add(int(slot))   # newest write wins: a slot later
+            if d.get("frame_type") == 1:  # rewritten as a tool is not a sensor
+                off = d.get("offset") or [0] * 6
+                sensors[int(slot)] = {
+                    "slot": int(slot), "offset": off,
+                    "mount_angle_deg": off[5] if len(off) > 5 else None,
+                    "install": "external" if d.get("install") == 1
+                    else "robot end",
+                    "written_at": e["ts"], "written_by": e.get("actor")}
+        active = _read("GetActualTCPNum", 0)
+        return {
+            "reference": reference,
+            "sensor_frames": sorted(sensors.values(), key=lambda r: r["slot"]),
+            "sensor_frames_note": (
+                "from this gateway's record of PUT /frames/tool with "
+                "frame_type 1. A sensor frame set on the teach pendant or "
+                "the web app does not show here"),
+            "active_tool": int(active[0]) if active else None,
+            "sensor": _read("FT_GetConfig"),
+            "write_activates_the_slot": WRITE_ACTIVATES,
+            "how_to_set": {
+                "sensor_frame": "PUT /frames/tool/{slot} with frame_type 1",
+                "reference": "PUT /force/reference",
+            },
+        }
+
+    @router.put("/force/reference")
+    def set_reference(req: ReferenceRequest,
+                      x_fws_control_token: str | None = Header(default=None)):
+        """Choose the frame force readings and force-control axes use
+        (FT_SetRCS). A force program written for one frame pushes along a
+        different axis in the other, so this asks for confirmation."""
+        if not (req.confirm or full_access()):
+            raise HTTPException(422, (
+                "confirm=true required: FT_Control, FT_Guard and "
+                "FT_FindSurface take their axes from this frame, so a force "
+                "program written for the other frame would push the wrong "
+                "way"))
+        _lock("config", x_fws_control_token)
+        # Wire: FT_SetRCS(ref, coord). The manual's default coord is a list
+        # of zeros (its text says six values, its default shows seven); it
+        # only matters for a custom frame, which the manual does not list.
+        _call("FT_SetRCS", REFERENCE_CODES[req.frame], [0.0] * 6)
+        holder = get_control().held_by("config")
+        audit("force.reference", frame=req.frame,
+              code=REFERENCE_CODES[req.frame],
+              actor=holder.client_id if holder else "anonymous")
+        return {"frame": req.frame, "code": REFERENCE_CODES[req.frame],
+                "note": "readings from GET /sensors/force now use this "
+                        "frame; re-zero with the tool free if you compare "
+                        "against values taken before"}
 
     # --------------------------------------------------------- the boundary
     @router.get("/force/strategies")

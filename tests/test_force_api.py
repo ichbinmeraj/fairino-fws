@@ -189,3 +189,92 @@ class TestPayloadMismatchIsSurfaced:
         """Rounding between two settings is not a fault."""
         fake.state.ft_payload_kg, fake.state.payload_kg = 0.500, 0.510
         assert client.get("/api/v1/force/payload").json()["mismatch"] is None
+
+
+class TestTheSensorFrame:
+    """Where the sensor sits and which axes its numbers use. Asked in live
+    use: there is no teach pendant on site, and the console had no page for
+    either setting."""
+
+    @pytest.fixture
+    def kept(self, fake, tmp_path):
+        """A client with a record store, so what was written is remembered."""
+        import time
+
+        app_mod.control.break_lock("config")
+        app_mod.create_app(config_mod.load(**{
+            "robot.ip": fake.host,
+            "robot.rpc_port": fake.rpc_port,
+            "robot.telemetry_port": fake.stream_port,
+            "robot.upload_port": fake.upload_port,
+            "robot.download_port": fake.download_port,
+            "server.data_dir": str(tmp_path),
+        }))
+        with TestClient(app_mod.app) as c:
+            token = c.post("/api/v1/control", json={
+                "client_id": "engineer", "domains": ["config"]}
+            ).json()["token"]
+            c.headers["X-FWS-Control-Token"] = token
+            c.wait = lambda pred: _wait(c, pred, time)
+            yield c
+        app_mod.control.break_lock("config")
+
+    def test_unknown_reference_says_why(self, kept):
+        d = kept.get("/api/v1/force/frame").json()
+        assert d["reference"]["known"] is False
+        assert "no command to read this back" in d["reference"]["why"]
+        assert d["sensor_frames"] == []
+        assert d["active_tool"] == 1
+
+    def test_reference_needs_confirmation(self, kept, fake):
+        r = kept.put("/api/v1/force/reference", json={"frame": "base"})
+        assert r.status_code == 422
+        assert not [c for c in fake.calls if c[0] == "FT_SetRCS"]
+
+    def test_reference_is_sent_and_remembered(self, kept, fake):
+        r = kept.put("/api/v1/force/reference",
+                     json={"frame": "base", "confirm": True})
+        assert r.status_code == 200, r.text
+        sent = [c for c in fake.calls if c[0] == "FT_SetRCS"]
+        assert sent[-1][1] == (1, (0.0,) * 6)
+        d = kept.wait(lambda d: d["reference"]["known"])
+        assert d["reference"]["frame"] == "base"
+        assert d["reference"]["set_by"] == "engineer"
+
+    def test_reference_rejects_an_unknown_frame(self, kept):
+        r = kept.put("/api/v1/force/reference",
+                     json={"frame": "custom", "confirm": True})
+        assert r.status_code == 422
+
+    def test_a_sensor_frame_written_here_is_listed(self, kept):
+        r = kept.put("/api/v1/frames/tool/10", json={
+            "offset": [0, 0, 35, 0, 0, 45], "frame_type": 1,
+            "confirm": True})
+        assert r.status_code == 200, r.text
+        assert r.json()["frame_type"] == 1
+        assert "active_tool_after" in r.json()
+        d = kept.wait(lambda d: d["sensor_frames"])
+        row = d["sensor_frames"][0]
+        assert row["slot"] == 10
+        assert row["mount_angle_deg"] == 45
+        assert row["install"] == "robot end"
+        assert row["written_by"] == "engineer"
+
+    def test_a_slot_rewritten_as_a_tool_is_no_longer_a_sensor(self, kept):
+        kept.put("/api/v1/frames/tool/10", json={
+            "offset": [0, 0, 35, 0, 0, 45], "frame_type": 1, "confirm": True})
+        kept.wait(lambda d: d["sensor_frames"])
+        kept.put("/api/v1/frames/tool/10", json={
+            "offset": [0, 0, 128, 0, 0, 0], "frame_type": 0, "confirm": True})
+        d = kept.wait(lambda d: not d["sensor_frames"])
+        assert d["sensor_frames"] == []
+
+
+def _wait(c, pred, time, timeout=3.0):
+    """Records are written off the request thread."""
+    deadline = time.monotonic() + timeout
+    while True:
+        d = c.get("/api/v1/force/frame").json()
+        if pred(d) or time.monotonic() > deadline:
+            return d
+        time.sleep(0.05)

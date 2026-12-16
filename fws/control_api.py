@@ -477,10 +477,29 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                                [float(v) for v in req.offset],
                                req.frame_type, req.install,
                                req.tool_id, req.load_num), "SetToolCoord")
+        holder = get_control().held_by("config")
         audit("frames.tool", frame_id=frame_id, offset=req.offset,
-              frame_type=req.frame_type, install=req.install)
-        return {"frame_id": frame_id, "offset": req.offset,
-                "note": "pass this tool number with each motion command"}
+              frame_type=req.frame_type, install=req.install,
+              actor=holder.client_id if holder else "anonymous")
+        out: dict[str, Any] = {"frame_id": frame_id, "offset": req.offset,
+                               "frame_type": req.frame_type,
+                               "note": "pass this tool number with each "
+                                       "motion command"}
+        # Say which tool is active now: on the FR20 the write itself made
+        # the slot active, and a sensor frame as the active TCP moves every
+        # jog's working point to the sensor.
+        try:
+            after = get_driver()._call("GetActualTCPNum", 0)
+            if isinstance(after, list) and after and after[0] == 0:
+                out["active_tool_after"] = int(after[1])
+                if int(after[1]) == frame_id:
+                    out["warning"] = (
+                        f"tool {frame_id} is now the ACTIVE tool. Jogging and "
+                        f"moves without a tool number use it until another "
+                        f"tool is written or selected")
+        except Exception:  # the write already succeeded; this is a courtesy
+            pass
+        return out
 
     @router.put("/frames/work/{frame_id}")
     def set_work_frame(frame_id: int, req: WorkFrameRequest,
@@ -499,8 +518,10 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         _ok(get_driver()._call("SetWObjCoord", frame_id,
                                [float(v) for v in req.offset],
                                req.ref_frame), "SetWObjCoord")
+        holder = get_control().held_by("config")
         audit("frames.work", frame_id=frame_id, offset=req.offset,
-              ref_frame=req.ref_frame)
+              ref_frame=req.ref_frame,
+              actor=holder.client_id if holder else "anonymous")
         return {"frame_id": frame_id, "offset": req.offset,
                 "ref_frame": req.ref_frame}
 

@@ -785,6 +785,13 @@ class FakeController:
         def FT_GetConfig():
             return ok(0, 23, 0, 0)
 
+        def FT_SetRCS(ref, coord):
+            """Wire: FT_SetRCS(ref, coord). 0 tool frame, 1 base frame."""
+            self._record("FT_SetRCS", ref, tuple(coord))
+            if int(ref) not in (0, 1):
+                raise Fault(-502, "ref must be 0 (tool) or 1 (base)")
+            return 0
+
         def FT_GetForceTorqueRCS(*a):
             """Requires an argument despite its docstring saying otherwise."""
             if not a:
@@ -1192,7 +1199,7 @@ class FakeController:
                    GetJointSoftLimitDeg, GetDefaultTransVel, GetProgramState,
                    GetLoadedProgram, GetForwardKin, GetInverseKin, Mode,
                    RobotEnable, ResetAllError, StartJOG, ImmStopJOG, StopJOG,
-                   StopMotion, SetSpeed, MoveL, FT_GetConfig,
+                   StopMotion, SetSpeed, MoveL, FT_GetConfig, FT_SetRCS,
                    FT_GetForceTorqueRCS, FT_GetForceTorqueOrigin,
                    FT_Activate, FT_SetZero, GetForceSensorPayload,
                    GetForceSensorPayloadCog, SetForceSensorPayload,
