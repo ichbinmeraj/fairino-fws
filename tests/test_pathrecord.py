@@ -292,7 +292,7 @@ class TestAReplayThatFaults:
         d = r.json()["detail"]
         assert d["code"] == "replay_faulted"
         assert d["fault"]["code"] == "1/12"
-        assert "tpd file" in d["message"]
+        assert "start point deviation" in d["message"]
         assert app_mod.audit.recent(5, "handguide.replay.faulted")
 
     def test_a_first_replay_is_slow(self, client, fake):

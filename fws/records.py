@@ -96,10 +96,15 @@ class RecordStore:
     def __init__(self, path: pathlib.Path | str,
                  max_events: int = DEFAULT_MAX_EVENTS,
                  describe: Callable[[int], dict[str, Any]] | None = None,
-                 snapshot: Callable[[], dict[str, Any]] | None = None) -> None:
+                 snapshot: Callable[[], dict[str, Any]] | None = None,
+                 describe_fault: Callable[[int, int], dict[str, Any]]
+                 | None = None) -> None:
         self.path = pathlib.Path(path)
         self.max_events = max_events
         self._describe = describe
+        # Preferred: the meaning of the main/sub PAIR. ``describe`` looks the
+        # two numbers up one by one and stays only for older callers.
+        self._describe_fault = describe_fault
         self._snapshot = snapshot
         self._lock = threading.Lock()
         self._q: queue.Queue[tuple | None] = (
@@ -282,7 +287,12 @@ class RecordStore:
         self.flush(1.0)
         main, sub = code
         text, known = None, False
-        if self._describe is not None:
+        if self._describe_fault is not None:
+            with contextlib.suppress(Exception):
+                d = self._describe_fault(main, sub)
+                known = bool(d.get("known"))
+                text = d.get("description") or d.get("group")
+        elif self._describe is not None:
             with contextlib.suppress(Exception):
                 parts = []
                 for c in (main, sub):

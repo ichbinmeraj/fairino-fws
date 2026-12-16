@@ -253,10 +253,10 @@ zone_guard = ZoneGuard(ZoneStore(settings.server.data_dir / "zones.json"),
 
 
 def _new_records(data_dir) -> RecordStore:
-    from .protocol.error_codes import describe
+    from .faults import describe_fault
     return RecordStore(data_dir / "records.sqlite3",
                        max_events=settings.records.max_events,
-                       describe=describe,
+                       describe_fault=describe_fault,
                        snapshot=lambda: telemetry.snapshot())
 
 

@@ -22,7 +22,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
-from .protocol.error_codes import describe
+from .faults import describe_fault
 
 PREFIX = "/api/v1"
 
@@ -75,7 +75,15 @@ def build(get_records, get_recorder) -> APIRouter:
         a = get_records().alarm(alarm_id)
         if a is None:
             raise HTTPException(404, f"no alarm {alarm_id}")
-        explain = {k: describe(a[k]) for k in ("main", "sub") if a[k]}
+        fault = describe_fault(a["main"] or 0, a["sub"] or 0)
+        explain = {"fault": fault}
+        if a["main"]:
+            explain["main"] = {"code": a["main"], "description": fault["group"],
+                               "known": fault["group"] is not None}
+        if a["sub"]:
+            explain["sub"] = {"code": a["sub"],
+                              "description": fault["description"],
+                              "known": fault["known"]}
         dump = None
         if a["recording"]:
             names = {r["name"] for r in get_recorder().list()}

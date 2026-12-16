@@ -254,7 +254,9 @@ class TestRoutes:
             "/api/v1/alarms", params={"active": True}).json()["alarms"])
         one = client.get(f"/api/v1/alarms/{alarm['id']}").json()
         assert one["duration_s"] is not None
-        assert set(one["explain"]) == {"main", "sub"}
+        assert set(one["explain"]) == {"fault", "main", "sub"}
+        assert one["explain"]["fault"]["description"] == (
+            "JOG joint command limit exceeded")
         if one["recording"]:
             assert one["recording"]["download"].startswith(
                 "/api/v1/recordings/fault-")
