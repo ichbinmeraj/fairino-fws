@@ -197,6 +197,29 @@ class TestOverTheWire:
             else:
                 pytest.fail("the watchdog stop was not pushed")
 
+    def test_an_audit_detail_called_kind_still_reaches_the_bus(self):
+        """file.upload records kind="lua". Handed on as a keyword, that
+        collided with publish()'s own first argument; the TypeError was
+        swallowed, so no file upload ever reached /ws/events or the durable
+        history, and a console never learnt a program had arrived."""
+        from fws.events import AuditLog
+        bus = EventBus()
+        got = []
+        bus.on_publish = got.append
+        log = AuditLog()
+        log.on_record = bus.publish
+        log.record("file.upload", actor="agent", kind="lua", name="t.lua")
+        assert [e["kind"] for e in got] == ["audit.file.upload"]
+        assert got[0]["item_kind"] == "lua" and got[0]["name"] == "t.lua"
+        assert got[0]["actor"] == "agent"
+
+    def test_a_field_never_renames_the_event(self):
+        bus = EventBus()
+        got = []
+        bus.on_publish = got.append
+        bus.publish("x.y", **{"kind": "spoof"})
+        assert got[0]["kind"] == "x.y"
+
     def test_health_reports_the_bus(self, fake):
         with _client(fake) as c:
             ev = c.get("/api/v1/system/health").json()["events"]

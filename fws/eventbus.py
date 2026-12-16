@@ -111,7 +111,7 @@ class EventBus:
         with self._lock:
             return len(self._subs)
 
-    def publish(self, kind: str, **fields: Any) -> dict[str, Any]:
+    def publish(self, kind: str, /, **fields: Any) -> dict[str, Any]:
         """Fan out one event. Never blocks, never raises.
 
         Called from the request path and from the fault poller, so an
@@ -120,8 +120,9 @@ class EventBus:
         """
         with self._lock:
             self._seq += 1
-            event = {"seq": self._seq, "ts": time.time(), "kind": kind,
-                     **fields}
+            # The event's own name wins over a field that shares a key.
+            event = {"seq": self._seq, "ts": time.time(), **fields,
+                     "kind": kind}
             self.published += 1
             targets = [s for s in self._subs
                        if s.topics is None
