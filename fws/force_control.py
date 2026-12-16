@@ -250,6 +250,78 @@ def moves_under_force(code_only: str) -> int | None:
     return None
 
 
+# ------------------------------------------------- argument checks (lint)
+def _args_at(text: str, open_paren: int) -> list[str] | None:
+    """Top-level arguments of the call whose '(' is at `open_paren`."""
+    depth, cur, out = 0, [], []
+    for ch in text[open_paren:]:
+        if ch in "([{":
+            depth += 1
+            if depth == 1:
+                continue
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                out.append("".join(cur).strip())
+                return out
+        elif ch == "," and depth == 1:
+            out.append("".join(cur).strip())
+            cur = []
+            continue
+        cur.append(ch)
+    return None
+
+
+def _num(arg: str) -> float | None:
+    try:
+        return float(arg)
+    except ValueError:
+        return None
+
+
+_CALL = re.compile(r"\b(FT_Guard|FT_Control)\s*\(")
+
+
+def force_argument_problems(code_only: str) -> list[tuple[int, str, str, str]]:
+    """(line, rule, detail, severity) for force calls whose literal
+    arguments are known to fault or to push the wrong way.
+
+    Checked only for the Lua shapes measured on site (FT_Guard 26,
+    FT_Control 24, robot software 3.8.1.1); another argument count means
+    another layout, and nothing is said about it.
+    """
+    out: list[tuple[int, str, str, str]] = []
+    for m in _CALL.finditer(code_only):
+        args = _args_at(code_only, m.end() - 1)
+        if not args:
+            continue
+        line = code_only[: m.start()].count("\n") + 1
+        name = m.group(1)
+        if _num(args[0]) == 0:
+            continue                       # switching it off
+        if name == "FT_Guard" and len(args) == 26:
+            neg = [a for a in args[14:26] if (_num(a) or 0) < 0]
+            if neg:
+                out.append((line, "FT_Guard margin negative", (
+                    "both FT_Guard thresholds are distances from the current "
+                    "force and must be positive: the window is (force - min, "
+                    "force + max). A negative one makes an empty window, and "
+                    "on the FR20 (3.8.1.1) it faulted 1/149 the instant the "
+                    f"guard armed (16 Dec 2026). Negative: {', '.join(neg)}"),
+                    "error"))
+        if name == "FT_Control" and len(args) == 24:
+            fz_selected = _num(args[4]) == 1
+            fz = _num(args[10])
+            if fz_selected and fz is not None and fz > 0:
+                out.append((line, "FT_Control pulls instead of pressing", (
+                    f"the Fz target is +{fz:g} N. On this site pressing is a "
+                    "NEGATIVE Fz target (select Fz, tool frame); a positive "
+                    "one pulls the tool away from the surface or, in another "
+                    "frame, drives it the wrong way. Check the sign and the "
+                    "reference frame (FT_SetRCS)"), "warning"))
+    return out
+
+
 # ----------------------------------------------------------------- lint rule
 _TOKEN = re.compile(r"\b(function|if|do|repeat|end|until|FT_Control)\b")
 _FUNC = re.compile(r"\bfunction\s+([A-Za-z_][\w.:]*)\s*\(")

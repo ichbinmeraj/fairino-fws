@@ -48,7 +48,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from .force_control import force_off_first
+from .force_control import force_argument_problems, force_off_first
 
 ERROR = "error"        # will not run, or is known to break the controller
 WARNING = "warning"    # runs, but nobody has proven it on this firmware
@@ -193,6 +193,12 @@ def lint_text(source: str,
                     line_no, f"{name} arity",
                     f"this firmware takes exactly {expected} arguments, found {arity}",
                     lines[line_no - 1] if line_no <= len(lines) else "", ERROR))
+
+    for line_no, rule, detail, severity in force_argument_problems(code_only):
+        findings.append(Finding(
+            line_no, rule, detail,
+            lines[line_no - 1] if line_no <= len(lines) else "",
+            ERROR if severity == "error" else WARNING))
 
     force = force_off_first(code_only)
     if force is not None:
