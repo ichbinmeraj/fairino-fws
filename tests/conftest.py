@@ -117,3 +117,13 @@ def telemetry(fake):
         time.sleep(0.02)
     yield stream
     stream.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_controller_software_between_tests():
+    """fws.faults.CURRENT_SOFTWARE is set by a running app's fault poller;
+    a test must not inherit the last app's firmware."""
+    from fws import faults
+    faults.CURRENT_SOFTWARE = None
+    yield
+    faults.CURRENT_SOFTWARE = None

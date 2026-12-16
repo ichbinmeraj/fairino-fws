@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Fixed (a 3.9 fault label on 3.8 firmware)
+- Fault meanings now depend on the controller's robot software. The table
+  is Fairino's 3.9.2 one; on older software a meaning is marked
+  `certainty: "uncertain"`, and a code that firmware's own manual does not
+  list gets no meaning at all. 1/149 on the FR20 (3.8.1.1) was shown as
+  "joint status word feedback abnormal", a 3.9 label: the 3.8.1 manual has
+  no such fault. It now reads "not in this firmware's manual; meaning
+  unknown", keeps the 3.9.2 text aside (`table_3_9_2_says`), and carries
+  what was seen on site: J5 moving smoothly to 90.000 deg in the
+  controller's own fault recording, a commanded move, cause open.
+- Every answer carries `certainty` (observed, documented, uncertain,
+  unknown) and the `software` it was decoded for.
+
 ### Added (a heartbeat inside generated programs, off by default)
 - Robot software 3.8 has no controller-side stop on lost communication, so
   nothing stops a running program if the Pi or the gateway dies. With

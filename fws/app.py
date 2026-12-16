@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import capabilities as caps_mod
 from . import config as config_mod
+from . import faults as faults_mod
 from . import frames, logsafe, stopping
 from . import heartbeat as heartbeat_mod
 from . import release as release_mod
@@ -750,6 +751,8 @@ def _error_poller(done: threading.Event):
             if driver.busy():
                 raise LockBusy("driver busy; poll skipped")
             main, sub = driver.error_code()
+            # Fault meanings depend on the robot software (fws/faults.py).
+            faults_mod.CURRENT_SOFTWARE = getattr(driver, "software", None)
             _errors.update(main=main, sub=sub, ok=True, msg=None)
             _compare_error_codes(main, sub)
             was_faulted = edges._faulted
