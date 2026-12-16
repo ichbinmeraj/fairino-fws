@@ -614,6 +614,12 @@ def _cross_check_once() -> str:
         return "skipped: no fresh frame"
     if driver.busy():
         return "skipped: driver busy"
+    # Not while a program runs or is paused: the arm is (or may start)
+    # moving, so the comparison would be thrown away anyway, and its two
+    # controller calls would hold the connection a stop may need. On the
+    # FR20 a status gap repeated on a fixed cycle during runs (16 Dec 2026).
+    if before.get("program_state") in (2, 3):
+        return "skipped: a program is running"
     try:
         # Do not queue: this must never take a turn a stop is waiting for.
         rpc_j = driver._ok(driver._call("GetActualJointPosDegree", 0,
@@ -914,6 +920,10 @@ def health():
         # every other call wait, the stop path included.
         "slow_controller_calls": dict(driver.slow_calls,
                                       threshold_s=SLOW_CALL_S),
+        # How often the gateway itself reads the position over RPC to check
+        # the status frame (0 = never). Not readable elsewhere without the
+        # config file.
+        "cross_check_s": settings.safety.cross_check_s,
         "status_fields_unconfirmed": unconfirmed,
         "config": settings.summary(),
     }

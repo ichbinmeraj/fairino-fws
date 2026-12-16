@@ -765,3 +765,29 @@ class TestTheGatewayGoingAway:
                 assert r.status_code == 501
                 w = " ".join(c.get("/api/v1/system/health").json()["warnings"])
                 assert "no controller-side stop" in w
+
+
+class TestTheCrossCheckStaysOffTheWireDuringARun:
+    """Its two controller calls held the connection during runs; the result
+    was thrown away anyway because a running program moves the arm."""
+
+    def test_a_running_program_is_not_cross_checked(self, client, robot,
+                                                     monkeypatch):
+        sent = []
+        real = app_mod.driver._call
+
+        def spy(method, *a, **kw):
+            sent.append(method)
+            return real(method, *a, **kw)
+
+        with robot._lock:
+            robot.state.program_state = 2
+        try:
+            assert _wait(lambda: app_mod.telemetry.snapshot()
+                         .get("program_state") == 2)
+            monkeypatch.setattr(app_mod.driver, "_call", spy)
+            assert _cross_check() == "skipped: a program is running"
+            assert "GetActualJointPosDegree" not in sent
+        finally:
+            with robot._lock:
+                robot.state.program_state = 1
