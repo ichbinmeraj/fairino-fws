@@ -14,7 +14,7 @@ import { SETUP_PANELS } from './setup.js';
 import { sanderCard } from './sander.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import {
-  closePalette, dialog, openPalette, paletteOpen, registerPalette,
+  closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
   shortcutsSheet,
 } from './ui.js';
 
@@ -98,6 +98,50 @@ function toast(msg, kind = '', sticky = false) {
   host.append(el);
   while (host.childElementCount > 5) host.firstElementChild.remove();
   if (!sticky) setTimeout(() => el.remove(), 6000);
+}
+
+/* A program just arrived on the controller from somewhere else (an agent,
+ * a script, another console). Before this the person at the cell had to
+ * notice it, open Programs, wait for the FTP listing and pick it by hand.
+ * One card per name: a second upload of the same file replaces the card. */
+const offers = new Map();
+function offerProgram(name, actor) {
+  offers.get(name)?.remove();
+  const host = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast offer';
+  const text = document.createElement('div');
+  text.innerHTML = `<b>New program on the robot</b><br><span class="mono">${esc(name)}</span>`
+    + (actor && actor !== 'anonymous' ? ` <span class="faint">from ${esc(actor)}</span>` : '');
+  const row = document.createElement('div');
+  row.className = 'toast-actions';
+  const load = document.createElement('button');
+  load.className = 'btn btn-sm btn-primary';
+  load.textContent = lease.held ? 'Load it' : 'Take control and load';
+  load.title = 'Loads it on the controller. Nothing moves until you press Run.';
+  load.disabled = readOnly;
+  const later = document.createElement('button');
+  later.className = 'btn btn-sm btn-ghost';
+  later.textContent = 'Not now';
+  row.append(load, later);
+  el.append(text, row);
+  const close = () => { el.remove(); if (offers.get(name) === el) offers.delete(name); };
+  later.onclick = close;
+  load.onclick = async () => {
+    load.disabled = true;
+    const r = await run(`loaded ${name}`, async () => {
+      if (!lease.held) await lease.acquire();
+      await api.post(`/api/v1/programs/${encodeURIComponent(name)}/load`, {});
+    });
+    if (r === RUN_FAILED) { load.disabled = false; return; }
+    close();
+    for (const id of ['programs', 'develop']) {
+      if (ALL_PANELS[id] && ALL_PANELS[id].refresh) ALL_PANELS[id].refresh();
+    }
+  };
+  offers.set(name, el);
+  host.append(el);
+  while (host.childElementCount > 5) host.firstElementChild.remove();
 }
 
 /* ---------------------------------------------------------------- log */
@@ -1220,6 +1264,17 @@ function onGatewayEvent(e) {
   }
   if (kind === 'audit.frames.tool') {
     loadToolFrame();               // the 3D tool follows the new offset
+    return;
+  }
+  // A Lua program written to the controller, through either upload route.
+  // The gateway carries a detail named kind as item_kind (fairino-fws #29);
+  // before that fix these events never arrived at all.
+  const lua = kind === 'audit.program.upload'
+    || (kind === 'audit.file.upload' && e.item_kind === 'lua');
+  if (lua && e.name) {
+    log(`${e.name} uploaded to the controller by ${e.actor || 'a client'}`, 'ok');
+    offerProgram(e.name, e.actor);
+    if (ALL_PANELS.programs && ALL_PANELS.programs.refresh) ALL_PANELS.programs.refresh();
     return;
   }
   if (kind === 'fault.latched') {

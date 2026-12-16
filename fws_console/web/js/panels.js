@@ -157,6 +157,12 @@ async function programs(root, api, log, toast) {
       <dt>Loaded</dt><dd class="mono">${esc(x.loaded || '—')}</dd>
       <dt>Line</dt><dd>${esc(x.current_line ?? '—')}</dd>`;
     rel.onExecution(x);
+    // Mark the loaded program in the list. The controller may report a
+    // path (/fruser/name.lua); the list holds bare names.
+    const loadedName = String(x.loaded || '').split('/').pop();
+    for (const tr of root.querySelectorAll('tr[data-row]')) {
+      tr.classList.toggle('is-loaded', !!loadedName && tr.dataset.row === loadedName);
+    }
     // The buttons follow the state the gateway just reported. An unknown
     // state blocks nothing: the gateway's own answer then decides.
     const s = x.state;
@@ -205,13 +211,14 @@ async function programs(root, api, log, toast) {
       rows.innerHTML = list.map((p) => {
         const md5 = (p.md5 || '').slice(0, 10);
         return `
-        <tr><td style="text-align:left" class="mono">${esc(p.name)}</td>
+        <tr data-row="${esc(p.name)}"><td style="text-align:left" class="mono">${esc(p.name)}
+          <span class="tag ok loaded-tag">loaded</span></td>
         <td>${p.bytes ?? '?'}</td>
         <td class="small faint mono">${esc(md5)}${md5 ? '…' : ''}</td>
         <td style="text-align:right;white-space:nowrap">
           <button class="btn btn-sm btn-ghost" data-dl="${esc(p.name)}">download</button>
-          <button class="btn btn-sm" data-cmd="1" data-load="${esc(p.name)}">load</button>
-          <button class="btn btn-sm" data-cmd="1" data-sel="${esc(p.name)}">select</button>
+          <button class="btn btn-sm" data-cmd="1" data-load="${esc(p.name)}"
+            title="Load it on the controller. Nothing moves until Run.">load</button>
           <button class="btn btn-sm btn-ghost" data-rel="${esc(p.name)}">release</button>
           ${source === 'gateway' ? `
           <button class="btn btn-sm btn-ghost" data-val="${esc(p.name)}">validate</button>
@@ -235,10 +242,6 @@ async function programs(root, api, log, toast) {
           } catch (e) { fail(log, toast, `download ${name}: ${e.message}`); }
           finally { b.disabled = false; }
         };
-      }
-      for (const b of root.querySelectorAll('[data-sel]')) {
-        b.onclick = () => api.post(`/api/v1/programs/${encodeURIComponent(b.dataset.sel)}/select`, {})
-          .then(() => log(`selected ${b.dataset.sel}`, 'ok'), (e) => fail(log, toast, e.message));
       }
       for (const b of root.querySelectorAll('[data-rel]')) {
         b.onclick = () => rel.show(b.dataset.rel);
