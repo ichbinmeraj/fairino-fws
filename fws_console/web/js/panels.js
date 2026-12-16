@@ -599,7 +599,9 @@ async function force(root, api, log, toast) {
         <tr><td class="dim">torque Nm</td><td>${t.tx.toFixed(2)}</td><td>${t.ty.toFixed(2)}</td><td>${t.tz.toFixed(2)}</td></tr>
         <tr><td class="dim">|F|</td><td colspan="3">${s.magnitude_n.toFixed(2)} N</td></tr>
         <tr><td class="dim">as of</td><td colspan="3">${new Date().toLocaleTimeString()}</td></tr>`;
-      root.querySelector('#f-what').textContent = s.what_this_is || '';
+      root.querySelector('#f-what').textContent = (s.trust === 'documented'
+        ? 'Unconfirmed on this robot software: read from where the manual puts the force block, and no safety check uses it. '
+        : '') + (s.what_this_is || '');
     } catch (e) { root.querySelector('#f-now').innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
   };
   await refreshFt();

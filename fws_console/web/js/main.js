@@ -1101,7 +1101,29 @@ function renderTcp(f) {
     });
   }
   const body = $('deck-ft');
-  if (f.ft) {
+  // A trusted reading, else the documented one with its label, else say
+  // why there is nothing rather than leave an empty card.
+  const ft = f.ft || f.ft_unconfirmed;
+  $('ft-trust').hidden = Boolean(f.ft) || !ft;
+  const ftNone = $('ft-none');
+  ftNone.hidden = Boolean(ft);
+  if (!ft) {
+    body.innerHTML = '';
+    const lvl = f.trust && f.trust.ft;
+    ftNone.textContent = lvl === 'contradicted'
+      ? 'Hidden: this robot software\'s status frame disagreed with the controller about force.'
+      : f.frame_len ? 'No force sensor data in this robot\'s status frame.' : 'Waiting for the robot.';
+  }
+  const tq = $('torque-none');
+  const tqLvl = f.trust && f.trust.joint_torque;
+  tq.hidden = Boolean(f.joint_torque) || !f.frame_len;
+  $('sparks').hidden = !tq.hidden;
+  if (!tq.hidden) {
+    tq.textContent = tqLvl === 'contradicted'
+      ? 'Not shown: on this robot software the status frame\'s joint torque does not match what the controller reports, so it cannot be trusted.'
+      : 'No joint torque in this robot\'s status frame.';
+  }
+  if (ft) {
     if (body.childElementCount !== 6) {
       body.innerHTML = FT_NAMES.map((n, i) => `
         <div class="deck-row ft">
@@ -1109,7 +1131,7 @@ function renderTcp(f) {
           <b id="ft-${i}">—</b>
         </div>`).join('');
     }
-    f.ft.forEach((q, i) => { $(`ft-${i}`).textContent = q.toFixed(2); });
+    ft.forEach((q, i) => { $(`ft-${i}`).textContent = q.toFixed(2); });
   }
 }
 
