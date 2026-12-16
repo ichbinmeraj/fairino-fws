@@ -402,6 +402,22 @@
         "title": "EnterBody",
         "type": "object"
       },
+      "FaultLogRequest": {
+        "properties": {
+          "reason": {
+            "description": "why, for the audit log",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "FaultLogRequest",
+        "type": "object"
+      },
       "ForceOffRequest": {
         "properties": {
           "confirm": {
@@ -6064,6 +6080,134 @@
         "tags": [
           "control-layer"
         ]
+      }
+    },
+    "/api/v1/errors/logs": {
+      "get": {
+        "description": "The controller's own log, kept for each fault: newest first, with\nthe fault, its flight recording and how many notable lines it holds.",
+        "operationId": "fault_logs_api_v1_errors_logs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Fault Logs"
+      },
+      "post": {
+        "description": "Fetch the controller log now and keep it. A read: nothing on the\ncontroller changes. Rate-limited, and it waits for the transfer slot.",
+        "operationId": "fetch_fault_log_api_v1_errors_logs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaultLogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fetch Fault Log"
+      }
+    },
+    "/api/v1/errors/logs/{evidence_id}": {
+      "get": {
+        "description": "One kept log: the lines naming a fault or an error, per log file.",
+        "operationId": "fault_log_api_v1_errors_logs__evidence_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "title": "Evidence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fault Log"
+      }
+    },
+    "/api/v1/errors/logs/{evidence_id}/archive": {
+      "get": {
+        "description": "The whole rblog.tar.gz as the controller sent it.",
+        "operationId": "fault_log_archive_api_v1_errors_logs__evidence_id__archive_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "title": "Evidence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fault Log Archive"
       }
     },
     "/api/v1/errors/reset": {
