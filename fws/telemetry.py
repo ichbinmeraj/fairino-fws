@@ -85,6 +85,7 @@ class Telemetry:
         self._state: dict[str, Any] = {
             "connected": False, "frames": 0, "bad_checksum": 0,
             "joints": None, "tcp": None, "joint_torque": None, "ft": None,
+            "ft_unconfirmed": None,
             "program_state": None, "ts": None}
         self._raw: collections.deque[tuple[float, bytes]] = collections.deque(
             maxlen=RAW_KEEP)
@@ -258,6 +259,14 @@ class Telemetry:
                    .decode("ascii", "replace") or None)
         ft = ([round(v, 4) for v in lay.read(frame, "ft")]
               if ok("ft") else None)
+        # Where the manual puts the force block but nobody has confirmed it
+        # on this firmware (the FR20's 429 frame): pass the reading on under
+        # its own name so a person can see it, labelled for what it is. No
+        # guard reads this key; guards read `ft`, which stays trusted-only.
+        ft_unconfirmed = ([round(v, 4) for v in lay.read(frame, "ft")]
+                          if ft is None and lay.has("ft")
+                          and levels.get("ft") == frames.DOCUMENTED
+                          else None)
 
         status: dict[str, Any] = {k: lay.read(frame, k) for k in _STATUS}
         for name, hi, lo in (("digital_out", "do_high", "do_low"),
@@ -298,6 +307,7 @@ class Telemetry:
                 joint_torque=torque,
                 loaded_program_truncated=program,
                 ft=ft,
+                ft_unconfirmed=ft_unconfirmed,
                 status=status,
                 trust=levels,
                 frame_len=n,
