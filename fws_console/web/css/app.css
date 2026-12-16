@@ -1235,3 +1235,4 @@ section[data-tab="setup"] details > summary { cursor: pointer; color: var(--dim)
 tr .loaded-tag { display: none; margin-left: 8px; }
 tr.is-loaded .loaded-tag { display: inline-block; }
 tr.is-loaded td { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.deck-note { margin: 6px 0 0; line-height: 1.4; }

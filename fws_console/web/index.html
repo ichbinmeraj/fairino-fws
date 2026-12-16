@@ -237,10 +237,14 @@
           <h2>Joint torque <span class="dim" style="text-transform:none;letter-spacing:0">Nm · 60 s</span>
             <span class="spacer"></span><span class="small dim num" id="stream-rate"></span></h2>
           <div class="spark-grid" id="sparks"></div>
+          <p class="small dim deck-note" id="torque-none" hidden></p>
         </div>
         <div class="panel deck-panel">
-          <h2>Wrist F/T <span class="dim" style="text-transform:none;letter-spacing:0">N · Nm</span></h2>
+          <h2>Wrist F/T <span class="dim" style="text-transform:none;letter-spacing:0">N · Nm</span>
+            <span class="spacer"></span><span class="tag warn" id="ft-trust" hidden
+              title="Read from where Fairino's manual puts the force block. Not yet confirmed on this robot software, so no safety check uses it.">unconfirmed</span></h2>
           <div id="deck-ft" class="deck-joints"></div>
+          <p class="small dim deck-note" id="ft-none" hidden></p>
         </div>
         <div class="panel deck-panel" style="flex:1.2">
           <h2>Activity
