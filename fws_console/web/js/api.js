@@ -151,6 +151,9 @@ export class Api {
   // and the gateway refuses it without an explicit confirm.
   setMode(mode)  { return this.put('/api/v1/robot/mode', { mode, confirm: true }); }
   resetErrors()  { return this.post('/api/v1/errors/reset', {}); }
+  // Force control the controller may still have on (fairino-fws #37).
+  forceControl() { return this.get('/api/v1/force/control'); }
+  forceControlOff() { return this.post('/api/v1/force/control/off', { confirm: true }); }
   stop()         { return this.post('/api/v1/motion/stop', {}); }
 
   jog(joint, direction, step, vel) {
