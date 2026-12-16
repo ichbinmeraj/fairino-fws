@@ -40,6 +40,7 @@ result says so instead of claiming success.
 """
 from __future__ import annotations
 
+import contextlib
 import time
 from typing import Any, Literal
 
@@ -171,7 +172,7 @@ def _pose_equal(a: Six, b: Six) -> bool:
 
 
 def build(get_driver, get_telemetry, get_caps, get_store, get_control,
-          audit) -> APIRouter:
+          audit, get_records=None) -> APIRouter:
     router = APIRouter(prefix=PREFIX, tags=["setup"])
     rotation_check: dict[str, Any] = {"status": "not checked"}
 
@@ -712,6 +713,79 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
         code = r[0] if isinstance(r, list) else r
         if code != 0:
             raise HTTPException(502, f"{method} returned error {code}")
+
+    # ------------------------------------------------------- slot overview
+    def _history(kinds: tuple[str, ...]) -> list[dict[str, Any]]:
+        if get_records is None:
+            return []
+        out: list[dict[str, Any]] = []
+        with contextlib.suppress(Exception):
+            for k in kinds:
+                out += get_records().events(kind=k, limit=500,
+                                            newest_first=True)
+        return sorted(out, key=lambda e: e["ts"], reverse=True)
+
+    def _slots(section: Section, lo: int, hi: int) -> dict[str, Any]:
+        tool = section == "tools"
+        by_id = _has("frames.tool_by_id") if tool else None
+        active_raw = _read("GetActualTCPNum" if tool else "GetActualWObjNum", 0)
+        active = int(active_raw[0]) if active_raw else None
+        active_value = _num(_read("GetTCPOffset" if tool else "GetWObjOffset",
+                                  0) or [], 6)
+        names: dict[int, str] = {}
+        with contextlib.suppress(Exception):
+            for name, entry in get_store().entries(section).items():
+                if isinstance(entry, dict) and entry.get("slot") is not None:
+                    names[int(entry["slot"])] = name
+        last: dict[int, dict[str, Any]] = {}
+        # The history stores audited commands without the bus's "audit."
+        for e in _history((f"frames.{'tool' if tool else 'work'}",
+                           f"setup.{section}.apply")):
+            d = e.get("data") or {}
+            slot = d.get("frame_id", d.get("slot"))
+            if slot is None or int(slot) in last:
+                continue
+            last[int(slot)] = {"at": e["ts"], "by": e.get("actor"),
+                               "value": d.get("offset", d.get("written")),
+                               "via": e["kind"]}
+        rows = []
+        for n in range(lo, hi + 1):
+            value, source = None, None
+            if n == active and active_value:
+                value, source = active_value, "the controller (active)"
+            elif by_id:
+                got = _num(_read("GetToolCoordWithID" if tool
+                                 else "GetWObjCoordWithID", n) or [], 6)
+                if got:
+                    value, source = got, "the controller (by number)"
+            rows.append({"slot": n, "active": n == active, "value": value,
+                         "source": source, "cell_name": names.get(n),
+                         "last_written_here": last.get(n),
+                         "in_use": bool(value and any(abs(v) > 1e-6
+                                                      for v in value))
+                         if value else None})
+        return {"active": active, "slots": rows}
+
+    @router.get("/frames/slots")
+    def frame_slots():
+        """Every tool and work frame slot: its value where the controller
+        will say, the name the cell model gives it, and the last time this
+        gateway wrote it. Firmware before 3.8.6 has no lookup by number, so
+        there only the ACTIVE slot is read from the controller and the rest
+        come from this gateway's own record."""
+        tools = _slots("tools", 0, 14)
+        frames = _slots("frames", 0, 14)
+        by_id = _has("frames.tool_by_id")
+        return {
+            "tools": tools, "frames": frames,
+            "lookup_by_number": by_id,
+            "note": None if by_id else (
+                "This firmware cannot read a tool slot by its number "
+                "(GetToolCoordWithID arrived in robot software 3.8.6), so "
+                "only the active tool is read from the controller. Other "
+                "slots show what this gateway wrote and when; a slot set "
+                "from the teach pendant or the web app does not show here."),
+        }
 
     @router.post("/cell/tools/{name}/apply")
     def apply_tool(name: str, body: ApplyBody,
