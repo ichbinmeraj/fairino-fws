@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added (no force motion after a force-limit fault until a restart)
+- On the FR20 (3.8.1.1), after a 1/115 in the middle of a pressing
+  stroke, the controller's own log showed every later move made with
+  FT_Control on starting from a wrong first target from its planner (wrist
+  to 0/90/0, J2/J3 jumping 12-17 deg). The speed check tripped (1/20) and
+  the drives switched off (1/149). Force control while standing still was
+  fine, and FT_Control(0, ...) did not clear it.
+- Any force-group fault (1/113..1/118, 1/149) now sets a "force motion"
+  block, kept in `data_dir/force_control.json` so a gateway restart does
+  not forget it. While it stands, a program start reads the program back
+  and refuses (409) one that moves with force control on, naming the
+  first such move. Programs without force control, or standing still
+  under it, still run. A program that cannot be read back is refused.
+- `POST /api/v1/force/control/restarted` (confirm and a note): a person
+  states the controller was power-cycled, which clears the block. It
+  sends nothing to the controller and is audited.
+- `GET /api/v1/force/control` carries the block as `force_motion`.
+
 ### Added (the controller profile, for generators and agents)
 - `GET /api/v1/system/profile`: one versioned, read-only document with
   what a program generator or a local agent must know about this

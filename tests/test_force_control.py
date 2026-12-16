@@ -222,3 +222,126 @@ class TestApi:
         with _client_for(fr20) as c:
             fr20.latch_fault(4, 1)
             assert "force_control" not in c.post(f"{API}/errors/reset").json()
+
+
+# ------------------------------------------------- force motion after a fault
+from fws.force_control import moves_under_force  # noqa: E402
+
+MOVE = "MoveJ(0,0,0,0,0,0, 0,0,0,0,0,0, 1,0,10,100,100, 0,0,0,0, -1, 0, 0,0,0,0,0,0)"
+
+
+class TestMovesUnderForce:
+    def test_move_with_force_on_is_found(self):
+        assert moves_under_force(f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n") == 3
+
+    def test_standing_still_under_force_passes(self):
+        """Force control on while standing still worked after the fault."""
+        assert moves_under_force(f"{OFF}\n{ON}\nWaitMs(1000)\n{OFF}\n") is None
+
+    def test_moves_without_force_pass(self):
+        assert moves_under_force(f"{OFF}\n{MOVE}\n") is None
+
+    def test_a_variable_flag_counts_as_on(self):
+        src = f"local f = 1\nFT_Control(f, 1, 0, 0, 1, 0, 0, 0, {_TAIL}\n{MOVE}\n"
+        assert moves_under_force(src) == 3
+
+    def test_helpers_count(self):
+        src = (f"local function press()\n  {ON}\nend\n"
+               f"press()\n{MOVE}\n")
+        assert moves_under_force(src) == 5
+
+
+class TestSuspectState:
+    def test_a_force_fault_blocks_and_survives_a_gateway_restart(self, tmp_path):
+        path = tmp_path / "force_control.json"
+        s = ForceControlState(path)
+        assert not s.force_motion_blocked
+        s.note_fault(1, 115)
+        assert s.force_motion_blocked
+        again = ForceControlState(path)
+        assert again.force_motion_blocked
+        assert again.suspect_dict()["fault"] == "1/115"
+
+    def test_off_does_not_clear_it(self, tmp_path):
+        s = ForceControlState(tmp_path / "f.json")
+        s.note_fault(1, 116)
+        s.note_off("op")
+        assert s.force_motion_blocked
+
+    def test_a_stated_restart_clears_it(self, tmp_path):
+        path = tmp_path / "f.json"
+        s = ForceControlState(path)
+        s.note_fault(1, 115)
+        was = s.note_restarted("op", "power-cycled 09:00")
+        assert was["fault"] == "1/115" and was["cleared_by"] == "op"
+        assert not s.force_motion_blocked
+        assert not ForceControlState(path).force_motion_blocked
+
+    def test_the_first_fault_is_kept(self, tmp_path):
+        s = ForceControlState(tmp_path / "f.json")
+        s.note_fault(1, 115)
+        s.note_fault(1, 149)
+        assert s.suspect_dict()["fault"] == "1/115"
+
+    def test_an_unreadable_file_fails_closed(self, tmp_path):
+        path = tmp_path / "f.json"
+        path.write_text("{not json")
+        assert ForceControlState(path).force_motion_blocked
+
+    def test_other_faults_do_not_block(self, tmp_path):
+        s = ForceControlState(tmp_path / "f.json")
+        s.note_fault(4, 1)
+        assert not s.force_motion_blocked
+
+
+def _run(c, name, source):
+    r = c.put(f"{API}/programs/{name}", json={"content": source, "overwrite": True})
+    assert r.status_code in (200, 201), r.text
+    assert c.post(f"{API}/programs/{name}/load").status_code == 200
+    return c.post(f"{API}/execution/run", json={
+        "confirm": True, "skip_validation": True,
+        "validation_note": "test: path check not under test"})
+
+
+class TestForceMotionApi:
+    def _block(self, c, fr20):
+        fr20.latch_fault(1, 115)
+        c.post(f"{API}/errors/reset")
+        assert c.get(f"{API}/force/control").json()["force_motion"]["blocked"]
+
+    def test_a_program_moving_under_force_is_refused(self, fr20):
+        with _client_for(fr20) as c:
+            self._block(c, fr20)
+            r = _run(c, "press.lua", f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n")
+            assert r.status_code == 409, r.text
+            d = r.json()["detail"]
+            assert "NOT started" in d["message"] and d["line"] == 3
+            assert "force/control/restarted" in d["message"]
+            assert fr20.state.program_state != 2
+
+    def test_programs_without_force_motion_still_run(self, fr20):
+        with _client_for(fr20) as c:
+            self._block(c, fr20)
+            r = _run(c, "hover.lua", f"{OFF}\n{MOVE}\n")
+            assert r.status_code == 200, r.text
+
+    def test_nothing_is_refused_without_a_force_fault(self, fr20):
+        with _client_for(fr20) as c:
+            r = _run(c, "press.lua", f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n")
+            assert r.status_code == 200, r.text
+
+    def test_restarted_needs_confirm_and_clears(self, fr20):
+        with _client_for(fr20) as c:
+            self._block(c, fr20)
+            r = c.post(f"{API}/force/control/restarted",
+                       json={"note": "power-cycled by Meri"})
+            assert r.status_code == 422
+            r = c.post(f"{API}/force/control/restarted",
+                       json={"confirm": True, "note": "power-cycled by Meri"})
+            assert r.status_code == 200 and r.json()["cleared"] is True
+            assert not c.get(f"{API}/force/control").json()["force_motion"]["blocked"]
+            assert _run(c, "press.lua",
+                        f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n").status_code == 200
+            actions = [e["action"] for e in
+                       c.get(f"{API}/events").json()["events"]]
+            assert "force.motion_unblocked" in actions

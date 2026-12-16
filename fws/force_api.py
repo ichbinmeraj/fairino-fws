@@ -89,6 +89,18 @@ class ForceOffRequest(BaseModel):
                     "one-line program and runs it")
 
 
+class RestartedRequest(BaseModel):
+    """A person's statement that the controller was power-cycled."""
+
+    confirm: bool = Field(
+        default=False,
+        description="required: you state the controller itself was "
+                    "restarted (not only the gateway or the Pi)")
+    note: str = Field(
+        min_length=3, max_length=500,
+        description="who restarted it and when, for the audit log")
+
+
 def build(get_driver, get_telemetry, get_control, audit,
           get_records=None, get_force_state=None) -> APIRouter:
     """Resolve dependencies at call time so create_app can rebind them."""
@@ -505,6 +517,73 @@ def build(get_driver, get_telemetry, get_control, audit,
                      f"{previous or 'your program'} again before the next "
                      f"run."),
         }
+
+    @router.post("/force/control/restarted")
+    def force_control_restarted(req: RestartedRequest,
+                                x_fws_control_token: str | None = Header(default=None)):
+        """Clear the force-motion block after a controller restart.
+
+        After a force-group fault the gateway refuses programs that move with
+        force control on (see GET /force/control, `force_motion`). Robot
+        software 3.8 gives no way to tell a controller restart from a network
+        drop, so a person states it here. Sends nothing to the controller.
+        """
+        state = _state()
+        if not req.confirm:
+            raise HTTPException(422, (
+                "confirm=true required: you state the controller was "
+                "power-cycled. FT_Control(0, ...) or a gateway restart does "
+                "not count"))
+        _lock("program", x_fws_control_token)
+        holder = get_control().held_by("program")
+        actor = holder.client_id if holder else "anonymous"
+        cleared = state.note_restarted(actor, req.note)
+        audit("force.motion_unblocked", actor=actor, note=req.note,
+              cleared=cleared)
+        return {"cleared": cleared is not None, "was": cleared,
+                "force_control": state.as_dict(_software())}
+
+    def force_motion_gate(name: str) -> dict[str, Any]:
+        """Run gate: while force motion is suspect, read the program back and
+        refuse it if it moves with force control on."""
+        if get_force_state is None:
+            return {}
+        state = get_force_state()
+        if not state.force_motion_blocked:
+            return {}
+        from .files import TransferError, download_lua
+        from .force_control import moves_under_force
+        from .lua_lint import _strip_comments_keeping_lines
+        info = state.suspect_dict()
+        try:
+            raw = download_lua(get_driver(), name)
+        except (TransferError, RobotError) as e:
+            raise HTTPException(409, {
+                "message": (f"{name} was NOT started: force motion is blocked "
+                            f"since fault {info.get('fault')}, and the program "
+                            f"could not be read back to check it ({e})"),
+                "force_motion": info}) from e
+        text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+        line = moves_under_force(_strip_comments_keeping_lines(text))
+        if line is None:
+            return {"force_motion": {"blocked": True, "program_checked": True,
+                                     "moves_under_force": False}}
+        audit("force.motion_refused", program=name, line=line,
+              fault=info.get("fault"))
+        raise HTTPException(409, {
+            "message": (f"{name} was NOT started: it moves with force control "
+                        f"on (first move at line {line}), and since fault "
+                        f"{info.get('fault')} the controller's planner may "
+                        f"send a wrong first target for such moves. Restart "
+                        f"the controller, then POST "
+                        f"/api/v1/force/control/restarted"),
+            "line": line, "force_motion": info})
+
+    from . import programs_api
+    programs_api.RUN_GATES[:] = [g for g in programs_api.RUN_GATES
+                                 if not getattr(g, "_fws_force_motion", False)]
+    force_motion_gate._fws_force_motion = True     # type: ignore[attr-defined]
+    programs_api.RUN_GATES.append(force_motion_gate)
 
     # --------------------------------------------------------- the boundary
     @router.get("/force/strategies")
