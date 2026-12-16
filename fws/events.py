@@ -55,9 +55,17 @@ class AuditLog:
                 self.sink_last_error = str(e)[:200]
         if self.on_record is not None:
             # A notification must never break the command it describes.
+            # "kind" is the bus event's own name (audit.<action>), so a
+            # detail called kind -- file.upload's "lua", backup.download's
+            # archive kind -- travels as item_kind. Passed as a keyword it
+            # used to collide with publish()'s first argument, the TypeError
+            # was swallowed here, and those events never reached /ws/events
+            # or the durable history.
+            fields = {k: v for k, v in event.items() if k not in ("ts", "seq")}
+            if "kind" in fields:
+                fields["item_kind"] = fields.pop("kind")
             with contextlib.suppress(Exception):
-                self.on_record(f"audit.{action}", **{
-                    k: v for k, v in event.items() if k not in ("ts", "seq")})
+                self.on_record(f"audit.{action}", **fields)
         return event
 
     def health(self) -> dict[str, Any]:

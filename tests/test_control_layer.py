@@ -238,11 +238,28 @@ class TestErrorCodeDecoding:
         assert "no manual is published" in d["note"]
 
     def test_current_fault_is_decoded(self, client, fake):
-        fake.latch_fault(14, 0)
+        fake.latch_fault(1, 117)
         d = client.get("/api/v1/errors").json()
         assert d["faulted"] is True
-        assert d["main"]["description"]
-        assert d["raw"]["main"] == 14
+        assert d["main"]["description"] == "Command point error"
+        assert "RY direction exceeds max adjustment angle" in (
+            d["sub"]["description"])
+        assert d["fault"]["code"] == "1/117"
+        assert d["fault"]["resettable"] is True
+        assert "max_ang" in d["fault"]["what_to_do"]
+        assert d["raw"] == {"main": 1, "sub": 117}
+
+    def test_a_fault_is_never_read_from_the_return_code_table(self, client,
+                                                             fake):
+        """7/7 is an I/O channel configured for another function. Looking
+        the numbers up one by one in the SDK return-code table, as the
+        gateway once did, called it 'The tpd file creation failed'."""
+        fake.latch_fault(7, 7)
+        d = client.get("/api/v1/errors").json()
+        text = (d["main"]["description"] + " " + d["sub"]["description"])
+        assert "tpd" not in text.lower()
+        assert d["main"]["description"] == "I/O error"
+        assert "another function" in d["sub"]["description"]
 
     def test_table_is_searchable(self, client):
         d = client.get("/api/v1/errors/codes?q=limit").json()
@@ -250,9 +267,10 @@ class TestErrorCodeDecoding:
         assert "caveat" in d
 
     def test_state_carries_the_explanation(self, client, fake):
-        fake.latch_fault(112, 0)
+        fake.latch_fault(4, 3)
         d = client.get("/api/v1/robot/state").json()
-        assert d["fault"]["explain"]["description"]
+        assert d["fault"]["explain"]["description"] == (
+            "Collision detected on axis 3")
 
 
 class TestFrameWrites:

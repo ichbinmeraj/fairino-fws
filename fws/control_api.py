@@ -14,6 +14,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from . import arms as arms_mod
+from . import faults as fault_table
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -147,16 +148,48 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             main, sub = d.error_code()
         except RobotError as e:
             raise HTTPException(503, str(e)) from e
+        fault = fault_table.describe_fault(main, sub)
+        # main/sub keep their old shape ({code, description, known}) but now
+        # come from the fault table. They used to be looked up in the SDK
+        # return-code table, a different numbering, and so were wrong.
         return {
             "faulted": bool(main or sub),
-            "main": describe(main) if main else None,
-            "sub": describe(sub) if sub else None,
+            "fault": fault,
+            "main": ({"code": main, "description": fault["group"],
+                      "known": fault["group"] is not None} if main else None),
+            "sub": ({"code": sub, "description": fault["description"],
+                     "known": fault["known"]} if sub else None),
             "raw": {"main": main, "sub": sub},
+            "caveat": fault_table.CAVEAT,
         }
+
+    @router.get("/errors/faults")
+    def list_faults(q: str | None = None):
+        """Every documented controller fault (main/sub pair): meaning,
+        whether a reset clears it, and what to do. This is the table for
+        the fault the controller is IN; /errors/codes is the table for what
+        an SDK call RETURNS."""
+        items = fault_table.table()
+        if q:
+            needle = q.lower().strip()
+            items = [i for i in items
+                     if needle == i["code"] or needle == str(i["main"])
+                     or needle in (i["description"] or "").lower()
+                     or needle in (i["group"] or "").lower()
+                     or needle in (i["what_to_do"] or "").lower()]
+        return {"total": len(fault_table.FAULTS), "matched": len(items),
+                "source": fault_table.SOURCE, "caveat": fault_table.CAVEAT,
+                "groups": {str(k): v for k, v in fault_table.GROUPS.items()},
+                "faults": items}
+
+    @router.get("/errors/faults/{main}/{sub}")
+    def explain_fault(main: int, sub: int):
+        return fault_table.describe_fault(main, sub)
 
     @router.get("/errors/codes")
     def list_error_codes(q: str | None = None, limit: int = 300):
-        """The whole decoded table, searchable."""
+        """The SDK return-code table, searchable: what a CALL answers when it
+        fails. Not the controller's fault codes -- those are /errors/faults."""
         items = [describe(c) for c in sorted(ERROR_CODES)]
         if q:
             needle = q.lower()
@@ -262,7 +295,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                 # as "not confirmed clear".
                 "faulted": bool(main or sub) if rpc_ok else None,
                 "rpc_responding": rpc_ok,
-                "explain": describe(main) if main else None,
+                "explain": (fault_table.describe_fault(main, sub)
+                            if rpc_ok and (main or sub) else None),
                 "note": None if rpc_ok else (
                     "the fault query failed, so `faulted` is null: FWS does "
                     "NOT know whether the controller is faulted"),

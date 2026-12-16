@@ -504,3 +504,43 @@ class TestStatus:
     def test_the_schema_is_served(self, client):
         schema = client.get("/api/v1/cell/schema").json()
         assert schema["properties"]["schema_version"]["const"] == 1
+
+
+class TestTheSlotOverview:
+    """Which tool and work frame numbers are taken. Asked in live use: the
+    console showed only the active tool, there is no teach pendant on site,
+    so nobody could see which numbers were free."""
+
+    def test_every_slot_is_listed_with_the_active_one_read(self, client):
+        d = client.get("/api/v1/frames/slots").json()
+        assert [r["slot"] for r in d["tools"]["slots"]] == list(range(15))
+        assert [r["slot"] for r in d["frames"]["slots"]] == list(range(15))
+        active = d["tools"]["active"]
+        row = d["tools"]["slots"][active]
+        assert row["active"] is True
+        assert row["source"] == "the controller (active)"
+
+    def test_without_lookup_by_number_it_says_why(self, client):
+        d = client.get("/api/v1/frames/slots").json()
+        assert d["lookup_by_number"] is False
+        assert "3.8.6" in d["note"]
+        others = [r for r in d["tools"]["slots"] if not r["active"]]
+        assert all(r["value"] is None for r in others)
+
+    def test_a_slot_this_gateway_wrote_shows_who_and_what(self, fake, client):
+        client.put("/api/v1/cell/tools/gun", json={
+            "slot": 5, "offset": [1, 2, 215.5, 0, 10, 0],
+            "reason": "measured"})
+        r = client.post("/api/v1/cell/tools/gun/apply", headers=_lease(client),
+                        json={"confirm": True, "reason": "commissioning"})
+        assert r.status_code == 200, r.text
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            d = client.get("/api/v1/frames/slots").json()
+            row = d["tools"]["slots"][5]
+            if row["last_written_here"]:
+                break
+            time.sleep(0.05)
+        assert row["cell_name"] == "gun"
+        assert row["last_written_here"]["by"] == "engineer"
+        assert row["last_written_here"]["value"] == [1, 2, 215.5, 0, 10, 0]

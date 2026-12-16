@@ -30,6 +30,8 @@ import threading
 import time
 from typing import Any
 
+from .faults import describe_fault, summary
+
 # Deep enough to ride out a GC pause or a slow render; shallow enough that a
 # dead consumer cannot hold megabytes of history hostage.
 QUEUE_DEPTH = 256
@@ -111,7 +113,7 @@ class EventBus:
         with self._lock:
             return len(self._subs)
 
-    def publish(self, kind: str, **fields: Any) -> dict[str, Any]:
+    def publish(self, kind: str, /, **fields: Any) -> dict[str, Any]:
         """Fan out one event. Never blocks, never raises.
 
         Called from the request path and from the fault poller, so an
@@ -120,8 +122,9 @@ class EventBus:
         """
         with self._lock:
             self._seq += 1
-            event = {"seq": self._seq, "ts": time.time(), "kind": kind,
-                     **fields}
+            # The event's own name wins over a field that shares a key.
+            event = {"seq": self._seq, "ts": time.time(), **fields,
+                     "kind": kind}
             self.published += 1
             targets = [s for s in self._subs
                        if s.topics is None
@@ -170,8 +173,14 @@ class EdgeDetector:
             return
         if now != self._faulted:
             self._faulted = now
-            self.bus.publish("fault.latched" if now else "fault.cleared",
-                             main=main, sub=sub)
+            if now:
+                d = describe_fault(main, sub)
+                self.bus.publish("fault.latched", main=main, sub=sub,
+                                 text=summary(main, sub),
+                                 resettable=d["resettable"],
+                                 what_to_do=d["what_to_do"])
+            else:
+                self.bus.publish("fault.cleared", main=main, sub=sub)
 
     def program_state(self, state: int | None) -> None:
         if state is None or state == self._program:

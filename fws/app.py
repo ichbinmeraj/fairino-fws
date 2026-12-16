@@ -253,10 +253,10 @@ zone_guard = ZoneGuard(ZoneStore(settings.server.data_dir / "zones.json"),
 
 
 def _new_records(data_dir) -> RecordStore:
-    from .protocol.error_codes import describe
+    from .faults import describe_fault
     return RecordStore(data_dir / "records.sqlite3",
                        max_events=settings.records.max_events,
-                       describe=describe,
+                       describe_fault=describe_fault,
                        snapshot=lambda: telemetry.snapshot())
 
 
@@ -1616,7 +1616,7 @@ app.include_router(build_templates_api(
 # per robot that the console, the preview and a planner all read.
 app.include_router(build_setup_api(
     lambda: driver, lambda: telemetry, lambda: capabilities, lambda: cell,
-    lambda: control, _audit,
+    lambda: control, _audit, get_records=lambda: records,
 ))
 # Teaching and the release flow: waypoint sequences, free-drive, go to a
 # pose, the per-version release record that /execution/run consults, and
