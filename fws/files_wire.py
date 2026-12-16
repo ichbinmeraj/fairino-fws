@@ -44,6 +44,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from .files import transfer_slot
+
 HEAD = b"/f/b"
 TAIL = b"/b/f"
 
@@ -408,7 +410,13 @@ def upload(driver: Any, kind_name: str, name: str, content: bytes,
            timeout: float = 20.0) -> dict[str, Any]:
     """Push one file; returns the transfer result but does NOT
     commit it. The commit step (LuaUpLoadUpdate, CtrlOpenLuaUpLoadCheck)
-    is left to the caller."""
+    is left to the caller. Holds the gateway's one transfer slot."""
+    with transfer_slot(f"upload {kind_name} {name}", exc=FileError):
+        return _upload(driver, kind_name, name, content, timeout)
+
+
+def _upload(driver: Any, kind_name: str, name: str, content: bytes,
+            timeout: float) -> dict[str, Any]:
     kind = resolve(kind_name)
     if "upload" not in kind.ops:
         raise FileError(f"the wire has no upload verb for {kind.name}")
@@ -450,7 +458,13 @@ def upload(driver: Any, kind_name: str, name: str, content: bytes,
 
 def download(driver: Any, kind_name: str, name: str,
              timeout: float = 30.0) -> dict[str, Any]:
-    """Fetch one file, md5-verified."""
+    """Fetch one file, md5-verified. Holds the gateway's one transfer slot."""
+    with transfer_slot(f"download {kind_name} {name}", exc=FileError):
+        return _download(driver, kind_name, name, timeout)
+
+
+def _download(driver: Any, kind_name: str, name: str,
+              timeout: float) -> dict[str, Any]:
     kind = resolve(kind_name)
     if "download" not in kind.ops:
         raise FileError(f"the wire has no download verb for {kind.name}")

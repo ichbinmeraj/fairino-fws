@@ -8,8 +8,12 @@ the 46-byte header and 4-byte trailer. fileType 0 = Lua. Upload replies
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import socket
+import threading
+import time
+from collections.abc import Iterator
 from typing import Any
 
 LUA = 0
@@ -19,6 +23,54 @@ TAIL = b"/b/f"
 
 class TransferError(RuntimeError):
     pass
+
+
+# The controller has one file-transfer service. Two transfers at once collided
+# on site (KB 14 sec. 1), and an upload into a busy service once wedged the
+# controller until a reboot. Every transfer in the gateway -- Lua programs,
+# point tables, the controller log -- takes this one slot. Re-entrant, so a
+# transfer that calls another in the same thread does not deadlock.
+_SLOT = threading.RLock()
+_HOLDER: dict[str, Any] = {"what": None, "since": None}
+
+#: How long a transfer waits for the slot before it is refused.
+TRANSFER_WAIT_S = 15.0
+
+
+@contextlib.contextmanager
+def transfer_slot(what: str, wait_s: float | None = None,
+                  exc: type[Exception] | None = None) -> Iterator[None]:
+    """Hold the gateway's one file-transfer slot for `what`.
+
+    Waits up to `wait_s` (default TRANSFER_WAIT_S; 0 = do not wait), then
+    raises `exc` (TransferError by default) naming what holds it."""
+    wait = TRANSFER_WAIT_S if wait_s is None else wait_s
+    got = (_SLOT.acquire(blocking=False) if wait <= 0
+           else _SLOT.acquire(timeout=wait))
+    if not got:
+        held, since = _HOLDER["what"], _HOLDER["since"]
+        age = f" for {time.monotonic() - since:.0f} s" if since else ""
+        raise (exc or TransferError)(
+            f"another file transfer is in progress ({held}{age}); the "
+            f"controller has one transfer service and two transfers at once "
+            f"collide. Try again when it ends")
+    outer = _HOLDER["what"] is None
+    if outer:
+        _HOLDER.update(what=what, since=time.monotonic())
+    try:
+        yield
+    finally:
+        if outer:
+            _HOLDER.update(what=None, since=None)
+        _SLOT.release()
+
+
+def transfer_in_progress() -> dict[str, Any] | None:
+    """What holds the transfer slot now, for health pages."""
+    what, since = _HOLDER["what"], _HOLDER["since"]
+    if what is None:
+        return None
+    return {"what": what, "for_s": round(time.monotonic() - (since or 0), 1)}
 
 
 def _md5(data: bytes) -> str:
@@ -47,6 +99,12 @@ def _connect(ip: str, port: int, timeout: float,
 def upload_lua(driver: Any, name: str, content: bytes,
                timeout: float = 20.0) -> dict[str, Any]:
     """Upload `content` as `name` (e.g. 'fws_program.lua')."""
+    with transfer_slot(f"upload {name}"):
+        return _upload_lua(driver, name, content, timeout)
+
+
+def _upload_lua(driver: Any, name: str, content: bytes,
+                timeout: float) -> dict[str, Any]:
     if not name.endswith(".lua"):
         raise TransferError("name must end in .lua")
     total = len(content) + 46 + 4
@@ -90,6 +148,11 @@ def delete_lua(driver: Any, name: str) -> None:
 
 def download_lua(driver: Any, name: str, timeout: float = 20.0) -> bytes:
     """Fetch a Lua file from the controller."""
+    with transfer_slot(f"download {name}"):
+        return _download_lua(driver, name, timeout)
+
+
+def _download_lua(driver: Any, name: str, timeout: float) -> bytes:
     rtn = driver._call("FileDownload", LUA, name)
     if rtn != 0:
         raise TransferError(f"FileDownload({name}) returned {rtn}")
