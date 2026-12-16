@@ -41,6 +41,8 @@ import threading
 import time
 from typing import Any
 
+from . import arms as _arm_specs
+
 SCHEMA_VERSION = 1
 STORE_FILENAME = "cell.json"
 
@@ -59,12 +61,14 @@ LINKED_SECTIONS = {"zones": "zones.json", "io": "io.json"}
 # "nothing set" entries and are never written from here.
 SLOT_RANGE = {"tools": (1, 14), "frames": (1, 14), "payloads": (0, 14)}
 
-# Rated and maximum payload per arm, from the vendor catalogue. An arm not
-# listed here gets no payload ceiling check, only the generic one.
+# Rated and maximum payload per arm, from the vendor catalogue (fws/arms.py,
+# every FR model). An arm not listed there gets no payload ceiling check,
+# only the generic one.
 ARMS: dict[str, dict[str, float]] = {
-    "fr5": {"rated_payload_kg": 5.0, "max_payload_kg": 7.0, "reach_mm": 922.0},
-    "fr20": {"rated_payload_kg": 20.0, "max_payload_kg": 25.0,
-             "reach_mm": 1854.0},
+    aid: {"rated_payload_kg": float(s.rated_payload_kg),
+          "max_payload_kg": float(s.max_payload_kg),
+          "reach_mm": float(s.reach_mm)}
+    for aid, s in _arm_specs.SPECS.items()
 }
 
 CONVENTIONS = {
@@ -93,8 +97,7 @@ def validate_name(name: str) -> str:
 
 def arm_from_hardware(hardware: str | None) -> str | None:
     """'FR20-V1-002(V6.0)' -> 'fr20'. None when the string says nothing."""
-    m = re.search(r"FR\s*-?(\d+)", hardware or "", re.IGNORECASE)
-    return f"fr{m.group(1)}" if m else None
+    return _arm_specs.arm_id(hardware)
 
 
 def _empty() -> dict[str, Any]:

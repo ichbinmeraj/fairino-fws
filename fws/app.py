@@ -485,6 +485,31 @@ def _safe_probe() -> None:
               f"this controller{extra}", flush=True)
     except Exception as e:
         print(f"[capabilities] probe failed: {e}", flush=True)
+    _learn_arm()
+
+
+def _learn_arm() -> None:
+    """Give an arm with no built-in geometry (FR3, FR10, FR16, FR30, ...) a
+    model fitted to its own GetForwardKin, so the 3D view, the URDF and the
+    zone check work on it. A calculation on the controller; nothing moves."""
+    try:
+        from . import arms as arms_mod
+        from . import model as model_mod
+        hw = driver.version().hardware
+        if model_mod.arm_for(hw) is not None:
+            return
+        spec = arms_mod.spec_for(hw)
+        arm = model_mod.learn_arm(
+            hw, driver.forward_kin,
+            reach_mm=spec.reach_mm if spec else 0.0)
+        aid = arms_mod.arm_id(hw)
+        ev = model_mod.LEARNED.get(aid or "", {})
+        print(f"[model] {aid or hw}: "
+              + (f"fitted from {ev.get('samples')} GetForwardKin answers, "
+                 f"{ev.get('rms_mm')} mm RMS" if arm else
+                 f"no model ({ev.get('note', 'not an FR arm')})"), flush=True)
+    except Exception as e:
+        print(f"[model] could not fit the arm: {e}", flush=True)
 
 
 def _recorder_sampler(done: threading.Event):

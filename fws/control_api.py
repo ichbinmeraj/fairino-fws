@@ -13,6 +13,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from . import arms as arms_mod
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -193,6 +194,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         out: dict[str, Any] = {}
         v = _ok(d._call("GetSoftwareVersion"), "GetSoftwareVersion")
         out["model"], out["software"], out["os"] = v[0], v[1], v[2]
+        # Which FR arm this is, with its catalogue rating and reach.
+        out["arm"] = arms_mod.describe(out["model"])
         if caps.has("identity.install_angle"):
             a = _ok(d._call("GetRobotInstallAngle"), "GetRobotInstallAngle")
             out["install_angle_deg"] = a
