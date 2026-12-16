@@ -13,6 +13,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from . import frames
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -111,10 +112,27 @@ def build(get_driver, get_telemetry, get_control, audit,
         "RCS" is the reference coordinate system (a frame transform), not
         compensation.
         """
-        ft = get_telemetry().snapshot().get("ft")
+        snap = get_telemetry().snapshot()
+        ft = snap.get("ft")
+        trust = "confirmed"
+        if ft is None and snap.get("ft_unconfirmed") is not None:
+            # Shown, labelled: the manual's position for the force block on
+            # a firmware where nobody has confirmed it yet (FR20, 429 bytes).
+            ft = snap["ft_unconfirmed"]
+            trust = "documented"
         if ft is None:
             raise HTTPException(503, "no force data in the telemetry stream")
+        lay = frames.layout_for(snap.get("frame_len"))
+        offset = (lay.fields["ft"].offset
+                  if lay is not None and lay.has("ft") else None)
         return {
+            "trust": trust,
+            "trust_note": (
+                None if trust == "confirmed" else
+                "read from where the vendor manual puts the force block; not "
+                "yet confirmed on this firmware, so no guard uses it. Confirm "
+                "with POST /api/v1/telemetry/trust/ft/attest once someone has "
+                "seen it follow a push on the tool"),
             "force_n": {"fx": ft[0], "fy": ft[1], "fz": ft[2]},
             "torque_nm": {"tx": ft[3], "ty": ft[4], "tz": ft[5]},
             "magnitude_n": round((ft[0] ** 2 + ft[1] ** 2 + ft[2] ** 2) ** 0.5, 4),
@@ -125,7 +143,7 @@ def build(get_driver, get_telemetry, get_control, audit,
                              "reference coordinate system. Tool weight is IN "
                              "these numbers and rotates with the wrist"),
             "frame": "sensor reference frame, set by FT_SetRCS",
-            "source": "telemetry-8083 offset 184",
+            "source": f"telemetry-8083 offset {offset}",
             "raw_available": False,
             "raw_detail": "FT_GetForceTorqueOrigin answers error 3 at every "
                           "arity on v3.8.5.1; the raw block is not in the "
