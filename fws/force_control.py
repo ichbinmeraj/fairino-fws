@@ -114,6 +114,9 @@ class ForceControlState:
                            "nothing seen since the gateway started")
         self._path = pathlib.Path(path) if path else None
         self._suspect: dict[str, Any] | None = self._load()
+        self._allow: dict[str, dict[str, Any]] = {}
+        self._used: dict[str, Any] | None = None
+        self._last_force_fault: float | None = None
 
     # -- force motion suspect (kept on disk) ---------------------------------
     def _load(self) -> dict[str, Any] | None:
@@ -141,17 +144,73 @@ class ForceControlState:
         with self._lock:
             return self._suspect is not None
 
-    def note_restarted(self, actor: str | None, note: str) -> dict[str, Any] | None:
-        """A person states the controller was restarted. Returns the mark
-        it cleared, or None when there was none."""
+    def note_restarted(self, actor: str | None, note: str,
+                       how: str = "controller restart") -> dict[str, Any] | None:
+        """Clear the block. Returns the mark it cleared, or None when there
+        was none."""
         with self._lock:
             old, self._suspect = self._suspect, None
             if old is not None:
                 old = {**old, "cleared_at": time.time(), "cleared_by": actor,
-                       "note": note}
+                       "note": note, "how": how}
+            self._allow.clear()
             with contextlib.suppress(OSError):
                 self._save()
         return old
+
+    def note_block(self, actor: str | None, note: str) -> bool:
+        """A person marks force motion as not safe, for a fault the gateway
+        did not see (before it started, or on another gateway). False when
+        a block already stands."""
+        with self._lock:
+            if self._suspect is not None:
+                return False
+            self._suspect = {"since": time.time(), "fault": "set by hand",
+                             "reason": f"set by {actor or 'anonymous'}: {note}"}
+            with contextlib.suppress(OSError):
+                self._save()
+        return True
+
+    # -- one verify run while blocked ---------------------------------------
+    #: How long an allowance waits to be used.
+    ALLOW_S = 600.0
+
+    def allow_once(self, program: str, actor: str | None, reason: str) -> None:
+        with self._lock:
+            self._allow[program] = {"by": actor, "reason": reason,
+                                    "until": time.time() + self.ALLOW_S}
+
+    def take_allowance(self, program: str) -> dict[str, Any] | None:
+        """Use the allowance for `program`, if one is waiting."""
+        with self._lock:
+            a = self._allow.pop(program, None)
+            if a is None or a["until"] < time.time():
+                return None
+            self._used = {"program": program, "at": time.time(), **a}
+            return a
+
+    def verified(self, actor: str | None, note: str) -> dict[str, Any]:
+        """Clear the block on a verify run the gateway let through, when no
+        force-group fault has latched since it started."""
+        with self._lock:
+            used, last = self._used, self._last_force_fault
+        if self._suspect is None:
+            return {"cleared": False, "why": "nothing is blocked"}
+        if used is None:
+            return {"cleared": False, "why": (
+                "no verify program has run through the gateway since the "
+                "block: allow one with POST /force/control/allow-once, run "
+                "it, then confirm here")}
+        if last is not None and last >= used["at"]:
+            return {"cleared": False, "why": (
+                f"a force-group fault latched after {used['program']} "
+                "started; the planner fault is still there")}
+        if time.time() - used["at"] < 2.0:
+            return {"cleared": False, "why": "the verify run has only just "
+                                             "started; wait for it to end"}
+        was = self.note_restarted(
+            actor, note, how=f"verified in the air by {used['program']}")
+        return {"cleared": True, "was": was, "verify": used}
 
     def suspect_dict(self) -> dict[str, Any]:
         with self._lock:
@@ -164,7 +223,11 @@ class ForceControlState:
                                 "FT_Control is on (direct calls and helpers)"),
             "what_to_do": ("Restart the controller (power-cycle), then "
                            "confirm it: POST /api/v1/force/control/restarted. "
-                           "FT_Control(0, ...) does not clear this."),
+                           "Or prove it in the air: allow one small verify "
+                           "move under force control (POST /api/v1/force/"
+                           "control/allow-once), run it, and if no force "
+                           "fault follows, POST /api/v1/force/control/"
+                           "verified. FT_Control(0, ...) does not clear this."),
         }
 
     def note_fault(self, main: int, sub: int) -> bool:
@@ -173,6 +236,7 @@ class ForceControlState:
         if (int(main), int(sub)) not in FORCE_FAULTS:
             return False
         with self._lock:
+            self._last_force_fault = time.time()
             if self._suspect is None:
                 self._suspect = {
                     "since": time.time(), "fault": f"{main}/{sub}",

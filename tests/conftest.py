@@ -65,6 +65,7 @@ def _no_stored_evidence():
               pathlib.Path(".")):
         (d / "telemetry_trust.json").unlink(missing_ok=True)
         (d / "force_control.json").unlink(missing_ok=True)
+        (d / "force_zero.json").unlink(missing_ok=True)
     yield
 
 

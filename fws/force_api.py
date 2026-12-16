@@ -14,7 +14,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from . import frames
+from . import force_zero, frames
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -101,8 +101,23 @@ class RestartedRequest(BaseModel):
         description="who restarted it and when, for the audit log")
 
 
+class BlockRequest(BaseModel):
+    confirm: bool = Field(default=False)
+    note: str = Field(min_length=3, max_length=500,
+                      description="why, for the audit log")
+
+
+class AllowOnceRequest(BaseModel):
+    program: str = Field(min_length=1, max_length=100,
+                         description="the verify program, as named on the "
+                                     "controller (e.g. ft_verify_movel.lua)")
+    confirm: bool = Field(default=False)
+    reason: str = Field(min_length=3, max_length=500)
+
+
 def build(get_driver, get_telemetry, get_control, audit,
-          get_records=None, get_force_state=None) -> APIRouter:
+          get_records=None, get_force_state=None,
+          get_data_dir=None) -> APIRouter:
     """Resolve dependencies at call time so create_app can rebind them."""
 
     def _lock(domain: str, token: str | None) -> None:
@@ -177,6 +192,32 @@ def build(get_driver, get_telemetry, get_control, audit,
                 "internally using the payload set at PUT /force/payload. See "
                 "GET /force/strategies"),
         }
+
+    def _live():
+        snap = get_telemetry().snapshot()
+        ft, trust = snap.get("ft"), "confirmed"
+        if ft is None and snap.get("ft_unconfirmed") is not None:
+            ft, trust = snap["ft_unconfirmed"], "documented"
+        still = (snap.get("program_state") in (None, 1)
+                 and snap.get("motion_done") in (None, 1, True)
+                 and bool(snap.get("fresh", True)))
+        joints = snap.get("joints")
+        return (list(joints) if joints else None,
+                list(ft) if ft is not None else None,
+                trust if ft is not None else None, still)
+
+    @router.get("/force/drift")
+    def force_drift():
+        """How far the sensor has drifted since the gateway last zeroed it.
+
+        Only at the pose it was zeroed in, with the arm still: elsewhere the
+        tool's weight changes the reading and the answer is
+        `not_comparable`. `warn` from 1 N, `rezero` from 2 N."""
+        if get_data_dir is None:
+            raise HTTPException(503, "drift tracking is not wired here")
+        joints, ft, trust, still = _live()
+        return force_zero.drift(force_zero.load(get_data_dir()), joints, ft,
+                                still, trust)
 
     @router.get("/sensors/joint_torques")
     def joint_torques():
@@ -284,6 +325,13 @@ def build(get_driver, get_telemetry, get_control, audit,
         _lock("config", x_fws_control_token)
         _call("FT_SetZero", 1)
         audit("force.zero")
+        if get_data_dir is not None:
+            # What the sensor reads just after, at this pose: the baseline
+            # GET /force/drift compares against (fws/force_zero.py).
+            time.sleep(0.5)
+            joints, ft, trust, _ = _live()
+            with contextlib.suppress(OSError):
+                force_zero.record(get_data_dir(), joints, ft, trust)
         return {"zeroed": True,
                 "warning": "readings are now relative to this pose and this "
                            "contact state"}
@@ -543,6 +591,62 @@ def build(get_driver, get_telemetry, get_control, audit,
         return {"cleared": cleared is not None, "was": cleared,
                 "force_control": state.as_dict(_software())}
 
+    def _actor() -> str:
+        holder = get_control().held_by("program")
+        return holder.client_id if holder else "anonymous"
+
+    @router.post("/force/control/block")
+    def force_control_block(req: BlockRequest,
+                            x_fws_control_token: str | None = Header(default=None)):
+        """Block programs that move under force control, by hand: for a
+        force fault this gateway did not see. Sends nothing to the robot."""
+        if not req.confirm:
+            raise HTTPException(422, "confirm=true required")
+        _lock("program", x_fws_control_token)
+        state = _state()
+        set_now = state.note_block(_actor(), req.note)
+        audit("force.motion_blocked", actor=_actor(), note=req.note,
+              already=not set_now)
+        return {"blocked": True, "already": not set_now,
+                "force_control": state.as_dict(_software())}
+
+    @router.post("/force/control/allow-once")
+    def force_control_allow_once(
+            req: AllowOnceRequest,
+            x_fws_control_token: str | None = Header(default=None)):
+        """Let one named program that moves under force control start once
+        while blocked: the small in-air verify move. Expires in 10 minutes.
+        Every other refusal (release, path, fault) still applies."""
+        if not req.confirm:
+            raise HTTPException(422, (
+                "confirm=true required: this lets one program move under "
+                "force control while the controller may plan a wrong first "
+                "target. Run it in the air, small, with the cell clear"))
+        _lock("program", x_fws_control_token)
+        state = _state()
+        if not state.force_motion_blocked:
+            raise HTTPException(409, "nothing is blocked")
+        state.allow_once(req.program, _actor(), req.reason)
+        audit("force.motion_allowed_once", actor=_actor(),
+              program=req.program, reason=req.reason)
+        return {"allowed": req.program, "expires_in_s": state.ALLOW_S}
+
+    @router.post("/force/control/verified")
+    def force_control_verified(req: BlockRequest,
+                               x_fws_control_token: str | None = Header(default=None)):
+        """Clear the block after a verify run the gateway let through, when
+        no force-group fault latched since it started."""
+        if not req.confirm:
+            raise HTTPException(422, "confirm=true required")
+        _lock("program", x_fws_control_token)
+        state = _state()
+        out = state.verified(_actor(), req.note)
+        audit("force.motion_verified", actor=_actor(), note=req.note,
+              cleared=out["cleared"], why=out.get("why"))
+        if not out["cleared"]:
+            raise HTTPException(409, out["why"])
+        return {**out, "force_control": state.as_dict(_software())}
+
     def force_motion_gate(name: str) -> dict[str, Any]:
         """Run gate: while force motion is suspect, read the program back and
         refuse it if it moves with force control on."""
@@ -568,6 +672,12 @@ def build(get_driver, get_telemetry, get_control, audit,
         if line is None:
             return {"force_motion": {"blocked": True, "program_checked": True,
                                      "moves_under_force": False}}
+        allowance = state.take_allowance(name)
+        if allowance is not None:
+            audit("force.motion_run_allowed", program=name, line=line,
+                  by=allowance["by"], reason=allowance["reason"])
+            return {"force_motion": {"blocked": True, "allowed_once": True,
+                                     "moves_under_force": True}}
         audit("force.motion_refused", program=name, line=line,
               fault=info.get("fault"))
         raise HTTPException(409, {
