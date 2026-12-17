@@ -44,6 +44,12 @@ has the rest.
 - `program_load`: `full_path` (`/fruser/x.lua`, measured on 3.8) or
   `name_only` (from 3.9.7, per Fairino's change log, not measured).
 
+## Robot software 4.0 and command encryption
+
+Robot software 4.0.0 can encrypt the command protocol. It uses mutual TLS on port 8080 and DTLS on UDP port 20007, both with client certificates. The vendor's 4.0.2 SDK still reaches XML-RPC on 20003 and CNDE on 20005 in plain text. It reads `GetTLSEnableState` and refuses to connect when its own setting disagrees, with error -22.
+
+FWS uses neither 8080 nor 20007, so encryption does not block it. `GET /api/v1/system/firmware` reports the state under `command_encryption`. On 4.0 and later it holds `applies` and `enabled`. Older releases are never asked. A failed read is reported in the response and does not fail the request.
+
 ## Keeping it current
 
 1. **The weekly release watch** (`.github/workflows/fairino-watch.yml`,
