@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added (after the FR20's upgrade to 3.9.8)
+- `GET /frames/tool-table`: does the active tool's offset match its slot read
+  by number? The upgrade reset the slots while the active offset survived,
+  and the controller's inverse kinematics (which use the slot) solved 128 mm
+  low. `POST /sanding/program` refuses with 409 while they disagree, and
+  sanding readiness shows a "Tool slot matches the active tool" item.
+- `GET /frames/tools/{slot}`: one tool slot read by number (3.8.6 and later).
+- The force signal reads `off` when all six values are exactly 0 for
+  seconds: a sensor switched off or reset by an upgrade, never "no contact".
+  Sanding readiness blocks on it.
+- Support matrix: 3.9.8's tool table reset, its new F/T settings file, and
+  that neither is in the vendor backup.
+- The fake controller answers GetToolCoordWithID from 3.8.6, with
+  `tool_table_reset` to model the upgrade.
+
 ### Fixed (status stream on 3.9.8)
 - The 8083 reader no longer half-closes its socket after connecting. Robot
   software 3.9.8 answers a half-close by closing the stream without sending

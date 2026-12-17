@@ -285,6 +285,9 @@ class FakeController:
         #: half-closes its send side (measured on the FR20, 17 Dec 2026).
         #: Older releases tolerated it. for_release() sets this from 3.9.8.
         self.closes_on_half_close = closes_on_half_close
+        #: The tool table after the FR20's upgrade to 3.9.8: slots read zero
+        #: by number, the active tool keeps its offset.
+        self.tool_table_reset = False
         self.comms_watchdog: dict[int, tuple[int, int]] = {}
         self.output_reset_on_stop = False
         self.comms_loss_stops = 0
@@ -432,6 +435,14 @@ class FakeController:
         kw.setdefault("frame_len", frame_len)
         kw.setdefault("closes_on_half_close", parts >= (3, 9, 8))
         return cls(software_version=software_version, **kw)
+
+    def _before(self, release: tuple[int, ...]) -> bool:
+        """True when this fake's software is older than `release`."""
+        try:
+            v = fw.FirmwareVersion.parse(self.software_version)
+        except Exception:
+            return False
+        return v is not None and v.parts < release
 
     def _loads_by_name(self) -> bool:
         """3.9.7 and later: ProgramLoad takes a name, not a path."""
@@ -1102,6 +1113,18 @@ class FakeController:
             return ok(*self.state.tool_frames.get(
                 1, [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]))
 
+        def GetToolCoordWithID(tool_id):
+            """Robot software 3.8.6 and later. `tool_table_reset` models the
+            FR20 after its upgrade to 3.9.8: every slot reads zero by number
+            while the active tool keeps its offset."""
+            if self._before((3, 8, 6)):
+                raise Fault(-1, "GetToolCoordWithID: method not found")
+            if self.tool_table_reset:
+                return ok(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return ok(*self.state.tool_frames.get(
+                int(tool_id), [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]
+                if int(tool_id) == 1 else [0.0] * 6))
+
         def GetActualWObjNum(flag):
             return ok(self.state.wobj_num)
 
@@ -1249,7 +1272,7 @@ class FakeController:
                    GetJointTorques, FileUpload, FileDownload,
                    LuaUpLoadUpdate, GetDI, GetAI, GetToolDI, GetToolAI,
                    SetDO, SetToolDO, SetAO, SetToolAO, GetGripperMotionDone,
-                   GetActualTCPNum, GetTCPOffset,
+                   GetActualTCPNum, GetTCPOffset, GetToolCoordWithID,
                    GetActualWObjNum, GetWObjOffset,
                    GetActualToolFlangePose, GetTargetPayload, ActGripper,
                    DragTeachSwitch, IsInDragTeach,

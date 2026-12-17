@@ -49,6 +49,7 @@ from pydantic import BaseModel, Field
 
 from . import firmware as fw
 from . import setup_math as sm
+from . import tool_table
 from .access import full_access
 from .cell import ARMS, SCHEMA, CellError, CellStore, arm_from_hardware
 from .control import LeaseRefused
@@ -767,6 +768,33 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
                                                       for v in value))
                          if value else None})
         return {"active": active, "slots": rows}
+
+    @router.get("/frames/tool-table")
+    def tool_table_check():
+        """Whether the active tool's offset matches its slot read by number.
+        The controller's inverse kinematics use the slot; after the FR20's
+        upgrade to 3.9.8 the slots were reset while the active offset
+        survived, and joints solved 128 mm low. Read-only."""
+        return tool_table.check(get_driver()._call)
+
+    @router.get("/frames/tools/{slot}")
+    def tool_slot(slot: int):
+        """One tool slot, read from the controller by its number
+        (GetToolCoordWithID, robot software 3.8.6 and later). Read-only."""
+        if not 0 <= slot <= 14:
+            raise HTTPException(422, "tool slots are numbered 0 to 14")
+        if not _has("frames.tool_by_id"):
+            raise HTTPException(501, (
+                "this firmware cannot read a tool slot by its number "
+                "(GetToolCoordWithID arrived in robot software 3.8.6)"))
+        got = _num(_read("GetToolCoordWithID", slot) or [], 6)
+        if got is None:
+            raise HTTPException(502, f"the controller did not answer for "
+                                     f"tool slot {slot}")
+        active = _num(_read("GetActualTCPNum", 0) or [], 1)
+        return {"slot": slot, "value": got,
+                "active": active is not None and int(active[0]) == slot,
+                "source": "the controller (by number)"}
 
     @router.get("/frames/slots")
     def frame_slots():
