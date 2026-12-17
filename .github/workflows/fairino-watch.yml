@@ -1,0 +1,66 @@
+name: Fairino release watch
+
+# Once a week, look for new Fairino robot software and SDK releases and open
+# one issue per release that FWS does not describe yet, with the call shapes
+# it changes. See tools/fairino_watch.py. Reads only; never touches a robot.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"   # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: fairino-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+
+      - name: Fetch Fairino's Python SDK (tags only, nothing checked out)
+        run: |
+          mkdir -p "$RUNNER_TEMP/vendor"
+          git clone --quiet --filter=blob:none --no-checkout \
+            https://github.com/FAIR-INNOVATION/fairino-python-sdk \
+            "$RUNNER_TEMP/vendor/sdk"
+
+      - name: Compare with what FWS describes
+        run: |
+          python -I tools/fairino_watch.py \
+            --sdk "$RUNNER_TEMP/vendor/sdk" --out "$RUNNER_TEMP/findings"
+
+      - name: Open or update one issue per release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          gh label create fairino-release --color 0E8A16 \
+            --description "New Fairino robot software or SDK" 2>/dev/null || true
+          for f in "$RUNNER_TEMP"/findings/*.md; do
+            title=$(sed -n 1p "$f")
+            marker=$(sed -n 2p "$f")
+            tail -n +2 "$f" > "$f.body"
+            number=$(gh issue list --state all --label fairino-release \
+              --limit 200 --json number,title \
+              --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
+            if [ -z "$number" ]; then
+              gh issue create --title "$title" --body-file "$f.body" \
+                --label fairino-release
+            elif gh issue view "$number" --json body,comments \
+                   --jq '.body, .comments[].body' | grep -qF -- "$marker"; then
+              echo "already reported: $marker"
+            else
+              gh issue comment "$number" --body-file "$f.body"
+            fi
+          done

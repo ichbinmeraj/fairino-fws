@@ -116,6 +116,23 @@
   what froze a controller on site, the stops that work without the gateway,
   and whether force control can be switched off here.
 
+### Added (firmware support matrix and Fairino release watch)
+- `fws/support_matrix.py`: which robot software FWS supports (`verified`,
+  `upgrade_target`, `documented`, `unlisted`, `unknown`) and, per Fairino
+  release from 3.7.6 to 4.0.2, what it changes for FWS. Per-firmware facts
+  other code can switch on: `comms_loss_stop` (from 3.9.4) and
+  `program_load` (`full_path` on 3.8, `name_only` from 3.9.7 per Fairino's
+  change log). The test suite fails when the call table gains a release the
+  matrix does not describe.
+- `GET /api/v1/system/support` (read-only) and a short `support` block in
+  `GET /api/v1/system/profile` (additive; `profile_version` stays 1).
+- `tools/fairino_watch.py` and `.github/workflows/fairino-watch.yml`: every
+  Monday, compare Fairino's SDK tags, change log and the distributor's
+  download list with what FWS describes, and open one `fairino-release`
+  issue per new release with the call shapes it changes, calls FWS sends
+  first. Reads only.
+- `docs/firmware-support.md`.
+
 ### Fixed (a 3.9 fault label on 3.8 firmware)
 - Fault meanings now depend on the controller's robot software. The table
   is Fairino's 3.9.2 one; on older software a meaning is marked

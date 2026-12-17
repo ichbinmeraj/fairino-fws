@@ -14111,6 +14111,26 @@
         ]
       }
     },
+    "/api/v1/system/support": {
+      "get": {
+        "description": "Which robot software FWS supports, what each Fairino release\nchanges for it, and where this controller sits. Read-only.",
+        "operationId": "support_api_v1_system_support_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Support",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/v1/system/version": {
       "get": {
         "operationId": "version_api_v1_system_version_get",

@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from . import arms, frames, heartbeat
+from . import arms, frames, heartbeat, support_matrix
 from . import faults as faults_mod
 from . import firmware as fw
 from .driver import RobotError
@@ -115,6 +115,7 @@ def build(get_driver, get_telemetry) -> APIRouter:
             "generated_at": time.time(),
             "arm": arms.describe(model),
             "firmware": fw.report(software, version),
+            "support": support_matrix.summary(software, version),
             "status_frame": {
                 "length": seen,
                 "layout": layout.label if layout else None,
@@ -151,5 +152,15 @@ def build(get_driver, get_telemetry) -> APIRouter:
             },
         }
         return out
+
+    @router.get("/system/support")
+    def support():
+        """Which robot software FWS supports, what each Fairino release
+        changes for it, and where this controller sits. Read-only."""
+        d = get_driver()
+        version = None
+        with contextlib.suppress(RobotError, OSError):
+            version = d.detect_firmware()
+        return support_matrix.report(getattr(d, "software", None), version)
 
     return router
