@@ -1,0 +1,82 @@
+"""Robot software 3.9.8 closes the 8083 status stream when the client
+half-closes its send side, and sends nothing first. Measured on the FR20
+after its upgrade, 17 Dec 2026: with shutdown(SHUT_WR) right after connect
+the gateway read 0 bytes and looped on "controller closed the stream";
+a plain receive-only connection got 657-byte frames at once."""
+from __future__ import annotations
+
+import pathlib
+import re
+import socket
+import time
+
+import pytest
+
+from fws.telemetry import Telemetry
+from fws.testing import FakeController
+
+TELEMETRY_SRC = (pathlib.Path(__file__).parent.parent / "fws"
+                 / "telemetry.py").read_text()
+
+
+@pytest.fixture
+def fake398():
+    with FakeController.for_release("v3.9.8") as controller:
+        time.sleep(0.15)
+        yield controller
+
+
+def _read(sock, timeout=1.5) -> bytes:
+    sock.settimeout(timeout)
+    out = b""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            chunk = sock.recv(4096)
+        except TimeoutError:
+            break
+        if not chunk:
+            break
+        out += chunk
+        if len(out) >= 657:
+            break
+    return out
+
+
+class TestTheFake:
+    def test_a_half_closed_client_gets_nothing(self, fake398):
+        s = socket.create_connection((fake398.host, fake398.stream_port))
+        s.shutdown(socket.SHUT_WR)
+        assert _read(s) == b""
+        s.close()
+
+    def test_a_receive_only_client_gets_657_byte_frames(self, fake398):
+        s = socket.create_connection((fake398.host, fake398.stream_port))
+        data = _read(s)
+        s.close()
+        assert data[:2] == b"\x5a\x5a"
+        assert int.from_bytes(data[3:5], "little") == 650
+
+    def test_older_releases_tolerate_it(self):
+        assert FakeController.for_release("v3.8.1.1").closes_on_half_close is False
+        assert FakeController.for_release("v3.9.8").closes_on_half_close is True
+
+
+class TestTheGateway:
+    def test_it_streams_from_3_9_8(self, fake398):
+        tel = Telemetry(fake398.host, fake398.stream_port)
+        tel.start()
+        try:
+            deadline = time.monotonic() + 3.0
+            snap = tel.snapshot()
+            while not snap.get("fresh") and time.monotonic() < deadline:
+                time.sleep(0.05)
+                snap = tel.snapshot()
+            assert snap.get("fresh"), snap.get("error")
+            assert snap["frame_len"] == 657
+        finally:
+            tel.close()
+
+    def test_it_never_sends_and_never_half_closes(self):
+        assert not re.search(r"\.shutdown\(", TELEMETRY_SRC)
+        assert not re.search(r"\bsock\.send", TELEMETRY_SRC)

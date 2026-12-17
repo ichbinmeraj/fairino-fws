@@ -72,7 +72,8 @@ _STATUS = ("error_code", "robot_mode", "tool_num", "prog_total_line",
 
 
 class Telemetry:
-    """Background reader; receive-only (socket shut down for writing after connect)."""
+    """Background reader; receive-only: it never sends on the socket. It does
+    not half-close it either, which 3.9.8 answers by closing the stream."""
 
     def __init__(self, ip: str = "192.168.57.2", port: int = 8083,
                  trust: FieldTrust | None = None, fresh_s: float = FRESH_S):
@@ -182,7 +183,11 @@ class Telemetry:
                     sock = socket.socket()
                     sock.settimeout(5)
                     sock.connect((self.ip, self.port))
-                    sock.shutdown(socket.SHUT_WR)   # receive-only, enforced
+                    # Receive-only by never sending: this module has no send
+                    # on this socket (tests/test_telemetry_stream.py checks).
+                    # NOT by a SHUT_WR half-close: robot software 3.9.8 answers a
+                    # half-close by closing the stream without one frame
+                    # (measured on the FR20, 17 Dec 2026).
                     buf = b""
                     # A new connection starts the counter comparison again:
                     # the gap across a reconnect is not a count of lost frames.

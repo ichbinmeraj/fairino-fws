@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed (status stream on 3.9.8)
+- The 8083 reader no longer half-closes its socket after connecting. Robot
+  software 3.9.8 answers a half-close by closing the stream without sending
+  a frame (measured on the FR20 after its upgrade, 17 Dec 2026), so the
+  gateway saw no telemetry and reconnected every 2 s. The reader stays
+  receive-only by never sending; a test checks the source for that.
+- The fake controller closes the stream on a half-close from 3.9.8
+  (`closes_on_half_close`, set by `for_release`).
+- Support matrix: the upgrade path from 3.7.8-3.8.1 goes through 3.8.2;
+  3.9.8's half-close behaviour and its measured 657-byte frame.
+
 ### Changed (ready for 3.9.8)
 - ProgramLoad names the program the way the controller's release wants it:
   the full path (/fruser/x.lua) up to 3.9.6, as measured on 3.8.1.1 and
