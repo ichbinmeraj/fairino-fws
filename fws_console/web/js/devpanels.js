@@ -499,7 +499,12 @@ PrintMsg('hello')"></textarea>
   } catch (e) { root.querySelector('#lua-bridge').textContent = e.message; }
 
   try {
-    const v = await apiClient.get('/api/v1/controller/lua-validator');
+    // Only ask the validator when the gateway has it switched on; a disabled
+    // one answers 403, which reads as a fault in the browser log.
+    const svc = await apiClient.get('/api/v1/controller/services').catch(() => null);
+    const off = svc && svc.enabled && svc.enabled.lua_validate === false;
+    const v = off ? { enabled: false }
+      : await apiClient.get('/api/v1/controller/lua-validator');
     root.querySelector('#lua-validator-state').textContent =
       v.enabled ? 'controller compiler available' : 'validator service disabled';
   } catch (e) {
@@ -739,8 +744,23 @@ async function system(root, apiClient, log, toast) {
       `<span class="tag ${v ? 'ok' : ''}">${esc(k)} ${v ? 'on' : 'off'}</span> `).join('')}
     <div class="small faint" style="margin-top:8px">${esc(r.note || '')}</div>`,
     SVC_OPTS);
-  load('/api/v1/controller/processes', '#sy-proc');
-  load('/api/v1/controller/qconn', '#sy-qconn');
+  // Ask a controller service only when it is switched on in the gateway:
+  // a disabled one answers 403, which reads as a fault in the browser log.
+  apiClient.get('/api/v1/controller/services', SVC_OPTS).then((svc) => {
+    const on = svc.enabled || {};
+    const off = (id, flag) => {
+      root.querySelector(id).innerHTML = `<div class="small faint">off in the gateway `
+        + `(services.${esc(flag)}); nothing is asked of the controller</div>`;
+    };
+    if (on.shell) load('/api/v1/controller/processes', '#sy-proc');
+    else off('#sy-proc', 'shell_enabled');
+    if (on.qconn) load('/api/v1/controller/qconn', '#sy-qconn');
+    else off('#sy-qconn', 'qconn_enabled');
+  }).catch(() => {
+    // An older gateway without the services route: ask directly, as before.
+    load('/api/v1/controller/processes', '#sy-proc');
+    load('/api/v1/controller/qconn', '#sy-qconn');
+  });
 
   root.querySelector('#sh-run').onclick = async () => {
     const cmd = root.querySelector('#sh-cmd').value.trim();
