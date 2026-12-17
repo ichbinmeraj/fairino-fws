@@ -21,6 +21,15 @@
   the force-motion block. The poller now reports such a change as
   `fault.followed` (with `after`, the code it replaced; the first is the
   likely cause) and feeds it to the force-control record.
+### Added (the sander's tail in the recipe check)
+- The FR20 sander's tail hangs 11 mm above the pad face, out to 192 mm
+  from the pad axis; a tilt lowers part of it (KB 13 sec. 4.10, modelled
+  as a full ring by Meri's choice). The sanding hardware profile gains
+  `tail_ring_outer_mm` and `tail_ring_above_pad_mm`, and the recipe check
+  blocks a tilt at or past the angle where that ring reaches a flat
+  surface (about 4.9 deg for the FR20 sander with a 127 mm pad), and
+  warns within one degree of it. Edge passes with the low side past the
+  part are not judged by this check.
 
 ### Added (no force motion after a force-limit fault until a restart)
 - On the FR20 (3.8.1.1), after a 1/115 in the middle of a pressing
