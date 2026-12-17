@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed (test fake)
+- Writing a tool slot reports the active tool before and after the write, and warns when the write changed it. On the FR20 (robot software 3.8.1.1) a tool write also makes that slot the active tool; the simulator now does the same.
 - The 3.9.8 fake's half-close check used select(), which refuses file
   descriptors above 1023. A long CI run got there, the fake's frame thread
   died and the stream closed, failing test_it_streams_from_3_9_8 at random.
