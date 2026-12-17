@@ -23,7 +23,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -1450,6 +1450,24 @@ def heartbeat_status():
 class FaultLogRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=300,
                         description="why, for the audit log")
+
+
+@app.get("/api/v1/system/support-bundle",
+         response_class=Response,
+         responses={200: {"content": {"application/zip": {}}}})
+async def support_bundle(request: Request):
+    """One zip for a bug report: health, version, firmware, support,
+    profile, status, faults and the controller's kept logs as this gateway
+    answers them, the configuration with secrets struck out, and the last
+    500 audit lines. Read-only; nothing is written to the controller."""
+    from . import support_bundle as bundle
+    data = settings.model_dump(mode="json")
+    body = await bundle.build(app, request.headers.items(), data,
+                              settings.audit_file(), _pkg_version())
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    return Response(body, media_type="application/zip", headers={
+        "Content-Disposition":
+            f'attachment; filename="fws-support-{stamp}.zip"'})
 
 
 @app.get("/api/v1/errors/logs")

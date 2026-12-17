@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- `GET /api/v1/system/support-bundle`: one zip for a bug report, with health, firmware, status, faults and kept controller logs as the gateway answers them, the configuration with secrets struck out, and the last 500 audit lines. Read-only.
+
 ### Fixed (test fake)
 - The 3.9.8 fake's half-close check used select(), which refuses file
   descriptors above 1023. A long CI run got there, the fake's frame thread

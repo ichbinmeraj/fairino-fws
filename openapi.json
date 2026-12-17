@@ -14208,6 +14208,21 @@
         ]
       }
     },
+    "/api/v1/system/support-bundle": {
+      "get": {
+        "description": "One zip for a bug report: health, version, firmware, support,\nprofile, status, faults and the controller's kept logs as this gateway\nanswers them, the configuration with secrets struck out, and the last\n500 audit lines. Read-only; nothing is written to the controller.",
+        "operationId": "support_bundle_api_v1_system_support_bundle_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Support Bundle"
+      }
+    },
     "/api/v1/system/version": {
       "get": {
         "operationId": "version_api_v1_system_version_get",
