@@ -4,6 +4,7 @@
 
 ### Added
 - `GET /api/v1/system/support-bundle`: one zip for a bug report, with health, firmware, status, faults and kept controller logs as the gateway answers them, the configuration with secrets struck out, and the last 500 audit lines. Read-only.
+
 ### Changed
 - Writing a tool slot reports the active tool before and after the write, and warns when the write changed it. On the FR20 (robot software 3.8.1.1) a tool write also makes that slot the active tool; the simulator now does the same.
 
