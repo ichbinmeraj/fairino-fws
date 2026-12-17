@@ -6,7 +6,7 @@ FWS can read the robot's live status in two ways:
 |---|---|---|---|
 | `8083` (default) | TCP 8083 | By position in a fixed frame whose layout changes between releases (`fws/frames.py`) | Each field earns trust by evidence: three matching cross-checks, commands it followed, or a person's attestation (`fws/trust.py`) |
 | `cnde` | TCP 20005 | **By name.** FWS sends the names it wants, the controller accepts them by name and replies with their types, then streams exactly those fields | `named`: trusted from the first frame. A cross-check mismatch streak still marks a field `contradicted` |
-| `auto` | both | CNDE if the controller accepts a configuration within 6 s of start, otherwise 8083, for the life of the process | as above |
+| `auto` (recommended from 3.9.5) | both | CNDE if the controller accepts a configuration within 6 s of start, otherwise 8083, for the life of the process. A closed port (anything before 3.9.5) falls back at once | as above |
 
 CNDE is Fairino's own status protocol from robot software **3.9.5**. Its
 manual is at `RobotCommunication/cnde_intro.html` in the Fairino docs, and the
@@ -67,6 +67,14 @@ still, next to the running gateway. The probe only reads:
 python tools/cnde_probe.py --robot 192.168.57.2 --gateway http://127.0.0.1:8000 --json cnde.json
 ```
 
-8083 stays the default until the CNDE units (degrees, mm, N, N·m) have been
-compared with a real controller. The simulator's CNDE server follows the
-vendor's protocol and field names, but its units are an assumption.
+## What has been checked on a real arm
+
+On the FR20 (robot software 3.9.8, QX V3.9.35), on 17 Dec 2026, with the arm still, the probe was run next to the gateway, reading only:
+- CNDE accepted all 33 fields FWS asks for, with no type differences.
+- Joints matched the gateway's 8083 values within 0.0007°, and TCP within 0.01 mm.
+- `program_state` came through, which the 657-byte 8083 frame does not offer in a form FWS can trust.
+- `cur_lua_file_name` arrived cut at 20 characters, the same as 8083.
+
+The force block and joint torque have not been compared yet. On CNDE they start as `documented`: shown as `ft_unconfirmed`, but used by no guard. A person attests them with `POST /api/v1/telemetry/trust/ft/attest` after seeing the reading follow a push on the tool. The attestation is kept in `cnde_trust.json` in the data directory.
+
+The simulator's CNDE server follows the vendor's protocol and field names, but its units are an assumption.

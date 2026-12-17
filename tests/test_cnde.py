@@ -143,10 +143,33 @@ class TestTheReader:
         assert s["status"]["prog_cur_line"] == 42
         assert s["source"] == "cnde"
 
-    def test_every_field_is_trusted_by_name(self, reader):
+    def test_named_fields_are_trusted_from_the_first_frame(self, reader):
         t = reader.snapshot()["trust"]
-        assert set(t.values()) == {frames.NAMED}
+        for key in ("joints", "tcp", "program_state", "estop", "robot_mode",
+                    "digital_out", "error_codes"):
+            assert t[key] == frames.NAMED, key
         assert frames.NAMED in frames.TRUSTED
+
+    def test_force_and_torque_wait_for_a_person(self, reader, fake):
+        """Their units have not been compared on a real arm yet."""
+        fake.state.ft = [1.0, 2.0, 3.0, 0.1, 0.2, 0.3]
+        _wait(lambda: (reader.snapshot().get("ft_unconfirmed") or [0])[0]
+              == 1.0)
+        s = reader.snapshot()
+        assert s["trust"]["ft"] == frames.DOCUMENTED
+        assert s["ft"] is None and s["joint_torque"] is None
+        reader.trust.attest(None, "ft", "Meri", "pushed the tool")
+        _wait(lambda: reader.snapshot()["ft"] is not None)
+        assert reader.snapshot()["trust"]["ft"] == frames.CONFIRMED
+        assert reader.snapshot()["ft_unconfirmed"] is None
+
+    def test_an_attestation_survives_a_restart(self, fake, tmp_path):
+        path = tmp_path / "cnde_trust.json"
+        cnde.CndeTrust(path).attest(None, "ft", "Meri", "pushed the tool")
+        assert cnde.CndeTrust(path).level(None, "ft") == frames.CONFIRMED
+        t = cnde.CndeTrust(path)
+        t.forget(None, "ft")
+        assert cnde.CndeTrust(path).level(None, "ft") == frames.DOCUMENTED
 
     def test_the_program_file_name_is_whole(self, reader, fake):
         fake.state.loaded_program = "/fruser/" + "x" * 40 + ".lua"
@@ -231,6 +254,27 @@ class TestAuto:
         finally:
             a.close()
 
+    def test_a_closed_port_falls_back_without_waiting(self):
+        """Nothing listening is an answer; the 6 s window is for a
+        controller that is slow to reply, not for one that refuses."""
+        from fws.telemetry import Telemetry
+        with FakeController.for_release("v3.8.5.1") as old:
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            closed = s.getsockname()[1]
+            s.close()
+            a = cnde.AutoTelemetry(
+                cnde.CndeTelemetry(old.host, closed, connect_timeout_s=0.5),
+                lambda: Telemetry(old.host, port=old.stream_port),
+                decide_s=30.0)
+            a.start()
+            try:
+                t0 = time.monotonic()
+                _wait(lambda: a.decision == "8083", timeout=8.0)
+                assert time.monotonic() - t0 < 6.0
+            finally:
+                a.close()
+
     def test_it_falls_back_to_8083_without_cnde(self):
         with FakeController.for_release("v3.8.5.1") as old:
             a = self._auto(old, decide_s=1.0)
@@ -302,3 +346,4 @@ class TestTheGatewayOnCnde:
         assert s["source"] == "cnde"
         assert "actual_joint_pos" in s["cnde"]["fields"]
         assert s["trust"]["joints"] == "named"
+        assert s["trust"]["ft"] == "documented"

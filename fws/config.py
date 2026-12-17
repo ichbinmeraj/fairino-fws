@@ -35,7 +35,8 @@ class RobotSettings(BaseModel):
                     "vendor's CNDE channel on TCP 20005 (robot software "
                     "3.9.5 and later), where every field is asked for and "
                     "answered by name. auto: CNDE when the controller "
-                    "offers it, otherwise 8083. See docs/cnde.md.",
+                    "offers it, otherwise 8083; recommended from robot "
+                    "software 3.9.5. See docs/cnde.md.",
     )
     cnde_port: int = Field(default=20005, ge=1, le=65535)
     cnde_period_ms: int = Field(

@@ -293,7 +293,8 @@ def _make_telemetry() -> typing.Any:
     def cnde_reader() -> cnde_mod.CndeTelemetry:
         return cnde_mod.CndeTelemetry(
             r.ip, r.cnde_port, period_ms=r.cnde_period_ms,
-            fresh_s=settings.safety.telemetry_max_age_s)
+            fresh_s=settings.safety.telemetry_max_age_s,
+            trust_path=settings.server.data_dir / "cnde_trust.json")
 
     if r.telemetry_source == "cnde":
         reader: typing.Any = cnde_reader()

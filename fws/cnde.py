@@ -20,7 +20,8 @@ What a consumer may rely on is the same as for fws/telemetry.py: values are
 None until a frame has been read; `fresh` and `age_s` say how old a snapshot
 is. The extra guarantee here is integrity: a data frame whose length is not
 exactly the sum of the configured field sizes is dropped and counted, never
-read. Every field is reported with the trust level NAMED.
+read. Fields are reported with the trust level NAMED, except the force block
+and joint torque, whose units wait for a person (see UNPROVEN).
 
 This module only reads. The output config, start and stop frames
 configure this connection's own feed. They change nothing on the
@@ -30,12 +31,15 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import json
+import os
 import re
 import socket
 import struct
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from . import frames
@@ -283,20 +287,51 @@ def refused_names(text: str, fields: tuple[Field, ...]) -> set[str]:
 
 
 # ----------------------------------------------------------------- reader
-class _NoTrust:
-    """What fws/trust.FieldTrust offers, for a source that needs no
-    evidence: every field is named by the controller. A comparison that
-    fails is still kept and shown, and three in a row mark the field
-    contradicted, as they would for 8083."""
+#: Named, but their units have not been compared with the controller's RPC
+#: answers on a real arm: the force block and joint torque. They start as
+#: DOCUMENTED (shown, labelled, used by no guard) until a person attests
+#: them, exactly like an unconfirmed 8083 field. Joints, TCP and program
+#: state were compared on the FR20, 3.9.8, 17 Dec 2026: joints within
+#: 0.0007 deg and TCP within 0.01 mm of the gateway's 8083 values.
+UNPROVEN = frozenset({"ft", "joint_torque"})
 
-    def __init__(self) -> None:
+
+class CndeTrust:
+    """The trust store for the CNDE source, with the interface of
+    fws/trust.FieldTrust. Named fields are trusted from the first frame;
+    UNPROVEN ones wait for a person. A comparison that fails is kept and
+    shown, and three in a row mark the field contradicted, as for 8083.
+    Attestations are kept on disk when a path is given."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path
         self._mismatch: dict[str, int] = collections.defaultdict(int)
         self._last: dict[str, Any] = {}
+        self._attested: dict[str, Any] = {}
+        if path is not None:
+            with contextlib.suppress(OSError, ValueError):
+                data = json.loads(path.read_text())
+                if isinstance(data, dict):
+                    self._attested = dict(data.get("attested") or {})
+
+    def _save(self) -> None:
+        if self.path is None:
+            return
+        with contextlib.suppress(OSError):
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"attested": self._attested},
+                                      indent=1, sort_keys=True))
+            os.replace(tmp, self.path)
 
     def level(self, _n: Any, key: str) -> str | None:
         if key not in _TRUST_KEYS:
             return None
-        return (frames.CONTRADICTED if self._mismatch[key] >= 3 else NAMED)
+        if self._mismatch[key] >= 3:
+            return frames.CONTRADICTED
+        if key in UNPROVEN:
+            return (frames.CONFIRMED if key in self._attested
+                    else frames.DOCUMENTED)
+        return NAMED
 
     def levels(self, _n: Any = None) -> dict[str, str]:
         return {k: self.level(None, k) for k in _TRUST_KEYS}  # type: ignore[misc]
@@ -312,11 +347,30 @@ class _NoTrust:
         self._last[key] = {"at": round(time.time(), 1), "matched": matched,
                            "detail": detail}
 
-    def evidence(self, _n: Any = None) -> dict[str, Any]:
-        return {"software": None, "keys": dict(self._last), "source": "cnde"}
+    def attest(self, _n: Any, key: str, who: str, note: str) -> None:
+        """A person at the cell saw the value follow the real thing."""
+        self._attested[key] = {"by": who, "note": note,
+                               "at": round(time.time(), 1)}
+        self._mismatch.pop(key, None)
+        self._save()
 
-    # The 8083 trust store learns from commands and frames; here there is
-    # nothing to learn.
+    def forget(self, _n: Any = None, key: str | None = None,
+               **_k: Any) -> None:
+        if key is None:
+            self._mismatch.clear()
+            self._attested.clear()
+        else:
+            self._mismatch.pop(key, None)
+            self._attested.pop(key, None)
+        self._save()
+
+    def evidence(self, _n: Any = None) -> dict[str, Any]:
+        return {"software": None, "source": "cnde",
+                "keys": dict(self._last), "attested": dict(self._attested),
+                "unproven": sorted(UNPROVEN)}
+
+    # The 8083 store learns from commands and frames; a named field has
+    # nothing to learn from them.
     def observe_command(self, *_a: Any, **_k: Any) -> None:
         return None
 
@@ -329,15 +383,6 @@ class _NoTrust:
     def set_software(self, *_a: Any, **_k: Any) -> None:
         return None
 
-    def attest(self, *_a: Any, **_k: Any) -> None:
-        return None
-
-    def forget(self, _n: Any = None, key: str | None = None, **_k: Any) -> None:
-        if key is None:
-            self._mismatch.clear()
-        else:
-            self._mismatch.pop(key, None)
-
 
 class CndeTelemetry:
     """Background CNDE reader with the same snapshot interface as
@@ -348,13 +393,14 @@ class CndeTelemetry:
     def __init__(self, ip: str = "192.168.57.2", port: int = PORT, *,
                  period_ms: int = 100, fresh_s: float = 0.5,
                  fields: tuple[Field, ...] = DEFAULT_FIELDS,
-                 connect_timeout_s: float = 2.0):
+                 connect_timeout_s: float = 2.0,
+                 trust_path: Path | None = None):
         self.ip, self.port = ip, port
         self.period_ms = period_ms
         self.fresh_s = fresh_s
         self.connect_timeout_s = connect_timeout_s
         self.wanted = fields
-        self.trust = _NoTrust()
+        self.trust = CndeTrust(trust_path)
         self._lock = threading.Lock()
         self._state: dict[str, Any] = {
             "source": "cnde", "connected": False, "frames": 0,
@@ -372,6 +418,8 @@ class CndeTelemetry:
         #: then a failure may mean "this controller has no CNDE".
         self.ever_configured = False
         self.attempts = 0
+        #: Connections refused outright (nothing listening on the port).
+        self.refused = 0
 
     # -- lifecycle -------------------------------------------------------
     def start(self) -> None:
@@ -509,13 +557,18 @@ class CndeTelemetry:
                             self._state["bad_frames"] += split.bad
                         split.bad = 0
             except Exception as e:
+                if isinstance(e, ConnectionRefusedError):
+                    self.refused += 1
                 self._set(connected=False, error=f"{type(e).__name__}: {e}")
             finally:
                 self._sock = None
                 if sock is not None:
                     with contextlib.suppress(OSError):
                         sock.close()
-            if self._stop.wait(2.0):
+            # Quick retries until a configuration has been accepted once,
+            # so `auto` can tell a closed port from a slow one in well under
+            # a second; then the usual back-off.
+            if self._stop.wait(2.0 if self.ever_configured else 0.25):
                 return
 
     def _on_data(self, decoder: Decoder, data: bytes) -> None:
@@ -563,6 +616,12 @@ class CndeTelemetry:
                 joint_torque=([round(t, 5) for t in torque]
                               if torque and ok("joint_torque") else None),
                 ft=[round(v, 4) for v in ft] if ft and ok("ft") else None,
+                # Shown under its own name until attested, as 8083 does for
+                # a force block nobody has confirmed. No guard reads it.
+                ft_unconfirmed=([round(v, 4) for v in ft]
+                                if ft and not ok("ft")
+                                and levels.get("ft") == frames.DOCUMENTED
+                                else None),
                 loaded_program_truncated=vals.get("program_file"),
                 program_file=vals.get("program_file"),
                 status=status,
@@ -572,6 +631,8 @@ class CndeTelemetry:
                 unverified_fields=sorted(k for k in ("joints", "tcp",
                                                      "joint_torque", "ft")
                                          if not ok(k)),
+                # 8083 cuts the program name at 20 bytes; CNDE's field is
+                # 256, but 3.9.8 was seen filling only 20 (FR20, 17 Dec).
                 ts=now)
 
 
@@ -643,6 +704,10 @@ class AutoTelemetry:
             if self._cnde.ever_configured:
                 self.decision = "cnde"
                 return
+            # A closed port is an answer: no need to wait out the window.
+            if (self._cnde.refused >= 2
+                    and not self._cnde.ever_configured):
+                break
             time.sleep(0.05)
         if self._stop.is_set() or self._cnde.ever_configured:
             self.decision = "cnde" if self._cnde.ever_configured else None

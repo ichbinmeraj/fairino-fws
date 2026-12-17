@@ -140,7 +140,9 @@ _RELEASES: tuple[Release, ...] = (
         "GetRobotStopOnComDisc",
         "overspeed now stops with an error and disables the arm",)),
     Release("3.9.5", "2026-04-24", (
-        "controller 'safety stop' function; DO/AO read-back instructions",)),
+        "controller 'safety stop' function; DO/AO read-back instructions",
+        "CNDE status channel on TCP 20005 (C++ SDK V3.9.5 changelog): "
+        "fields asked for and answered by name; see docs/cnde.md",)),
     Release("3.9.6", "2026-05-26", ("DI deceleration reworked",)),
     Release("3.9.7", "2026-06-25", (
         "Lua file input takes a name only, not a path: FWS loads by name "
@@ -168,7 +170,11 @@ _RELEASES: tuple[Release, ...] = (
         "FWS reports that as 'off', not as no contact",
         "neither user.config's tool table nor dynamic.config is in the "
         "vendor backup archive: record tool slots and the F/T zero before "
-        "an upgrade",)),
+        "an upgrade",
+        "CNDE (TCP 20005) measured on the FR20, 17 Dec 2026: all 33 FWS "
+        "fields accepted; joints within 0.0007 deg and TCP within 0.01 mm "
+        "of the 8083 frame; program state present. Set "
+        "robot.telemetry_source auto on this release",)),
     Release("3.9.9", "2026-09-01", (
         "safety configuration needs a password and produces a PDF report",
         "FT_FindSurface 8, FT_SpiralSearch 6, FT_LinInsertion 7 "

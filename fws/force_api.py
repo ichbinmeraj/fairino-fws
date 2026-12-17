@@ -163,6 +163,9 @@ def build(get_driver, get_telemetry, get_control, audit,
         lay = frames.layout_for(snap.get("frame_len"))
         offset = (lay.fields["ft"].offset
                   if lay is not None and lay.has("ft") else None)
+        source = (f"telemetry-8083 offset {offset}"
+                  if snap.get("source", "8083") == "8083"
+                  else "CNDE ft_sensor_data (TCP 20005)")
         return {
             "trust": trust,
             "trust_note": (
@@ -181,7 +184,7 @@ def build(get_driver, get_telemetry, get_control, audit,
                              "reference coordinate system. Tool weight is IN "
                              "these numbers and rotates with the wrist"),
             "frame": "sensor reference frame, set by FT_SetRCS",
-            "source": f"telemetry-8083 offset {offset}",
+            "source": source,
             "raw_available": False,
             "raw_detail": "FT_GetForceTorqueOrigin answers error 3 at every "
                           "arity on v3.8.5.1; the raw block is not in the "
