@@ -34,7 +34,11 @@ function empty(icon, text) {
 // for program text the gateway returns as JSON, which a plain <a download>
 // cannot save directly.
 function saveText(name, text) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  saveBlob(name, new Blob([text], { type: 'text/plain' }));
+}
+
+function saveBlob(name, blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
@@ -99,16 +103,8 @@ async function faults(root, api, log, toast) {
             + '<button class="btn btn-sm" id="fault-log-save">Save the whole archive</button>';
           detailEl.querySelector('#fault-log-save').onclick = async () => {
             try {
-              const blob = await api.getBlob(
-                `/api/v1/errors/logs/${encodeURIComponent(id)}/archive`);
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `${id}_rblog.tar.gz`;
-              document.body.append(a);
-              a.click();
-              a.remove();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              saveBlob(`${id}_rblog.tar.gz`, await api.getBlob(
+                `/api/v1/errors/logs/${encodeURIComponent(id)}/archive`));
             } catch (err) { fail(log, toast, err.message); }
           };
         } catch (err) { fail(log, toast, err.message); }
@@ -947,7 +943,12 @@ async function capabilities(root, api, log, toast) {
 async function controller(root, api, log) {
   root.innerHTML = card('Controller',
     '<div id="ctl-body" class="dim">reading…</div>',
-    '<span class="spacer"></span><button class="btn btn-sm btn-ghost" id="ctl-refresh">'
+    '<span class="spacer"></span>'
+    + '<button class="btn btn-sm btn-ghost" id="ctl-bundle" '
+    + 'title="One zip for a bug report: health, firmware, status, faults, the '
+    + 'configuration with secrets struck out, and the last audit lines">'
+    + 'support bundle</button>'
+    + '<button class="btn btn-sm btn-ghost" id="ctl-refresh">'
     + '<svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>');
   const get = (path) => api.get(path).catch(() => null);
   const refresh = async () => {
@@ -968,6 +969,24 @@ async function controller(root, api, log) {
     log('controller card read', 'ok');
   };
   root.querySelector('#ctl-refresh').onclick = refresh;
+  const bundle = root.querySelector('#ctl-bundle');
+  bundle.onclick = async () => {
+    bundle.disabled = true;
+    bundle.textContent = 'collecting…';
+    try {
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+      saveBlob(`fws-support-${stamp}.zip`,
+        await api.getBlob('/api/v1/system/support-bundle'));
+      log('support bundle saved', 'ok');
+    } catch (err) {
+      log(err.status === 404
+        ? 'support bundle: this gateway is older than the bundle (fairino-fws #62)'
+        : `support bundle: ${err.message}`, 'err');
+    } finally {
+      bundle.disabled = false;
+      bundle.textContent = 'support bundle';
+    }
+  };
   refresh();
   controller.refresh = refresh;
 }

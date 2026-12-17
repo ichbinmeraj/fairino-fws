@@ -1270,3 +1270,11 @@ class TestFaultLogs:
         assert "faultLogsHtml" in panels and "#fault-log-fetch" in panels
         api = (self.js / "api.js").read_text()
         assert "/api/v1/errors/logs" in api
+
+
+def test_the_controller_card_offers_the_support_bundle():
+    """One click saves the zip a bug report needs (fairino-fws #62)."""
+    js = (WEB / "js" / "panels.js").read_text()
+    assert 'id="ctl-bundle"' in js
+    assert "/api/v1/system/support-bundle" in js
+    assert "older than the bundle" in js  # an old gateway says so plainly
