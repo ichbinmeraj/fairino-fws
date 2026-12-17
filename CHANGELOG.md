@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed (test fake)
+- The 3.9.8 fake's half-close check used select(), which refuses file
+  descriptors above 1023. A long CI run got there, the fake's frame thread
+  died and the stream closed, failing test_it_streams_from_3_9_8 at random.
+  It now peeks without blocking. A test holds 1100 descriptors to prove it.
+
 ### Added (AI assistants)
 - `fws-mcp`, an MCP server (`pip install --pre "fairino-fws[mcp]"`). Twenty
   tools to read state, faults, frames, I/O, programs and firmware support,

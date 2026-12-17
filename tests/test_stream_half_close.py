@@ -62,6 +62,32 @@ class TestTheFake:
         assert FakeController.for_release("v3.9.8").closes_on_half_close is True
 
 
+class TestManyOpenFiles:
+    def test_the_hang_up_check_works_above_descriptor_1023(self):
+        """select() refuses descriptors above 1023, which a long CI run
+        reached (17 Dec 2026): the fake's frame thread died and the stream
+        closed. Hold 1100 descriptors so the fake's sockets land above."""
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if hard != resource.RLIM_INFINITY and hard < 1300:
+            pytest.skip("cannot open enough files here")
+        if soft < 1300:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (1300, hard))
+        held = [socket.socket() for _ in range(1100)]
+        try:
+            with FakeController.for_release("v3.9.8") as fake:
+                time.sleep(0.15)
+                s = socket.create_connection((fake.host, fake.stream_port))
+                data = _read(s)
+                s.close()
+            assert data[:2] == b"\x5a\x5a"
+        finally:
+            for h in held:
+                h.close()
+            if soft < 1300:
+                resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
 class TestTheGateway:
     def test_it_streams_from_3_9_8(self, fake398):
         tel = Telemetry(fake398.host, fake398.stream_port)
