@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- CNDE status channel (`fws/cnde.py`, `docs/cnde.md`): live status read from the controller's own named-field feed on TCP 20005 (robot software 3.9.5 and later). There is no frame-layout guessing, program state is always present, and the current Lua line and full program file are included. A data frame of the wrong size is dropped, never read. The new `robot.telemetry_source` setting chooses `8083` (the default), `cnde` or `auto`. The simulator serves CNDE from 3.9.5. `tools/cnde_probe.py` compares CNDE with a running gateway's 8083 values on site, and only reads.
+
 ### Fixed (test fake)
 - The 3.9.8 fake's half-close check used select(), which refuses file
   descriptors above 1023. A long CI run got there, the fake's frame thread

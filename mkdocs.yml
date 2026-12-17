@@ -84,4 +84,5 @@ nav:
       - Reference & deployment: reference-and-deployment.md
       - Versioning & contract: versioning.md
       - Firmware support: firmware-support.md
+      - CNDE status channel: cnde.md
       - WebSocket streams: websockets.md

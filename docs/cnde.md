@@ -1,0 +1,72 @@
+# The CNDE status channel
+
+FWS can read the robot's live status in two ways:
+
+| Source | Port | How fields are found | Trust |
+|---|---|---|---|
+| `8083` (default) | TCP 8083 | By position in a fixed frame whose layout changes between releases (`fws/frames.py`) | Each field earns trust by evidence: three matching cross-checks, commands it followed, or a person's attestation (`fws/trust.py`) |
+| `cnde` | TCP 20005 | **By name.** FWS sends the names it wants, the controller accepts them by name and replies with their types, then streams exactly those fields | `named`: trusted from the first frame. A cross-check mismatch streak still marks a field `contradicted` |
+| `auto` | both | CNDE if the controller accepts a configuration within 6 s of start, otherwise 8083, for the life of the process | as above |
+
+CNDE is Fairino's own status protocol from robot software **3.9.5**. Its
+manual is at `RobotCommunication/cnde_intro.html` in the Fairino docs, and the
+vendor SDKs use it in place of the older 20004 feed. The knowledge-base file
+15 has the details and sources.
+
+## Why it matters on 3.9.8
+
+The 657-byte 8083 frame of 3.9.x carries no program state that FWS can trust,
+so the gateway cannot tell from the stream that a program is running. On the
+FR20 that let a background position check open RPC connections during runs.
+3.9.8 is slow to accept those, so the live values froze every few seconds.
+CNDE always reports `program_state`, plus the Lua line being executed
+(`line_number`) and the whole program file name (`cur_lua_file_name`, which the
+8083 frame cuts at 20 bytes).
+
+## What FWS asks for
+
+There are two groups of fields:
+
+- **Core fields**, in every CNDE release:
+  - program and robot state
+  - fault codes and mode
+  - joints, TCP and joint torque
+  - tool and workpiece numbers
+  - control box and tool digital I/O
+  - F/T values and whether the sensor is active
+  - E-stop and motion done
+- **Newer fields**:
+  - motion queue length
+  - collision state and safety stops
+  - enable state
+  - tool offset, payload and speed scaling
+  - Lua line number, abnormal stop and F/T error
+  - program file name
+
+If the controller refuses a name (`NOT_FOUND`), FWS drops it and asks again.
+The refused names are listed under `cnde.refused_fields` in
+`GET /api/v1/telemetry/layout`. A data frame that is not exactly the
+configured size is dropped and counted (`cnde.bad_frames`), never read.
+
+CNDE takes several clients at once, unlike 8083. The output configuration
+belongs to FWS's own connection and changes nothing on the controller.
+
+## Turning it on
+
+```yaml
+robot:
+  telemetry_source: auto      # or cnde, or 8083
+  cnde_port: 20005
+  cnde_period_ms: 50          # 8..200
+```
+
+Before switching a site, compare the two sources on that robot with the arm
+still, next to the running gateway. The probe only reads:
+
+```bash
+python tools/cnde_probe.py --robot 192.168.57.2 --gateway http://127.0.0.1:8000 --json cnde.json
+```
+
+8083 stays the default until the CNDE units (degrees, mm, N, N·m) have been
+compared with a real controller. The simulator's CNDE server follows the
+vendor's protocol and field names, but its units are an assumption.

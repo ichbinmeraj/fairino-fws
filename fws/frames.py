@@ -43,7 +43,10 @@ CHECKED = "checked"
 CONFIRMED = "confirmed"      # set at run time only, by fws/trust.py
 DOCUMENTED = "documented"
 CONTRADICTED = "contradicted"
-TRUSTED = (CHECKED, CONFIRMED)
+# Not a level of this module: fields of the CNDE status channel
+# (fws/cnde.py), asked for by name and accepted by name by the controller.
+NAMED = "named"
+TRUSTED = (CHECKED, CONFIRMED, NAMED)
 
 # (name, struct format). Order is the wire order.
 SPEC: tuple[tuple[str, str], ...] = (

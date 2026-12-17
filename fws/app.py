@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import capabilities as caps_mod
+from . import cnde as cnde_mod
 from . import config as config_mod
 from . import faults as faults_mod
 from . import frames, logsafe, stopping
@@ -278,14 +279,35 @@ def _note_slow_call(method: str, held_s: float) -> None:
                     held_s=round(held_s, 3))
 
 
-def _make_telemetry() -> Telemetry:
+def _make_telemetry() -> typing.Any:
     """The status reader, with its evidence store, wired to the driver so
     commands the gateway sends become evidence about the frame."""
     trust = FieldTrust(settings.server.data_dir / "telemetry_trust.json")
-    driver.on_sent = trust.observe_command
     driver.on_slow = _note_slow_call
-    return Telemetry(settings.robot.ip, port=settings.robot.telemetry_port,
-                     trust=trust, fresh_s=settings.safety.telemetry_max_age_s)
+    r = settings.robot
+
+    def frame_reader() -> Telemetry:
+        return Telemetry(r.ip, port=r.telemetry_port, trust=trust,
+                         fresh_s=settings.safety.telemetry_max_age_s)
+
+    def cnde_reader() -> cnde_mod.CndeTelemetry:
+        return cnde_mod.CndeTelemetry(
+            r.ip, r.cnde_port, period_ms=r.cnde_period_ms,
+            fresh_s=settings.safety.telemetry_max_age_s)
+
+    if r.telemetry_source == "cnde":
+        reader: typing.Any = cnde_reader()
+    elif r.telemetry_source == "auto":
+        reader = cnde_mod.AutoTelemetry(cnde_reader(), frame_reader)
+    else:
+        reader = frame_reader()
+
+    def on_sent(method: str, args: tuple, result: typing.Any) -> None:
+        # Commands are evidence for whichever status source is active.
+        reader.trust.observe_command(method, args, result)
+
+    driver.on_sent = on_sent
+    return reader
 
 
 telemetry = _make_telemetry()

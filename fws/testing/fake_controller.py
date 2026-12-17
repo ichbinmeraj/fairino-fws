@@ -265,8 +265,19 @@ class FakeController:
                  counter_step: int = 1,
                  report_mode: bool = True,
                  has_comms_watchdog: bool = True,
-                 closes_on_half_close: bool = False):
+                 closes_on_half_close: bool = False,
+                 has_cnde: bool = False):
         self.host = host
+        #: The CNDE status channel (TCP 20005), robot software 3.9.5 and
+        #: later. for_release() sets it. See _serve_cnde for how faithful
+        #: the fake is.
+        self.has_cnde = has_cnde
+        #: CNDE names this fake refuses with NOT_FOUND, to model a release
+        #: that predates some of them.
+        self.cnde_unknown: set[str] = set()
+        #: Every CNDE output config received, as (period_ms, [names]).
+        self.cnde_configs: list[tuple[int, list[str]]] = []
+        self.cnde_clients = 0
         # 433 is the v3.8.5.1 frame; 429 is the v3.8.1.1 one (the same
         # fields, ending four bytes earlier).
         self.frame_len = frame_len
@@ -376,6 +387,12 @@ class FakeController:
         self._stream_sock.listen(4)
         self.stream_port = self._stream_sock.getsockname()[1]
 
+        self._cnde_sock = socket.socket()
+        self._cnde_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._cnde_sock.bind((host, 0))
+        self._cnde_sock.listen(8)
+        self.cnde_port = self._cnde_sock.getsockname()[1]
+
         # Persistent transfer listeners on ephemeral ports.
         #
         # Fidelity gap: the real controller does not listen on 20010/20011
@@ -404,7 +421,8 @@ class FakeController:
         self.stop()
 
     def start(self) -> None:
-        for target in (self._rpc.serve_forever, self._serve_stream):
+        for target in (self._rpc.serve_forever, self._serve_stream,
+                       self._serve_cnde):
             t = threading.Thread(target=target, daemon=True)
             t.start()
             self._threads.append(t)
@@ -413,7 +431,8 @@ class FakeController:
         self._stop.set()
         self._rpc.shutdown()
         self._rpc.server_close()
-        for sock in (self._stream_sock, self._xfer_up, self._xfer_down):
+        for sock in (self._stream_sock, self._cnde_sock, self._xfer_up,
+                     self._xfer_down):
             with contextlib.suppress(OSError, AttributeError):
                 sock.close()
 
@@ -433,6 +452,7 @@ class FakeController:
             frame_len = FRAME_LEN
         kw.setdefault("frame_len", frame_len)
         kw.setdefault("closes_on_half_close", parts >= (3, 9, 8))
+        kw.setdefault("has_cnde", parts >= (3, 9, 5))
         return cls(software_version=software_version, **kw)
 
     def _before(self, release: tuple[int, ...]) -> bool:
@@ -1533,6 +1553,151 @@ class FakeController:
                 self.state.do = {i: 0 for i in self.state.do}
                 self.state.ao = {i: 0.0 for i in self.state.ao}
         self._record("<comms-loss stop>")
+
+    # -------------------------------------------------------------- CNDE
+    def cnde_values(self) -> dict[str, tuple[str, object]]:
+        """CNDE name -> (wire type, value), from the fake's state.
+
+        Fidelity: the names and wire types are the vendor SDKs' (fws/cnde.py
+        cites them). Units are ASSUMED to match the RPC answers (degrees,
+        mm, N, N·m); not yet compared with a real 20005 feed."""
+        st = self.state
+        do = sum(1 << i for i, v in st.do.items() if v and 0 <= i <= 15)
+        di = sum(1 << i for i, v in st.di.items() if v and 0 <= i <= 15)
+        name = (st.loaded_program or "").encode()[:255]
+        return {
+            "program_state": ("UINT8", st.program_state),
+            "robot_state": ("UINT8", 2 if st.moving else 1),
+            "main_code": ("INT32", st.error_main),
+            "sub_code": ("INT32", st.error_sub),
+            "robot_mode": ("UINT8", 1 if st.manual_mode else 0),
+            "actual_joint_pos": ("DOUBLE_6", list(st.joints)),
+            "actual_TCP_pos": ("DOUBLE_6", list(st.tcp())),
+            "actual_joint_torque": ("DOUBLE_6", list(st.joint_torque)),
+            "tool_id": ("INT32", 0),
+            "wobj_id": ("INT32", st.wobj_num),
+            "cfg_DO_box": ("UINT8", do >> 8),
+            "std_DO_box": ("UINT8", do & 0xFF),
+            "cfg_DO_tool": ("UINT8", sum(1 << i for i, v in st.tool_do.items()
+                                         if v and i in (0, 1))),
+            "cfg_DI_box": ("UINT8", di >> 8),
+            "std_DI_box": ("UINT8", di & 0xFF),
+            "cfg_DI_tool": ("UINT8", sum(1 << i for i, v in st.tool_di.items()
+                                         if v and i in (0, 1))),
+            "ft_sensor_data": ("DOUBLE_6", list(st.ft)),
+            "ft_sensor_active": ("UINT8", 1 if st.ft_active else 0),
+            # The vendor's field name for the physical E-stop state.
+            "emergency_stop": ("UINT8", 1 if st.estop else 0),
+            "motion_done": ("INT32", 0 if st.moving else 1),
+            "motion_queue_len": ("INT32", 0),
+            "collision_state": ("UINT8", 0),
+            "safety_stop0_state": ("UINT8", 0),
+            "safety_stop1_state": ("UINT8", 0),
+            "rbt_enable_state": ("INT32", 1 if st.enabled else 0),
+            "tool_coord": ("DOUBLE_6", [0.0] * 6),
+            "payload": ("DOUBLE", float(st.payload_kg)),
+            "speed_scaling_auto": ("DOUBLE", 100.0),
+            "speed_scaling_man": ("DOUBLE", 100.0),
+            "line_number": ("INT32", st.current_line),
+            "abnormal_stop": ("UINT8", 0),
+            "force_sensor_err_state": ("UINT8", 0),
+            "cur_lua_file_name": ("UINT8_256", name + bytes(256 - len(name))),
+        }
+
+    def _serve_cnde(self) -> None:
+        """TCP 20005. Unlike 8083 it takes several clients. Without CNDE
+        (before 3.9.5) the port is closed: the fake accepts and closes at
+        once, which a client sees as the connection ending before a reply,
+        the nearest a test can get to a refused port."""
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._cnde_sock.accept()
+            except OSError:
+                return
+            if not self.has_cnde:
+                with contextlib.suppress(OSError):
+                    conn.close()
+                continue
+            threading.Thread(target=self._cnde_client, args=(conn,),
+                             daemon=True).start()
+
+    def _cnde_client(self, conn: socket.socket) -> None:
+        from .. import cnde
+        self.cnde_clients += 1
+        split = cnde.Splitter()
+        names: list[str] = []
+        period = 0.1
+        sending = threading.Event()
+
+        def msg(kind: int, text: str = "") -> None:
+            conn.sendall(cnde.pack(cnde.T_MESSAGE,
+                                   bytes([kind]) + text.encode()))
+
+        def pump() -> None:
+            with contextlib.suppress(OSError):
+                while not self._stop.is_set() and sending.is_set():
+                    vals = self.cnde_values()
+                    data = b""
+                    for n in names:
+                        wire, v = vals[n]
+                        fmt = "<" + cnde.type_format(wire)
+                        if wire == "UINT8_256":
+                            data += bytes(v)
+                        elif isinstance(v, list):
+                            data += struct.pack(fmt, *v)
+                        else:
+                            data += struct.pack(fmt, v)
+                    conn.sendall(cnde.pack(cnde.T_DATA, data))
+                    time.sleep(period)
+
+        try:
+            conn.settimeout(0.2)
+            while not self._stop.is_set():
+                try:
+                    chunk = conn.recv(4096)
+                except TimeoutError:
+                    continue
+                if not chunk:
+                    return
+                for _c, ftype, data in split.feed(chunk):
+                    if ftype == cnde.T_OUTPUT_CONFIG:
+                        period_ms = struct.unpack_from("<H", data, 0)[0]
+                        asked = [n.strip() for n in data[2:].decode().split(",")
+                                 if n.strip()]
+                        self.cnde_configs.append((period_ms, asked))
+                        known = self.cnde_values()
+                        bad = [n for n in asked
+                               if n not in known or n in self.cnde_unknown]
+                        if bad:
+                            msg(3, "NOT_FOUND:" + ",".join(bad))
+                        elif not 1 <= period_ms <= 1000:
+                            msg(3, "period out of range")
+                        else:
+                            names, period = asked, period_ms / 1000.0
+                            msg(0, ",".join(known[n][0] for n in names))
+                    elif ftype == cnde.T_START:
+                        if not names:
+                            msg(3, "no output configured")
+                            continue
+                        msg(0)
+                        if not sending.is_set():
+                            sending.set()
+                            threading.Thread(target=pump, daemon=True).start()
+                    elif ftype == cnde.T_STOP:
+                        sending.clear()
+                        msg(0)
+                    elif ftype == cnde.T_GET_VERSION:
+                        conn.sendall(cnde.pack(
+                            cnde.T_GET_VERSION,
+                            f"FR20,{self.software_version},V3.9.35-QX,"
+                            f"V6.0".encode()))
+        except OSError:
+            return
+        finally:
+            sending.clear()
+            self.cnde_clients -= 1
+            with contextlib.suppress(OSError):
+                conn.close()
 
     # --------------------------------------------------------- Lua compiler
     def compile_lua(self, name: str, source: bytes) -> str:
