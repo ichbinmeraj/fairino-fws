@@ -46,7 +46,29 @@ export function controllerRows({ firmware, health, heartbeat, force,
 
   // --- Status frame
   const h = health || null;
-  if (h) {
+  if (h && h.telemetry_source === 'cnde') {
+    // CNDE: the controller names every field, so there is no layout to
+    // guess and no frame length to check.
+    const refused = Array.isArray(h.cnde_refused_fields) ? h.cnde_refused_fields : [];
+    add('Status frame', 'Source', 'CNDE · fields by name', 'ok',
+      'Read from the controller\'s own status channel (TCP 20005): every '
+      + 'field is asked for and accepted by name.'
+      + (refused.length ? ` Not on this firmware: ${refused.join(', ')}.` : ''));
+    add('Status frame', 'Rate',
+      typeof h.frame_hz === 'number' ? `${h.frame_hz} Hz` : null,
+      h.stream_fresh ? 'ok' : 'bad',
+      h.stream_fresh ? '' : `Stale: last frame ${h.stream_age_s ?? '?'} s old. Values are unknown.`);
+    if (h.cnde_bad_frames) {
+      add('Status frame', 'Frames dropped', String(h.cnde_bad_frames), 'warn',
+        'Frames of the wrong size are dropped, never read.');
+    }
+  } else if (h) {
+    if (h.telemetry_source) {
+      add('Status frame', 'Source', '8083 · fixed frame', '',
+        h.telemetry_source_decision === '8083'
+          ? 'This controller does not offer CNDE (robot software before 3.9.5).'
+          : 'Fields are found by position and earn trust by evidence.');
+    }
     add('Status frame', 'Layout',
       h.frame_len ? `${h.frame_len} bytes · ${h.frame_layout || 'unknown layout'}` : null,
       h.frame_layout ? 'ok' : 'bad',

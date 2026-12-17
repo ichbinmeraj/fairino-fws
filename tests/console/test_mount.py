@@ -1191,6 +1191,25 @@ class TestControllerCard:
         assert rows["Mode in the controller"]["value"] == "may still be ON"
         assert "3.9.4" in rows["Controller comms-loss stop"]["detail"]
 
+    def test_a_cnde_source_needs_no_layout(self, tmp_path):
+        rows = self._rows(tmp_path, {"health": {
+            "telemetry_source": "cnde", "frame_len": None,
+            "frame_layout": "cnde", "frame_hz": 20.0, "stream_fresh": True,
+            "cnde_refused_fields": ["line_number"], "cnde_bad_frames": 2}})
+        assert rows["Source"]["value"] == "CNDE · fields by name"
+        assert rows["Source"]["tone"] == "ok"
+        assert "line_number" in rows["Source"]["detail"]
+        assert "Layout" not in rows
+        assert rows["Frames dropped"]["tone"] == "warn"
+
+    def test_an_older_robot_says_why_it_is_on_8083(self, tmp_path):
+        rows = self._rows(tmp_path, {"health": {
+            "telemetry_source": "8083", "telemetry_source_decision": "8083",
+            "frame_len": 433, "frame_layout": "v3.8.5.1", "frame_hz": 10,
+            "stream_fresh": True, "status_fields_unconfirmed": []}})
+        assert "before 3.9.5" in rows["Source"]["detail"]
+        assert rows["Layout"]["tone"] == "ok"
+
     def test_the_tab_is_wired(self):
         assert 'data-tab="controller"' in (WEB / "index.html").read_text()
         assert "['controller', 'Controller'" in (self.js / "main.js").read_text()
