@@ -15,7 +15,9 @@ import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
 import { sanderCard } from './sander.js';
 import { currentFault } from './faultinfo.js';
-import { forceBanner, OFF_CONFIRM, RESTART_CONFIRM } from './forcectl.js';
+import {
+  ALLOW_CONFIRM, driftLine, forceBanner, OFF_CONFIRM, RESTART_CONFIRM, VERIFIED_CONFIRM,
+} from './forcectl.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import {
   closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
@@ -478,7 +480,57 @@ async function refreshForceControl() {
   const rb = $('force-banner-restarted');
   rb.hidden = !b.blocked;
   rb.title = b.restartTitle;
+  $('force-banner-allow').hidden = !b.blocked;
+  $('force-banner-verified').hidden = !b.blocked;
 }
+
+/* Sensor drift since the gateway's last zero. Older gateways have no
+ * route: the line stays hidden. */
+async function refreshDrift() {
+  let d = null;
+  try { d = await api.forceDrift(); } catch { d = null; }
+  const line = driftLine(d);
+  const el = $('ft-drift');
+  el.hidden = !line.show;
+  if (!line.show) return;
+  el.textContent = line.text;
+  el.className = `small deck-note ${line.cls === 'dim' ? 'dim' : `${line.cls}-text`}`;
+}
+
+$('force-banner-allow').onclick = async () => {
+  const program = await dialog({
+    title: 'Allow one verify run', body: ALLOW_CONFIRM,
+    confirmLabel: 'Allow once',
+    input: { value: 'ft_verify_movel.lua', placeholder: 'program name on the controller' },
+  });
+  if (program === false || !program) return;
+  const reason = await dialog({
+    title: 'Why', body: '<p>Who is at the robot, and why now; it goes in the audit log.</p>',
+    confirmLabel: 'Allow',
+    input: { value: '', placeholder: 'who, and why' },
+  });
+  if (reason === false) return;
+  if (!reason || reason.length < 3) { toast('Write who is at the robot and why', 'err'); return; }
+  const r = await run('allow one verify run', () => api.forceAllowOnce(program, reason));
+  if (r === RUN_FAILED || !r) return;
+  toast(`${r.allowed} may start once in the next ${Math.round(r.expires_in_s / 60)} min`, 'ok');
+  log(`verify run allowed once: ${r.allowed} (${reason})`, 'ok');
+};
+
+$('force-banner-verified').onclick = async () => {
+  const note = await dialog({
+    title: 'Verify passed', body: VERIFIED_CONFIRM,
+    confirmLabel: 'Mark verified',
+    input: { value: '', placeholder: 'what you saw' },
+  });
+  if (note === false) return;
+  if (!note || note.length < 3) { toast('Write what you saw', 'err'); return; }
+  const r = await run('mark verify passed', () => api.forceVerified(note));
+  if (r === RUN_FAILED || !r) { refreshForceControl(); return; }
+  toast('Force motion unblocked by a verified run', 'ok');
+  log(`force motion verified in the air by ${r.verify && r.verify.program}: ${note}`, 'ok');
+  refreshForceControl();
+};
 
 $('force-banner-restarted').onclick = async () => {
   const note = await dialog({
@@ -1434,6 +1486,8 @@ async function boot() {
   await loadToolFrame();
   await loadMode();
   refreshForceControl();
+  refreshDrift();
+  setInterval(refreshDrift, 10000);
 
   stream.connect();
   events.onEvent = onGatewayEvent;

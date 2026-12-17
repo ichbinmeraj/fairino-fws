@@ -1003,6 +1003,53 @@ class TestForceControlCard:
         assert "1/115" in out["text"] and "Restart the controller" in out["text"]
         assert "power-cycled" in out["restartTitle"]
 
+    def _drift(self, tmp_path, arg):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        shutil.copy(self.js / "forcectl.js", tmp_path / "forcectl.js")
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        (tmp_path / "run.js").write_text(
+            "const { driftLine } = await import('./forcectl.js');\n"
+            f"console.log(JSON.stringify(driftLine({json.dumps(arg)})));\n")
+        return json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+
+    def test_drift_line_colours_by_state(self, tmp_path):
+        assert self._drift(tmp_path, None) == {"show": False}
+        ok = self._drift(tmp_path, {"state": "ok", "detail": "0.3 N since the zero"})
+        assert ok["cls"] == "ok" and "0.3 N" in ok["text"]
+        bad = self._drift(tmp_path, {"state": "rezero", "detail": "2.4 N"})
+        assert bad["cls"] == "err" and bad["text"].startswith("Zero again")
+        away = self._drift(tmp_path, {"state": "not_comparable",
+                                      "detail": "the arm is 12.0 deg from"})
+        assert away["cls"] == "dim" and "12.0 deg" in away["text"]
+
+    def test_a_block_offers_the_in_air_verify(self, tmp_path):
+        out = self._card(tmp_path, {
+            "state": "off_sent",
+            "force_motion": {"blocked": True, "fault": "1/115"}})
+        assert "verify" in out["text"] and "in the air" in out["text"]
+        hand = self._card(tmp_path, {
+            "state": "unknown",
+            "force_motion": {"blocked": True, "fault": "set by hand"}})
+        assert "(set by hand)" in hand["text"] and "fault set" not in hand["text"]
+
+    def test_verify_buttons_are_wired(self):
+        html = (WEB / "index.html").read_text()
+        main = (self.js / "main.js").read_text()
+        for el in ("force-banner-allow", "force-banner-verified", "ft-drift"):
+            assert f'id="{el}"' in html and el in main
+        api = (self.js / "api.js").read_text()
+        for route in ("/force/control/allow-once", "/force/control/verified",
+                      "/force/drift"):
+            assert route in api
+
     def test_no_block_means_no_restart_button(self, tmp_path):
         out = self._card(tmp_path, {"state": "may_be_on", "fault": "1/115",
                                     "off_available": True,

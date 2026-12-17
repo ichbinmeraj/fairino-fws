@@ -170,6 +170,13 @@ export class Api {
   forceControlRestarted(note) {
     return this.post('/api/v1/force/control/restarted', { confirm: true, note });
   }
+  forceAllowOnce(program, reason) {
+    return this.post('/api/v1/force/control/allow-once', { confirm: true, program, reason });
+  }
+  forceVerified(note) {
+    return this.post('/api/v1/force/control/verified', { confirm: true, note });
+  }
+  forceDrift() { return this.get('/api/v1/force/drift'); }
   stop()         { return this.post('/api/v1/motion/stop', {}); }
 
   jog(joint, direction, step, vel) {

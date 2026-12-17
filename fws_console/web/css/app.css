@@ -1241,3 +1241,5 @@ tr.is-loaded td { background: color-mix(in srgb, var(--ok) 8%, transparent); }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover td { background: var(--hover, rgba(127,127,127,.08)); }
 .warn-text { color: var(--warn); }
+.ok-text { color: var(--ok); }
+.err-text { color: var(--danger); }

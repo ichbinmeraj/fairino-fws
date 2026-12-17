@@ -98,6 +98,8 @@
       <span id="force-banner-text" class="small"></span>
       <span class="spacer"></span>
       <button class="btn btn-sm" id="force-banner-restarted" hidden>Controller was restarted</button>
+      <button class="btn btn-sm" id="force-banner-allow" hidden>Allow one verify run</button>
+      <button class="btn btn-sm" id="force-banner-verified" hidden>Verify passed</button>
       <button class="btn btn-sm" id="force-banner-off">Switch force control off</button>
     </div>
 
@@ -245,6 +247,7 @@
               title="Read from where Fairino's manual puts the force block. Not yet confirmed on this robot software, so no safety check uses it.">unconfirmed</span></h2>
           <div id="deck-ft" class="deck-joints"></div>
           <p class="small dim deck-note" id="ft-none" hidden></p>
+          <p class="small deck-note" id="ft-drift" hidden></p>
         </div>
         <div class="panel deck-panel" style="flex:1.2">
           <h2>Activity

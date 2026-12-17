@@ -45,16 +45,46 @@ export function forceBanner(s) {
 export function forceMotion(s) {
   const m = s && s.force_motion;
   if (!m || !m.blocked) return { blocked: false, text: '' };
-  const since = m.fault ? ` since fault ${m.fault}` : '';
+  const since = m.fault === 'set by hand' ? ' (set by hand)'
+    : m.fault ? ` since fault ${m.fault}` : '';
   return {
     blocked: true,
     text: `Programs that move with force control on are blocked${since}. `
       + 'After a force-limit fault the controller may plan a wrong first '
       + 'target for such moves until it is restarted; switching force '
-      + 'control off does not clear it. Restart the controller, then '
-      + 'confirm it here. Programs without force control still run.',
+      + 'control off does not clear it. Restart the controller and confirm '
+      + 'it here, or prove it in the air: allow one small verify move, run '
+      + 'it, and if no force fault follows, mark it verified. Programs '
+      + 'without force control still run.',
   };
 }
+
+/** One line for GET /force/drift (fairino-fws #50), shown under the wrist
+ * F/T card. Drift is only measured at the pose the sensor was zeroed in,
+ * because the tool's weight turns with the wrist. `null` shows nothing. */
+export function driftLine(d) {
+  if (!d || !d.state) return { show: false };
+  const cls = { ok: 'ok', warn: 'warn', rezero: 'err' }[d.state] || 'dim';
+  const head = {
+    ok: 'Drift', warn: 'Drift', rezero: 'Zero again',
+    no_zero: 'Drift', not_comparable: 'Drift', unknown: 'Drift',
+  }[d.state] || 'Drift';
+  return { show: true, cls, text: `${head}: ${d.detail || d.state}` };
+}
+
+/** The confirmation text for "allow one verify run". */
+export const ALLOW_CONFIRM = '<p>This lets <b>one</b> named program that '
+  + 'moves under force control start once while the block stands. Use a '
+  + 'small move <b>in the air</b>, slow, with the cell clear: the controller '
+  + 'may still plan a wrong first target.</p>'
+  + '<p>It expires in 10 minutes. Every other check still applies. Write the '
+  + 'program name as it is on the controller.</p>';
+
+/** The confirmation text for "verify passed". */
+export const VERIFIED_CONFIRM = '<p>Confirm only if the verify program ran '
+  + 'to its end and the arm moved where it should. The gateway also checks '
+  + 'that no force fault latched since the run started.</p>'
+  + '<p>Write what you saw; it goes in the audit log.</p>';
 
 /** The confirmation text for "controller was restarted". */
 export const RESTART_CONFIRM = '<p>Confirm only if the <b>controller '
