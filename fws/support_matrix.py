@@ -158,7 +158,17 @@ _RELEASES: tuple[Release, ...] = (
         "closes the 8083 status stream when the client half-closes its "
         "send side (measured on the FR20, 17 Dec 2026); FWS no longer "
         "half-closes",
-        "657-byte status frame measured on the FR20 (data length 650)",)),
+        "657-byte status frame measured on the FR20 (data length 650)",
+        "the upgrade reset the tool table: slots read zero by number while "
+        "the active tool kept its offset, and inverse kinematics used the "
+        "slot (FR20, 17 Dec 2026). FWS refuses sanding generation while "
+        "they disagree: GET /frames/tool-table",
+        "F/T settings moved to /root/robot/dynamic.config, reinstalled "
+        "with defaults: the sensor comes back inactive and reads exactly 0. "
+        "FWS reports that as 'off', not as no contact",
+        "neither user.config's tool table nor dynamic.config is in the "
+        "vendor backup archive: record tool slots and the F/T zero before "
+        "an upgrade",)),
     Release("3.9.9", "2026-09-01", (
         "safety configuration needs a password and produces a PDF report",
         "FT_FindSurface 8, FT_SpiralSearch 6, FT_LinInsertion 7 "

@@ -26,7 +26,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import onrobot, sanding_program, sequences, stopping
+from . import onrobot, sanding_program, sequences, stopping, tool_table
 from . import sanding as model
 from .access import full_access
 from .control import LeaseRefused
@@ -437,6 +437,11 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                                      "recipe_name")
         recipe = body.recipe or _recipe(body.recipe_name or "")[1]
         corners = _corners(body.corners)
+        # The lanes are solved by the controller's inverse kinematics, which
+        # use the tool SLOT: a reset tool table solved the FR20 128 mm low.
+        why = tool_table.refusal(get_driver()._call)
+        if why:
+            raise HTTPException(409, why)
         hw = _store().hardware()
         try:
             surf = sanding_program.surface(corners)
@@ -897,7 +902,8 @@ def build(get_driver, get_telemetry, get_settings, get_store,
 
         if hw.compliance == "robot_ft":
             live = live_force()
-            state = {"alive": "ok", "flat": "blocked", "absent": "blocked",
+            state = {"alive": "ok", "flat": "blocked", "off": "blocked",
+                     "absent": "blocked",
                      "unknown": "unknown"}[live["signal"]["state"]]
             if state == "ok" and not live["fresh"]:
                 state = "unknown"
@@ -919,6 +925,11 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             add("force_program", "not_needed",
                 "Constant-force program proven by hand",
                 "not used with this device")
+
+        tt = tool_table.check(get_driver()._call)
+        add("tool_table",
+            {True: "ok", False: "blocked", None: "unknown"}[tt["agrees"]],
+            "Tool slot matches the active tool", tt["detail"])
 
         if hw.sander_link is not None:
             live = _link(hw).status()

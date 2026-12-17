@@ -213,6 +213,13 @@ class TestForceTraces:
         assert m.signal_state(noisy, 4.0)["state"] == "alive"
         assert m.signal_state(flat[:3], 0.3)["state"] == "unknown"
 
+    def test_exact_zeros_are_a_sensor_switched_off(self):
+        """The FR20 after its upgrade to 3.9.8: F/T settings back to
+        defaults, sensor inactive, every value exactly 0."""
+        off = [[0.0] * 6] * 40
+        r = m.signal_state(off, 4.0)
+        assert r["state"] == "off" and "NOT the same as no contact" in r["detail"]
+
 
 class TestTheStore:
     def test_everything_survives_a_restart(self, tmp_path):
@@ -355,11 +362,12 @@ class TestRoutes:
             deadline = time.time() + 15
             while time.time() < deadline:
                 r = c.get(f"{P}/force").json()
-                if r["signal"]["state"] == "flat":
+                if r["signal"]["state"] in ("flat", "off"):
                     break
                 time.sleep(0.2)
-            # the simulator's force is constant: a dead sensor, not "0 N"
-            assert r["signal"]["state"] == "flat" and r["usable"] is False
+            # the simulator's force is exactly zero: a sensor switched off,
+            # not "0 N"
+            assert r["signal"]["state"] == "off" and r["usable"] is False
             assert r["age_s"] is not None and r["gravity_compensated"] is False
 
     def test_trace_evaluation(self, fake, tmp_path):
