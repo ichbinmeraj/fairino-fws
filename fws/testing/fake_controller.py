@@ -27,6 +27,7 @@ import contextlib
 import io
 import json
 import re
+import select
 import socket
 import socketserver
 import struct
@@ -264,7 +265,8 @@ class FakeController:
                  frame_len: int = FRAME_LEN,
                  counter_step: int = 1,
                  report_mode: bool = True,
-                 has_comms_watchdog: bool = True):
+                 has_comms_watchdog: bool = True,
+                 closes_on_half_close: bool = False):
         self.host = host
         # 433 is the v3.8.5.1 frame; 429 is the v3.8.1.1 one (the same
         # fields, ending four bytes earlier).
@@ -279,6 +281,10 @@ class FakeController:
         # (SetRobotStopOnComDisc). Whether a given firmware has it is not
         # known until it is asked, so the fake can be built without it.
         self.has_comms_watchdog = has_comms_watchdog
+        #: Robot software 3.9.8 closes the 8083 stream when the client
+        #: half-closes its send side (measured on the FR20, 17 Dec 2026).
+        #: Older releases tolerated it. for_release() sets this from 3.9.8.
+        self.closes_on_half_close = closes_on_half_close
         self.comms_watchdog: dict[int, tuple[int, int]] = {}
         self.output_reset_on_stop = False
         self.comms_loss_stops = 0
@@ -424,6 +430,7 @@ class FakeController:
         else:
             frame_len = FRAME_LEN
         kw.setdefault("frame_len", frame_len)
+        kw.setdefault("closes_on_half_close", parts >= (3, 9, 8))
         return cls(software_version=software_version, **kw)
 
     def _loads_by_name(self) -> bool:
@@ -1447,10 +1454,26 @@ class FakeController:
             threading.Thread(target=self._push_frames, args=(conn,),
                              daemon=True).start()
 
+    def _peer_half_closed(self, conn: socket.socket) -> bool:
+        """True when the client has shut down its send side (a FIN with
+        the connection still open for reading)."""
+        readable, _, _ = select.select([conn], [], [], 0)
+        if not readable:
+            return False
+        try:
+            return conn.recv(1, socket.MSG_PEEK) == b""
+        except OSError:
+            return True
+
     def _push_frames(self, conn: socket.socket) -> None:
         try:
             with contextlib.suppress(OSError):
                 while not self._stop.is_set():
+                    if (self.closes_on_half_close
+                            and self._peer_half_closed(conn)):
+                        # 3.9.8, measured on the FR20: a client that
+                        # half-closes gets no frame, then the stream closes.
+                        return
                     conn.sendall(self.build_frame())
                     time.sleep(self.stream_period)
         finally:

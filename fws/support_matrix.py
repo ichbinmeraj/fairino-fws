@@ -97,12 +97,16 @@ def _at_least(v: str, floor: str) -> bool:
 # change log's. "Shape" means the XML-RPC argument list FWS sends.
 _RELEASES: tuple[Release, ...] = (
     Release("3.7.6", None, (
-        "oldest release in the call table; from here on Fairino allows a "
-        "direct upgrade to any later release",)),
-    Release("3.7.8", None),
+        "oldest release in the call table",)),
+    Release("3.7.8", None, (
+        "upgrade first to 3.8.2 at most, then on: Fairino allows no "
+        "direct jump from 3.7.8-3.8.1 past 3.8.2",)),
     Release("3.8.0", None),
     Release("3.8.1", "2025-04-14", (
-        "the FR20 runs build 3.8.1.1: 429-byte status frame",
+        "the FR20 ran build 3.8.1.1 (429-byte status frame) until 17 Dec "
+        "2026, then went to 3.9.8 through 3.8.2.1",
+        "upgrade first to 3.8.2 at most (Fairino, 'How to update Fairino "
+        "Robot Software'); the FR20 did 3.8.1.1 -> 3.8.2.1 -> 3.9.8",
         "SDK can download logs and the all-data-source backup",)),
     Release("3.8.2", "2025-05-29", ("MoveL shape becomes 12 or 13",)),
     Release("3.8.3", "2025-06-27", ("ServoJ shape becomes 8",)),
@@ -150,7 +154,11 @@ _RELEASES: tuple[Release, ...] = (
         "GetLuaList dropped; GetLuaListPrepare / GetLuaNameWithID appear "
         "(all stay refused: they wedged the RPC channel)",
         "upgrade target: newest 3.9 build on the distributor's download "
-        "list",)),
+        "list",
+        "closes the 8083 status stream when the client half-closes its "
+        "send side (measured on the FR20, 17 Dec 2026); FWS no longer "
+        "half-closes",
+        "657-byte status frame measured on the FR20 (data length 650)",)),
     Release("3.9.9", "2026-09-01", (
         "safety configuration needs a password and produces a PDF report",
         "FT_FindSurface 8, FT_SpiralSearch 6, FT_LinInsertion 7 "
