@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Changed (ready for 3.9.8)
+- ProgramLoad names the program the way the controller's release wants it:
+  the full path (/fruser/x.lua) up to 3.9.6, as measured on 3.8.1.1 and
+  3.8.5.1, and the name only from 3.9.7, per Fairino's change log (not yet
+  measured). An unknown release gets the full path. A load is accepted when
+  the controller reports either form back; the "loaded without its folder"
+  refusal applies only to full-path releases.
+- `FakeController.for_release(version)` builds a fake of one release with
+  its status frame: 429 bytes on 3.8.1, 433 on 3.8.5, 657 from 3.9.0. The
+  fake pads frames longer than 433 with zeros, and from 3.9.7 runs only a
+  program loaded by name.
+- tests/test_release_398.py runs the gateway against 3.9.8: the 657-byte
+  frame is read with the manual's layout, no program starts until the
+  frame's joints are confirmed against GetActualJointPosDegree, and then a
+  program loaded by name runs.
+
 ### Changed (global speed before a replay)
 - A replay now sends the global speed again, right before it starts, with the
   value its duration and confirmation were worked out from. The pendant or

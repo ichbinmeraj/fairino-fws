@@ -410,6 +410,30 @@ class FakeController:
                 sock.close()
 
     # ---------------------------------------------------------------- helpers
+    @classmethod
+    def for_release(cls, software_version: str, **kw) -> FakeController:
+        """A fake of one robot software release, with the status frame that
+        release sends: 429 bytes on 3.8.1.x, 433 on 3.8.5.x, and the 657 of
+        the V3.9.0 manual from 3.9.0 (documented, not seen on site)."""
+        v = fw.FirmwareVersion.parse(software_version)
+        parts = v.parts if v is not None else ()
+        if parts >= (3, 9, 0):
+            frame_len = 657
+        elif parts[:3] == (3, 8, 1):
+            frame_len = 429
+        else:
+            frame_len = FRAME_LEN
+        kw.setdefault("frame_len", frame_len)
+        return cls(software_version=software_version, **kw)
+
+    def _loads_by_name(self) -> bool:
+        """3.9.7 and later: ProgramLoad takes a name, not a path."""
+        try:
+            v = fw.FirmwareVersion.parse(self.software_version)
+        except Exception:
+            return False
+        return v is not None and v.parts >= (3, 9, 7)
+
     def _record(self, name: str, *args) -> None:
         with self._lock:
             self.calls.append((name, args))
@@ -977,7 +1001,12 @@ class FakeController:
             name answers 0, and a bare file name is reported back as loaded
             and then runs nothing. That a full path under /fruser/ runs is
             what the vendor SDK examples do; it is not yet confirmed on
-            that arm."""
+            that arm.
+
+            From 3.9.7 Fairino's change log says Lua file input takes a
+            name only. Not measured: the fake models the strict reading, a
+            path is accepted and then runs nothing, so a gateway that still
+            sends paths fails here rather than on the arm."""
             self._record("ProgramLoad", name)
             self.state.loaded_program = self.program_load_keeps or name
             return 0
@@ -986,8 +1015,10 @@ class FakeController:
             self._record("ProgramRun")
             if self.state.faulted:
                 return 14
-            if (self.program_run_does_nothing or not
-                    self.state.loaded_program.startswith("/fruser/")):
+            loaded = self.state.loaded_program
+            runs = ("/" not in loaded if self._loads_by_name()
+                    else loaded.startswith("/fruser/"))
+            if self.program_run_does_nothing or not runs:
                 return 0                # accepted, and nothing runs
             self.state.program_state = 2
             if self.program_run_faults:
@@ -1355,9 +1386,11 @@ class FakeController:
         self._pack_extra_io(buf)
         if self.frame_len != FRAME_LEN:
             # A shorter frame is the same fields cut earlier (429 bytes on
-            # v3.8.1.1): re-stamp the length before the checksum.
-            del buf[self.frame_len - 2:]
-            buf += b"\x00\x00"
+            # v3.8.1.1); a longer one carries more of the manual's list
+            # after them (657 bytes from 3.9.0), sent here as zeros.
+            # Re-stamp the length before the checksum.
+            del buf[min(self.frame_len, FRAME_LEN) - 2:]
+            buf += bytes(self.frame_len - len(buf))
             struct.pack_into("<H", buf, 3, self.frame_len - 7)
         data_len = len(buf) - 7
         checksum = sum(buf[:5 + data_len]) & 0xFFFF
