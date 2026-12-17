@@ -33,7 +33,7 @@ collaborative robot (or its simulator). Rules:
 2. Every value carries an age. Stale data means unknown: say so.
 3. A refusal (lease, confirmation, read-only, auth) is an answer. Report it;
    never try to work around it.
-4. FWS's stop is a software functional stop, never an emergency stop. FWS
+4. FWS's stop is a software functional stop, not an emergency stop. FWS
    carries no safety rating. Never describe anything here as a safety function.
 5. Fairino firmware versions differ (call shapes, status frame, program
    loading). Check fws_firmware_support before reasoning from an SDK example.
