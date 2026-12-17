@@ -278,6 +278,8 @@ class FakeController:
         #: Every CNDE output config received, as (period_ms, [names]).
         self.cnde_configs: list[tuple[int, list[str]]] = []
         self.cnde_clients = 0
+        #: GetTLSEnableState's answer on 4.0 and later.
+        self.tls_enabled = False
         # 433 is the v3.8.5.1 frame; 429 is the v3.8.1.1 one (the same
         # fields, ending four bytes earlier).
         self.frame_len = frame_len
@@ -1342,6 +1344,15 @@ class FakeController:
             for fn in (SetRobotStopOnComDisc, GetRobotStopOnComDisc,
                        SetOutputResetCtlBoxDO, SetOutputResetCtlBoxAO):
                 r(fn, fn.__name__)
+
+        def GetTLSEnableState():
+            """4.0.0 and later: whether the command protocol is encrypted.
+            The fake answers off unless tls_enabled is set; it has no
+            8080 or 20007 to encrypt."""
+            return ok(1 if self.tls_enabled else 0)
+
+        if not self._before((4, 0, 0)):
+            r(GetTLSEnableState, "GetTLSEnableState")
 
         # Anything not registered above is reported as fault -506 by
         # _Server._dispatch, matching the real controller (GetDO is the known

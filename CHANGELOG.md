@@ -4,6 +4,7 @@
 
 ### Added
 
+- Robot software 4.0 readiness: `GET /api/v1/system/firmware` reports `command_encryption`, read with `GetTLSEnableState` on 4.0 and later and never asked of older releases. FWS uses neither encrypted port (8080, UDP 20007), so encryption does not block it. The vendor's 4.0.2 SDK keeps XML-RPC on 20003 and CNDE on 20005 in plain text.
 - `GET /api/v1/robot/status` on CNDE adds what the 8083 frame cannot carry:
   - arm power (`enabled`)
   - the two safety stop inputs
