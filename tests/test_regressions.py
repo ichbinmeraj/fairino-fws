@@ -503,8 +503,15 @@ class TestSilentSuccessIsNeverReported:
         with TestClient(app_mod.app) as c:
             drv = app_mod.driver
             orig = drv.error_code
-            drv.error_code = lambda: (_ for _ in ()).throw(RobotError("down"))
+            drv.error_code = lambda **kw: (_ for _ in ()).throw(
+                RobotError("down"))
             try:
+                # /robot/state answers from the fault poller (twice a
+                # second); wait for it to meet the failure.
+                deadline = time.monotonic() + 3.0
+                while app_mod._errors.get("ok") and \
+                        time.monotonic() < deadline:
+                    time.sleep(0.05)
                 f = c.get("/api/v1/robot/state").json()["fault"]
             finally:
                 drv.error_code = orig

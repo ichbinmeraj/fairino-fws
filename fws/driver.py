@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import http.client
+import socket
 import threading
 import time
 import xmlrpc.client
@@ -39,6 +40,16 @@ LOCK_WAIT_S = 10.0
 #: A call that holds the connection longer than this is recorded: every other
 #: call, a stop included, waited behind it.
 SLOW_CALL_S = 0.5
+# How long to wait for the controller to accept a connection, and how many
+# fresh attempts to make. The controller closes 20003 after every request,
+# so every call dials anew. While a program runs, 3.9.8 was seen ignoring
+# SYNs: the kernel then retransmits at +1, +3 and +7 s, past the 5 s socket
+# timeout, and every call (state reads, the stop's own queue) waited 5 s
+# (FR20, 17 Dec 2026; 84k SYN retransmits in a week). A short connect
+# timeout and a new socket beat riding the kernel's backoff. Nothing has
+# been sent when a connect fails, so retrying it cannot repeat a command.
+CONNECT_TIMEOUT_S = 1.0
+CONNECT_ATTEMPTS = 2
 _DEFAULT_WAIT = object()   # sentinel: use the driver's own lock wait
 
 
@@ -173,16 +184,127 @@ class Version:
     qnx: str
 
 
-class _Transport(xmlrpc.client.Transport):
-    """XML-RPC transport with a real socket timeout."""
+# Background loops (fault poller, samplers, monitors) mark their thread so
+# that every controller call they make is short unless it says otherwise.
+# Only a caller that a person is waiting on, or the stop, gets the full
+# call timeout. See background_calls().
+_background = threading.local()
+BACKGROUND_TIMEOUT_S = 0.4
 
-    def __init__(self, timeout: float):
+
+@contextlib.contextmanager
+def background_calls(timeout_s: float = BACKGROUND_TIMEOUT_S):
+    """Within this block, on this thread, driver reads (Get*) default to a
+    short timeout: a loop nobody is waiting on must never hold the one controller
+    connection for seconds. The stop path ignores it."""
+    prev = getattr(_background, "timeout_s", None)
+    _background.timeout_s = timeout_s
+    try:
+        yield
+    finally:
+        _background.timeout_s = prev
+
+
+class ConnectStalls:
+    """Connects the controller did not accept in time. Shared by a driver
+    and its transport; read by /system/health."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.count = 0          # attempts that timed out
+        self.recovered = 0      # calls that got through on a fresh attempt
+        self.failed = 0         # calls that gave up after every attempt
+        self.last: dict[str, Any] | None = None
+
+    def note(self, kind: str, attempt: int, waited_s: float) -> None:
+        with self._lock:
+            if kind == "timeout":
+                self.count += 1
+            elif kind == "recovered":
+                self.recovered += 1
+            else:
+                self.failed += 1
+            self.last = {"kind": kind, "attempt": attempt,
+                         "waited_s": round(waited_s, 3), "at": time.time()}
+
+    def as_dict(self) -> dict[str, Any]:
+        with self._lock:
+            return {"count": self.count, "recovered": self.recovered,
+                    "failed": self.failed, "last": self.last}
+
+
+class _Connection(http.client.HTTPConnection):
+    """An HTTP connection that dials with its own short timeout and tries a
+    fresh socket instead of waiting out the kernel's SYN backoff."""
+
+    connect_timeout_s = CONNECT_TIMEOUT_S
+    connect_attempts = CONNECT_ATTEMPTS
+    stalls: ConnectStalls | None = None
+
+    def connect(self) -> None:
+        last: OSError | None = None
+        started = time.monotonic()
+        attempts = max(1, self.connect_attempts)
+        for attempt in range(1, attempts + 1):
+            t0 = time.monotonic()
+            try:
+                self.sock = socket.create_connection(
+                    (self.host, self.port),
+                    min(self.connect_timeout_s, self.timeout)
+                    if isinstance(self.timeout, (int, float))
+                    else self.connect_timeout_s,
+                    self.source_address)
+            except TimeoutError as e:
+                last = e
+                if self.stalls is not None:
+                    self.stalls.note("timeout", attempt,
+                                     time.monotonic() - t0)
+                continue
+            # Connected: reads get the full call timeout again.
+            self.sock.settimeout(self.timeout)
+            if attempt > 1 and self.stalls is not None:
+                self.stalls.note("recovered", attempt,
+                                 time.monotonic() - started)
+            return
+        if self.stalls is not None:
+            self.stalls.note("failed", attempts, time.monotonic() - started)
+        assert last is not None
+        raise last
+
+
+class _Transport(xmlrpc.client.Transport):
+    """XML-RPC transport with a real socket timeout, a short connect
+    timeout with a fresh-socket retry, and a per-call read timeout."""
+
+    def __init__(self, timeout: float, *,
+                 connect_timeout_s: float = CONNECT_TIMEOUT_S,
+                 connect_attempts: int = CONNECT_ATTEMPTS,
+                 stalls: ConnectStalls | None = None):
         super().__init__()
         self._timeout = timeout
+        self.call_timeout: float | None = None   # set under the driver lock
+        self._connect_timeout_s = connect_timeout_s
+        self._connect_attempts = connect_attempts
+        self._stalls = stalls
 
     def make_connection(self, host: Any) -> http.client.HTTPConnection:
-        conn = super().make_connection(host)
-        conn.timeout = self._timeout
+        # As the base class does, but with our connection class. It keeps
+        # one connection object; the controller closes the socket after
+        # every reply, so in practice each call dials again.
+        if self._connection and host == self._connection[0]:
+            conn = self._connection[1]
+        else:
+            chost, self._extra_headers, _x509 = self.get_host_info(host)
+            conn = _Connection(chost)
+            self._connection = host, conn
+        conn.timeout = (self.call_timeout if self.call_timeout is not None
+                        else self._timeout)
+        conn.connect_timeout_s = self._connect_timeout_s
+        conn.connect_attempts = self._connect_attempts
+        conn.stalls = self._stalls
+        if conn.sock is not None:
+            with contextlib.suppress(OSError):
+                conn.sock.settimeout(conn.timeout)
         return conn
 
 
@@ -195,7 +317,9 @@ class RobotDriver:
                  download_port: int = 20011,
                  offline_after_failures: int = OFFLINE_AFTER_FAILURES,
                  lock_wait_s: float | None = LOCK_WAIT_S,
-                 trust_unlisted_firmware: bool = False):
+                 trust_unlisted_firmware: bool = False,
+                 connect_timeout_s: float = CONNECT_TIMEOUT_S,
+                 connect_attempts: int = CONNECT_ATTEMPTS):
         self.ip = ip
         self.port = port
         # File transfer ports. Configurable because they must be redirectable
@@ -233,15 +357,20 @@ class RobotDriver:
         self._offline_until = 0.0
         # 0 disables the breaker; see RobotSettings.offline_after_failures.
         self._offline_after_failures = int(offline_after_failures)
+        self.connect_stalls = ConnectStalls()
+        self._transport = _Transport(
+            timeout, connect_timeout_s=min(connect_timeout_s, timeout),
+            connect_attempts=connect_attempts, stalls=self.connect_stalls)
         self._rpc = xmlrpc.client.ServerProxy(
-            f"http://{ip}:{port}", transport=_Transport(timeout),
+            f"http://{ip}:{port}", transport=self._transport,
             allow_none=True,
         )
 
     # -- plumbing ---------------------------------------------------------
     def _call(self, method: str, *args: Any,
               allow_refused: bool = False, priority: bool = False,
-              lock_wait_s: Any = _DEFAULT_WAIT) -> Any:
+              lock_wait_s: Any = _DEFAULT_WAIT,
+              timeout_s: float | None = None) -> Any:
         """Send one command. allow_refused is a keyword-only escape hatch
         for the single route (shutdown) that legitimately needs a refused
         command.
@@ -250,6 +379,8 @@ class RobotDriver:
         circuit breaker and goes to the front of the lock queue. lock_wait_s
         overrides how long an ordinary call waits for the lock (0 = do not
         wait at all, None = wait forever); the default uses the driver's.
+        timeout_s shortens this one call's socket timeout, for background
+        reads that must never hold the connection long.
         """
         if not full_access() and (method in FORBIDDEN
                                   or method.startswith("system.")):
@@ -301,7 +432,12 @@ class RobotDriver:
                     f"{method}: not attempted -- the driver was busy for "
                     f"{wait:.1f} s with other calls. Try again; a stop is "
                     f"never refused this way.")
+        if timeout_s is None and not priority and method.startswith("Get"):
+            # Reads only: a command cut short after the controller acted
+            # would be reported as failed when it happened.
+            timeout_s = getattr(_background, "timeout_s", None)
         held_from = time.monotonic()
+        self._transport.call_timeout = timeout_s
         try:
             try:
                 result = getattr(self._rpc, method)(*args)
@@ -334,6 +470,7 @@ class RobotDriver:
             if method == "GetSoftwareVersion":
                 self._note_version(result)
         finally:
+            self._transport.call_timeout = None
             self._lock.release()
             self._note_held(method, time.monotonic() - held_from)
         if self.on_sent is not None:
@@ -439,8 +576,9 @@ class RobotDriver:
     def tcp_pose(self) -> list[float]:
         return self._ok(self._call("GetActualTCPPose", 0), "tcp_pose")
 
-    def error_code(self) -> tuple[int, int]:
-        r = self._call("GetRobotErrorCode")
+    def error_code(self, **call: Any) -> tuple[int, int]:
+        """(main, sub). `call` passes lock_wait_s / timeout_s to _call."""
+        r = self._call("GetRobotErrorCode", **call)
         return int(r[1]), int(r[2])
 
     def motion_done(self) -> bool:

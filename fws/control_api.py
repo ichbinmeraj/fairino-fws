@@ -18,7 +18,7 @@ from . import faults as fault_table
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
-from .frames import TRUSTED
+from .frames import DOCUMENTED, TRUSTED
 from .protocol.error_codes import ERROR_CODES, describe
 from .status import robot_status
 from .stopping import safe_stop
@@ -28,6 +28,12 @@ router = APIRouter(prefix="/api/v1", tags=["control-layer"])
 
 # Program state as the controller reports it.
 PROGRAM_STATE = {1: "stopped", 2: "running", 3: "paused"}
+# GET /robot/state answers from the status frame and the fault poller.
+# When it must ask the controller itself, it asks briefly: a state read
+# that waits seconds behind a stuck connect is the stall it exists to show.
+POLL_FRESH_S = 2.0
+STATE_LOCK_WAIT_S = 0.2
+STATE_RPC_TIMEOUT_S = 0.5
 
 
 class DigitalOutputRequest(BaseModel):
@@ -256,23 +262,71 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         # (0 == healthy).
         main: int | None = None
         sub: int | None = None
-        try:
-            main, sub = d.error_code()
-            rpc_ok = True
-        except RobotError:
-            rpc_ok = False
+        # From the status frame when it is fresh and its fields are trusted:
+        # no controller call, so this route cannot be held up behind one.
+        # While a program runs the controller can ignore connects for
+        # seconds, and this route used to wait out each one (17 Dec 2026).
+        fresh = bool(snap.get("fresh"))
+        trust = snap.get("trust") or {}
+        status = snap.get("status") or {}
+        # A program running or paused, by the frame (trusted, else as read).
+        frame_prog = snap.get("program_state")
+        if frame_prog is None:
+            frame_prog = snap.get("raw_program_state")
+        running = fresh and frame_prog in (2, 3)
+        polled = gw._errors
+        polled_age = (None if not polled.get("at")
+                      else time.time() - polled["at"])
+        if (fresh and trust.get("error_codes") in TRUSTED
+                and status.get("main_errcode") is not None
+                and status.get("sub_errcode") is not None):
+            main, sub = int(status["main_errcode"]), int(status["sub_errcode"])
+            rpc_ok, source = True, "status frame"
+        elif running and polled_age is not None:
+            # During a run the controller may ignore connects for seconds,
+            # so do not ask it here: the background poller asks twice a
+            # second, and its answer (or its failure) costs no wait. One
+            # older than POLL_FRESH_S is not the present: unknown.
+            source = "poller"
+            rpc_ok = bool(polled.get("ok")) and polled_age <= POLL_FRESH_S
+            if rpc_ok:
+                main, sub = polled.get("main"), polled.get("sub")
+        else:
+            # Not running: ask, so a fault that latched a moment ago shows.
+            source = "rpc"
+            try:
+                main, sub = d.error_code(lock_wait_s=STATE_LOCK_WAIT_S,
+                                         timeout_s=STATE_RPC_TIMEOUT_S)
+                rpc_ok = True
+            except RobotError:
+                rpc_ok = False
 
         prog = None
-        if get_caps().has("program.state"):
+        if fresh and snap.get("program_state") is not None:
+            code = int(snap["program_state"])
+            prog = {"code": code, "name": PROGRAM_STATE.get(code, "unknown"),
+                    "source": "status frame", "trust": "confirmed"}
+        elif fresh and snap.get("raw_program_state") is not None \
+                and trust.get("program_state") == DOCUMENTED:
+            # Where the manual puts it, on a firmware where it is not
+            # confirmed yet (3.9.8). Labelled, and no RPC to wait on.
+            code = int(snap["raw_program_state"])
+            prog = {"code": code, "name": PROGRAM_STATE.get(code, "unknown"),
+                    "source": "status frame", "trust": "documented"}
+        elif get_caps().has("program.state"):
             try:
-                code = _ok(d._call("GetProgramState"), "GetProgramState")[0]
+                code = _ok(d._call("GetProgramState",
+                                   lock_wait_s=STATE_LOCK_WAIT_S,
+                                   timeout_s=STATE_RPC_TIMEOUT_S),
+                           "GetProgramState")[0]
                 prog = {"code": code,
-                        "name": PROGRAM_STATE.get(code, "unknown")}
+                        "name": PROGRAM_STATE.get(code, "unknown"),
+                        "source": "rpc", "trust": "rpc"}
             except (RobotError, HTTPException):
                 prog = None
 
         age = None if not snap.get("ts") else round(
-            __import__("time").time() - snap["ts"], 3)
+            time.time() - snap["ts"], 3)
         return {
             "joints_deg": snap.get("joints"),
             "tcp_pose": snap.get("tcp"),
@@ -294,9 +348,21 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                 # null == UNKNOWN; a caller treating null as falsey treats it
                 # as "not confirmed clear".
                 "faulted": bool(main or sub) if rpc_ok else None,
-                "rpc_responding": rpc_ok,
+                # Whether the controller answered the fault query: asked
+                # here, or by the poller under POLL_FRESH_S ago. None when
+                # the trusted status frame answered, or the poller's answer
+                # is too old to say.
+                "rpc_responding": (
+                    rpc_ok if source == "rpc"
+                    else bool(polled.get("ok")) if source == "poller"
+                    and polled_age is not None
+                    and polled_age <= POLL_FRESH_S
+                    else None),
+                "source": source,
                 "explain": (fault_table.describe_fault(main, sub)
                             if rpc_ok and (main or sub) else None),
+                "age_s": (None if source != "poller"
+                          else round(polled_age, 3)),
                 "note": None if rpc_ok else (
                     "the fault query failed, so `faulted` is null: FWS does "
                     "NOT know whether the controller is faulted"),
