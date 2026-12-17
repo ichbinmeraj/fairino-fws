@@ -27,7 +27,6 @@ import contextlib
 import io
 import json
 import re
-import select
 import socket
 import socketserver
 import struct
@@ -1480,13 +1479,18 @@ class FakeController:
     def _peer_half_closed(self, conn: socket.socket) -> bool:
         """True when the client has shut down its send side (a FIN with
         the connection still open for reading)."""
-        readable, _, _ = select.select([conn], [], [], 0)
-        if not readable:
-            return False
+        # A non-blocking peek, not select(): select() refuses descriptors
+        # above 1023, which a long test run reaches (CI, 17 Dec 2026).
+        timeout = conn.gettimeout()
+        conn.setblocking(False)
         try:
             return conn.recv(1, socket.MSG_PEEK) == b""
+        except BlockingIOError:
+            return False                  # nothing to read: still open
         except OSError:
             return True
+        finally:
+            conn.settimeout(timeout)
 
     def _push_frames(self, conn: socket.socket) -> None:
         try:
