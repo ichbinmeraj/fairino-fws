@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added (AI assistants)
+- `fws-mcp`, an MCP server (`pip install --pre "fairino-fws[mcp]"`). Twenty
+  tools to read state, faults, frames, I/O, programs and firmware support,
+  lint Lua, validate a program, compute forward kinematics and draft a
+  program from a prompt. No tool moves the arm or changes the controller; a
+  test fails if any tool sends a request outside the read and draft routes.
+  Works with mcp 1.x and 2.x.
+- AGENTS.md, docs/llms.txt (generated, checked in CI) and llms-full.txt on
+  the docs site; a page for AI assistants with a which-tool guide.
+
 ### Changed (ready for 3.9.8)
 - ProgramLoad names the program the way the controller's release wants it:
   the full path (/fruser/x.lua) up to 3.9.6, as measured on 3.8.1.1 and
