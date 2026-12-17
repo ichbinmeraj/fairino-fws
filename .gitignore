@@ -39,3 +39,6 @@ files.json
 # Runtime state written into server.data_dir
 records.sqlite3*
 backups/
+
+# mkdocs build output
+site/
