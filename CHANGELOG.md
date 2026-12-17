@@ -12,6 +12,40 @@
 - AGENTS.md, docs/llms.txt (generated, checked in CI) and llms-full.txt on
   the docs site; a page for AI assistants with a which-tool guide.
 
+### Added (backups keep what an upgrade resets)
+- Every backup stores `gateway/controller_setup.json`: the active tool and
+  its offset, every tool slot read by number (3.8.6 and later), the force
+  sensor configuration, and the gateway's force zero. The FR20's upgrade to
+  3.9.8 reset the tool table and the F/T settings, and neither is in the
+  vendor archive. FWS does not restore this file; it is the record to put
+  back by hand.
+
+### Added (after the FR20's upgrade to 3.9.8)
+- `GET /frames/tool-table`: does the active tool's offset match its slot read
+  by number? The upgrade reset the slots while the active offset survived,
+  and the controller's inverse kinematics (which use the slot) solved 128 mm
+  low. `POST /sanding/program` refuses with 409 while they disagree, and
+  sanding readiness shows a "Tool slot matches the active tool" item.
+- `GET /frames/tools/{slot}`: one tool slot read by number (3.8.6 and later).
+- The force signal reads `off` when all six values are exactly 0 for
+  seconds: a sensor switched off or reset by an upgrade, never "no contact".
+  Sanding readiness blocks on it.
+- Support matrix: 3.9.8's tool table reset, its new F/T settings file, and
+  that neither is in the vendor backup.
+- The fake controller answers GetToolCoordWithID from 3.8.6, with
+  `tool_table_reset` to model the upgrade.
+
+### Fixed (status stream on 3.9.8)
+- The 8083 reader no longer half-closes its socket after connecting. Robot
+  software 3.9.8 answers a half-close by closing the stream without sending
+  a frame (measured on the FR20 after its upgrade, 17 Dec 2026), so the
+  gateway saw no telemetry and reconnected every 2 s. The reader stays
+  receive-only by never sending; a test checks the source for that.
+- The fake controller closes the stream on a half-close from 3.9.8
+  (`closes_on_half_close`, set by `for_release`).
+- Support matrix: the upgrade path from 3.7.8-3.8.1 goes through 3.8.2;
+  3.9.8's half-close behaviour and its measured 657-byte frame.
+
 ### Changed (ready for 3.9.8)
 - ProgramLoad names the program the way the controller's release wants it:
   the full path (/fruser/x.lua) up to 3.9.6, as measured on 3.8.1.1 and

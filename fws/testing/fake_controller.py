@@ -27,6 +27,7 @@ import contextlib
 import io
 import json
 import re
+import select
 import socket
 import socketserver
 import struct
@@ -264,7 +265,8 @@ class FakeController:
                  frame_len: int = FRAME_LEN,
                  counter_step: int = 1,
                  report_mode: bool = True,
-                 has_comms_watchdog: bool = True):
+                 has_comms_watchdog: bool = True,
+                 closes_on_half_close: bool = False):
         self.host = host
         # 433 is the v3.8.5.1 frame; 429 is the v3.8.1.1 one (the same
         # fields, ending four bytes earlier).
@@ -279,6 +281,13 @@ class FakeController:
         # (SetRobotStopOnComDisc). Whether a given firmware has it is not
         # known until it is asked, so the fake can be built without it.
         self.has_comms_watchdog = has_comms_watchdog
+        #: Robot software 3.9.8 closes the 8083 stream when the client
+        #: half-closes its send side (measured on the FR20, 17 Dec 2026).
+        #: Older releases tolerated it. for_release() sets this from 3.9.8.
+        self.closes_on_half_close = closes_on_half_close
+        #: The tool table after the FR20's upgrade to 3.9.8: slots read zero
+        #: by number, the active tool keeps its offset.
+        self.tool_table_reset = False
         self.comms_watchdog: dict[int, tuple[int, int]] = {}
         self.output_reset_on_stop = False
         self.comms_loss_stops = 0
@@ -424,7 +433,16 @@ class FakeController:
         else:
             frame_len = FRAME_LEN
         kw.setdefault("frame_len", frame_len)
+        kw.setdefault("closes_on_half_close", parts >= (3, 9, 8))
         return cls(software_version=software_version, **kw)
+
+    def _before(self, release: tuple[int, ...]) -> bool:
+        """True when this fake's software is older than `release`."""
+        try:
+            v = fw.FirmwareVersion.parse(self.software_version)
+        except Exception:
+            return False
+        return v is not None and v.parts < release
 
     def _loads_by_name(self) -> bool:
         """3.9.7 and later: ProgramLoad takes a name, not a path."""
@@ -1095,6 +1113,18 @@ class FakeController:
             return ok(*self.state.tool_frames.get(
                 1, [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]))
 
+        def GetToolCoordWithID(tool_id):
+            """Robot software 3.8.6 and later. `tool_table_reset` models the
+            FR20 after its upgrade to 3.9.8: every slot reads zero by number
+            while the active tool keeps its offset."""
+            if self._before((3, 8, 6)):
+                raise Fault(-1, "GetToolCoordWithID: method not found")
+            if self.tool_table_reset:
+                return ok(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return ok(*self.state.tool_frames.get(
+                int(tool_id), [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]
+                if int(tool_id) == 1 else [0.0] * 6))
+
         def GetActualWObjNum(flag):
             return ok(self.state.wobj_num)
 
@@ -1242,7 +1272,7 @@ class FakeController:
                    GetJointTorques, FileUpload, FileDownload,
                    LuaUpLoadUpdate, GetDI, GetAI, GetToolDI, GetToolAI,
                    SetDO, SetToolDO, SetAO, SetToolAO, GetGripperMotionDone,
-                   GetActualTCPNum, GetTCPOffset,
+                   GetActualTCPNum, GetTCPOffset, GetToolCoordWithID,
                    GetActualWObjNum, GetWObjOffset,
                    GetActualToolFlangePose, GetTargetPayload, ActGripper,
                    DragTeachSwitch, IsInDragTeach,
@@ -1447,10 +1477,26 @@ class FakeController:
             threading.Thread(target=self._push_frames, args=(conn,),
                              daemon=True).start()
 
+    def _peer_half_closed(self, conn: socket.socket) -> bool:
+        """True when the client has shut down its send side (a FIN with
+        the connection still open for reading)."""
+        readable, _, _ = select.select([conn], [], [], 0)
+        if not readable:
+            return False
+        try:
+            return conn.recv(1, socket.MSG_PEEK) == b""
+        except OSError:
+            return True
+
     def _push_frames(self, conn: socket.socket) -> None:
         try:
             with contextlib.suppress(OSError):
                 while not self._stop.is_set():
+                    if (self.closes_on_half_close
+                            and self._peer_half_closed(conn)):
+                        # 3.9.8, measured on the FR20: a client that
+                        # half-closes gets no frame, then the stream closes.
+                        return
                     conn.sendall(self.build_frame())
                     time.sleep(self.stream_period)
         finally:

@@ -664,6 +664,17 @@ def signal_state(rows: list[list[float]], span_s: float) -> dict[str, Any]:
     if len(rows) < 10 or span_s < 2.0:
         return {"state": "unknown",
                 "detail": "not enough samples yet to judge the signal"}
+    if all(r == rows[0] for r in rows) and not any(rows[0]):
+        # Exactly zero on all six for seconds: the sensor is switched off,
+        # not unloaded (an unloaded sensor still carries its tool's weight
+        # and noise). Seen on the FR20 after its upgrade to 3.9.8, which
+        # reinstalled the F/T settings with defaults: inactive, zero 0.
+        return {"state": "off",
+                "detail": (f"all six values read exactly 0 for "
+                           f"{span_s:.0f} s: the force sensor is switched "
+                           f"off or not configured, which is NOT the same "
+                           f"as no contact. After a robot software upgrade, "
+                           f"check that the sensor is activated and zeroed")}
     if all(r == rows[0] for r in rows):
         return {"state": "flat",
                 "detail": f"all six values were identical for {span_s:.0f} s "

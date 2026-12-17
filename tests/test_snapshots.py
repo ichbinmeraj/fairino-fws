@@ -211,6 +211,18 @@ class TestBackupRoutes:
                           params={"tree": True}).json()
         assert "userdata" in full["tree"]
 
+    def test_the_tool_table_and_force_settings_are_kept(self, client, fake):
+        """Not in the vendor archive, and reset by the FR20's upgrade to
+        3.9.8: the gateway keeps its own copy with every backup."""
+        snap = client.post("/api/v1/backups", json={"reason": "x"}).json()
+        r = client.get(f"/api/v1/backups/{snap['id']}/files/"
+                       "gateway/controller_setup.json")
+        assert r.status_code == 200, r.text
+        setup = r.json()
+        assert setup["active_tool"] == 1
+        assert setup["active_tool_offset"] is not None
+        assert "ft_config" in setup and "tool_slots" in setup
+
     def test_a_second_backup_of_the_same_state_is_not_stored(self, client, fake):
         fake.files["paint.lua"] = b"-- v1"
         a = client.post("/api/v1/backups").json()

@@ -2137,6 +2137,22 @@
             "title": "Stroke Mm",
             "type": "number"
           },
+          "tail_ring_above_pad_mm": {
+            "default": 0.0,
+            "description": "how far that ring's underside sits above the pad face",
+            "maximum": 300.0,
+            "minimum": 0.0,
+            "title": "Tail Ring Above Pad Mm",
+            "type": "number"
+          },
+          "tail_ring_outer_mm": {
+            "default": 0.0,
+            "description": "outer radius of whatever hangs beside the pad (motor, hose, the FR20 sander's tail), measured from the pad axis and modelled as a full ring around it. 0 = none",
+            "maximum": 600.0,
+            "minimum": 0.0,
+            "title": "Tail Ring Outer Mm",
+            "type": "number"
+          },
           "tool_mass_kg": {
             "default": 0.0,
             "description": "everything bolted to the flange",
@@ -7598,6 +7614,26 @@
         ]
       }
     },
+    "/api/v1/frames/tool-table": {
+      "get": {
+        "description": "Whether the active tool's offset matches its slot read by number.\nThe controller's inverse kinematics use the slot; after the FR20's\nupgrade to 3.9.8 the slots were reset while the active offset\nsurvived, and joints solved 128 mm low. Read-only.",
+        "operationId": "tool_table_check_api_v1_frames_tool_table_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tool Table Check",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
     "/api/v1/frames/tool/{frame_id}": {
       "put": {
         "description": "Define a tool frame.\n\nThe tool frame is where the controller believes the working point is; a\nwrong value silently shifts every later move and this gateway's own\npre-flight. Tool frames are numbered 1-15 (work object frames 0-14).\nThe active frame is not selected here: Fairino passes tool and\nworkpiece numbers with each move.",
@@ -7662,6 +7698,47 @@
         "summary": "Set Tool Frame",
         "tags": [
           "control-layer"
+        ]
+      }
+    },
+    "/api/v1/frames/tools/{slot}": {
+      "get": {
+        "description": "One tool slot, read from the controller by its number\n(GetToolCoordWithID, robot software 3.8.6 and later). Read-only.",
+        "operationId": "tool_slot_api_v1_frames_tools__slot__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "title": "Slot",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tool Slot",
+        "tags": [
+          "setup"
         ]
       }
     },
