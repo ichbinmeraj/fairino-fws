@@ -848,15 +848,34 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
                           f"{slot} is not the active tool, so the write "
                           f"could not be read back")
 
+        def active_tool() -> int | None:
+            n = _num(_read("GetActualTCPNum", 0) or [], 1)
+            return None if n is None else int(n[0])
+
+        active_before = active_tool()
         before, _ = read_back()
         # Wire: SetToolCoord(id, t_coord, type, install, toolID, loadNum)
         _send("SetToolCoord", slot, offset, 0, 0, 0, load_slot)
         after, how = read_back()
+        active_after = active_tool()
         verified = None if after is None else _pose_equal(offset, after)
+        extra: dict[str, Any] = {}
+        # On the FR20 the write itself made the slot the active tool. The
+        # gateway does not switch it back: re-selecting means rewriting the
+        # other slot, and its type and load cannot be read back. Say it.
+        if (active_after is not None and active_before is not None
+                and active_after != active_before):
+            extra["warning"] = (
+                f"the active tool changed from {active_before} to "
+                f"{active_after} with this write. Jogging and moves without "
+                f"a tool number now use tool {active_after}. Select tool "
+                f"{active_before} again on the teach pendant or the web app "
+                f"if that is the tool on the flange")
         return _record(
             "tools", name, body, x_fws_control_token, slot=slot,
             written=offset, before=before, read_back=after,
-            verified=verified,
+            verified=verified, active_tool_before=active_before,
+            active_tool_after=active_after, **extra,
             detail=how if verified is not False else
             f"{how}, and it does NOT match what was sent")
 

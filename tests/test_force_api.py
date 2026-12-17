@@ -252,7 +252,8 @@ class TestTheSensorFrame:
             "confirm": True})
         assert r.status_code == 200, r.text
         assert r.json()["frame_type"] == 1
-        assert "active_tool_after" in r.json()
+        assert r.json()["active_tool_after"] == 10
+        assert "ACTIVE tool (it was" in r.json()["warning"]
         d = kept.wait(lambda d: d["sensor_frames"])
         row = d["sensor_frames"][0]
         assert row["slot"] == 10
