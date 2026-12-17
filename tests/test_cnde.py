@@ -347,3 +347,33 @@ class TestTheGatewayOnCnde:
         assert "actual_joint_pos" in s["cnde"]["fields"]
         assert s["trust"]["joints"] == "named"
         assert s["trust"]["ft"] == "documented"
+
+
+class TestTheStatusDocument:
+    def test_cnde_fills_what_8083_cannot(self, client, fake):
+        fake.state.enabled = True
+        fake.state.current_line = 7
+        fake.state.loaded_program = "/fruser/sand_mini.lua"
+        _wait(lambda: client.get("/api/v1/robot/status").json()
+              ["program"]["line"] == 7)
+        s = client.get("/api/v1/robot/status").json()
+        assert s["program"]["file"] == "/fruser/sand_mini.lua"
+        # Shown, but waiting for a person: no guard relies on them yet.
+        assert s["enabled"]["value"] is True
+        assert s["enabled"]["trust"] == "documented"
+        assert s["safety_inputs"]["value"] == {"si0": 0, "si1": 0}
+        assert s["collision"]["value"] is False
+        assert s["mode"]["trust"] == "named"
+        assert s["program_state"]["value"] == "stopped"
+
+    def test_8083_still_says_it_does_not_carry_them(self, fake, tmp_path):
+        app_mod.create_app(config_mod.load(**{
+            "robot.ip": fake.host, "robot.rpc_port": fake.rpc_port,
+            "robot.telemetry_port": fake.stream_port,
+            "server.data_dir": str(tmp_path)}))
+        with TestClient(app_mod.app) as c:
+            _wait(lambda: app_mod.telemetry.snapshot()["fresh"])
+            s = c.get("/api/v1/robot/status").json()
+        assert s["enabled"]["value"] is None and "does not carry" in \
+            s["enabled"]["why"]
+        assert s["collision"]["value"] is None

@@ -153,7 +153,8 @@ _STATUS_KEYS = ("robot_mode", "robot_state", "tool_num", "wobj_num",
 _TRUST_KEYS = ("program_state", "error_code", "robot_mode", "joints", "tcp",
                "tool_num", "joint_torque", "digital_out", "digital_in",
                "tool_do", "tool_di", "ft", "ft_active", "estop",
-               "motion_done", "error_codes")
+               "motion_done", "error_codes", "enabled", "safety_inputs",
+               "collision_state", "prog_cur_line")
 
 
 class CndeRefused(Exception):
@@ -293,7 +294,8 @@ def refused_names(text: str, fields: tuple[Field, ...]) -> set[str]:
 #: them, exactly like an unconfirmed 8083 field. Joints, TCP and program
 #: state were compared on the FR20, 3.9.8, 17 Dec 2026: joints within
 #: 0.0007 deg and TCP within 0.01 mm of the gateway's 8083 values.
-UNPROVEN = frozenset({"ft", "joint_torque"})
+UNPROVEN = frozenset({"ft", "joint_torque", "enabled", "safety_inputs",
+                      "collision_state"})
 
 
 class CndeTrust:

@@ -4,6 +4,13 @@
 
 ### Added
 
+- `GET /api/v1/robot/status` on CNDE adds what the 8083 frame cannot carry:
+  - arm power (`enabled`)
+  - the two safety stop inputs
+  - the collision flag
+  - `program` (current Lua line, file, abnormal stop, motion queue)
+
+  Power, safety inputs and collision start as `documented` until a person attests them. `/health` reports `telemetry_source` and any CNDE refused fields and dropped frames.
 - CNDE status channel (`fws/cnde.py`, `docs/cnde.md`): live status read from the controller's own named-field feed on TCP 20005 (robot software 3.9.5 and later). There is no frame-layout guessing, program state is always present, and the current Lua line and full program file are included. A data frame of the wrong size is dropped, never read. The new `robot.telemetry_source` setting chooses `8083` (the default), `cnde` or `auto` (CNDE where offered, else 8083; recommended from robot software 3.9.5). On the FR20 (3.9.8), joints matched 8083 within 0.0007° and TCP within 0.01 mm. Force and joint torque stay `documented` on CNDE until a person attests them. The simulator serves CNDE from 3.9.5. `tools/cnde_probe.py` compares CNDE with a running gateway's 8083 values on site, and only reads.
 
 ### Fixed (test fake)
