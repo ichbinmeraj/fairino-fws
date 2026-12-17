@@ -132,9 +132,45 @@ def gateway_files(settings: Any) -> dict[str, bytes]:
     out: dict[str, bytes] = {
         "settings.json": json.dumps(settings.summary(), indent=1,
                                     default=str).encode()}
-    for name in ("poses.json", "programs.json"):
+    for name in ("poses.json", "programs.json", "force_zero.json"):
         with contextlib.suppress(OSError):
             out[name] = (settings.server.data_dir / name).read_bytes()
+    return out
+
+
+def controller_setup(d: Any) -> dict[str, Any]:
+    """What the vendor backup archive leaves out and a robot software
+    upgrade can reset: the tool table and the force sensor's settings.
+    Measured on the FR20's upgrade to 3.9.8 (17 Dec 2026): the tool slots
+    and the F/T settings (now in dynamic.config) came back with defaults,
+    and neither file is in the archive. Reads only; each value says where
+    it came from, and an unreadable one is None, not zero."""
+    def read(method: str, *args: Any) -> list | None:
+        try:
+            r = d._call(method, *args)
+        except Exception:
+            return None
+        return r[1:] if isinstance(r, list) and r and r[0] == 0 else None
+
+    num = read("GetActualTCPNum", 0)
+    out: dict[str, Any] = {
+        "read_at": time.time(),
+        "active_tool": int(num[0]) if num else None,
+        "active_tool_offset": read("GetTCPOffset", 0),
+        "tool_slots": {}, "tool_slots_source": None,
+        "ft_config": read("FT_GetConfig"),
+        "note": ("a record to put back by hand after an upgrade; FWS does "
+                 "not restore it"),
+    }
+    first = read("GetToolCoordWithID", 0)
+    if first is not None:
+        out["tool_slots_source"] = "GetToolCoordWithID (by number)"
+        out["tool_slots"] = {"0": first}
+        for n in range(1, 15):
+            out["tool_slots"][str(n)] = read("GetToolCoordWithID", n)
+    else:
+        out["tool_slots_source"] = ("this firmware cannot read a slot by "
+                                    "number; only the active tool is kept")
     return out
 
 
@@ -146,7 +182,10 @@ def take_snapshot(store: SnapshotStore, driver: Any, settings: Any, *,
         lambda kind: download_backup(patient, kind)["content"],
         reason=reason, actor=actor, pinned=pinned, force=force,
         controller=controller_identity(driver),
-        gateway_files=gateway_files(settings))
+        gateway_files={**gateway_files(settings),
+                       "controller_setup.json": json.dumps(
+                           controller_setup(driver), indent=1,
+                           default=str).encode()})
 
 
 def build(get_driver, get_settings, get_control, get_store, audit) -> APIRouter:

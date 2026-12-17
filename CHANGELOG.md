@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added (backups keep what an upgrade resets)
+- Every backup stores `gateway/controller_setup.json`: the active tool and
+  its offset, every tool slot read by number (3.8.6 and later), the force
+  sensor configuration, and the gateway's force zero. The FR20's upgrade to
+  3.9.8 reset the tool table and the F/T settings, and neither is in the
+  vendor archive. FWS does not restore this file; it is the record to put
+  back by hand.
+
 ### Added (after the FR20's upgrade to 3.9.8)
 - `GET /frames/tool-table`: does the active tool's offset match its slot read
   by number? The upgrade reset the slots while the active offset survived,
