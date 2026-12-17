@@ -1,0 +1,68 @@
+# AGENTS.md
+
+Instructions for AI coding agents (Claude Code, Codex, Cursor, Copilot and the
+like). There are two cases: you are **changing this repository**, or you are
+**using FWS** to build something for a Fairino robot. Read the part that fits.
+
+FWS talks to a machine that can move and hurt someone. Every rule below exists
+for that reason.
+
+## If you are using FWS for a user's Fairino project
+
+1. **Start on the simulator.** `pip install --pre fairino-fws`, then
+   `fws --simulator`. Everything (state, programs, jogging, the lease) works
+   with no robot. Point at a real controller only when the user asks, with
+   `fws --robot-ip <ip>`.
+2. **Talk to FWS, never to the controller.** One owner per controller link:
+   do not open the Fairino SDK or ports 20003/20004/8083 next to a running
+   gateway.
+3. **Read freely; command deliberately.** GET routes and the WebSocket stream
+   are safe. Motion, I/O writes, program run and configuration need a control
+   lease (`with fws.control("motion"):` in the Python client) and some need an
+   explicit confirmation. A refusal (`NeedsLease`, `HeldByAnother`,
+   `NeedsConfirm`) is the gateway doing its job: report it to the user, do not
+   work around it.
+4. **Never retry motion automatically** and never queue a motion command to
+   replay later.
+5. **The stop is a software stop.** `POST /api/v1/motion/stop` is a functional
+   stop, not an emergency stop. Never describe it, or anything in FWS, as an
+   E-stop or a safety function. Read [SAFETY.md](SAFETY.md).
+6. **Every value has an age.** Stale state is unknown state. Check timestamps
+   before acting on telemetry.
+7. **Fairino firmware differs by version.** Call shapes, the status frame and
+   program loading change between releases. FWS hides that; check
+   `GET /api/v1/system/support` and [docs/firmware-support.md](docs/firmware-support.md)
+   instead of guessing from an SDK example.
+8. **Programs from prompts are drafts.** `POST /api/v1/prompt` produces a
+   program a person must approve before it can run. Keep it that way.
+
+Useful entry points: [docs/quickstart.md](docs/quickstart.md),
+[docs/python-client.md](docs/python-client.md),
+[docs/ai-assistants.md](docs/ai-assistants.md), `GET /openapi.json` on a
+running gateway (also committed as [openapi.json](openapi.json)), and
+[docs/llms.txt](docs/llms.txt).
+
+## If you are changing this repository
+
+```bash
+pip install -e ".[dev]"
+pytest -q                       # all against the simulator, no robot
+ruff check fws tools tests
+```
+
+- Python 3.11 is the deployment target and must stay green.
+- `openapi.json` is committed and CI fails on drift. If you change a route,
+  regenerate it and say why in the PR.
+- Do not hand-edit generated modules under `fws/protocol/`.
+- A change to anything named `stop`, the driver's refusal list, the invoker's
+  gating, or `SAFETY.md` needs a safety note in the PR (see
+  [CONTRIBUTING.md](CONTRIBUTING.md)). The stop path is never gated, never
+  authenticated, and always returns 200.
+- Firmware facts live in `fws/support_matrix.py`. Change them only with a
+  source (release note, manual page or a measurement).
+- A test double is only useful if it is honest: when the simulator diverges
+  from the real controller, say so in its docstring.
+- Tests that move real hardware refuse to run when `CI` is set. Never remove
+  that guard.
+- If you add or rename a docs page, add it to `mkdocs.yml` and to
+  `docs/llms.txt` (a test checks this).

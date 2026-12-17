@@ -15,6 +15,8 @@ on:
     branches: [master]
     paths:
       - "docs/**"
+      - "tools/gen_llms.py"
+      - "AGENTS.md"
       - "mkdocs.yml"
       - "requirements-docs.txt"
       - "SAFETY.md"
@@ -45,6 +47,8 @@ jobs:
       - run: pip install -r requirements-docs.txt
       - name: Build the site (strict — a broken link or missing page fails)
         run: mkdocs build --strict
+      - name: Publish llms-full.txt next to the site (llms.txt is copied from docs/)
+        run: python tools/gen_llms.py --full site/llms-full.txt
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

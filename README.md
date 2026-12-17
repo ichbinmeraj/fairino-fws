@@ -51,6 +51,19 @@ robot.
 - **A control lock** — motion / config / program domains held by lease with a
   heartbeat and a disconnect watchdog.
 
+## Which Fairino tool do I want?
+
+FWS sits next to Fairino's own software rather than replacing it. Use
+Fairino's SDKs to call the controller directly from a script on the robot
+network, `frcobot_ros2` for MoveIt and ROS 2, RoboDK for offline programming.
+Use FWS when you want any language over HTTP, a browser or another host, an
+AI agent with leases and confirmations in the way, a simulator in CI, or
+firmware differences handled for you.
+
+**Building with an AI assistant?** Point it at
+[`docs/llms.txt`](docs/llms.txt) and [`AGENTS.md`](AGENTS.md), and read
+[FWS for AI assistants](docs/ai-assistants.md).
+
 ## Requirements
 
 - Python 3.11+ (3.11 is the Raspberry Pi OS Bookworm system Python and the
