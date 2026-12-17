@@ -397,6 +397,7 @@ class TestWritingToTheController:
         """The FR20's v3.8.1.1 and the FR5's v3.8.5.1 both lack
         GetToolCoordWithID. A slot that is not the active tool cannot be read
         back, and the answer must say so rather than claim success."""
+        fake.tool_write_activates = False
         self._tool(client, slot=5)
         r = client.post("/api/v1/cell/tools/gun/apply", headers=_lease(client),
                         json={"confirm": True, "reason": "commissioning"})
@@ -405,6 +406,30 @@ class TestWritingToTheController:
         assert ctl["verified"] is None
         assert "no lookup by number" in ctl["detail"]
         assert fake.state.tool_frames[5] == [1, 2, 215.5, 0, 10, 0]
+
+    def test_a_write_that_activates_the_slot_says_so(self, fake, client):
+        """On the FR20 the write made the slot the active tool. The answer
+        reads it back from the active tool and warns that it changed."""
+        self._tool(client, slot=5)
+        r = client.post("/api/v1/cell/tools/gun/apply", headers=_lease(client),
+                        json={"confirm": True, "reason": "commissioning"})
+        assert r.status_code == 200, r.text
+        ctl = r.json()["controller"]
+        assert ctl["active_tool_before"] == 1
+        assert ctl["active_tool_after"] == 5
+        assert "changed from 1 to 5" in ctl["warning"]
+        assert ctl["verified"] is True
+        assert "active tool" in ctl["detail"]
+
+    def test_a_write_that_leaves_the_active_tool_has_no_warning(
+            self, fake, client):
+        fake.tool_write_activates = False
+        self._tool(client, slot=5)
+        r = client.post("/api/v1/cell/tools/gun/apply", headers=_lease(client),
+                        json={"confirm": True, "reason": "commissioning"})
+        ctl = r.json()["controller"]
+        assert ctl["active_tool_before"] == ctl["active_tool_after"] == 1
+        assert "warning" not in ctl
 
     def test_a_running_program_blocks_it(self, fake, client):
         self._tool(client)
