@@ -411,3 +411,24 @@ Two of these are worth alerting on:
     `tests/test_eventbus.py`) rather than by this page. If the payloads here ever
     disagree with what the socket sends, trust the socket and file it as a docs
     bug.
+
+## `GET /api/v1/system/support-bundle` — one zip for a bug report
+
+When something goes wrong at a cell, download this and attach it to the
+report:
+
+```bash
+curl -OJ http://localhost:8000/api/v1/system/support-bundle
+```
+
+The zip holds this gateway's own answers to its read-only routes (health,
+version, firmware, support, profile, robot status, telemetry layout, errors,
+faults and the list of kept controller logs), the configuration, and the last
+500 lines of the audit log. `MANIFEST.json` lists each file with the status it
+got; a route this firmware or build lacks is noted there instead of failing
+the download.
+
+Passwords, tokens and keys in the configuration and the audit log are struck
+out. Serial numbers and IP addresses are kept, because they help find the
+fault; look the zip over before you post it in public. Nothing is written to
+the controller.
