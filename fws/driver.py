@@ -452,6 +452,14 @@ class RobotDriver:
                 # Includes socket.timeout, ConnectionRefusedError and
                 # ConnectionResetError, all OSError subclasses.
                 failed_at = time.monotonic()
+                # A call given a shortened timeout (a background read) is
+                # not evidence that the controller is gone: on 3.9.8 it
+                # ignores connects for seconds during a run. Counting those
+                # tripped the breaker and refused pause, resume and loads
+                # mid-run. Only full-timeout failures count.
+                if timeout_s is not None:
+                    raise TransportError(
+                        f"{method}: transport error: {e}") from e
                 if failed_at - self._last_transport_failure > FAILURE_WINDOW_S:
                     self._consecutive_transport_failures = 0
                 self._last_transport_failure = failed_at

@@ -112,6 +112,38 @@ class TestTheDriver:
                 d.error_code(timeout_s=0.15)
             assert time.monotonic() - t0 < 0.6
 
+    def test_short_background_failures_never_trip_the_breaker(self, plain):
+        """Three failed polls in a row used to declare the controller gone
+        and refuse every ordinary call for 2 s: a resume after Pause, a
+        mode change, a load. A controller ignoring connects during a run
+        is not a controller that is gone."""
+        drop = {"on": True}
+        with SynDropProxy(plain.rpc_port, lambda: drop["on"]) as p:
+            time.sleep(0.05)
+            d = RobotDriver(plain.host, timeout=5.0, port=p.port,
+                            connect_timeout_s=0.1, connect_attempts=1)
+            with driver_mod.background_calls(0.1):
+                for _ in range(6):
+                    with pytest.raises(TransportError) as e:
+                        d.error_code()
+                    assert "not attempted" not in str(e.value)
+            assert d._offline_until == 0.0
+            drop["on"] = False
+            time.sleep(0.05)
+            # An ordinary call is attempted at once, and answered.
+            assert d.error_code() == (0, 0)
+
+    def test_full_timeout_failures_still_trip_it(self, plain):
+        with SynDropProxy(plain.rpc_port, lambda: True) as p:
+            time.sleep(0.05)
+            d = RobotDriver(plain.host, timeout=0.2, port=p.port,
+                            connect_timeout_s=0.1, connect_attempts=1)
+            for _ in range(3):
+                with pytest.raises(TransportError):
+                    d.error_code()
+            with pytest.raises(TransportError, match="not attempted"):
+                d.error_code()
+
     def test_the_call_timeout_is_restored_after_a_short_call(self, plain):
         d = RobotDriver(plain.host, timeout=5.0, port=plain.rpc_port)
         d.error_code(timeout_s=0.15)
