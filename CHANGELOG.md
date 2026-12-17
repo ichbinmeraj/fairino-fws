@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed (global speed before a replay)
+- A replay now sends the global speed again, right before it starts, with the
+  value its duration and confirmation were worked out from. The pendant or
+  WebApp can change it unseen and 3.8 cannot read it back (knowledge base 14,
+  G12).
+- A replay is refused below a global speed of 10 % (`global_speed_too_low`):
+  at 5 % an FR20 replay of a 20 s path ran 22 minutes with the controller
+  answering no command. Slow the replay with its own speed instead.
+- The fake controller records SetSpeed.
+
 ### Added (force: drift, a block set by hand, and a way back without a restart)
 - `GET /api/v1/force/drift`: how far the sensor has drifted since this
   gateway last zeroed it (16 Dec: 0.8 N while idle in the air). At zero
