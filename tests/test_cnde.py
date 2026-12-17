@@ -141,6 +141,7 @@ class TestTheReader:
         assert s["joints"][0] == pytest.approx(10.0)
         assert s["status"]["digital_out"] == (1 << 9) | 1
         assert s["status"]["prog_cur_line"] == 42
+        assert s["raw_program_state"] == 2  # the cross-check skips on it
         assert s["source"] == "cnde"
 
     def test_named_fields_are_trusted_from_the_first_frame(self, reader):

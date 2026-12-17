@@ -406,7 +406,8 @@ class CndeTelemetry:
             "source": "cnde", "connected": False, "frames": 0,
             "bad_checksum": 0, "bad_frames": 0, "joints": None, "tcp": None,
             "joint_torque": None, "ft": None, "ft_unconfirmed": None,
-            "program_state": None, "ts": None, "fields": None,
+            "program_state": None, "raw_program_state": None, "ts": None,
+            "fields": None,
             "refused_fields": [], "type_notes": [], "error": None}
         self._raw: collections.deque[tuple[float, bytes]] = collections.deque(
             maxlen=64)
@@ -608,6 +609,9 @@ class CndeTelemetry:
                           if span > 0 else None),
                 program_state=(vals.get("program_state")
                                if ok("program_state") else None),
+                # As read, for the checks that only ever skip on it (the
+                # cross-check, /robot/state during runs), as 8083 does.
+                raw_program_state=vals.get("program_state"),
                 joints=([round(j, 4) for j in joints]
                         if joints and ok("joints") else None),
                 tcp=[round(t, 3) for t in tcp] if tcp and ok("tcp") else None,

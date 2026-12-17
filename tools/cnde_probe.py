@@ -72,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(0.05)
         s = r.snapshot()
         report.update(fields=s["fields"], refused=s["refused_fields"],
-                      type_notes=s["type_notes"], frame_hz=s["frame_hz"])
+                      type_notes=s["type_notes"])
         print(f"fields accepted: {len(s['fields'])}, refused: "
               f"{s['refused_fields']}, type notes: {s['type_notes']}")
         samples = []
@@ -91,6 +91,10 @@ def main(argv: list[str] | None = None) -> int:
             samples.append(row)
             time.sleep(0.5)
         report["samples"] = samples
+        # Measured over the sampling time: at the first frame there is
+        # only one arrival, so no rate yet.
+        report["frame_hz"] = r.snapshot()["frame_hz"]
+        print("rate    ", report["frame_hz"], "Hz")
         last = samples[-1]["cnde"]
         print("joints  ", last["raw_joints"])
         print("tcp     ", last["raw_tcp"])
