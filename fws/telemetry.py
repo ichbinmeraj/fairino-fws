@@ -302,6 +302,10 @@ class Telemetry:
                           if span > 0 else None),
                 program_state=(lay.read(frame, "program_state")
                                if ok("program_state") else None),
+                # As read, whatever the trust: background controller calls
+                # use it to stay off the link while a program may be running.
+                raw_program_state=(lay.read(frame, "program_state")
+                                   if lay.has("program_state") else None),
                 joints=([round(j, 4) for j in raw_joints]
                         if ok("joints") else None),
                 tcp=[round(t, 3) for t in raw_tcp] if ok("tcp") else None,
