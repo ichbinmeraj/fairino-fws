@@ -37,9 +37,10 @@ REVIEWED = "2026-12-16"
 COMMS_LOSS_STOP_FROM = "3.9.4"
 
 #: From this release Fairino's change log says "Lua file input takes only a
-#: name, not a path". FWS loads by full path (/fruser/x.lua), which is what
-#: 3.8 needs: a bare name answered 0 there and ran nothing. Documented, not
-#: measured; programs_api switches on program_load_form().
+#: name, not a path". FWS loads by full path (/fruser/x.lua) below it, which
+#: is what 3.8 needs: a bare name answered 0 there and ran nothing, and by
+#: name from it. Documented, not measured; programs_api switches on
+#: program_load_form().
 PROGRAM_LOAD_NAME_ONLY_FROM = "3.9.7"
 
 #: The release the upgrade plan moves the arms to. Documented only until an
@@ -138,8 +139,8 @@ _RELEASES: tuple[Release, ...] = (
         "controller 'safety stop' function; DO/AO read-back instructions",)),
     Release("3.9.6", "2026-05-26", ("DI deceleration reworked",)),
     Release("3.9.7", "2026-06-25", (
-        "Lua file input takes a name only, not a path: FWS loads programs "
-        "by full path (/fruser/x.lua), so ProgramLoad must be re-checked",
+        "Lua file input takes a name only, not a path: FWS loads by name "
+        "from here (documented, to be confirmed on the first arm)",
         "MoveL is sent only as a flat list of 31, 33 or 34 values; MoveC "
         "only as [58]",
         "Lua print(); gripper drop detection stops motion",)),

@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from . import support_matrix
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -44,8 +45,33 @@ def program_path(name: str) -> str:
     return name if name.startswith("/") else PROGRAM_DIR + name
 
 
+def load_form(d) -> str:
+    """How this controller wants ProgramLoad to name a program:
+    "full_path" (measured on 3.8.1.1 and 3.8.5.1) or "name_only" (Fairino's
+    change log from 3.9.7; documented, not measured). An unknown firmware
+    gets the measured form."""
+    version = None
+    with contextlib.suppress(Exception):
+        version = d.detect_firmware()
+    return support_matrix.program_load_form(version) or "full_path"
+
+
+def load_argument(d, name: str) -> str:
+    """What ProgramLoad is sent for `name` on this controller."""
+    base = name.rsplit("/", 1)[-1]
+    return base if load_form(d) == "name_only" else program_path(name)
+
+
+def runnable_loaded(d, loaded: str) -> bool:
+    """Whether the controller's GetLoadedProgram answer names a program it
+    can run. On full-path firmware a bare name is accepted at load time and
+    then runs nothing (seen on the FR20, 3.8.1.1)."""
+    return load_form(d) == "name_only" or "/" in loaded
+
+
 def load_on_controller(d, name: str) -> str:
-    """ProgramLoad by full path, then ask the controller what it loaded.
+    """ProgramLoad in the form this firmware takes (full path up to 3.9.6,
+    name only from 3.9.7), then ask the controller what it loaded.
 
     Raises HTTP 409 while a program is running or paused, and 502 when the
     controller refuses, or accepts and then reports another program: a load
@@ -53,6 +79,7 @@ def load_on_controller(d, name: str) -> str:
     Returns the path that was loaded.
     """
     path = program_path(name)
+    arg = load_argument(d, name)
     # A load into a live program is refused here, by name, and not left to
     # whatever the controller answers: seen on the FR20 as a bare 502 with
     # nothing to say why. An unreadable state is not a reason to refuse.
@@ -68,7 +95,7 @@ def load_on_controller(d, name: str) -> str:
             f"{f' ({running})' if running else ''}. Wait for it to end or "
             f"stop it, then load {name} again. Nothing was loaded."))
     try:
-        rtn = d._call("ProgramLoad", path)
+        rtn = d._call("ProgramLoad", arg)
     except RobotError as e:
         raise HTTPException(502, f"ProgramLoad: {e}") from e
     code = rtn[0] if isinstance(rtn, list) else rtn
@@ -77,11 +104,14 @@ def load_on_controller(d, name: str) -> str:
     loaded = None
     with contextlib.suppress(RobotError, IndexError, TypeError):
         loaded = d._call("GetLoadedProgram")[1]
-    if loaded is not None and loaded != path:
+    # Name-only firmware may report the name or the path; both are this
+    # program. Full-path firmware must report the path itself.
+    accepted = {arg, path}
+    if loaded is not None and loaded not in accepted:
         raise HTTPException(502, (
-            f"the controller accepted the load of {path} but reports "
+            f"the controller accepted the load of {arg} but reports "
             f"{loaded or 'no program'} as loaded. Nothing was started."))
-    return path
+    return arg
 
 
 def run_on_controller(d, *, expect_running: bool = True,
@@ -526,7 +556,7 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             loaded = _ok(d._call("GetLoadedProgram"), "GetLoadedProgram")[0]
         if not loaded:
             raise HTTPException(409, "no program is loaded")
-        if "/" not in loaded:
+        if not runnable_loaded(d, loaded):
             raise HTTPException(409, (
                 f"the controller reports {loaded} as loaded without its "
                 f"folder, which is a program it cannot run (it accepts the "
