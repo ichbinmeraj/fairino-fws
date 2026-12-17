@@ -283,3 +283,18 @@ class TestRoutes:
         assert time.monotonic() - t0 < 2.0
         assert out["results"]["Slow"].startswith("error: no answer")
         assert out["results"]["StopMotion"] == "ok"
+
+
+class TestSanderStateSummary:
+    def test_a_lost_link_is_unknown_never_off(self, fake, tmp_path, box):
+        c = _client(fake, tmp_path)
+        h = _setup(c, box.port)
+        _wait_live(c)
+        assert c.post(f"{P}/sander/on", headers=h, json={
+            "speed_rpm": 4000, "confirm": True}).status_code == 200
+        assert c.get(f"{P}/sander").json()["state"]["value"] == "on"
+        box.close()                                  # the box drops off
+        s = _wait_live(c, want=False, timeout=6.0)
+        assert s["state"]["value"] == "unknown"
+        assert "never read as off" in s["state"]["source"]
+        assert s["state"]["last_command"] == "on"

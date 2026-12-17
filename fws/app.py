@@ -52,11 +52,12 @@ from .driver import (
 )
 from .eventbus import EdgeDetector, EventBus
 from .events import AuditLog
+from .fault_evidence import FaultEvidence
 from .files_api import build as build_files_api
 from .firmware_api import build as build_firmware_api
 from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
-from .force_control import ForceControlState
+from .force_control import FORCE_STATE_FILENAME, ForceControlState
 from .gripper_api import build as build_gripper_api
 from .grippers import Gripper
 from .handguide import HandGuide
@@ -295,8 +296,23 @@ bus = EventBus()
 edges = EdgeDetector(bus)
 #: The program heartbeat's writer, while the app runs (fws/heartbeat.py).
 _heartbeat: dict[str, typing.Any] = {"ticker": None}
+def _new_fault_evidence() -> FaultEvidence:
+    """The controller log kept per fault, with its own rate-limited
+    fetcher (the transfer slot keeps it off every other transfer)."""
+    from .lua_verdict import LogFetcher
+    fetcher = LogFetcher(lambda: driver, min_interval_s=15.0, budget=4,
+                         window_s=600.0)
+    fl = settings.fault_logs
+    return FaultEvidence(settings.server.data_dir,
+                         lambda since: fetcher.fetch(covering_since=since),
+                         delay_s=fl.delay_s, keep=fl.keep,
+                         enabled=fl.fetch_on_fault)
+
+
+fault_evidence = _new_fault_evidence()
 #: Whether the controller may still have force control switched on.
-force_state = ForceControlState()
+force_state = ForceControlState(
+    settings.server.data_dir / FORCE_STATE_FILENAME)
 # Every audited command is also pushed, so a client learns what
 # happened as it happens instead of polling for it.
 audit.on_record = bus.publish
@@ -488,10 +504,13 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     global poses, recorder, records, snapshots, sanding, cell
     global path_store
     global modbus_pool, signals, signal_io, gripper, force_state
+    global fault_evidence
     if new_settings is not None:
         settings = new_settings
+        fault_evidence = _new_fault_evidence()
         # A new controller: nothing is known about its force-control mode.
-        force_state = ForceControlState()
+        force_state = ForceControlState(
+            settings.server.data_dir / FORCE_STATE_FILENAME)
         # Latch the developer switch before anything can consult it.
         set_full_access(settings.features.full_access)
         driver = RobotDriver(settings.robot.ip,
@@ -754,6 +773,7 @@ def _error_poller(done: threading.Event):
             main, sub = driver.error_code()
             # Fault meanings depend on the robot software (fws/faults.py).
             faults_mod.CURRENT_SOFTWARE = getattr(driver, "software", None)
+            before = (_errors.get("main") or 0, _errors.get("sub") or 0)
             _errors.update(main=main, sub=sub, ok=True, msg=None)
             _compare_error_codes(main, sub)
             was_faulted = edges._faulted
@@ -769,6 +789,19 @@ def _error_poller(done: threading.Event):
                     and force_state.note_fault(main, sub):
                 bus.publish("force.control_may_be_on", main=main, sub=sub,
                             what_to_do=force_state.as_dict()["what_to_do"])
+            # One fault replacing another without the arm reading healthy
+            # (16 Dec: 1/20 Cartesian overspeed, then 1/149). The edge above
+            # sees only the first; the first is the likely cause, and a later
+            # force-group code must still mark force control.
+            if was_faulted and edges._faulted and before != (main, sub) \
+                    and any(before):
+                bus.publish("fault.followed", main=main, sub=sub,
+                            after=f"{before[0]}/{before[1]}",
+                            text=faults_mod.summary(main, sub),
+                            first_is_likely_cause=True)
+                if force_state.note_fault(main, sub):
+                    bus.publish("force.control_may_be_on", main=main, sub=sub,
+                                what_to_do=force_state.as_dict()["what_to_do"])
             # The seconds BEFORE the fault are the ones worth having, and
             # they are already in the ring. Dump on the rising edge only.
             if edges._faulted and was_faulted is False:
@@ -776,6 +809,10 @@ def _error_poller(done: threading.Event):
                 if name:
                     bus.publish("recording.dumped", file=name,
                                 main=main, sub=sub)
+                # The controller's own account of it, a few seconds later.
+                fault_evidence.on_fault(main, sub, recording=name)
+            elif was_faulted and not edges._faulted:
+                fault_evidence.on_clear()
         except LockBusy:
             pass
         except RobotError as e:
@@ -1410,6 +1447,49 @@ def heartbeat_status():
     }
 
 
+class FaultLogRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=300,
+                        description="why, for the audit log")
+
+
+@app.get("/api/v1/errors/logs")
+def fault_logs():
+    """The controller's own log, kept for each fault: newest first, with
+    the fault, its flight recording and how many notable lines it holds."""
+    return {"logs": fault_evidence.list(), "fetch": fault_evidence.state()}
+
+
+@app.get("/api/v1/errors/logs/{evidence_id}")
+def fault_log(evidence_id: str):
+    """One kept log: the lines naming a fault or an error, per log file."""
+    d = fault_evidence.get(evidence_id)
+    if d is None:
+        raise HTTPException(404, f"no fault log {evidence_id!r}")
+    return d
+
+
+@app.get("/api/v1/errors/logs/{evidence_id}/archive")
+def fault_log_archive(evidence_id: str):
+    """The whole rblog.tar.gz as the controller sent it."""
+    from fastapi.responses import FileResponse
+    p = fault_evidence.archive_path(evidence_id)
+    if p is None:
+        raise HTTPException(404, f"no archive for {evidence_id!r}")
+    return FileResponse(p, media_type="application/gzip", filename=p.name)
+
+
+@app.post("/api/v1/errors/logs")
+def fetch_fault_log(req: FaultLogRequest):
+    """Fetch the controller log now and keep it. A read: nothing on the
+    controller changes. Rate-limited, and it waits for the transfer slot."""
+    out = fault_evidence.fetch_now(req.reason)
+    _audit("errors.log_fetched", reason=req.reason, saved=out.get("saved"),
+           id=out.get("id"), why=out.get("why"))
+    if not out.get("saved"):
+        raise HTTPException(503, f"controller log not fetched: {out.get('why')}")
+    return out
+
+
 @app.post("/api/v1/errors/reset")
 def reset_errors():
     """Clear latched faults, and wait up to RESET_SETTLE_S to see the result.
@@ -1765,6 +1845,7 @@ app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,
     get_records=lambda: records,
     get_force_state=lambda: force_state,
+    get_data_dir=lambda: settings.server.data_dir,
 ))
 app.include_router(lua_router)
 app.include_router(build_profile_api(lambda: driver, lambda: telemetry))

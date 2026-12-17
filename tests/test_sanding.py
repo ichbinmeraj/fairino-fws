@@ -11,6 +11,7 @@ from __future__ import annotations
 import itertools
 import math
 import time
+import types
 
 import pytest
 from fastapi.testclient import TestClient
@@ -428,3 +429,60 @@ class TestTheSander:
         assert fake.calls[0][0] == "SetDO" and tuple(fake.calls[0][1][:2]) == (3, 0)
         # and the page must not go on saying the sander was commanded on
         assert c.get(f"{P}/sander").json()["last_command"]["commanded"] == "off"
+
+
+class TestSanderRecordSurvivesARestart:
+    def test_the_last_command_is_kept_across_a_gateway_restart(
+            self, fake, tmp_path):
+        import shutil
+        first, second = tmp_path / "a", tmp_path / "b"
+        first.mkdir()
+        c = _client(fake, first, safe_outputs=(3,))
+        h = _setup(c, extraction_input=None)
+        assert c.post(f"{P}/sander/on", headers=h,
+                      json={"confirm": True}).status_code == 200
+        st = c.get(f"{P}/sander").json()["state"]
+        assert st == {"value": "on",
+                      "source": "commanded by the gateway, not read back"}
+        # A restart is a new process reading the same files: give a fresh
+        # data directory the same files, so nothing in memory carries over.
+        shutil.copytree(first, second)
+        c2 = _client(fake, second, safe_outputs=(3,))
+        s = c2.get(f"{P}/sander").json()
+        assert s["last_command"]["commanded"] == "on"
+        assert s["state"]["value"] == "on"
+        assert "before the gateway's last restart" in s["state"]["source"]
+        c2.post(f"{P}/sander/off")
+        assert c2.get(f"{P}/sander").json()["state"]["value"] == "off"
+
+    def test_no_record_is_unknown(self, fake, tmp_path):
+        c = _client(fake, tmp_path, safe_outputs=(3,))
+        _setup(c, extraction_input=None)
+        assert c.get(f"{P}/sander").json()["state"]["value"] == "unknown"
+class TestTailRing:
+    """The FR20 sander's tail: a full ring 70-192 mm out, 11 mm above the
+    pad face (KB 13 sec. 4.10). A tilt lowers part of it."""
+
+    RING = types.MappingProxyType(
+        {"tail_ring_outer_mm": 192, "tail_ring_above_pad_mm": 11})
+
+    def test_the_limit_for_the_fr20_sander(self):
+        assert round(m.tail_tilt_limit_deg(_hw(**self.RING)), 1) == 4.9
+        assert m.tail_tilt_limit_deg(_hw()) is None
+
+    def test_a_tilt_past_the_limit_blocks(self):
+        found = m.check(_recipe(tilt_deg=6), _hw(**self.RING))
+        assert "tilt.tail_hits_surface" in _ids(found, "block")
+        msg = next(f["message"] for f in found
+                   if f["id"] == "tilt.tail_hits_surface")
+        assert "4.9 deg" in msg
+
+    def test_close_to_the_limit_warns(self):
+        found = m.check(_recipe(tilt_deg=4.5), _hw(**self.RING))
+        assert "tilt.tail_close" in _ids(found, "warn")
+
+    def test_flat_and_no_ring_say_nothing(self):
+        assert not {"tilt.tail_hits_surface", "tilt.tail_close"} & _ids(
+            m.check(_recipe(tilt_deg=0), _hw(**self.RING)))
+        assert not {"tilt.tail_hits_surface", "tilt.tail_close"} & _ids(
+            m.check(_recipe(tilt_deg=8), _hw()))

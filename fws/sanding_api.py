@@ -16,6 +16,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import hashlib
+import json
 import pathlib
 import threading
 import time
@@ -42,6 +43,8 @@ from .sanding import (
     SandingStore,
 )
 
+#: The last sander command, kept beside the sanding store.
+SANDER_STATE_FILENAME = "sander_state.json"
 PREFIX = "/api/v1/sanding"
 UI_PATH = "/ui/sanding"
 _UI_FILE = pathlib.Path(__file__).parent / "ui" / "sanding.html"
@@ -142,6 +145,42 @@ def build(get_driver, get_telemetry, get_settings, get_store,
     # of intent and is reported as such.
     sander: dict[str, Any] = {"commanded": None, "speed_rpm": None,
                               "at": None, "by": None}
+    # Kept on disk beside the sanding store: a gateway restart does not stop
+    # a sander, so forgetting that it was commanded on is the wrong default
+    # (16 Dec 2026: after a restart the record was gone and every run had to
+    # be started on a person's word that the sander was still).
+    kept: dict[str, Any] = {"loaded_from": None}
+
+    def _state_file() -> pathlib.Path:
+        return pathlib.Path(_store().path).parent / SANDER_STATE_FILENAME
+
+    def _recall() -> None:
+        path = _state_file()
+        if kept["loaded_from"] == str(path):
+            return
+        kept["loaded_from"] = str(path)
+        # Another data directory is another cell: nothing carries over.
+        sander.clear()
+        sander.update(commanded=None, speed_rpm=None, at=None, by=None)
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict) and sander["at"] is None:
+            sander.update({k: data.get(k) for k in
+                           ("commanded", "speed_rpm", "at", "by")})
+            sander["restored_after_restart"] = True
+
+    def _remember(**kw: Any) -> None:
+        _recall()
+        sander.update(kw)
+        sander.pop("restored_after_restart", None)
+        with contextlib.suppress(OSError):
+            path = _state_file()
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({k: sander.get(k) for k in
+                                       ("commanded", "speed_rpm", "at", "by")}))
+            tmp.replace(path)
 
     def _store() -> SandingStore:
         return get_store()
@@ -572,6 +611,7 @@ def build(get_driver, get_telemetry, get_settings, get_store,
 
     def _stop_sander_on_stop() -> str | None:
         """Runs on its own thread at the start of every gateway stop."""
+        _recall()
         link = _link(_store().hardware())
         if link is None:
             return None
@@ -615,11 +655,12 @@ def build(get_driver, get_telemetry, get_settings, get_store,
 
     @api.get("/sander")
     def sander_state():
+        _recall()
         hw = _store().hardware()
         # A stop from anywhere (the open stop route, the lease watchdog)
         # switches the sander off without passing through here.
         if sander["commanded"] == "on" and stopped_since(sander["at"]):
-            sander.update(commanded="off", by="a gateway stop",
+            _remember(commanded="off", by="a gateway stop",
                           at=time.time())
         link = _link(hw)
         out: dict[str, Any] = {
@@ -639,7 +680,8 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             out.update(link=None, live=None, confirmed=False,
                        confirmed_detail="the gateway records what it "
                                         "commanded; it cannot read the "
-                                        "output back")
+                                        "output back",
+                       state=_summary(None))
             return out
         live = link.status()
         out.update(
@@ -648,8 +690,31 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             confirmed_detail=(
                 "read from the sander's own status feed" if live["fresh"]
                 else "the sander's status feed is not answering, so its "
-                     "state is not known"))
+                     "state is not known"),
+            state=_summary(live))
         return out
+
+    def _summary(live: dict[str, Any] | None) -> dict[str, Any]:
+        """One answer to "is the sander running?": on, off or unknown, and
+        where that comes from. A lost link is unknown, never off."""
+        if live is not None:
+            if live.get("fresh"):
+                return {"value": "off" if live.get("stopped", True) else "on",
+                        "source": "read from the sander's status feed"}
+            return {"value": "unknown",
+                    "source": ("the sander's status feed is not answering "
+                               f"({live.get('feed') or 'link lost'}); a lost "
+                               "link is never read as off. Check the sander "
+                               "by eye before any run"),
+                    "last_command": sander.get("commanded")}
+        cmd = sander.get("commanded")
+        if cmd is None:
+            return {"value": "unknown",
+                    "source": "no sander command is on record"}
+        src = "commanded by the gateway, not read back"
+        if sander.get("restored_after_restart"):
+            src += "; recorded before the gateway's last restart"
+        return {"value": "on" if cmd == "on" else "off", "source": src}
 
     def _start_checks(hw, body, token) -> dict[str, Any]:
         if not (body.confirm or full_access()):
@@ -691,7 +756,7 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             with contextlib.suppress(SanderLinkError):
                 link.stop()
             raise HTTPException(503, f"sander not started: {e}") from e
-        sander.update(commanded="on", speed_rpm=rpm,
+        _remember(commanded="on", speed_rpm=rpm,
                       at=time.time(), by=_actor(request))
         live = link.wait_for(
             lambda st: st["target_rpm"] == rpm and not st["stopped"], 2.0)
@@ -754,7 +819,7 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             with contextlib.suppress(RobotError, OSError):
                 d.set_safe_digital(hw.sander_output.index, 0)
             raise HTTPException(503, f"sander not started: {e}") from e
-        sander.update(commanded="on", speed_rpm=body.speed_rpm,
+        _remember(commanded="on", speed_rpm=body.speed_rpm,
                       at=time.time(), by=_actor(request))
         audit("sanding.sander.on", actor=_actor(request),
               speed_rpm=body.speed_rpm, output=hw.sander_output.index,
@@ -798,7 +863,7 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                 results.append(f"error: {e}")
         bad = [r for r in results if r != "ok"]
         result = "; ".join(bad) if bad else "ok"
-        sander.update(commanded="off" if not bad else "off (failed)",
+        _remember(commanded="off" if not bad else "off (failed)",
                       at=time.time(), by=_actor(request))
         audit("sanding.sander.off", actor=_actor(request), result=result,
               output=hw.sander_output.index if has_output else None,

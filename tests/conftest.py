@@ -21,12 +21,17 @@ os.environ.setdefault("FWS_SAFETY__REQUIRE_LEASE_FOR_WRITES", "false")
 # scratch directory, not the checkout, and the evidence is wiped before every
 # test: a field confirmed by one test must not arrive already trusted in the
 # next.
-os.environ.setdefault("FWS_SERVER__DATA_DIR",
-                      tempfile.mkdtemp(prefix="fws-tests-"))
+# One per pytest-xdist worker: workers inherit the parent's environment, and
+# state kept on disk (force_control.json, the trust file) written by one
+# worker's test must not reach a test running on another.
+_WORKER = os.environ.get("PYTEST_XDIST_WORKER")
+if _WORKER or "FWS_SERVER__DATA_DIR" not in os.environ:
+    os.environ["FWS_SERVER__DATA_DIR"] = tempfile.mkdtemp(
+        prefix=f"fws-tests-{_WORKER or 'main'}-")
 
-from fws.driver import RobotDriver
-from fws.telemetry import Telemetry
-from fws.testing import FakeController
+from fws.driver import RobotDriver  # noqa: E402 (data dir first)
+from fws.telemetry import Telemetry  # noqa: E402
+from fws.testing import FakeController  # noqa: E402
 
 
 def pytest_addoption(parser):
@@ -59,6 +64,8 @@ def _no_stored_evidence():
     for d in (pathlib.Path(os.environ["FWS_SERVER__DATA_DIR"]),
               pathlib.Path(".")):
         (d / "telemetry_trust.json").unlink(missing_ok=True)
+        (d / "force_control.json").unlink(missing_ok=True)
+        (d / "force_zero.json").unlink(missing_ok=True)
     yield
 
 

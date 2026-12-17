@@ -143,6 +143,14 @@ class SandingHardware(BaseModel):
 
     sander_kind: Literal["random_orbital", "rotary"] = "random_orbital"
     pad_diameter_mm: float = Field(default=150.0, ge=20, le=400)
+    tail_ring_outer_mm: float = Field(
+        default=0.0, ge=0, le=600,
+        description="outer radius of whatever hangs beside the pad (motor, "
+                    "hose, the FR20 sander's tail), measured from the pad "
+                    "axis and modelled as a full ring around it. 0 = none")
+    tail_ring_above_pad_mm: float = Field(
+        default=0.0, ge=0, le=300,
+        description="how far that ring's underside sits above the pad face")
     orbit_mm: float = Field(default=5.0, ge=0.5, le=20,
                             description="orbit diameter (random orbital)")
     speed_min_rpm: float = Field(default=0.0, ge=0, le=30000)
@@ -359,6 +367,23 @@ def _finding(fid: str, level: str, message: str) -> dict[str, str]:
     return {"id": fid, "level": level, "message": message}
 
 
+def tail_tilt_limit_deg(hw: SandingHardware) -> float | None:
+    """The largest pad tilt at which the ring beside the pad stays clear of
+    a flat surface the pad presses on, or None when no ring is configured.
+
+    Tilted by t and pressing on its low edge (radius R), a point of the ring
+    at radius r on the low side sits h*cos(t) - (r - R)*sin(t) above the
+    surface, h being the ring's underside above the pad face. A full ring
+    (KB 13 sec. 4.10: chosen over a direction, because the tail's azimuth is
+    only roughly known) always has such a point at its outer radius.
+    """
+    r_out, h = hw.tail_ring_outer_mm, hw.tail_ring_above_pad_mm
+    pad_r = hw.pad_diameter_mm / 2.0
+    if r_out <= 0 or r_out <= pad_r:
+        return None
+    return math.degrees(math.atan2(h, r_out - pad_r))
+
+
 def check(recipe: SandingRecipe, hw: SandingHardware) -> list[dict[str, str]]:
     """Findings for a recipe on this hardware. `block` means do not run."""
     out: list[dict[str, str]] = []
@@ -385,6 +410,24 @@ def check(recipe: SandingRecipe, hw: SandingHardware) -> list[dict[str, str]]:
                 f"abort at {recipe.force_abort_n:g} N is far above anything "
                 f"the device can apply ({hw.force_max_n:g} N), so it only "
                 f"catches a crash, not a process fault"))
+
+    limit = tail_tilt_limit_deg(hw)
+    if limit is not None and recipe.tilt_deg > 0:
+        if recipe.tilt_deg >= limit:
+            out.append(_finding(
+                "tilt.tail_hits_surface", "block",
+                f"at {recipe.tilt_deg:g} deg the ring beside the pad (out to "
+                f"{hw.tail_ring_outer_mm:g} mm, {hw.tail_ring_above_pad_mm:g} "
+                f"mm above the pad face) reaches the surface: it stays clear "
+                f"only below {limit:.1f} deg on a flat panel. Over an edge "
+                f"with the low side past the part it can be different; that "
+                f"is not checked here"))
+        elif recipe.tilt_deg > limit - 1.0:
+            out.append(_finding(
+                "tilt.tail_close", "warn",
+                f"at {recipe.tilt_deg:g} deg the ring beside the pad clears "
+                f"a flat surface by less than one degree of tilt "
+                f"(limit {limit:.1f} deg); a TCP or tilt error closes it"))
 
     if hw.speed_max_rpm <= 0:
         out.append(_finding("hardware.speed_range", "warn",

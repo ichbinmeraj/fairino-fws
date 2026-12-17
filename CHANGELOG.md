@@ -2,6 +2,110 @@
 
 ## [Unreleased]
 
+### Changed (global speed before a replay)
+- A replay now sends the global speed again, right before it starts, with the
+  value its duration and confirmation were worked out from. The pendant or
+  WebApp can change it unseen and 3.8 cannot read it back (knowledge base 14,
+  G12).
+- A replay is refused below a global speed of 10 % (`global_speed_too_low`):
+  at 5 % an FR20 replay of a 20 s path ran 22 minutes with the controller
+  answering no command. Slow the replay with its own speed instead.
+- The fake controller records SetSpeed.
+
+### Added (force: drift, a block set by hand, and a way back without a restart)
+- `GET /api/v1/force/drift`: how far the sensor has drifted since this
+  gateway last zeroed it (16 Dec: 0.8 N while idle in the air). At zero
+  time the gateway keeps the pose and the reading just after; later, at
+  the same pose (0.5 deg) with the arm still, the difference is drift:
+  `ok`, `warn` from 1 N, `rezero` from 2 N. Anywhere else it answers
+  `not_comparable`, because the tool's weight turns with the wrist.
+- `POST /api/v1/force/control/block`: set the force-motion block by hand,
+  for a fault this gateway did not see (the FR20 has not been restarted
+  since the 17:39 fault, which came back at 23:06).
+- A restart is not a production fix, so the block can also be cleared on
+  a verify run: `POST /api/v1/force/control/allow-once` lets one named
+  program move under force control once (10 min to use it; every other
+  check still applies), and `POST /api/v1/force/control/verified` clears
+  the block only if that run went through the gateway and no force-group
+  fault latched after it started. All three are audited and send nothing
+  to the robot themselves.
+
+### Fixed (the sander's state across a restart and a lost link)
+- On 16 Dec the sander's box dropped off the network (eth2 no carrier),
+  and after a gateway restart the gateway no longer knew what it had last
+  commanded, so every run had to be started on a person's word. The last
+  sander command is now kept in `data_dir/sander_state.json`: a gateway
+  restart does not stop a sander, so it must not forget one either.
+- `GET /api/v1/sanding/sander` gains `state`: one answer (on, off or
+  unknown) and where it comes from. With a network link it is read from
+  the sander's own feed; when the feed is silent it is `unknown`, never
+  off, with the last command beside it. Without a link it is the last
+  command, marked as not read back and, after a restart, as recorded
+  before it.
+### Fixed (a fault that follows another)
+- On 16 Dec the FR20 latched 1/20 (Cartesian overspeed) and then 1/149
+  without reading healthy in between. Only the first change was an edge,
+  so a force-group code arriving second never marked force control or
+  the force-motion block. The poller now reports such a change as
+  `fault.followed` (with `after`, the code it replaced; the first is the
+  likely cause) and feeds it to the force-control record.
+### Added (the sander's tail in the recipe check)
+- The FR20 sander's tail hangs 11 mm above the pad face, out to 192 mm
+  from the pad axis; a tilt lowers part of it (KB 13 sec. 4.10, modelled
+  as a full ring by Meri's choice). The sanding hardware profile gains
+  `tail_ring_outer_mm` and `tail_ring_above_pad_mm`, and the recipe check
+  blocks a tilt at or past the angle where that ring reaches a flat
+  surface (about 4.9 deg for the FR20 sander with a 127 mm pad), and
+  warns within one degree of it. Edge passes with the low side past the
+  part are not judged by this check.
+
+### Added (no force motion after a force-limit fault until a restart)
+- On the FR20 (3.8.1.1), after a 1/115 in the middle of a pressing
+  stroke, the controller's own log showed every later move made with
+  FT_Control on starting from a wrong first target from its planner (wrist
+  to 0/90/0, J2/J3 jumping 12-17 deg). The speed check tripped (1/20) and
+  the drives switched off (1/149). Force control while standing still was
+  fine, and FT_Control(0, ...) did not clear it.
+- Any force-group fault (1/113..1/118, 1/149) now sets a "force motion"
+  block, kept in `data_dir/force_control.json` so a gateway restart does
+  not forget it. While it stands, a program start reads the program back
+  and refuses (409) one that moves with force control on, naming the
+  first such move. Programs without force control, or standing still
+  under it, still run. A program that cannot be read back is refused.
+- `POST /api/v1/force/control/restarted` (confirm and a note): a person
+  states the controller was power-cycled, which clears the block. It
+  sends nothing to the controller and is audited.
+- `GET /api/v1/force/control` carries the block as `force_motion`.
+### Added (lint rules from the 16 Dec force faults)
+- FT_Guard with a negative threshold is now a lint error: both margins are
+  distances from the current force, and a negative one made an empty
+  window that faulted 1/149 the instant the guard armed on the FR20.
+- FT_Control with a positive Fz target (Fz selected) warns: pressing is a
+  negative target on this site, so a positive one pulls or pushes the
+  wrong way. Both rules check only the Lua shapes measured on 3.8.1.1
+  (FT_Guard 26, FT_Control 24 arguments) and literal values.
+### Added (the controller's own log, kept for every fault)
+- On 16 Dec the cause of the FR20's 1/149 faults was found only in the
+  controller's own log, by hand, hours later. Now, a few seconds after
+  each fault's rising edge, the gateway fetches rblog.tar.gz and keeps it
+  in `data_dir/fault_logs` with the lines that name a fault or an error,
+  linked to the flight recording of the same fault. If the controller
+  refuses the download while faulted, it is fetched again once the fault
+  clears. A read; it changes nothing on the controller.
+- `GET /api/v1/errors/logs`, `GET /api/v1/errors/logs/{id}` (the lines),
+  `GET /api/v1/errors/logs/{id}/archive` (the whole archive) and
+  `POST /api/v1/errors/logs` (fetch now, with a reason; audited).
+- `[fault_logs]` settings: `fetch_on_fault` (on), `delay_s`, `keep`.
+
+### Fixed (one file transfer at a time)
+- The controller has one file-transfer service, and two transfers at once
+  collided on site; an upload into a busy service once wedged a controller
+  until a reboot. Nothing in the gateway stopped two at once: a program
+  upload, a read-back for a run gate and a controller-log fetch could
+  overlap. Every transfer (Lua upload and download, point tables, the
+  controller log) now takes one gateway-wide slot. A second waits up to
+  15 s, then is refused with what holds the slot and for how long.
+
 ### Added (the controller profile, for generators and agents)
 - `GET /api/v1/system/profile`: one versioned, read-only document with
   what a program generator or a local agent must know about this

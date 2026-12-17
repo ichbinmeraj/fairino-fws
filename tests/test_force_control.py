@@ -139,6 +139,15 @@ def fr20():
         yield controller
 
 
+def _settled(timeout_s: float = 3.0) -> None:
+    """Wait for the poller's first healthy reading: a fault latched before
+    it is not an edge (and the edge detector is one per process)."""
+    t0 = time.monotonic()
+    while app_mod.edges._faulted is not False and \
+            time.monotonic() - t0 < timeout_s:
+        time.sleep(0.05)
+
+
 def _end_off_program_when_run(fake, timeout_s: float = 5.0) -> threading.Thread:
     """The fake interpreter runs forever; end the one-line program the way
     the controller would."""
@@ -160,6 +169,7 @@ class TestApi:
     def test_a_force_fault_is_marked_by_the_poller(self, fr20):
         with _client_for(fr20) as c:
             assert c.get(f"{API}/force/control").json()["state"] == "unknown"
+            _settled()
             fr20.latch_fault(1, 117)
             deadline = time.monotonic() + 3.0
             while time.monotonic() < deadline:
@@ -222,3 +232,244 @@ class TestApi:
         with _client_for(fr20) as c:
             fr20.latch_fault(4, 1)
             assert "force_control" not in c.post(f"{API}/errors/reset").json()
+
+
+# ------------------------------------------------- force motion after a fault
+from fws.force_control import moves_under_force  # noqa: E402
+
+MOVE = "MoveJ(0,0,0,0,0,0, 0,0,0,0,0,0, 1,0,10,100,100, 0,0,0,0, -1, 0, 0,0,0,0,0,0)"
+
+
+class TestMovesUnderForce:
+    def test_move_with_force_on_is_found(self):
+        assert moves_under_force(f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n") == 3
+
+    def test_standing_still_under_force_passes(self):
+        """Force control on while standing still worked after the fault."""
+        assert moves_under_force(f"{OFF}\n{ON}\nWaitMs(1000)\n{OFF}\n") is None
+
+    def test_moves_without_force_pass(self):
+        assert moves_under_force(f"{OFF}\n{MOVE}\n") is None
+
+    def test_a_variable_flag_counts_as_on(self):
+        src = f"local f = 1\nFT_Control(f, 1, 0, 0, 1, 0, 0, 0, {_TAIL}\n{MOVE}\n"
+        assert moves_under_force(src) == 3
+
+    def test_helpers_count(self):
+        src = (f"local function press()\n  {ON}\nend\n"
+               f"press()\n{MOVE}\n")
+        assert moves_under_force(src) == 5
+
+
+class TestSuspectState:
+    def test_a_force_fault_blocks_and_survives_a_gateway_restart(self, tmp_path):
+        path = tmp_path / "force_control.json"
+        s = ForceControlState(path)
+        assert not s.force_motion_blocked
+        s.note_fault(1, 115)
+        assert s.force_motion_blocked
+        again = ForceControlState(path)
+        assert again.force_motion_blocked
+        assert again.suspect_dict()["fault"] == "1/115"
+
+    def test_off_does_not_clear_it(self, tmp_path):
+        s = ForceControlState(tmp_path / "f.json")
+        s.note_fault(1, 116)
+        s.note_off("op")
+        assert s.force_motion_blocked
+
+    def test_a_stated_restart_clears_it(self, tmp_path):
+        path = tmp_path / "f.json"
+        s = ForceControlState(path)
+        s.note_fault(1, 115)
+        was = s.note_restarted("op", "power-cycled 09:00")
+        assert was["fault"] == "1/115" and was["cleared_by"] == "op"
+        assert not s.force_motion_blocked
+        assert not ForceControlState(path).force_motion_blocked
+
+    def test_the_first_fault_is_kept(self, tmp_path):
+        s = ForceControlState(tmp_path / "f.json")
+        s.note_fault(1, 115)
+        s.note_fault(1, 149)
+        assert s.suspect_dict()["fault"] == "1/115"
+
+    def test_an_unreadable_file_fails_closed(self, tmp_path):
+        path = tmp_path / "f.json"
+        path.write_text("{not json")
+        assert ForceControlState(path).force_motion_blocked
+
+    def test_other_faults_do_not_block(self, tmp_path):
+        s = ForceControlState(tmp_path / "f.json")
+        s.note_fault(4, 1)
+        assert not s.force_motion_blocked
+
+
+def _run(c, name, source):
+    r = c.put(f"{API}/programs/{name}", json={"content": source, "overwrite": True})
+    assert r.status_code in (200, 201), r.text
+    assert c.post(f"{API}/programs/{name}/load").status_code == 200
+    return c.post(f"{API}/execution/run", json={
+        "confirm": True, "skip_validation": True,
+        "validation_note": "test: path check not under test"})
+
+
+class TestForceMotionApi:
+    def _block(self, c, fr20):
+        fr20.latch_fault(1, 115)
+        c.post(f"{API}/errors/reset")
+        assert c.get(f"{API}/force/control").json()["force_motion"]["blocked"]
+
+    def test_a_program_moving_under_force_is_refused(self, fr20):
+        with _client_for(fr20) as c:
+            self._block(c, fr20)
+            r = _run(c, "press.lua", f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n")
+            assert r.status_code == 409, r.text
+            d = r.json()["detail"]
+            assert "NOT started" in d["message"] and d["line"] == 3
+            assert "force/control/restarted" in d["message"]
+            assert fr20.state.program_state != 2
+
+    def test_programs_without_force_motion_still_run(self, fr20):
+        with _client_for(fr20) as c:
+            self._block(c, fr20)
+            r = _run(c, "hover.lua", f"{OFF}\n{MOVE}\n")
+            assert r.status_code == 200, r.text
+
+    def test_nothing_is_refused_without_a_force_fault(self, fr20):
+        with _client_for(fr20) as c:
+            r = _run(c, "press.lua", f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n")
+            assert r.status_code == 200, r.text
+
+    def test_restarted_needs_confirm_and_clears(self, fr20):
+        with _client_for(fr20) as c:
+            self._block(c, fr20)
+            r = c.post(f"{API}/force/control/restarted",
+                       json={"note": "power-cycled by Meri"})
+            assert r.status_code == 422
+            r = c.post(f"{API}/force/control/restarted",
+                       json={"confirm": True, "note": "power-cycled by Meri"})
+            assert r.status_code == 200 and r.json()["cleared"] is True
+            assert not c.get(f"{API}/force/control").json()["force_motion"]["blocked"]
+            assert _run(c, "press.lua",
+                        f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n").status_code == 200
+            actions = [e["action"] for e in
+                       c.get(f"{API}/events").json()["events"]]
+            assert "force.motion_unblocked" in actions
+class TestForceArguments:
+    GUARD_OK = ("FT_Guard(1, 1, 0, 0, 1, 0, 0, 0,  0, 0, -30, 0, 0, 0,  "
+                "0, 0, 10, 0, 0, 0,  0, 0, 10, 0, 0, 0)")
+
+    def _rules(self, src):
+        return {f.rule: f for f in lint_text(src)}
+
+    def test_positive_guard_margins_pass(self):
+        assert "FT_Guard margin negative" not in self._rules(self.GUARD_OK)
+
+    def test_a_negative_guard_margin_is_refused(self):
+        bad = self.GUARD_OK.replace("0, 0, 10, 0, 0, 0)", "0, 0, -5, 0, 0, 0)")
+        f = self._rules(bad)["FT_Guard margin negative"]
+        assert f.severity == "error" and "-5" in f.detail and "1/149" in f.detail
+
+    def test_guard_off_is_not_checked(self):
+        off = self.GUARD_OK.replace("FT_Guard(1,", "FT_Guard(0,").replace(
+            "0, 0, 10, 0, 0, 0)", "0, 0, -5, 0, 0, 0)")
+        assert "FT_Guard margin negative" not in self._rules(off)
+
+    def test_a_positive_fz_target_warns(self):
+        pull = ON.replace("-30", "30")
+        f = self._rules(pull)["FT_Control pulls instead of pressing"]
+        assert f.severity == "warning" and "+30" in f.detail
+
+    def test_pressing_and_off_say_nothing(self):
+        rules = self._rules(f"{OFF}\n{ON}\n{OFF}\n")
+        assert "FT_Control pulls instead of pressing" not in rules
+
+    def test_other_argument_counts_are_left_alone(self):
+        assert "FT_Guard margin negative" not in self._rules("FT_Guard(1, 1, -5)")
+
+
+class TestFaultBursts:
+    def test_a_force_fault_after_another_fault_still_marks_and_is_published(
+            self, fr20):
+        """16 Dec: 1/20 Cartesian overspeed first, then 1/149."""
+        with _client_for(fr20) as c:
+            _settled()
+            sub = app_mod.bus.subscribe(["fault"])
+            fr20.latch_fault(1, 20)
+            time.sleep(1.2)
+            assert not c.get(f"{API}/force/control").json()["force_motion"]["blocked"]
+            fr20.latch_fault(1, 149)
+            deadline = time.monotonic() + 3.0
+            d = {}
+            while time.monotonic() < deadline:
+                d = c.get(f"{API}/force/control").json()
+                if d["force_motion"]["blocked"]:
+                    break
+                time.sleep(0.1)
+            assert d["force_motion"]["blocked"] and d["fault"] == "1/149"
+            seen = []
+            while (e := sub.get(timeout=0.2)) is not None:
+                seen.append(e)
+            sub.close()
+            followed = [e for e in seen if e["kind"] == "fault.followed"]
+            assert followed and followed[0]["after"] == "1/20"
+class TestBlockByHandAndVerify:
+    """The sanding thread's way back: the controller was not restarted since
+    17:39, and a restart is not a production fix. Set the block by hand,
+    let one small in-air verify move through, and clear only if no force
+    fault follows it."""
+
+    VERIFY = f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n"
+
+    def test_block_by_hand(self, fr20):
+        with _client_for(fr20) as c:
+            assert c.post(f"{API}/force/control/block",
+                          json={"note": "x"}).status_code == 422
+            r = c.post(f"{API}/force/control/block",
+                       json={"confirm": True, "note": "fault at 23:06"})
+            assert r.status_code == 200
+            fm = c.get(f"{API}/force/control").json()["force_motion"]
+            assert fm["blocked"] and fm["fault"] == "set by hand"
+            assert _run(c, "press.lua", self.VERIFY).status_code == 409
+
+    def test_one_verify_run_then_verified_clears(self, fr20):
+        with _client_for(fr20) as c:
+            c.post(f"{API}/force/control/block",
+                   json={"confirm": True, "note": "fault at 23:06"})
+            # not before a verify run went through
+            assert c.post(f"{API}/force/control/verified", json={
+                "confirm": True, "note": "no verify yet"}).status_code == 409
+            assert c.post(f"{API}/force/control/allow-once", json={
+                "program": "ft_verify.lua", "confirm": True,
+                "reason": "2 mm in the air"}).status_code == 200
+            # another program is still refused, and so is a second run
+            assert _run(c, "press.lua", self.VERIFY).status_code == 409
+            r = _run(c, "ft_verify.lua", self.VERIFY)
+            assert r.status_code == 200, r.text
+            fr20.state.program_state = 1          # the verify move ended
+            assert _run(c, "ft_verify.lua", self.VERIFY).status_code == 409
+            time.sleep(2.1)
+            r = c.post(f"{API}/force/control/verified",
+                       json={"confirm": True, "note": "clean, no fault"})
+            assert r.status_code == 200, r.text
+            assert "verified in the air" in r.json()["was"]["how"]
+            assert not c.get(f"{API}/force/control").json()["force_motion"]["blocked"]
+
+    def test_a_force_fault_after_the_verify_keeps_the_block(self, fr20):
+        with _client_for(fr20) as c:
+            t0 = time.monotonic()
+            while app_mod.edges._faulted is not False and \
+                    time.monotonic() - t0 < 3:
+                time.sleep(0.05)
+            c.post(f"{API}/force/control/block",
+                   json={"confirm": True, "note": "fault at 23:06"})
+            c.post(f"{API}/force/control/allow-once", json={
+                "program": "ft_verify.lua", "confirm": True,
+                "reason": "2 mm in the air"})
+            r = _run(c, "ft_verify.lua", self.VERIFY)
+            assert r.status_code == 200, r.text
+            fr20.latch_fault(1, 149)
+            time.sleep(2.2)
+            r = c.post(f"{API}/force/control/verified",
+                       json={"confirm": True, "note": "after the verify"})
+            assert r.status_code == 409 and "still there" in r.json()["detail"]

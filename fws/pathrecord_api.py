@@ -27,7 +27,7 @@ from . import heartbeat, programs_api, workflow
 from . import pathrecord as pr
 from .access import full_access
 from .control import LeaseRefused
-from .control_api import last_speed
+from .control_api import last_speed, remember_speed
 from .driver import RobotError
 from .faults import summary
 from .files import TransferError, upload_lua
@@ -37,6 +37,10 @@ from .telemetry import FRESH_S
 
 PREFIX = "/api/v1"
 REPLAY_PROGRAM = "fws_replay.lua"
+#: The lowest global speed a replay starts at. At 5 % an FR20 replay of a
+#: 20 s path ran 22 minutes and the controller answered no command, stops
+#: included, until it ended (knowledge base 14, G12).
+MIN_REPLAY_GLOBAL_PCT = 10
 
 
 class StartBody(BaseModel):
@@ -429,6 +433,19 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     "speed of 5% an FR20 took 22 minutes for a 20 s path "
                     "and answered no command meanwhile. "
                     "Set it first with PUT /api/v1/robot/speed.")})
+        if gs["percent"] < MIN_REPLAY_GLOBAL_PCT:
+            raise HTTPException(409, {
+                "code": "global_speed_too_low",
+                "message": (
+                    f"the global speed was last set from here to "
+                    f"{gs['percent']}%. Replays start only from "
+                    f"{MIN_REPLAY_GLOBAL_PCT}%: at 5% an FR20 replay of a "
+                    f"20 s path ran 22 minutes and the controller answered "
+                    f"no command, stops included, until it ended. Set the "
+                    f"global speed higher with PUT /api/v1/robot/speed and "
+                    f"slow the replay with its own speed instead."),
+                "global_speed": gs["percent"],
+                "min_global_speed": MIN_REPLAY_GLOBAL_PCT})
         expected_s = round(float(rec.get("duration_s") or 0.0) * 100.0
                            / body.speed * 100.0 / gs["percent"], 1)
         if not (body.confirm or full_access()):
@@ -480,6 +497,20 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
               duration_s=rec.get("duration_s"),
               samples=len(samples), zones_checked=zones_checked,
               previous_program=previous, mode_source=mode_source)
+        # The pendant or WebApp can change the global speed without this
+        # gateway seeing, and 3.8 cannot read it back (G12): send the value
+        # every number above was worked out from, right before the start.
+        try:
+            err = d._call("SetSpeed", int(gs["percent"]))
+        except RobotError as e:
+            raise HTTPException(502, (
+                f"could not re-set the global speed to {gs['percent']}% "
+                f"before the replay, so it did not start: {e}")) from e
+        if err not in (0, None):
+            raise HTTPException(502, (
+                f"the controller refused SetSpeed({gs['percent']}) with "
+                f"error {err}; the replay did not start"))
+        remember_speed(settings.server.data_dir, int(gs["percent"]))
         programs_api.load_on_controller(d, REPLAY_PROGRAM)
         programs_api.run_on_controller(d)
         # "Seen running" is not "moving": the controller can start the
