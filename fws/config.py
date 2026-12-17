@@ -45,6 +45,20 @@ class RobotSettings(BaseModel):
     upload_port: int = Field(default=20010, ge=1, le=65535)
     download_port: int = Field(default=20011, ge=1, le=65535)
     rpc_timeout_s: float = Field(default=5.0, gt=0, le=120)
+    rpc_connect_timeout_s: float = Field(
+        default=1.0, gt=0, le=30,
+        description="How long one attempt to connect to the RPC port may "
+                    "take. The controller closes the port after every reply, "
+                    "so every call connects anew; while a program runs a "
+                    "3.9.8 controller was seen ignoring connects, and the "
+                    "kernel's own retries then took past rpc_timeout_s.",
+    )
+    rpc_connect_attempts: int = Field(
+        default=2, ge=1, le=5,
+        description="Fresh connect attempts per call before it fails. "
+                    "Nothing has been sent when a connect fails, so a retry "
+                    "cannot repeat a command.",
+    )
     offline_after_failures: int = Field(
         default=3, ge=0, le=100,
         description="Consecutive transport failures before the driver stops "

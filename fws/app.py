@@ -50,6 +50,7 @@ from .driver import (
     RobotDriver,
     RobotError,
     TransportError,
+    background_calls,
 )
 from .eventbus import EdgeDetector, EventBus
 from .events import AuditLog
@@ -185,12 +186,15 @@ async def _lifespan(_: FastAPI):
         ticker.start()
     _heartbeat["ticker"] = ticker
     threading.Thread(target=_safe_probe, daemon=True).start()
+    # Loops nobody waits on make short controller calls (fws/driver.py,
+    # background_calls). The backup scheduler is left out: its own driver
+    # needs minutes for a controller backup.
     for loop in (_error_poller, _recorder_sampler, _cross_checker,
-                 _backup_scheduler, _gripper_monitor):
-        threading.Thread(target=loop, args=(done,), daemon=True).start()
-    threading.Thread(target=handguide.monitor_loop, args=(done,),
-                     daemon=True).start()
-    threading.Thread(target=path_recorder.monitor_loop, args=(done,),
+                 _gripper_monitor, handguide.monitor_loop,
+                 path_recorder.monitor_loop):
+        threading.Thread(target=_in_background, args=(loop, done),
+                         daemon=True).start()
+    threading.Thread(target=_backup_scheduler, args=(done,),
                      daemon=True).start()
     # The zone monitor ends with the app too, on the same flag.
     threading.Thread(
@@ -268,7 +272,9 @@ driver = RobotDriver(settings.robot.ip,
                      download_port=settings.robot.download_port,
                      offline_after_failures=settings.robot.offline_after_failures,
                      trust_unlisted_firmware=(
-                         settings.robot.trust_unlisted_firmware))
+                         settings.robot.trust_unlisted_firmware),
+                     connect_timeout_s=settings.robot.rpc_connect_timeout_s,
+                     connect_attempts=settings.robot.rpc_connect_attempts)
 
 
 def _note_slow_call(method: str, held_s: float) -> None:
@@ -544,7 +550,11 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
                              offline_after_failures=(
                                  settings.robot.offline_after_failures),
                              trust_unlisted_firmware=(
-                                 settings.robot.trust_unlisted_firmware))
+                                 settings.robot.trust_unlisted_firmware),
+                             connect_timeout_s=(
+                                 settings.robot.rpc_connect_timeout_s),
+                             connect_attempts=(
+                                 settings.robot.rpc_connect_attempts))
         telemetry = _make_telemetry()
         keys = KeyStore(settings.auth.api_keys_file)
         capabilities = Capabilities(driver)
@@ -687,6 +697,7 @@ def _stop_on_shutdown() -> None:
 
 CROSS_CHECK_JOINT_TOL_DEG = 0.5
 CROSS_CHECK_TCP_TOL_MM = 2.0
+CROSS_CHECK_TIMEOUT_S = 1.0    # per call; a background read never holds the link long
 
 
 def _cross_check_once() -> str:
@@ -700,20 +711,30 @@ def _cross_check_once() -> str:
     before = telemetry.snapshot()
     if not before.get("fresh") or before.get("raw_joints") is None:
         return "skipped: no fresh frame"
-    if driver.busy():
-        return "skipped: driver busy"
     # Not while a program runs or is paused: the arm is (or may start)
     # moving, so the comparison would be thrown away anyway, and its two
     # controller calls would hold the connection a stop may need. On the
     # FR20 a status gap repeated on a fixed cycle during runs (16 Dec 2026).
-    if before.get("program_state") in (2, 3):
+    # The byte as read counts too: on a firmware where program_state is not
+    # confirmed yet (3.9.8's 657-byte frame) the trusted value is None, the
+    # check ran through every run, and while a program runs the controller
+    # can ignore connects for seconds (17 Dec 2026: 46 calls held 5 s each).
+    if (before.get("program_state") in (2, 3)
+            or before.get("raw_program_state") in (2, 3)):
         return "skipped: a program is running"
+    if driver.busy():
+        return "skipped: driver busy"
     try:
         # Do not queue: this must never take a turn a stop is waiting for.
+        # And never hold the connection long if the controller is slow.
         rpc_j = driver._ok(driver._call("GetActualJointPosDegree", 0,
-                                        lock_wait_s=0), "joints")
+                                        lock_wait_s=0,
+                                        timeout_s=CROSS_CHECK_TIMEOUT_S),
+                           "joints")
         rpc_t = driver._ok(driver._call("GetActualTCPPose", 0,
-                                        lock_wait_s=0), "tcp")
+                                        lock_wait_s=0,
+                                        timeout_s=CROSS_CHECK_TIMEOUT_S),
+                           "tcp")
     except RobotError:
         return "skipped: the controller did not answer"
     # A frame that arrived after the RPC answers, so the two readings
@@ -766,7 +787,11 @@ def _motion_guard() -> None:
         raise HTTPException(409, f"refused: {why}")
 
 
-_errors: dict = {"main": 0, "sub": 0, "ok": False}
+_errors: dict = {"main": 0, "sub": 0, "ok": False, "at": None}
+# The poller's own call: short, so a controller that ignores connects
+# (3.9.8 during runs) holds the one connection well under a second, and a
+# stop queued behind it waits that long at most, not the 5 s call timeout.
+ERROR_POLL_TIMEOUT_S = 0.4
 
 
 def _compare_error_codes(main: int, sub: int) -> None:
@@ -784,6 +809,11 @@ def _compare_error_codes(main: int, sub: int) -> None:
                 f"RPC {main}/{sub}"))
 
 
+def _in_background(loop, done: threading.Event) -> None:
+    with background_calls():
+        loop(done)
+
+
 def _error_poller(done: threading.Event):
     """Poll latched fault codes at 2 Hz on a background thread."""
     while not done.is_set():
@@ -793,11 +823,12 @@ def _error_poller(done: threading.Event):
             # may need.
             if driver.busy():
                 raise LockBusy("driver busy; poll skipped")
-            main, sub = driver.error_code()
+            main, sub = driver.error_code(timeout_s=ERROR_POLL_TIMEOUT_S)
             # Fault meanings depend on the robot software (fws/faults.py).
             faults_mod.CURRENT_SOFTWARE = getattr(driver, "software", None)
             before = (_errors.get("main") or 0, _errors.get("sub") or 0)
-            _errors.update(main=main, sub=sub, ok=True, msg=None)
+            _errors.update(main=main, sub=sub, ok=True, msg=None,
+                           at=time.time())
             _compare_error_codes(main, sub)
             was_faulted = edges._faulted
             # Before the edge and the dump, so the alarm row exists for the
@@ -839,7 +870,7 @@ def _error_poller(done: threading.Event):
         except LockBusy:
             pass
         except RobotError as e:
-            _errors.update(ok=False, msg=str(e))
+            _errors.update(ok=False, msg=str(e), at=time.time())
         snap = telemetry.snapshot()
         # Evidence about the status frame belongs to one firmware version.
         tie_frame_to_firmware(driver, telemetry)
@@ -1031,6 +1062,12 @@ def health():
         # Times the event loop woke late: while it is blocked no request is
         # handled, a stop included.
         "event_loop_stalls": dict(_loop_stalls, threshold_s=LOOP_STALL_S),
+        # Connects to the RPC port the controller did not accept in time.
+        # Each one used to cost a whole call timeout behind the one lock.
+        "controller_connect_stalls": dict(
+            driver.connect_stalls.as_dict(),
+            timeout_s=settings.robot.rpc_connect_timeout_s,
+            attempts=settings.robot.rpc_connect_attempts),
         # Calls that held the one controller connection long enough to make
         # every other call wait, the stop path included.
         "slow_controller_calls": dict(driver.slow_calls,
@@ -1551,7 +1588,7 @@ def reset_errors():
             break
         time.sleep(RESET_POLL_S)
     cleared = main == 0 and sub == 0
-    _errors.update(main=main, sub=sub, ok=True)
+    _errors.update(main=main, sub=sub, ok=True, at=time.time())
     out: dict[str, typing.Any] = {
         "error_main": main, "error_sub": sub, "cleared": cleared,
         "relatched": relatched,
