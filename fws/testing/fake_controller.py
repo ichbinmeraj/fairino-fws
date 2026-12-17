@@ -760,6 +760,7 @@ class FakeController:
             return 0
 
         def SetSpeed(vel):
+            self._record("SetSpeed", int(vel))
             return 0
 
         def MoveL(*args):

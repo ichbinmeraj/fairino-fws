@@ -521,13 +521,38 @@ class TestTheGlobalSpeedIsPartOfAReplay:
     def test_the_confirmation_says_how_long_it_will_take(self, client, fake):
         h = _lease(client)
         self._ready(client, fake, h)
-        _speed(client, h, 5)
+        _speed(client, h, 10)
         r = client.post(f"{REC}/demo/replay", headers=h, json={"speed": 25})
         d = r.json()["detail"]
-        assert r.status_code == 400 and d["global_speed"] == 5
+        assert r.status_code == 400 and d["global_speed"] == 10
         dur = app_mod.path_store.get("demo")["duration_s"]
-        assert d["expected_s"] == pytest.approx(dur * 4 * 20, rel=0.01)
-        assert "1.25% of the recorded speed" in d["message"]
+        assert d["expected_s"] == pytest.approx(dur * 4 * 10, rel=0.01)
+        assert "2.5% of the recorded speed" in d["message"]
+
+    def test_a_very_low_global_speed_is_refused(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        _speed(client, h, 5)
+        r = client.post(f"{REC}/demo/replay", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 409, r.text
+        d = r.json()["detail"]
+        assert d["code"] == "global_speed_too_low" and d["min_global_speed"] == 10
+        assert _names(fake, "ProgramRun") == []
+
+    def test_the_global_speed_is_sent_again_right_before_the_start(
+            self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        _speed(client, h, 40)
+        n = len(_names(fake, "SetSpeed"))
+        r = client.post(f"{REC}/demo/replay", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 200, r.text
+        names = [c[0] for c in fake.calls]
+        assert _names(fake, "SetSpeed")[n:] == [(40,)]
+        last_set = max(i for i, m in enumerate(names) if m == "SetSpeed")
+        assert last_set < names.index("ProgramRun")
 
 
 class TestProgram:
