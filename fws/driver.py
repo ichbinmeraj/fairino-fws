@@ -12,6 +12,7 @@ import socket
 import threading
 import time
 import xmlrpc.client
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -193,7 +194,8 @@ BACKGROUND_TIMEOUT_S = 0.4
 
 
 @contextlib.contextmanager
-def background_calls(timeout_s: float = BACKGROUND_TIMEOUT_S):
+def background_calls(timeout_s: float = BACKGROUND_TIMEOUT_S,
+                     ) -> Iterator[None]:
     """Within this block, on this thread, driver reads (Get*) default to a
     short timeout: a loop nobody is waiting on must never hold the one controller
     connection for seconds. The stop path ignores it."""
@@ -253,7 +255,7 @@ class _Connection(http.client.HTTPConnection):
                     min(self.connect_timeout_s, self.timeout)
                     if isinstance(self.timeout, (int, float))
                     else self.connect_timeout_s,
-                    self.source_address)
+                    getattr(self, "source_address", None))
             except TimeoutError as e:
                 last = e
                 if self.stalls is not None:
@@ -291,8 +293,9 @@ class _Transport(xmlrpc.client.Transport):
         # As the base class does, but with our connection class. It keeps
         # one connection object; the controller closes the socket after
         # every reply, so in practice each call dials again.
-        if self._connection and host == self._connection[0]:
-            conn = self._connection[1]
+        cached = self._connection
+        if cached and host == cached[0] and isinstance(cached[1], _Connection):
+            conn = cached[1]
         else:
             chost, self._extra_headers, _x509 = self.get_host_info(host)
             conn = _Connection(chost)
