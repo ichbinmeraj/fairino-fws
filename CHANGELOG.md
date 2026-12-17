@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added (AI assistants)
+- `fws-mcp`, an MCP server (`pip install --pre "fairino-fws[mcp]"`). Twenty
+  tools to read state, faults, frames, I/O, programs and firmware support,
+  lint Lua, validate a program, compute forward kinematics and draft a
+  program from a prompt. No tool moves the arm or changes the controller; a
+  test fails if any tool sends a request outside the read and draft routes.
+  Works with mcp 1.x and 2.x.
+- AGENTS.md, docs/llms.txt (generated, checked in CI) and llms-full.txt on
+  the docs site; a page for AI assistants with a which-tool guide.
+
 ### Added (backups keep what an upgrade resets)
 - Every backup stores `gateway/controller_setup.json`: the active tool and
   its offset, every tool slot read by number (3.8.6 and later), the force

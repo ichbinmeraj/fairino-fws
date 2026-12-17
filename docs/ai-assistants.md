@@ -18,6 +18,12 @@ FWS does not replace Fairino's own software. Pick by what you are building:
 | Run your cell code against a **simulated controller in CI** | **FWS** (`fws --simulator`, `fws.testing.gateway()`) |
 | Handle firmware differences (call shapes, status frame, program loading) without reading release notes | **FWS** ([Firmware support](firmware-support.md)) |
 
+## Connect your assistant with MCP
+
+`pip install --pre "fairino-fws[mcp]"` adds `fws-mcp`, an MCP server that
+lets an assistant read the robot, explain faults, lint Lua and draft programs,
+without being able to move the arm. See [The MCP server](mcp.md).
+
 ## The 60-second start
 
 ```bash

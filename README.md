@@ -60,7 +60,10 @@ Use FWS when you want any language over HTTP, a browser or another host, an
 AI agent with leases and confirmations in the way, a simulator in CI, or
 firmware differences handled for you.
 
-**Building with an AI assistant?** Point it at
+**Building with an AI assistant?** `pip install --pre "fairino-fws[mcp]"`
+and run `fws-mcp`: an MCP server that reads the robot, explains faults, lints
+Lua and drafts programs, and cannot move the arm ([docs/mcp.md](docs/mcp.md)).
+Also point it at
 [`docs/llms.txt`](docs/llms.txt) and [`AGENTS.md`](AGENTS.md), and read
 [FWS for AI assistants](docs/ai-assistants.md).
 
