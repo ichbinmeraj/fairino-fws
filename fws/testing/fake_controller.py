@@ -226,6 +226,9 @@ class RobotState:
         default_factory=lambda: [-0.021, -0.529, -0.213, -0.0298, -0.0013,
                                  -0.0070])
     wobj_num: int = 0
+    # The active tool. On the FR20 (3.8.1.1) writing a tool slot also made
+    # it the active tool, so SetToolCoord below does the same.
+    tool_num: int = 1
     tool_frames: dict = field(default_factory=dict)
     work_frames: dict = field(default_factory=dict)
     di: dict = field(default_factory=dict)
@@ -255,6 +258,10 @@ class RobotState:
 
 class FakeController:
     """Serves XML-RPC, an 8083 telemetry stream, and file transfer."""
+
+    # Writing a tool slot also makes it the active tool, as seen on the
+    # FR20 (robot software 3.8.1.1). A test may set this False.
+    tool_write_activates = True
 
     def __init__(self, host: str = "127.0.0.1", *,
                  jog_start_latency_s: float = 0.30,
@@ -1105,12 +1112,12 @@ class FakeController:
             return 0
 
         def GetActualTCPNum(flag):
-            return ok(1)
+            return ok(self.state.tool_num)
 
         def GetTCPOffset(flag):
-            # Tool 1 is the active tool; it reads back what was written.
+            # The active tool's offset; tool 1 starts out active.
             return ok(*self.state.tool_frames.get(
-                1, [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]))
+                self.state.tool_num, [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]))
 
         def GetToolCoordWithID(tool_id):
             """Robot software 3.8.6 and later. `tool_table_reset` models the
@@ -1137,6 +1144,8 @@ class FakeController:
             if len(coord) != 6:
                 raise Fault(-502, "t_coord must have 6 elements")
             self.state.tool_frames[int(frame_id)] = [float(v) for v in coord]
+            if self.tool_write_activates:  # as on the FR20 (3.8.1.1)
+                self.state.tool_num = int(frame_id)
             return 0
 
         def SetWObjCoord(frame_id, coord, ref_frame):
