@@ -30,6 +30,34 @@
         "title": "AcquireRequest",
         "type": "object"
       },
+      "AllowOnceRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "program": {
+            "description": "the verify program, as named on the controller (e.g. ft_verify_movel.lua)",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Program",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "program",
+          "reason"
+        ],
+        "title": "AllowOnceRequest",
+        "type": "object"
+      },
       "AnalogOutputRequest": {
         "properties": {
           "confirm": {
@@ -145,6 +173,27 @@
           "note"
         ],
         "title": "AttestRequest",
+        "type": "object"
+      },
+      "BlockRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "why, for the audit log",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "BlockRequest",
         "type": "object"
       },
       "BuildBody": {
@@ -6967,6 +7016,122 @@
         ]
       }
     },
+    "/api/v1/force/control/allow-once": {
+      "post": {
+        "description": "Let one named program that moves under force control start once\nwhile blocked: the small in-air verify move. Expires in 10 minutes.\nEvery other refusal (release, path, fault) still applies.",
+        "operationId": "force_control_allow_once_api_v1_force_control_allow_once_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllowOnceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Force Control Allow Once",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/control/block": {
+      "post": {
+        "description": "Block programs that move under force control, by hand: for a\nforce fault this gateway did not see. Sends nothing to the robot.",
+        "operationId": "force_control_block_api_v1_force_control_block_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Force Control Block",
+        "tags": [
+          "force"
+        ]
+      }
+    },
     "/api/v1/force/control/off": {
       "post": {
         "description": "Switch force control off: run FT_Control(0, ...) as a one-line\nprogram with no motion in it.\n\nSent only where the Lua call shape is measured on this firmware, only\nwith the interpreter stopped and no fault latched (reset first), and\nit replaces the loaded program, so it asks for confirmation.",
@@ -7078,6 +7243,84 @@
           }
         },
         "summary": "Force Control Restarted",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/control/verified": {
+      "post": {
+        "description": "Clear the block after a verify run the gateway let through, when\nno force-group fault latched since it started.",
+        "operationId": "force_control_verified_api_v1_force_control_verified_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Force Control Verified",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/drift": {
+      "get": {
+        "description": "How far the sensor has drifted since the gateway last zeroed it.\n\nOnly at the pose it was zeroed in, with the arm still: elsewhere the\ntool's weight changes the reading and the answer is\n`not_comparable`. `warn` from 1 N, `rezero` from 2 N.",
+        "operationId": "force_drift_api_v1_force_drift_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Force Drift",
         "tags": [
           "force"
         ]

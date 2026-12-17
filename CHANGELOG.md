@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added (force: drift, a block set by hand, and a way back without a restart)
+- `GET /api/v1/force/drift`: how far the sensor has drifted since this
+  gateway last zeroed it (16 Dec: 0.8 N while idle in the air). At zero
+  time the gateway keeps the pose and the reading just after; later, at
+  the same pose (0.5 deg) with the arm still, the difference is drift:
+  `ok`, `warn` from 1 N, `rezero` from 2 N. Anywhere else it answers
+  `not_comparable`, because the tool's weight turns with the wrist.
+- `POST /api/v1/force/control/block`: set the force-motion block by hand,
+  for a fault this gateway did not see (the FR20 has not been restarted
+  since the 17:39 fault, which came back at 23:06).
+- A restart is not a production fix, so the block can also be cleared on
+  a verify run: `POST /api/v1/force/control/allow-once` lets one named
+  program move under force control once (10 min to use it; every other
+  check still applies), and `POST /api/v1/force/control/verified` clears
+  the block only if that run went through the gateway and no force-group
+  fault latched after it started. All three are audited and send nothing
+  to the robot themselves.
+
 ### Fixed (the sander's state across a restart and a lost link)
 - On 16 Dec the sander's box dropped off the network (eth2 no carrier),
   and after a gateway restart the gateway no longer knew what it had last

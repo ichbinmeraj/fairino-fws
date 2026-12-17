@@ -413,3 +413,63 @@ class TestFaultBursts:
             sub.close()
             followed = [e for e in seen if e["kind"] == "fault.followed"]
             assert followed and followed[0]["after"] == "1/20"
+class TestBlockByHandAndVerify:
+    """The sanding thread's way back: the controller was not restarted since
+    17:39, and a restart is not a production fix. Set the block by hand,
+    let one small in-air verify move through, and clear only if no force
+    fault follows it."""
+
+    VERIFY = f"{OFF}\n{ON}\n{MOVE}\n{OFF}\n"
+
+    def test_block_by_hand(self, fr20):
+        with _client_for(fr20) as c:
+            assert c.post(f"{API}/force/control/block",
+                          json={"note": "x"}).status_code == 422
+            r = c.post(f"{API}/force/control/block",
+                       json={"confirm": True, "note": "fault at 23:06"})
+            assert r.status_code == 200
+            fm = c.get(f"{API}/force/control").json()["force_motion"]
+            assert fm["blocked"] and fm["fault"] == "set by hand"
+            assert _run(c, "press.lua", self.VERIFY).status_code == 409
+
+    def test_one_verify_run_then_verified_clears(self, fr20):
+        with _client_for(fr20) as c:
+            c.post(f"{API}/force/control/block",
+                   json={"confirm": True, "note": "fault at 23:06"})
+            # not before a verify run went through
+            assert c.post(f"{API}/force/control/verified", json={
+                "confirm": True, "note": "no verify yet"}).status_code == 409
+            assert c.post(f"{API}/force/control/allow-once", json={
+                "program": "ft_verify.lua", "confirm": True,
+                "reason": "2 mm in the air"}).status_code == 200
+            # another program is still refused, and so is a second run
+            assert _run(c, "press.lua", self.VERIFY).status_code == 409
+            r = _run(c, "ft_verify.lua", self.VERIFY)
+            assert r.status_code == 200, r.text
+            fr20.state.program_state = 1          # the verify move ended
+            assert _run(c, "ft_verify.lua", self.VERIFY).status_code == 409
+            time.sleep(2.1)
+            r = c.post(f"{API}/force/control/verified",
+                       json={"confirm": True, "note": "clean, no fault"})
+            assert r.status_code == 200, r.text
+            assert "verified in the air" in r.json()["was"]["how"]
+            assert not c.get(f"{API}/force/control").json()["force_motion"]["blocked"]
+
+    def test_a_force_fault_after_the_verify_keeps_the_block(self, fr20):
+        with _client_for(fr20) as c:
+            t0 = time.monotonic()
+            while app_mod.edges._faulted is not False and \
+                    time.monotonic() - t0 < 3:
+                time.sleep(0.05)
+            c.post(f"{API}/force/control/block",
+                   json={"confirm": True, "note": "fault at 23:06"})
+            c.post(f"{API}/force/control/allow-once", json={
+                "program": "ft_verify.lua", "confirm": True,
+                "reason": "2 mm in the air"})
+            r = _run(c, "ft_verify.lua", self.VERIFY)
+            assert r.status_code == 200, r.text
+            fr20.latch_fault(1, 149)
+            time.sleep(2.2)
+            r = c.post(f"{API}/force/control/verified",
+                       json={"confirm": True, "note": "after the verify"})
+            assert r.status_code == 409 and "still there" in r.json()["detail"]

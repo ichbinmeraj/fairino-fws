@@ -1845,6 +1845,7 @@ app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,
     get_records=lambda: records,
     get_force_state=lambda: force_state,
+    get_data_dir=lambda: settings.server.data_dir,
 ))
 app.include_router(lua_router)
 app.include_router(build_profile_api(lambda: driver, lambda: telemetry))
