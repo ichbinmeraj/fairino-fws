@@ -123,17 +123,66 @@ def robot_status(snap: dict[str, Any], *, last_set_mode: str | None,
         "digital_outputs": dout,
         "digital_inputs": din,
         "safe_outputs": outputs,
-        # Said out loud, because a blank here reads as "fine".
-        "enabled": {"value": None, "why": NOT_IN_FRAME},
-        "safety_inputs": {"value": None, "why": (
-            "the two safety stop inputs (SI0, SI1) are not in the 8083 "
-            "status frame; " + NOT_IN_FRAME.split(", and ")[1])},
-        "collision": {"value": None, "why": (
-            "no collision flag in this frame; a collision shows up as a "
-            "fault code")},
+        # Said out loud, because a blank here reads as "fine". The CNDE
+        # source (fws/cnde.py) carries these; the 8083 frame does not.
+        "enabled": _enabled(snap),
+        "safety_inputs": _safety_inputs(snap),
+        "collision": _collision(snap),
+        "program": _program(snap),
         "note": ("Software reading of the controller's own report. It is "
                  "not a safety function and does not replace looking at "
                  "the cell."),
+    }
+
+
+def _has(snap: dict[str, Any], key: str) -> bool:
+    return (snap.get("trust") or {}).get(key) is not None
+
+
+def _enabled(snap: dict[str, Any]) -> dict[str, Any]:
+    if not _has(snap, "enabled"):
+        return {"value": None, "why": NOT_IN_FRAME}
+    it = _item(snap, "enabled")
+    if it["value"] is not None:
+        # rbt_enable_state; 1 = enabled per the vendor SDK's state struct.
+        it["value"] = bool(it["value"])
+    return it
+
+
+def _safety_inputs(snap: dict[str, Any]) -> dict[str, Any]:
+    if not _has(snap, "safety_inputs"):
+        return {"value": None, "why": (
+            "the two safety stop inputs (SI0, SI1) are not in the 8083 "
+            "status frame; " + NOT_IN_FRAME.split(", and ")[1])}
+    st = snap.get("status") or {}
+    both = (None if st.get("safety_stop0") is None
+            or st.get("safety_stop1") is None
+            else {"si0": st["safety_stop0"], "si1": st["safety_stop1"]})
+    return _item(snap, "safety_inputs", both)
+
+
+def _collision(snap: dict[str, Any]) -> dict[str, Any]:
+    if not _has(snap, "collision_state"):
+        return {"value": None, "why": (
+            "no collision flag in this frame; a collision shows up as a "
+            "fault code")}
+    it = _item(snap, "collision_state")
+    if it["value"] is not None:
+        it["value"] = bool(it["value"])
+    return it
+
+
+def _program(snap: dict[str, Any]) -> dict[str, Any]:
+    """The line the running program is on and its file, where the source
+    reports them (CNDE line_number and cur_lua_file_name)."""
+    st = snap.get("status") or {}
+    fresh = bool(snap.get("fresh"))
+    return {
+        "line": st.get("prog_cur_line") if fresh else None,
+        "file": (snap.get("program_file") or snap.get(
+            "loaded_program_truncated")) if fresh else None,
+        "abnormal_stop": st.get("abnormal_stop") if fresh else None,
+        "motion_queue": st.get("motion_queue_len") if fresh else None,
     }
 
 
