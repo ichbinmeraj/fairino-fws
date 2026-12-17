@@ -10,7 +10,7 @@
 Rules for assistants: develop against the simulator first; talk to FWS, never
 to the controller directly; treat lease and confirmation refusals as answers,
 not obstacles; never retry or queue motion; FWS's stop is a software
-functional stop, never an emergency stop, and FWS carries no safety rating.
+functional stop, not an emergency stop, and FWS carries no safety rating.
 FWS is independent and not affiliated with Fairino / FAIR Innovation.
 
 
