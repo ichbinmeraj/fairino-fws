@@ -181,6 +181,10 @@ def _program(snap: dict[str, Any]) -> dict[str, Any]:
         "line": st.get("prog_cur_line") if fresh else None,
         "file": (snap.get("program_file") or snap.get(
             "loaded_program_truncated")) if fresh else None,
+        # The controller sends the name in a fixed-width field; a name that
+        # fills it may be cut short (FR20, 3.9.8: 20 bytes).
+        "file_may_be_cut": (bool(snap.get("program_file_cut"))
+                            if fresh else None),
         "abnormal_stop": st.get("abnormal_stop") if fresh else None,
         "motion_queue": st.get("motion_queue_len") if fresh else None,
     }
