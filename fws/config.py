@@ -455,6 +455,15 @@ class FeatureSettings(BaseModel):
                     "without physical access or switched power. Leave this "
                     "off unless you can power the cell on remotely.",
     )
+    enable_controller_updates: bool = Field(
+        default=False,
+        description="Allows POST /system/updates/install: installing a "
+                    "robot software package (which carries QNX on QNX "
+                    "boxes) on the controller, behind the config lease, a "
+                    "typed confirmation and a backup. A failed install can "
+                    "leave the controller needing Fairino's recovery. Joint "
+                    "drive firmware stays refused either way.",
+    )
     warn_insecure_robot_ports: bool = Field(
         default=True,
         description="Report FTP/telnet/qconn exposure on the robot LAN in "

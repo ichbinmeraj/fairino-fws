@@ -229,6 +229,8 @@ class RobotState:
     # The active tool. On the FR20 (3.8.1.1) writing a tool slot also made
     # it the active tool, so SetToolCoord below does the same.
     tool_num: int = 1
+    # SoftwareUpgrade progress: 0 idle, 1-100 percent, negative a failure.
+    software_upgrade_state: int = 0
     # Configurable inputs CI0-CI7: function codes, 0 = none.
     ci_config: list = field(default_factory=lambda: [0] * 8)
     # Power-up auto-load (LoadDefaultProgConfig): flag, program name.
@@ -366,6 +368,12 @@ class FakeController:
         # -- open-protocol device Lua (fileType 11), kept apart from plain
         # Lua so a client that routes by type wrongly fails a test.
         self.open_luas: dict[str, bytes] = {}
+        # -- software upgrade packages (fileType 1 upload) and what
+        # SoftwareUpgrade turns this fake into. upgrade_fails, if set, is the
+        # negative state it ends in (-2 checksum, -4 unpack, ...).
+        self.upgrade_packages: dict[str, bytes] = {}
+        self.upgrade_to: str | None = None
+        self.upgrade_fails: int | None = None
 
         # -- the Lua compiler and the log it answers on ------------------
         self.lua_builtins = dict(LUA_BUILTINS)
@@ -631,6 +639,29 @@ class FakeController:
             self._record("ShutDownRobotOS", delay)
             self.shut_down = True
             return ok()
+
+        def SoftwareUpgrade():
+            """Installs the last uploaded package. The real controller
+            unpacks, checks and installs, reporting 1-100 percent in its
+            status, then needs a restart. The fake runs through the percents
+            in about a second and then reports the new version; it does not
+            restart. Not measured on a real controller."""
+            self._record("SoftwareUpgrade")
+            if not self.upgrade_packages:
+                return -1
+
+            def run():
+                for pct in range(1, 101, 9):
+                    self.state.software_upgrade_state = pct
+                    time.sleep(0.08)
+                    if self.upgrade_fails is not None and pct > 40:
+                        self.state.software_upgrade_state = self.upgrade_fails
+                        return
+                self.state.software_upgrade_state = 100
+                if self.upgrade_to:
+                    self.software_version = self.upgrade_to
+            threading.Thread(target=run, daemon=True).start()
+            return 0
 
         # -- identity ----------------------------------------------------
         def GetSoftwareVersion():
@@ -927,8 +958,9 @@ class FakeController:
             # fileType 11 is the open-protocol device Lua and lands in its own
             # store. The framing is the generic 46-byte one either way; only
             # the destination differs.
-            self._pending_upload_store = "open_luas" if file_type == 11 \
-                else "files"
+            self._pending_upload_store = (
+                "open_luas" if file_type == 11
+                else "upgrade_packages" if file_type == 1 else "files")
             self._open_transfer_port(upload=True)
             return 0
 
@@ -1301,7 +1333,7 @@ class FakeController:
         def GetRobotInstallAngle():
             return ok(0.0, 0.0)
 
-        for fn in (ShutDownRobotOS, MoveGripper,
+        for fn in (ShutDownRobotOS, SoftwareUpgrade, MoveGripper,
                    GetSoftwareVersion, GetSDKVersion, GetControllerIP,
                    GetRobotErrorCode, GetRobotMotionDone,
                    SetSysVarValue, GetSysVarValue, GetCurrentLine,
@@ -1638,6 +1670,7 @@ class FakeController:
             "abnormal_stop": ("UINT8", 0),
             "force_sensor_err_state": ("UINT8", 0),
             "cur_lua_file_name": ("UINT8_256", name + bytes(256 - len(name))),
+            "software_upgrade_state": ("INT32", st.software_upgrade_state),
         }
 
     def _serve_cnde(self) -> None:

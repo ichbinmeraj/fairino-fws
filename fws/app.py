@@ -1946,7 +1946,9 @@ app.include_router(build_force_api(
 ))
 app.include_router(lua_router)
 app.include_router(build_profile_api(lambda: driver, lambda: telemetry))
-app.include_router(build_updates_api(lambda: driver))
+app.include_router(build_updates_api(
+    lambda: driver, lambda: settings, lambda: control, _audit,
+    lambda: telemetry))
 app.include_router(build_powerup_api(lambda: driver))
 # Sanding: hardware profile, recipes, coverage, disc life and the sander's
 # own output. The page is static and holds no key, so it loads without one;

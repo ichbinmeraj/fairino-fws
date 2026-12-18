@@ -198,8 +198,9 @@ REFUSED_TYPES: dict[str, dict[str, Any]] = {
     "software_upgrade": {
         "verb": "upload", "file_type": 1,
         "reason": "stages a controller software-upgrade package for "
-                  "SoftwareUpgrade(). FWS will not become a remote flashing "
-                  "tool. SAFETY.md refusal 2.",
+                  "SoftwareUpgrade(). Not a file kind: only the guarded, "
+                  "off-by-default POST /system/updates/install sends it. "
+                  "SAFETY.md refusal 2.",
         "sdk_evidence": "Robot.py:12727 SoftwareUpgrade -> __FileUpLoad(1)",
     },
     "slave_firmware": {

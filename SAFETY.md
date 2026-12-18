@@ -56,9 +56,16 @@ These refusals are enforced in code, in the driver, below the API:
 1. **XML-RPC introspection** (`system.listMethods` and friends), which can put
    the controller into a bad state.
 2. **Firmware and OS writes** — the firmware-upgrade paths, the joint-parameter
-   upgrade, the EtherCAT slave boot mode and the raw slave-file write. FWS will
-   not become a remote flashing tool. The refusal is derived and tested so it
-   cannot drift from the command registry it backstops.
+   upgrade, the EtherCAT slave boot mode and the raw slave-file write. The
+   refusal is derived and tested so it cannot drift from the command registry
+   it backstops. One opt-in exception, off by default
+   (`features.enable_controller_updates`): `POST /system/updates/install`
+   installs a robot software package (`SoftwareUpgrade`), behind the config
+   lease held by a named client, the package's sha256, a typed confirmation,
+   a disabled arm, an idle controller with no fault, and a backup taken
+   first. It runs once and is never retried. Joint drive firmware (boot mode,
+   `SetSysServoBootMode`, `SlaveFileWrite`) stays refused with no exception:
+   a failed drive flash can leave a joint dead. See `docs/updates.md`.
 3. **Controller shutdown**, by default. `ShutDownRobotOS` switches the
    controller off with no API to switch it back on, so it stays on the refusal
    list. A single opt-in endpoint (`POST /system/shutdown`, disabled by
