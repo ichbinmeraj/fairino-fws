@@ -28,6 +28,20 @@ class RobotSettings(BaseModel):
     )
     rpc_port: int = Field(default=20003, ge=1, le=65535)
     telemetry_port: int = Field(default=8083, ge=1, le=65535)
+    telemetry_source: Literal["8083", "cnde", "auto"] = Field(
+        default="8083",
+        description="Where live status comes from. 8083: the fixed status "
+                    "frame, whose fields earn trust by evidence. cnde: the "
+                    "vendor's CNDE channel on TCP 20005 (robot software "
+                    "3.9.5 and later), where every field is asked for and "
+                    "answered by name. auto: CNDE when the controller "
+                    "offers it, otherwise 8083; recommended from robot "
+                    "software 3.9.5. See docs/cnde.md.",
+    )
+    cnde_port: int = Field(default=20005, ge=1, le=65535)
+    cnde_period_ms: int = Field(
+        default=50, ge=8, le=200,
+        description="CNDE frame period. The manual allows 1 to 200 ms.")
     upload_port: int = Field(default=20010, ge=1, le=65535)
     download_port: int = Field(default=20011, ge=1, le=65535)
     rpc_timeout_s: float = Field(default=5.0, gt=0, le=120)

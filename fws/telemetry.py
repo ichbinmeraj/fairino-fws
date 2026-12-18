@@ -75,6 +75,8 @@ class Telemetry:
     """Background reader; receive-only: it never sends on the socket. It does
     not half-close it either, which 3.9.8 answers by closing the stream."""
 
+    source = "8083"
+
     def __init__(self, ip: str = "192.168.57.2", port: int = 8083,
                  trust: FieldTrust | None = None, fresh_s: float = FRESH_S):
         self.ip, self.port = ip, port
@@ -84,7 +86,8 @@ class Telemetry:
         # The value keys exist from the start, as None: a consumer that reads
         # before the first frame gets "unknown", not a missing key.
         self._state: dict[str, Any] = {
-            "connected": False, "frames": 0, "bad_checksum": 0,
+            "source": "8083", "connected": False, "frames": 0,
+            "bad_checksum": 0,
             "joints": None, "tcp": None, "joint_torque": None, "ft": None,
             "ft_unconfirmed": None,
             "program_state": None, "ts": None}

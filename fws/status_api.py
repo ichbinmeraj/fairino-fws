@@ -99,6 +99,15 @@ def build(get_driver, get_telemetry, get_settings, get_control,
         n = snap.get("frame_len")
         lay = frames.layout_for(n) if n else None
         return {
+            "source": snap.get("source", "8083"),
+            # CNDE only: the fields asked for and accepted by name, any the
+            # controller refused, and any type it reported differently.
+            "cnde": ({"fields": snap.get("fields"),
+                      "refused_fields": snap.get("refused_fields"),
+                      "type_notes": snap.get("type_notes"),
+                      "bad_frames": snap.get("bad_frames"),
+                      "frame_hz": snap.get("frame_hz")}
+                     if snap.get("source") == "cnde" else None),
             "frame_len": n,
             "known_lengths": frames.known_lengths(),
             "layout": None if lay is None else lay.label,
@@ -119,6 +128,9 @@ def build(get_driver, get_telemetry, get_settings, get_control,
                               "but no guard uses it",
                 "contradicted": "did not agree with the controller; not "
                                 "shown and not used",
+                "named": "CNDE: asked for by name and accepted by name by "
+                         "the controller, in a frame of exactly the "
+                         "configured size",
             },
         }
 

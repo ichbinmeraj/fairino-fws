@@ -120,6 +120,7 @@ def main(
             "robot.ip": simulator.host,
             "robot.rpc_port": simulator.rpc_port,
             "robot.telemetry_port": simulator.stream_port,
+            "robot.cnde_port": simulator.cnde_port,
             "robot.upload_port": simulator.upload_port,
             "robot.download_port": simulator.download_port,
             # The simulator reports an FR5 model string but moves a
