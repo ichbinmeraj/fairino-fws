@@ -104,6 +104,7 @@ from .teach_api import build as build_teach_api
 from .telemetry import Telemetry
 from .templates_api import build_router as build_templates_api
 from .trust import FieldTrust
+from .updates_api import build as build_updates_api
 from .zones import ZoneStore
 from .zones_api import ZoneGuard
 from .zones_api import build as build_zones_api
@@ -1934,6 +1935,7 @@ app.include_router(build_force_api(
 ))
 app.include_router(lua_router)
 app.include_router(build_profile_api(lambda: driver, lambda: telemetry))
+app.include_router(build_updates_api(lambda: driver))
 # Sanding: hardware profile, recipes, coverage, disc life and the sander's
 # own output. The page is static and holds no key, so it loads without one;
 # every number on it comes from the API above.

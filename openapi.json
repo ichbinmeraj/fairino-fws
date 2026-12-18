@@ -14223,6 +14223,57 @@
         "summary": "Support Bundle"
       }
     },
+    "/api/v1/system/updates": {
+      "get": {
+        "description": "Every version the controller reports, the release path to a\ntarget, what changes on the way, and the checks to run before and\nafter. Read-only: nothing is installed from here.",
+        "operationId": "updates_api_v1_system_updates_get",
+        "parameters": [
+          {
+            "description": "the release to plan for; the site's upgrade target when left out",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d+(\\.\\d+){1,3}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the release to plan for; the site's upgrade target when left out",
+              "title": "Target"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Updates",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/v1/system/version": {
       "get": {
         "operationId": "version_api_v1_system_version_get",
