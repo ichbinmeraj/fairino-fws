@@ -84,6 +84,14 @@ Besides positions, torque and the force sensor, FWS asks CNDE for what the arm i
 
 The names and types come from the vendor SDKs. The units are the SDK's and have not yet been compared on a real arm, so no guard reads these values. A release that lacks a name refuses it: FWS drops that name, lists it in `refused_fields`, and reports `null` for it.
 
+Seen on the FR20 with robot software 3.9.8 (18 Dec 2026, arm at rest):
+
+- `joint_driver_torque` arrives identical to `joint_current`, value for value ([0.036, 2.765, 0.756, 0.071, 0.005, -0.007]). FWS asks for each by its own name, as both vendor SDKs do, so the controller fills both with the same data. Treat it as current until a release fills it differently.
+- `joint_acc` reads ±2 to 6.5 °/s² with the arm still, so it is differentiated noise. Filter it before using it.
+- `ft_raw` is the sensor before zeroing: about −90 N in z on this sensor.
+- `joint_temp` read 41 to 55 °C, with joint 2 the warmest.
+- `target_joints` matched the actual joints within 0.0004°.
+
 ### Going faster
 
 CNDE can send a frame every 8 ms (125 Hz). FWS reads every frame, so its
