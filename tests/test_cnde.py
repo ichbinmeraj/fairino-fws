@@ -387,3 +387,29 @@ class TestTheStatusDocument:
         assert s["enabled"]["value"] is None and "does not carry" in \
             s["enabled"]["why"]
         assert s["collision"]["value"] is None
+
+
+def test_dynamics_are_streamed_and_a_missing_name_is_dropped():
+    """Speeds, currents, temperatures, tool force and targets arrive under
+    `dynamics`; a release that lacks a name refuses it and the rest stay."""
+    f = FakeController.for_release("v3.9.8")
+    f.cnde_unknown = {"actual_joint_temp"}
+    f.start()
+    try:
+        t = cnde.CndeTelemetry("127.0.0.1", f.cnde_port, period_ms=20)
+        t.start()
+        try:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not (
+                    t.snapshot().get("dynamics") or {}).get("joint_vel"):
+                time.sleep(0.05)
+            snap = t.snapshot()
+            dyn = snap["dynamics"]
+            assert dyn["joint_vel"] == [0.0] * 6
+            assert dyn["target_joints"] == pytest.approx(snap["joints"], abs=1e-3)
+            assert dyn["joint_temp"] is None
+            assert "actual_joint_temp" in snap["refused_fields"]
+        finally:
+            t.close()
+    finally:
+        f.stop()

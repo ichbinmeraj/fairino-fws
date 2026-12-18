@@ -1671,6 +1671,21 @@ class FakeController:
             "force_sensor_err_state": ("UINT8", 0),
             "cur_lua_file_name": ("UINT8_256", name + bytes(256 - len(name))),
             "software_upgrade_state": ("INT32", st.software_upgrade_state),
+            # Dynamics. The fake does not model speeds, currents or heat:
+            # a parked arm's zeros and a fixed 30 C, not measured values.
+            # Targets equal the actual position.
+            "actual_joint_vel": ("DOUBLE_6", [0.0] * 6),
+            "actual_joint_acc": ("DOUBLE_6", [0.0] * 6),
+            "actual_joint_current": ("DOUBLE_6", [0.0] * 6),
+            "actual_joint_temp": ("DOUBLE_6", [30.0] * 6),
+            "joint_driver_torque": ("DOUBLE_6", list(st.joint_torque)),
+            "actual_TCP_vel": ("DOUBLE_6", [0.0] * 6),
+            "actual_TCP_force": ("DOUBLE_6", list(st.ft)),
+            "ft_sensor_raw_data": ("DOUBLE_6", list(st.ft)),
+            "target_joint_pos": ("DOUBLE_6", list(st.joints)),
+            "target_joint_vel": ("DOUBLE_6", [0.0] * 6),
+            "target_joint_torque": ("DOUBLE_6", list(st.joint_torque)),
+            "target_TCP_pos": ("DOUBLE_6", list(st.tcp())),
         }
 
     def _serve_cnde(self) -> None:
