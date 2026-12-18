@@ -80,7 +80,7 @@ from .profile_api import build as build_profile_api
 from .programs_api import build as build_programs_api
 from .prompt_api import TemplateBuilder
 from .prompt_api import build as build_prompt_api
-from .recorder import SAMPLE_HZ, FlightRecorder
+from .recorder import FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .records import RecordStore
 from .records_api import build as build_records_api
@@ -349,7 +349,8 @@ audit.on_record = bus.publish
 abortables = AbortRegistry()
 poses = PoseStore(settings.server.data_dir / "poses.json")
 cell = CellStore(settings.server.data_dir / CELL_FILENAME)
-recorder = FlightRecorder(settings.server.data_dir)
+recorder = FlightRecorder(settings.server.data_dir,
+                           sample_hz=settings.server.recorder_hz)
 sanding = SandingStore(settings.server.data_dir / SANDING_FILENAME)
 # Zones are data, in data_dir beside the poses; the guard is what the motion
 # routes ask before they transmit.
@@ -566,7 +567,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         audit.path = settings.audit_file()
         poses = PoseStore(settings.server.data_dir / "poses.json")
         cell = CellStore(settings.server.data_dir / CELL_FILENAME)
-        recorder = FlightRecorder(settings.server.data_dir)
+        recorder = FlightRecorder(settings.server.data_dir,
+                           sample_hz=settings.server.recorder_hz)
         modbus_pool.close()
         modbus_pool, signals, signal_io, gripper = _build_signals()
         sanding = SandingStore(
@@ -627,13 +629,14 @@ def _learn_arm() -> None:
 
 
 def _recorder_sampler(done: threading.Event):
-    """Feed the flight recorder at 10 Hz, matching the 8083 push rate.
+    """Feed the flight recorder at server.recorder_hz (10 Hz by default,
+    the 8083 push rate; up to 100 Hz on CNDE).
 
     Samples the telemetry snapshot rather than tapping the parser: the
     recorder must never be able to slow down or break the stream reader.
     """
-    period = 1.0 / SAMPLE_HZ
     while not done.is_set():
+        period = 1.0 / recorder.sample_hz
         try:
             frame = telemetry.snapshot()
             recorder.feed({**frame,
@@ -1790,6 +1793,13 @@ async def ws_state(ws: WebSocket):
         await ws.close(code=1008)   # policy violation
         return
     await ws.accept(subprotocol=subprotocol)
+    # ?hz=N asks for a faster push; capped by server.state_stream_max_hz.
+    # The default stays 10 Hz, the 8083 push rate.
+    try:
+        hz = float(ws.query_params.get("hz") or 10.0)
+    except ValueError:
+        hz = 10.0
+    period_s = 1.0 / min(max(hz, 1.0), settings.server.state_stream_max_hz)
     # The soft limits come from the controller. Reading them here, on the
     # event loop, blocked EVERY request (POST /motion/stop included) for as
     # long as the driver lock was held by another call, ten times a second
@@ -1822,7 +1832,7 @@ async def ws_state(ws: WebSocket):
                 "age_s": (None if not t.get("ts")
                           else round(time.time() - t["ts"], 3)),
             }))
-            await asyncio.sleep(0.1)     # 10 Hz, matching the 8083 push rate
+            await asyncio.sleep(period_s)
     except WebSocketDisconnect:
         pass
 
