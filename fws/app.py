@@ -962,8 +962,9 @@ def health():
 
     if not t.get("connected", False):
         warnings.append(
-            "the 8083 telemetry stream is not connected, so live position, "
-            "force and motion state are unavailable or stale")
+            f"the {'CNDE' if t.get('source') == 'cnde' else '8083'} "
+            f"telemetry stream is not connected, so live position, "
+            f"force and motion state are unavailable or stale")
     elif t.get("layout") is None and t.get("frame_len"):
         warnings.append(
             f"the controller sends a {t['frame_len']}-byte status frame that "
@@ -1052,6 +1053,12 @@ def health():
         "stream_error": t.get("error"),
         "stream_fresh": bool(t.get("fresh")),
         "stream_age_s": t.get("age_s"),
+        # Where live status comes from: 8083 (fixed frame) or cnde (named
+        # fields on TCP 20005); see docs/cnde.md.
+        "telemetry_source": t.get("source", "8083"),
+        "telemetry_source_decision": t.get("source_decision"),
+        "cnde_refused_fields": t.get("refused_fields"),
+        "cnde_bad_frames": t.get("bad_frames"),
         "frame_len": t.get("frame_len"),
         "frame_layout": t.get("layout"),
         "dropped_frames": t.get("dropped_frames"),

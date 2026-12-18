@@ -36,7 +36,8 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "GetRobotMotionDone": ("0",), "GetRobotStopOnComDisc": ("1",),
     "GetSlaveFirmVersion": ("0",),
     "GetSlaveHardVersion": ("0",), "GetSoftwareVersion": ("0",),
-    "GetTCPOffset": ("1",), "GetTargetPayload": ("1",),
+    "GetTCPOffset": ("1",), "GetTLSEnableState": ("0",),
+    "GetTargetPayload": ("1",),
     "GetTargetPayloadCog": ("1",), "GetToolDI": ("2",),
     "GetWObjOffset": ("1",), "ImmStopJOG": ("0",),
     "IsInDragTeach": ("0",),
@@ -150,10 +151,47 @@ def build(get_driver: Any, get_telemetry: Any, get_capabilities: Any,
                               moves=c["method"] in _motion_calls())],
             probe_differences=probe_sheet(get_capabilities(), version),
             trust_unlisted_firmware=driver.trust_unlisted_firmware,
+            command_encryption=command_encryption(driver, version),
         )
         return out
 
     return router
+
+
+#: Robot software 4.0.0 added encryption for the command protocol: mutual
+#: TLS on 8080 and DTLS on UDP 20007, with client certificates. The vendor's
+#: 4.0.2 SDK still reaches XML-RPC 20003 and CNDE 20005 in plain text, reads
+#: GetTLSEnableState over XML-RPC, and refuses to connect when its own
+#: setting disagrees (error -22). FWS uses neither 8080 nor 20007, so it is
+#: not blocked; the state is reported so a person knows what other tools
+#: on the cell need. Sources: knowledge base file 15, section 3.
+TLS_FROM = (4, 0, 0)
+
+
+def command_encryption(driver: Any, version: Any) -> dict[str, Any]:
+    """Whether the controller encrypts its command protocol (4.0 and
+    later). Reads only, and never queues behind other calls."""
+    if version is None:
+        return {"applies": None, "enabled": None,
+                "note": "the robot software version is not known"}
+    if tuple(version.parts) < TLS_FROM:
+        return {"applies": False, "enabled": False,
+                "note": "this release predates command encryption (4.0.0)"}
+    out: dict[str, Any] = {"applies": True, "enabled": None}
+    try:
+        r = driver._call("GetTLSEnableState", lock_wait_s=0.5)
+        code = r[0] if isinstance(r, list) else r
+        if code == 0 and isinstance(r, list) and len(r) > 1:
+            out["enabled"] = int(r[1]) == 1
+        else:
+            out["error"] = f"GetTLSEnableState returned {r!r}"
+    except Exception as e:  # reported, never raised: this is information
+        out["error"] = f"{type(e).__name__}: {e}"
+    out["note"] = (
+        "FWS talks XML-RPC on 20003 and status on 8083 or 20005, which stay "
+        "plain text. With encryption on, tools that use 8080 or UDP 20007 "
+        "(the vendor SDKs) need the controller's client certificates.")
+    return out
 
 
 def _motion_calls() -> frozenset[str]:
