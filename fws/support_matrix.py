@@ -181,8 +181,11 @@ _RELEASES: tuple[Release, ...] = (
         "arguments",)),
     Release("4.0.0", "2026-09-23", (
         "WebApp moves to HTTPS; the command protocol gets a certificate; "
-        "integrity check at start-up. FWS speaks plain XML-RPC: check "
-        "whether 20003 still accepts it before going to 4.0",)),
+        "integrity check at start-up",
+        "encryption covers 8080 (mutual TLS) and UDP 20007 (DTLS); the "
+        "vendor's 4.0.2 SDK still uses plain XML-RPC on 20003 and CNDE on "
+        "20005 (SDK source, Robot.py RPC.__init__). FWS reports the state: "
+        "GET /system/firmware command_encryption",)),
     Release("4.0.1", "2026-10-27", (
         "configurable safety-stop pause/resume; backup upload and factory "
         "restore over port 8082",)),
