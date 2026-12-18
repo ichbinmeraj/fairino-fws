@@ -12103,6 +12103,48 @@
         ]
       }
     },
+    "/api/v1/robot/power-up": {
+      "get": {
+        "description": "What the controller can do by itself after a power cycle: the\nprogram it has loaded, its state, and which configurable inputs\n(CI0-CI7) can start, resume or enable. The auto-load setting has no\nread on the controller, so it is reported as unknown. Read-only.",
+        "operationId": "power_up_api_v1_robot_power_up_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "read_settings",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Read Settings",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Power Up",
+        "tags": [
+          "robot"
+        ]
+      }
+    },
     "/api/v1/robot/speed": {
       "get": {
         "description": "The global speed LAST SET THROUGH THIS GATEWAY, with its age.\nThe controller is not asked: no read of it is known on this\nfirmware, and the pendant can change it without the gateway\nseeing. Unknown until it has been set from here once.",

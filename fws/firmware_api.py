@@ -25,7 +25,7 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "GetAI": ("2",), "GetActualJointPosDegree": ("1",),
     "GetActualTCPNum": ("1",), "GetActualTCPPose": ("1",),
     "GetActualToolFlangePose": ("1",), "GetActualWObjNum": ("1",),
-    "GetCurrentLine": ("0",), "GetDI": ("2",),
+    "GetCurrentLine": ("0",), "GetDI": ("2",), "GetDIConfig": ("0",),
     "GetForceSensorPayload": ("0",), "GetForceSensorPayloadCog": ("0",),
     "GetForwardKin": ("1",), "GetInverseKin": ("3",),
     "GetInverseKinRef": ("3",), "GetTPDStartPose": ("1",),
