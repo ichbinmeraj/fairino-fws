@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Faster live data. `/ws/state?hz=N` pushes up to `server.state_stream_max_hz` (default 50; 10 Hz when not asked), and `server.recorder_hz` sets the flight recorder rate (default 10, up to 100). With `robot.cnde_period_ms: 10`, CNDE delivers 100 frames a second.
+
 ### Fixed
 - `/robot/status` program block: `file_may_be_cut` is true when the controller's program name filled its fixed-width CNDE field. The FR20 on 3.9.8 sends it 20 bytes wide, so `/fruser/miss_test7.lua` arrived as `/fruser/miss_test7.l`.
 

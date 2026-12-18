@@ -62,11 +62,13 @@ class FlightRecorder:
     """The rolling buffer, the fault dump, and explicit recordings."""
 
     def __init__(self, data_dir: pathlib.Path,
-                 seconds: float = DEFAULT_SECONDS) -> None:
+                 seconds: float = DEFAULT_SECONDS,
+                 sample_hz: float = SAMPLE_HZ) -> None:
         self.dir = pathlib.Path(data_dir) / "recordings"
         self.window_s = seconds
+        self.sample_hz = sample_hz
         self._ring: deque[dict[str, Any]] = deque(
-            maxlen=int(seconds * SAMPLE_HZ))
+            maxlen=int(seconds * sample_hz))
         self._lock = threading.Lock()
         self._recording: str | None = None
         self._sink = None
@@ -209,6 +211,7 @@ class FlightRecorder:
             return {
                 "buffered_frames": len(self._ring),
                 "window_s": self.window_s,
+                "sample_hz": self.sample_hz,
                 "recording": self._recording,
                 "fault_dumps": self.dumps,
                 "last": self.last_dump,
