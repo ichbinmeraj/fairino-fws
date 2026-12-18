@@ -1289,7 +1289,11 @@ class FakeController:
             return ok("FR-CB-V0.5", "/", "/", "/", "/", "/", "/", "FR-TOOL")
 
         def GetSlaveFirmVersion():
-            return ok("FR_CTRL_FV2.010.12", "FR_SLAVE_FV1.0")
+            # Eight values, as the Python SDK 2.3.2 reads them: control box,
+            # joint drives 1-6, end board. The strings are made up.
+            return ok("FR_CTRL_FV2.010.12", "FR_SLAVE_FV1.0",
+                      "FR_SLAVE_FV1.0", "FR_SLAVE_FV1.0", "FR_SLAVE_FV1.0",
+                      "FR_SLAVE_FV1.0", "FR_SLAVE_FV1.0", "FR_END_FV1.2")
 
         def GetDHCompensation():
             return ok(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
