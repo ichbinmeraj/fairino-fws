@@ -301,6 +301,7 @@ class TestOneArchiveAtATime:
             for t in threads:
                 t.join()
             assert [e["path"] for e in results["userdata"]] == [
+                "root/web/file/robotcfg/ex_device.config",
                 "root/web/file/user/paint.lua"], results["userdata"]
             assert [e["path"] for e in results["datasource"]] == [
                 "datasource/simulated.json"], results["datasource"]
