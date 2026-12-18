@@ -29,6 +29,13 @@ def fake():
     f.stop()
 
 
+def _cnde_live():
+    """The install's own precondition: a fresh CNDE frame with progress."""
+    snap = app_mod.telemetry.snapshot()
+    return (snap.get("source") == "cnde" and snap.get("fresh")
+            and "software_upgrade_state" in (snap.get("status") or {}))
+
+
 def _status():
     return app_mod.telemetry.snapshot().get("status") or {}
 
@@ -88,8 +95,7 @@ def test_a_full_install(fake, tmp_path):
                   content=PKG, headers=h)
         assert r.status_code == 200, r.text
         assert r.json()["sha256"] == SHA
-        _wait(lambda: c.get(f"{API}/telemetry/layout").json()
-              .get("source") == "cnde")
+        _wait(_cnde_live)
         r = c.post(f"{API}/system/updates/install", json=_body(), headers=h)
         assert r.status_code == 200, r.text
         job = _wait(lambda: (j := c.get(f"{API}/system/updates/install")
@@ -128,8 +134,7 @@ def test_a_running_program_or_an_enabled_arm_refuses(fake, tmp_path):
         h = _lease(c)
         c.put(f"{API}/system/updates/packages/fr-3.9.9.tar.gz", content=PKG,
               headers=h)
-        _wait(lambda: c.get(f"{API}/telemetry/layout").json()
-              .get("source") == "cnde")
+        _wait(_cnde_live)
         fake.state.enabled = True
         # Wait for the stream to show the enabled arm before asking, so no
         # request can slip through while the old frame is still current.
