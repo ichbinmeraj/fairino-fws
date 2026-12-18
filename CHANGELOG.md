@@ -4,6 +4,7 @@
 
 ### Added
 - `GET /api/v1/system/updates`, the first part of the update center. It shows every version the controller reports: robot software, QNX, and the firmware and hardware of the control box, each joint drive and the end board. It also gives the release path to a target, following Fairino's 3.8.2 stepping rule, what each release on the way changes for FWS, and the checks to run before and after an upgrade. Read-only. Joint-drive boot-mode flashing stays refused.
+- `GET /api/v1/robot/power-up`: what the controller can do by itself after a power cycle. It shows the loaded program and its state, and which configurable inputs (CI0-CI7) can start, resume or enable. With `?read_settings=true` it also shows the auto-load setting, read from the controller's user data package (`robotcfg/ex_device.config [TM_INIT]`, measured on the FR20 on 3.8.1.1 and 3.9.8); the controller has no direct read for that setting. Read-only.
 
 ### Fixed
 - `/robot/status` program block: `file_may_be_cut` is true when the controller's program name filled its fixed-width CNDE field. The FR20 on 3.9.8 sends it 20 bytes wide, so `/fruser/miss_test7.lua` arrived as `/fruser/miss_test7.l`.
