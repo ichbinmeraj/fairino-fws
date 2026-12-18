@@ -7,6 +7,7 @@
 
 import { ApiError } from './api.js';
 import { controllerRows } from './controller.js';
+import { powerUpRows, updateRows } from './updates.js';
 import { currentFault, faultHtml } from './faultinfo.js';
 import { faultLogDetailHtml, faultLogsHtml } from './faultlogs.js';
 import { ioNamesCard, releaseCard } from './release.js';
@@ -948,15 +949,24 @@ async function controller(root, api, log) {
     + 'title="One zip for a bug report: health, firmware, status, faults, the '
     + 'configuration with secrets struck out, and the last audit lines">'
     + 'support bundle</button>'
+    + '<button class="btn btn-sm btn-ghost" id="ctl-powerup" '
+    + 'title="Reads whether the controller loads a program at power-up. It '
+    + 'downloads the controller\'s user data package, about 15 s. Read-only; '
+    + 'refused while a program runs.">read power-up setting</button>'
     + '<button class="btn btn-sm btn-ghost" id="ctl-refresh">'
     + '<svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>');
   const get = (path) => api.get(path).catch(() => null);
-  const refresh = async () => {
-    const [firmware, health, heartbeat, force, watchdog] = await Promise.all([
+  const refresh = async (powerUpQuery = '') => {
+    const [firmware, health, heartbeat, force, watchdog, powerUp, updates,
+      packages, install] = await Promise.all([
       get('/api/v1/system/firmware'), get('/api/v1/system/health'),
       get('/api/v1/safety/heartbeat'), get('/api/v1/force/control'),
-      get('/api/v1/safety/controller-watchdog')]);
-    const rows = controllerRows({ firmware, health, heartbeat, force, watchdog });
+      get('/api/v1/safety/controller-watchdog'),
+      get(`/api/v1/robot/power-up${powerUpQuery}`),
+      get('/api/v1/system/updates'), get('/api/v1/system/updates/packages'),
+      get('/api/v1/system/updates/install')]);
+    const rows = controllerRows({ firmware, health, heartbeat, force, watchdog })
+      .concat(powerUpRows(powerUp), updateRows(updates, packages, install));
     const groups = [...new Set(rows.map((r) => r.group))];
     const body = root.querySelector('#ctl-body');
     body.className = 'grid cols-3';
@@ -968,7 +978,16 @@ async function controller(root, api, log) {
       </tr>`).join('')}</tbody></table>`)).join('');
     log('controller card read', 'ok');
   };
-  root.querySelector('#ctl-refresh').onclick = refresh;
+  root.querySelector('#ctl-refresh').onclick = () => refresh();
+  const pu = root.querySelector('#ctl-powerup');
+  pu.onclick = async () => {
+    pu.disabled = true;
+    pu.textContent = 'reading… (about 15 s)';
+    try { await refresh('?read_settings=true'); } finally {
+      pu.disabled = false;
+      pu.textContent = 'read power-up setting';
+    }
+  };
   const bundle = root.querySelector('#ctl-bundle');
   bundle.onclick = async () => {
     bundle.disabled = true;

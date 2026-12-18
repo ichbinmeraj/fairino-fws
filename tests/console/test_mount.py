@@ -1278,3 +1278,70 @@ def test_the_controller_card_offers_the_support_bundle():
     assert 'id="ctl-bundle"' in js
     assert "/api/v1/system/support-bundle" in js
     assert "older than the bundle" in js  # an old gateway says so plainly
+
+
+class TestControllerUpdates:
+    """Power-up and Updates groups on the Controller tab (updates.js)."""
+
+    js = WEB / "js"
+
+    def _call(self, tmp_path, fn, *args):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        shutil.copy(self.js / "updates.js", tmp_path / "updates.js")
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        call = ", ".join(json.dumps(a) for a in args)
+        (tmp_path / "run.js").write_text(
+            f"const m = await import('./updates.js');\n"
+            f"console.log(JSON.stringify(m.{fn}({call})));\n")
+        return json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+
+    def test_an_older_gateway_is_not_reported_as_fine(self, tmp_path):
+        for fn in ("powerUpRows", "updateRows"):
+            rows = self._call(tmp_path, fn, None)
+            assert rows and all(r["tone"] == "warn" for r in rows)
+
+    def test_auto_load_on_is_bad_and_unknown_is_warn(self, tmp_path):
+        base = {"loaded_program": "/fruser/a.lua", "program_state": "stopped",
+                "configurable_inputs": [
+                    {"input": "CI0", "code": 5, "function": "start",
+                     "can_start": True},
+                    {"input": "CI1", "code": 0, "function": "none",
+                     "can_start": False}],
+                "warnings": ["w"]}
+        rows = self._call(tmp_path, "powerUpRows", {
+            **base, "auto_load": {"known": True, "enabled": True,
+                                  "program": "/fruser/a.lua"}})
+        by = {r["label"]: r for r in rows}
+        assert by["Loads a program at power-up"]["tone"] == "bad"
+        assert by["Inputs that can start the arm"]["value"] == "CI0"
+        rows = self._call(tmp_path, "powerUpRows", {
+            **base, "auto_load": {"known": False, "why": "x"}})
+        by = {r["label"]: r for r in rows}
+        assert by["Loads a program at power-up"]["value"] == "unknown"
+        assert by["Loads a program at power-up"]["tone"] == "warn"
+
+    def test_versions_path_and_drive_firmware_stays_outside(self, tmp_path):
+        rows = self._call(tmp_path, "updateRows", {
+            "versions": {"model": "FR20", "robot_software": "3.9.8",
+                         "qnx": "V3.9-QX",
+                         "firmware": {"control_box": "C1", "joint_1": "J1"},
+                         "hardware": {"control_box": "H1", "joint_1": None}},
+            "support": "verified", "target": "3.9.8", "newest_known": "4.0.2",
+            "path": {"steps": [], "why": "already at or past the target",
+                     "changes_on_the_way": []},
+            "before_upgrade": ["b"], "after_upgrade": [
+                {"check": "c", "why": "w", "route": "GET /x"}]},
+            {"packages": [], "enabled": False}, {"install": None})
+        by = {r["label"]: r for r in rows}
+        assert by["Joint 1 drive"]["value"] == "J1"
+        assert by["Path"]["value"] == "nothing to do"
+        assert by["Installing from FWS"]["value"] == "off"
+        assert by["Joint drive firmware"]["value"] == "not from FWS"
