@@ -139,6 +139,9 @@ EXTRA: tuple[Field, ...] = (
     Field("abnormal_stop", "UINT8", "abnormal_stop"),
     Field("force_sensor_err_state", "UINT8", "ft_error"),
     Field("cur_lua_file_name", "UINT8_256", "program_file"),
+    # 0 idle or receiving, 1-100 percent done, negative a failure (C++ SDK
+    # 4.0.2 FRCNDEClient.cpp; Python SDK GetSoftwareUpgradeState).
+    Field("software_upgrade_state", "INT32", "software_upgrade_state"),
 )
 DEFAULT_FIELDS: tuple[Field, ...] = CORE + EXTRA
 
@@ -148,7 +151,8 @@ _STATUS_KEYS = ("robot_mode", "robot_state", "tool_num", "wobj_num",
                 "motion_done", "main_errcode", "sub_errcode",
                 "motion_queue_len", "collision_state", "safety_stop0",
                 "safety_stop1", "enabled", "abnormal_stop", "ft_error",
-                "speed_scale_auto", "speed_scale_manual")
+                "speed_scale_auto", "speed_scale_manual",
+                "software_upgrade_state")
 #: Trust keys, so consumers that look up snap["trust"][key] find them.
 _TRUST_KEYS = ("program_state", "error_code", "robot_mode", "joints", "tcp",
                "tool_num", "joint_torque", "digital_out", "digital_in",

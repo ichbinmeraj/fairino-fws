@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `POST /api/v1/system/updates/install`, the update center's install step, off by default (`features.enable_controller_updates`). It installs a robot software or QNX package staged with `PUT /api/v1/system/updates/packages/{name}`. It needs the config lease, the typed text `install <package>`, the package's sha256, a disabled arm, no program running, no active error and fresh CNDE progress. It backs up the data source and user data first, sends the package once, starts the upgrade once and reports progress. Nothing is retried. Joint-drive boot-mode flashing stays refused.
 - `GET /api/v1/system/updates`, the first part of the update center. It shows every version the controller reports: robot software, QNX, and the firmware and hardware of the control box, each joint drive and the end board. It also gives the release path to a target, following Fairino's 3.8.2 stepping rule, what each release on the way changes for FWS, and the checks to run before and after an upgrade. Read-only. Joint-drive boot-mode flashing stays refused.
 
 ### Fixed

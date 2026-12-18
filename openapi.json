@@ -889,6 +889,47 @@
         "title": "HomeBody",
         "type": "object"
       },
+      "InstallRequest": {
+        "properties": {
+          "arm_disabled": {
+            "default": false,
+            "description": "required: the arm is disabled (pendant or web app)",
+            "title": "Arm Disabled",
+            "type": "boolean"
+          },
+          "confirm_text": {
+            "description": "exactly \"install <package>\"",
+            "title": "Confirm Text",
+            "type": "string"
+          },
+          "package": {
+            "description": "a package staged with PUT /system/updates/packages/{name}",
+            "title": "Package",
+            "type": "string"
+          },
+          "reason": {
+            "description": "recorded in the audit log",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "the package's sha256, as published by Fairino; must match the staged file",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "package",
+          "sha256",
+          "confirm_text",
+          "reason"
+        ],
+        "title": "InstallRequest",
+        "type": "object"
+      },
       "JogRequest": {
         "properties": {
           "direction": {
@@ -14269,6 +14310,213 @@
           }
         },
         "summary": "Updates",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/updates/install": {
+      "get": {
+        "description": "The running or last install, step by step.",
+        "operationId": "install_state_api_v1_system_updates_install_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Install State",
+        "tags": [
+          "system"
+        ]
+      },
+      "post": {
+        "description": "Install a staged robot software package on the controller.\n\nOff by default. Needs the config lease, the package's sha256, the\ntyped confirmation `install <package>`, a disabled arm, an idle\ncontroller with no fault, and the CNDE status channel (it carries\nthe install's progress). Backs up the controller first. Runs once:\na failure is reported, never retried.",
+        "operationId": "install_api_v1_system_updates_install_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/updates/packages": {
+      "get": {
+        "description": "Packages staged on this gateway.",
+        "operationId": "packages_api_v1_system_updates_packages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Packages",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/updates/packages/{name}": {
+      "delete": {
+        "operationId": "delete_package_api_v1_system_updates_packages__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Package",
+        "tags": [
+          "system"
+        ]
+      },
+      "put": {
+        "description": "Stage a robot software package on the gateway (the request body\nis the file). Nothing reaches the controller until an install.",
+        "operationId": "stage_package_api_v1_system_updates_packages__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stage Package",
         "tags": [
           "system"
         ]

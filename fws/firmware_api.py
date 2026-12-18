@@ -55,7 +55,8 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "SetToolAO": ("3",),
     "SetToolCoord": ("6",), "SetToolDO": ("4",), "SetWObjCoord": ("3",),
     "SetWebTPDStop": ("0",),
-    "ShutDownRobotOS": ("0",), "StartJOG": ("6",), "StopMotion": ("0",),
+    "ShutDownRobotOS": ("0",), "SoftwareUpgrade": ("0",),
+    "StartJOG": ("6",), "StopMotion": ("0",),
 }
 
 FITS = "fits"
