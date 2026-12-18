@@ -278,6 +278,27 @@ sudo cp deploy/fws.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now fws
 ```
 
+#### Updating an install
+
+Upgrade between programs, never while one runs, and keep the way back:
+
+1. Check that no program is running (`program_state` in `GET /api/v1/robot/status`).
+2. Note the installed wheels (`pip freeze`), and copy the config file and any
+   systemd drop-ins. That is the rollback point.
+3. Check each new wheel's sha256, then install it with `pip install
+   --no-deps --force-reinstall`, and restart the service.
+4. Within a minute, `GET /api/v1/system/health` should show the link fresh.
+   If it does not, reinstall the old wheels, restore the config and restart.
+
+Settings changed for the service go in a drop-in such as
+`/etc/systemd/system/fws.service.d/override.conf` (`Environment=FWS_...`),
+which wins over the config file. Write a drop-in with an editor or
+`sudo tee` fed from the file you mean to write, never from a pipeline that
+also carries a sudo password: on the FR20 cell (17 Dec 2026) a deploy script
+that did so wrote the password into a world-readable drop-in. Give drop-ins
+mode 644 only when they hold no secret, and keep secrets in files the `fws`
+user alone can read.
+
 ### Configuration
 
 Configure by config file, environment variable, or CLI flag. Precedence is:

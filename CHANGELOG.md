@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Docs
+- Deployment: how to update an install with a rollback point, and never to write a sudo password into a systemd drop-in.
+
 ### Added
 - `GET /api/v1/system/support-bundle`: one zip for a bug report, with health, firmware, status, faults and kept controller logs as the gateway answers them, the configuration with secrets struck out, and the last 500 audit lines. Read-only.
 
