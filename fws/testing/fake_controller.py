@@ -229,6 +229,10 @@ class RobotState:
     # The active tool. On the FR20 (3.8.1.1) writing a tool slot also made
     # it the active tool, so SetToolCoord below does the same.
     tool_num: int = 1
+    # Configurable inputs CI0-CI7: function codes, 0 = none.
+    ci_config: list = field(default_factory=lambda: [0] * 8)
+    # Power-up auto-load (LoadDefaultProgConfig): flag, program name.
+    auto_load: tuple = (0, "/root/robot/test.lua")
     tool_frames: dict = field(default_factory=dict)
     work_frames: dict = field(default_factory=dict)
     di: dict = field(default_factory=dict)
@@ -1273,6 +1277,14 @@ class FakeController:
         def GetRobotCurJointsConfig(flag):
             return ok(2)
 
+        def GetDIConfig():
+            """CI0-CI7 function codes (C++ SDK 4.0.2 GetDIConfig). Absent
+            on a real 3.8.5.1 unit (capability probe). That it answers from
+            3.9.0 is an assumption, not a measurement."""
+            if self._before((3, 9, 0)):
+                raise Fault(-1, "GetDIConfig: method not found")
+            return ok(*self.state.ci_config)
+
         def GetSlaveHardVersion():
             return ok("FR-CB-V0.5", "/", "/", "/", "/", "/", "/", "FR-TOOL")
 
@@ -1318,7 +1330,7 @@ class FakeController:
                    GetCurrentLine,
                    GetActualJointSpeedsDegree,
                    GetActualTCPCompositeSpeed, GetRobotCurJointsConfig,
-                   GetSlaveHardVersion, GetSlaveFirmVersion,
+                   GetSlaveHardVersion, GetSlaveFirmVersion, GetDIConfig,
                    GetDHCompensation, GetRobotInstallAngle, FileDelete,
                    SetToolCoord, SetWObjCoord,
                    AllDataSourceDownloadPrepare,
@@ -1785,6 +1797,14 @@ class FakeController:
                 add("root/web/file/user/" + name, body)
             for name, body in sorted(self.point_tables.items()):
                 add("root/web/file/points/point_table/" + name, body)
+            # The power-up auto-load setting, where the FR20 (3.8.1.1 and
+            # 3.9.8) keeps it. The real file holds many more sections.
+            flag, name = self.state.auto_load
+            add("root/web/file/robotcfg/ex_device.config", (
+                "[TM_INIT]\n"
+                f"TM_AUTO_LOAD_PROG_FLAG = {flag}\n"
+                f"TM_AUTO_LOAD_PROG_NAME = {name}\n"
+                "TM_LAST_PROG_NAME = /fruser/test.lua\n").encode())
         return buf.getvalue()
 
     def _build_data_source(self) -> bytes:

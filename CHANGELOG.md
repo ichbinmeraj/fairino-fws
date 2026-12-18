@@ -4,6 +4,7 @@
 
 ### Added
 - Faster live data. `/ws/state?hz=N` pushes up to `server.state_stream_max_hz` (default 50; 10 Hz when not asked), and `server.recorder_hz` sets the flight recorder rate (default 10, up to 100). With `robot.cnde_period_ms: 10`, CNDE delivers 100 frames a second.
+- `GET /api/v1/robot/power-up`: what the controller can do by itself after a power cycle. It shows the loaded program and its state, and which configurable inputs (CI0-CI7) can start, resume or enable. With `?read_settings=true` it also shows the auto-load setting, read from the controller's user data package (`robotcfg/ex_device.config [TM_INIT]`, measured on the FR20 on 3.8.1.1 and 3.9.8); the controller has no direct read for that setting. Read-only.
 
 ### Fixed
 - `/robot/status` program block: `file_may_be_cut` is true when the controller's program name filled its fixed-width CNDE field. The FR20 on 3.9.8 sends it 20 bytes wide, so `/fruser/miss_test7.lua` arrived as `/fruser/miss_test7.l`.
