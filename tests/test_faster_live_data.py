@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from fws import app as app_mod
@@ -47,3 +48,13 @@ def test_the_recorder_buffer_holds_a_minute_at_its_rate(tmp_path):
     assert r._ring.maxlen == 6000
     assert r.health()["sample_hz"] == 100
     assert FlightRecorder(tmp_path)._ring.maxlen == 600
+
+
+def test_the_bounds_reach_the_fastest_cnde_rate():
+    from pydantic import ValidationError
+
+    from fws.config import ServerSettings
+    s = ServerSettings(state_stream_max_hz=125, recorder_hz=125)
+    assert s.state_stream_max_hz == 125 and s.recorder_hz == 125
+    with pytest.raises(ValidationError):
+        ServerSettings(state_stream_max_hz=126)

@@ -118,14 +118,17 @@ class ServerSettings(BaseModel):
     )
 
     state_stream_max_hz: float = Field(
-        default=50.0, ge=1.0, le=100.0,
+        default=50.0, ge=1.0, le=125.0,
         description="The fastest a client may ask /ws/state to push "
-                    "(?hz=N; 10 when not asked). Each push is a JSON "
-                    "document, so on a Pi keep this well below the CNDE rate.",
+                    "(?hz=N; 10 when not asked). Up to 125, the fastest "
+                    "CNDE rate (robot.cnde_period_ms 8), so a client can get "
+                    "every frame. Each push is a JSON document; measure the "
+                    "Pi's CPU before going above 50.",
     )
     recorder_hz: float = Field(
-        default=10.0, ge=1.0, le=100.0,
-        description="Flight recorder sample rate. The rolling buffer holds "
+        default=10.0, ge=1.0, le=125.0,
+        description="Flight recorder sample rate, up to the fastest CNDE "
+                    "rate (125). The rolling buffer holds "
                     "60 s at this rate; at 100 Hz an explicit recording "
                     "writes about 2 MB a minute.",
     )

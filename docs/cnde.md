@@ -57,10 +57,10 @@ belongs to FWS's own connection and changes nothing on the controller.
 robot:
   telemetry_source: auto      # or cnde, or 8083
   cnde_port: 20005
-  cnde_period_ms: 50          # 8..200; 10 gives 100 Hz
+  cnde_period_ms: 50          # 8..200; 8 gives 125 Hz, the fastest
 server:
-  state_stream_max_hz: 50     # the fastest /ws/state may push (?hz=N)
-  recorder_hz: 10             # flight recorder sample rate, up to 100
+  state_stream_max_hz: 50     # the fastest /ws/state may push (?hz=N), up to 125
+  recorder_hz: 10             # flight recorder sample rate, up to 125
 ```
 
 ### Going faster
@@ -73,9 +73,10 @@ is set separately:
   `?hz=N`, up to `server.state_stream_max_hz`.
 - The flight recorder samples at `server.recorder_hz`.
 
-On this container a 10 ms period gave 96 frames a second for about 4% of
-one CPU (reader and simulated sender together). Measure on the Pi before
-leaving a site at 100 Hz.
+On the FR20's Raspberry Pi (robot software 3.9.8) an 8 ms period gives
+125 frames a second with no bad frames, for about 2.7% of the CPU. With
+`state_stream_max_hz` at 100, `/ws/state?hz=100` delivered about 98 messages
+a second. To get every frame on a client, set both to 125.
 
 Before switching a site, compare the two sources on that robot with the arm
 still, next to the running gateway. The probe only reads:
