@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- CNDE `dynamics` in the status snapshot, `/ws/state` and the flight recorder: joint speed, acceleration, motor current and drive temperature, drive torque, tool speed, the controller's computed tool force, the raw force sensor, and the controller's targets. Read by no guard until compared on a real arm. A release without a name drops it and reports `null`.
+
 ### Changed
 - `server.state_stream_max_hz` and `server.recorder_hz` go up to 125, the fastest CNDE rate, so `/ws/state` and the recorder can carry every frame. They stopped at 100.
 

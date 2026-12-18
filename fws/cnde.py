@@ -143,7 +143,29 @@ EXTRA: tuple[Field, ...] = (
     # 4.0.2 FRCNDEClient.cpp; Python SDK GetSoftwareUpgradeState).
     Field("software_upgrade_state", "INT32", "software_upgrade_state"),
 )
-DEFAULT_FIELDS: tuple[Field, ...] = CORE + EXTRA
+#: What the arm is doing, beyond where it is: speeds, currents,
+#: temperatures, the controller's computed tool force and its targets.
+#: Names and types from the vendor SDKs (C++ 4.0.2 FRCNDEClient.cpp,
+#: Python Robot.py RobotState); every one is DOUBLE_6. Units are the SDK's
+#: and not yet compared on a real arm, so they are reported under
+#: `dynamics`, read by no guard. A release without a name refuses it, and
+#: configure() drops it.
+DYNAMICS: tuple[Field, ...] = (
+    Field("actual_joint_vel", "DOUBLE_6", "joint_vel"),
+    Field("actual_joint_acc", "DOUBLE_6", "joint_acc"),
+    Field("actual_joint_current", "DOUBLE_6", "joint_current"),
+    Field("actual_joint_temp", "DOUBLE_6", "joint_temp"),
+    Field("joint_driver_torque", "DOUBLE_6", "joint_driver_torque"),
+    Field("actual_TCP_vel", "DOUBLE_6", "tcp_vel"),
+    Field("actual_TCP_force", "DOUBLE_6", "tcp_force"),
+    Field("ft_sensor_raw_data", "DOUBLE_6", "ft_raw"),
+    Field("target_joint_pos", "DOUBLE_6", "target_joints"),
+    Field("target_joint_vel", "DOUBLE_6", "target_joint_vel"),
+    Field("target_joint_torque", "DOUBLE_6", "target_joint_torque"),
+    Field("target_TCP_pos", "DOUBLE_6", "target_tcp"),
+)
+DYNAMICS_KEYS = tuple(f.key for f in DYNAMICS)
+DEFAULT_FIELDS: tuple[Field, ...] = CORE + EXTRA + DYNAMICS
 
 #: Keys passed through in `status`, as fws/telemetry.py does for 8083.
 _STATUS_KEYS = ("robot_mode", "robot_state", "tool_num", "wobj_num",
@@ -640,6 +662,11 @@ class CndeTelemetry:
                 program_file=vals.get("program_file"),
                 program_file_cut=bool(vals.get("program_file_cut")),
                 status=status,
+                # Measured values no guard reads; None where this release
+                # did not accept the name.
+                dynamics={k: ([round(v, 4) for v in vals[k]]
+                              if vals.get(k) is not None else None)
+                          for k in DYNAMICS_KEYS},
                 trust=levels,
                 frame_len=None,
                 layout="cnde",

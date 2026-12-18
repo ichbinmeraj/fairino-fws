@@ -63,6 +63,27 @@ server:
   recorder_hz: 10             # flight recorder sample rate, up to 125
 ```
 
+### Dynamics
+
+Besides positions, torque and the force sensor, FWS asks CNDE for what the arm is doing. Every frame's snapshot, `/ws/state` and the flight recorder carry it under `dynamics`. Each value is a list of six numbers:
+
+| Key | CNDE name | What |
+| --- | --- | --- |
+| `joint_vel` | `actual_joint_vel` | joint speeds |
+| `joint_acc` | `actual_joint_acc` | joint accelerations |
+| `joint_current` | `actual_joint_current` | motor currents |
+| `joint_temp` | `actual_joint_temp` | drive temperatures |
+| `joint_driver_torque` | `joint_driver_torque` | torque reported by each drive |
+| `tcp_vel` | `actual_TCP_vel` | tool speed |
+| `tcp_force` | `actual_TCP_force` | the controller's computed tool force |
+| `ft_raw` | `ft_sensor_raw_data` | force sensor before zeroing |
+| `target_joints` | `target_joint_pos` | where the controller is driving the joints |
+| `target_joint_vel` | `target_joint_vel` | target joint speeds |
+| `target_joint_torque` | `target_joint_torque` | target joint torques |
+| `target_tcp` | `target_TCP_pos` | where the controller is driving the tool |
+
+The names and types come from the vendor SDKs. The units are the SDK's and have not yet been compared on a real arm, so no guard reads these values. A release that lacks a name refuses it: FWS drops that name, lists it in `refused_fields`, and reports `null` for it.
+
 ### Going faster
 
 CNDE can send a frame every 8 ms (125 Hz). FWS reads every frame, so its
