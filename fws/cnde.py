@@ -250,8 +250,12 @@ class Decoder:
             v = struct.unpack_from("<" + fmt, data, off)
             off += struct.calcsize("<" + fmt)
             if f.wire.upper().startswith("UINT8_") and f.key == "program_file":
-                out[f.key] = (bytes(v).split(b"\x00")[0]
+                raw = bytes(v)
+                out[f.key] = (raw.split(b"\x00")[0]
                               .decode("utf-8", "replace") or None)
+                # No terminator: the name filled the field the controller
+                # chose (20 bytes on the FR20, 3.9.8), so it may be cut.
+                out["program_file_cut"] = bool(raw) and b"\x00" not in raw
             else:
                 out[f.key] = v[0] if len(v) == 1 else list(v)
         return out
@@ -630,6 +634,7 @@ class CndeTelemetry:
                                 else None),
                 loaded_program_truncated=vals.get("program_file"),
                 program_file=vals.get("program_file"),
+                program_file_cut=bool(vals.get("program_file_cut")),
                 status=status,
                 trust=levels,
                 frame_len=None,

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- `/robot/status` program block: `file_may_be_cut` is true when the controller's program name filled its fixed-width CNDE field. The FR20 on 3.9.8 sends it 20 bytes wide, so `/fruser/miss_test7.lua` arrived as `/fruser/miss_test7.l`.
+
 ### Docs
 - Deployment: how to update an install with a rollback point, and never to write a sudo password into a systemd drop-in.
 

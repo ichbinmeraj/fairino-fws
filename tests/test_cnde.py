@@ -78,7 +78,16 @@ class TestDecoding:
         d = cnde.Decoder(self.FIELDS).decode(self._data())
         assert d == {"program_state": 2,
                      "joints": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
-                     "program_file": "/fruser/sand.lua"}
+                     "program_file": "/fruser/sand.lua",
+                     "program_file_cut": False}
+
+    def test_a_name_that_fills_its_field_may_be_cut(self):
+        """The FR20 (3.9.8) sent cur_lua_file_name 20 bytes wide, with no
+        terminator: "/fruser/miss_test7.l"."""
+        fields = (cnde.Field("cur_lua_file_name", "UINT8_20", "program_file"),)
+        d = cnde.Decoder(fields).decode(b"/fruser/miss_test7.lua"[:20])
+        assert d == {"program_file": "/fruser/miss_test7.l",
+                     "program_file_cut": True}
 
     @pytest.mark.parametrize("cut", [-1, 1])
     def test_a_frame_of_the_wrong_size_is_not_read(self, cut):
