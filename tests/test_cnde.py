@@ -358,6 +358,17 @@ class TestTheGatewayOnCnde:
         assert s["trust"]["joints"] == "named"
         assert s["trust"]["ft"] == "documented"
 
+    def test_robot_state_says_why_force_is_null(self, client, fake):
+        """Until a person attests the force block, /robot/state carries it
+        as force_torque_unconfirmed and says so, rather than a bare null
+        (a sanding watcher read the null as 'no force', 21 Dec 2026)."""
+        fake.state.ft = [1.0, 2.0, -90.0, 0.1, 0.2, 0.3]
+        _wait(lambda: (client.get("/api/v1/robot/state").json()
+                       .get("force_torque_unconfirmed") or [0])[0] == 1.0)
+        s = client.get("/api/v1/robot/state").json()
+        assert s["force_torque"] is None
+        assert s["force_torque_trust"] == "documented"
+
 
 class TestTheStatusDocument:
     def test_cnde_fills_what_8083_cannot(self, client, fake):

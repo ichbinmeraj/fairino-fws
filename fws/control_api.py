@@ -330,7 +330,12 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         return {
             "joints_deg": snap.get("joints"),
             "tcp_pose": snap.get("tcp"),
+            # None until the force block is trusted on this source. On CNDE
+            # it starts unconfirmed: the reading is then under
+            # force_torque_unconfirmed, which no guard should act on.
             "force_torque": snap.get("ft"),
+            "force_torque_unconfirmed": snap.get("ft_unconfirmed"),
+            "force_torque_trust": (snap.get("trust") or {}).get("ft"),
             "joint_torque_nm": snap.get("joint_torque"),
             # 20-byte fixed field, so it truncates. Enough to notice the loaded
             # program changed; `program.name` below is authoritative

@@ -281,7 +281,11 @@ class TestStatusAndTheMonitor:
             assert {cap["link"] for cap in s["capsules"]} >= {"tool"}
 
     def test_the_monitor_publishes_edges_and_can_stop(self, fake, tmp_path):
-        with _client(fake, tmp_path, **{"zones.stop_on_entry": True}) as c:
+        # The background monitor is off: it shares monitor_state, and on a
+        # slow runner it took the entry edge between the two calls below
+        # (CI, 21 Dec 2026), so the test saw no event.
+        with _client(fake, tmp_path, **{"zones.stop_on_entry": True,
+                                        "zones.monitor": False}) as c:
             _ready(c)
             guard = app_mod.zone_guard
             events, stops, audits = [], [], []

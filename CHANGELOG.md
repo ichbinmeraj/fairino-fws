@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- `GET /robot/state` says why `force_torque` is null: it adds `force_torque_unconfirmed` (the reading, until a person attests the force block on this source) and `force_torque_trust`. On CNDE the force block starts unconfirmed, so since the switch to CNDE `force_torque` has been null on the FR20.
+
 ### Added
 - CNDE `dynamics` in the status snapshot, `/ws/state` and the flight recorder: joint speed, acceleration, motor current and drive temperature, drive torque, tool speed, the controller's computed tool force, the raw force sensor, and the controller's targets. Read by no guard until compared on a real arm. A release without a name drops it and reports `null`.
 

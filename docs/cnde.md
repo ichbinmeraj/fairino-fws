@@ -122,6 +122,6 @@ On the FR20 (robot software 3.9.8, QX V3.9.35), on 17 Dec 2026, with the arm sti
 - `program_state` came through, which the 657-byte 8083 frame does not offer in a form FWS can trust.
 - `cur_lua_file_name` arrived cut at 20 characters, the same as 8083.
 
-The force block and joint torque have not been compared yet. On CNDE they start as `documented`: shown as `ft_unconfirmed`, but used by no guard. A person attests them with `POST /api/v1/telemetry/trust/ft/attest` after seeing the reading follow a push on the tool. The attestation is kept in `cnde_trust.json` in the data directory.
+The force block and joint torque have not been compared yet. On CNDE they start as `documented`: shown as `ft_unconfirmed`, but used by no guard. A person attests them with `POST /api/v1/telemetry/trust/ft/attest` after seeing the reading follow a push on the tool. The attestation is kept in `cnde_trust.json` in the data directory. Until then `GET /robot/state` returns `force_torque: null`, with the reading under `force_torque_unconfirmed` and `force_torque_trust: "documented"`. A client that guards on force must read it from `GET /sensors/force` or the stream, and must treat `null` as unknown, never as zero force.
 
 The simulator's CNDE server follows the vendor's protocol and field names, but its units are an assumption.
