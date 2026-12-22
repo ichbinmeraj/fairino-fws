@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import pathlib
 import sys
@@ -61,11 +62,66 @@ def build_parser() -> argparse.ArgumentParser:
                    help="run against a built-in simulated controller instead "
                         "of a robot. Needs no hardware; reproduces the "
                         "firmware quirks FWS was built against")
+    p.add_argument("--arms", action="store_true",
+                   help="list every FR arm the gateway has geometry for, "
+                        "with its link lengths and how far to trust them, "
+                        "and exit. Needs no robot")
+    p.add_argument("--urdf", metavar="ARM",
+                   help="print a URDF for an FR arm (fr3, fr5, fr10, fr16, "
+                        "fr20, fr30, fr5-wml, ...) and exit. Needs no robot: "
+                        "fws --urdf fr10 > fr10.urdf")
+    p.add_argument("--visuals", choices=("primitives", "none"),
+                   default="primitives",
+                   help="with --urdf: 'primitives' draws stand-in cylinders "
+                        "(default), 'none' is pure kinematics")
     p.add_argument("--check", action="store_true",
                    help="validate configuration and exit without starting")
     p.add_argument("--print-config", action="store_true",
                    help="print the resolved configuration and exit")
     return p
+
+
+def _print_arms() -> int:
+    """Every FR arm with published geometry: one line each."""
+    from . import arm_reference as ref
+    from . import arms
+    print(f"{'arm':<9}{'d1':>6}{'a2':>6}{'a3':>6}{'d4':>6}{'d5':>6}{'d6':>6}"
+          f"{'reach':>8}{'payload':>9}  trust")
+    for row in ref.summary():
+        spec = arms.SPECS.get(row["arm"])
+        reach = f"{spec.reach_mm:g}" if spec else "-"
+        payload = f"{spec.rated_payload_kg:g}kg" if spec else "-"
+        lengths = "".join(f"{v:>6g}" for v in row["lengths_mm"].values())
+        print(f"{row['arm']:<9}{lengths}{reach:>8}{payload:>9}  "
+              f"{row['trust']}")
+    print()
+    print("Lengths in mm, from FAIRINO's manual and URDF files; reach and "
+          "payload from the catalogue.")
+    for level, meaning in ref.TRUST_LEVELS.items():
+        print(f"  {level:<14}{meaning}")
+    print()
+    print("fws --urdf <arm> prints a URDF. GET /api/v1/arms/<arm> on a "
+          "running gateway gives the source of every number.")
+    return 0
+
+
+def _print_urdf(arm: str, visuals: str) -> int:
+    from . import arm_reference as ref
+    try:
+        body = ref.urdf(arm.lower(), visuals=visuals)
+    except KeyError:
+        print(f"fws: no FR arm called {arm!r}. Known: "
+              + ", ".join(sorted(ref.REFERENCE)), file=sys.stderr)
+        return 2
+    sys.stdout.write(body)
+    return 0
+
+
+def _discard_stdout() -> None:
+    """After a broken pipe: stop the interpreter's own flush at exit from
+    raising a second time."""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 FULL_ACCESS_BANNER = """
@@ -118,6 +174,16 @@ def main(
     what gets mounted.
     """
     args = build_parser().parse_args(argv)
+    # Reference data: printed and done, before any config is read or any
+    # simulator started. A broken config must not stand in the way.
+    if args.urdf or args.arms:
+        try:
+            return (_print_urdf(args.urdf, args.visuals) if args.urdf
+                    else _print_arms())
+        except BrokenPipeError:
+            # `fws --arms | head`: the reader left early. Not an error.
+            _discard_stdout()
+            return 0
     overrides = {k: v for k, v in vars(args).items() if "." in k}
 
     simulator = None
