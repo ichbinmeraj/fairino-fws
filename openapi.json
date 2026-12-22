@@ -3936,6 +3936,119 @@
         ]
       }
     },
+    "/api/v1/arms/{arm}": {
+      "get": {
+        "description": "One FR model: the catalogue numbers, the six link lengths, where\neach comes from and how far to trust it. Needs no robot.",
+        "operationId": "one_arm_api_v1_arms__arm__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "arm",
+            "required": true,
+            "schema": {
+              "title": "Arm",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Arm",
+        "tags": [
+          "model"
+        ]
+      }
+    },
+    "/api/v1/arms/{arm}/urdf": {
+      "get": {
+        "description": "A URDF for any FR model, made without a robot: the measured\nchain for the arms this project runs, the vendor's published\nlengths (and a comment saying so) for the rest.",
+        "operationId": "arm_urdf_api_v1_arms__arm__urdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "arm",
+            "required": true,
+            "schema": {
+              "title": "Arm",
+              "type": "string"
+            }
+          },
+          {
+            "description": "'primitives' draws stand-in cylinders; 'none' is pure kinematics",
+            "in": "query",
+            "name": "visuals",
+            "required": false,
+            "schema": {
+              "default": "primitives",
+              "description": "'primitives' draws stand-in cylinders; 'none' is pure kinematics",
+              "title": "Visuals",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Arm Urdf",
+        "tags": [
+          "model"
+        ]
+      }
+    },
     "/api/v1/backup": {
       "get": {
         "description": "What this controller can produce, and what each contains.",

@@ -189,6 +189,18 @@ Query parameters on `/model/urdf`:
 curl "http://127.0.0.1:8000/api/v1/model/urdf?visuals=none" -o fr5.urdf
 ```
 
+That is the arm the gateway is connected to. Every other FR model has a
+published chain and a URDF too, and they need no robot:
+
+- `GET /api/v1/arms` — every model: catalogue numbers, link lengths and how
+  far to trust them.
+- `GET /api/v1/arms/{arm}` — one model (`fr10`, `fr5-wml`, ...) with the
+  source of every number.
+- `GET /api/v1/arms/{arm}/urdf` — its URDF, with the same `visuals` and `name`
+  parameters.
+
+[Every Fairino arm](arms.md) has the table and says what each row rests on.
+
 **Provenance.** The chain was fitted against this controller's own
 `GetForwardKin` over 59 sampled joint configurations: 0.0000 mm RMS, 0.000035 mm
 worst case. It is an FR5 with a 922 mm reach. The joint `<limit>` values are the
@@ -197,6 +209,11 @@ URDF falls back to a full turn per joint rather than inventing a tighter bound
 that would make a planner refuse reachable poses. The model is served even when
 the robot is unreachable, so you can open it on a laptop with the cell powered
 down.
+
+One case is refused. When the controller names an FR model and the gateway
+holds no chain checked against that controller, both routes answer 404 and
+name the model's published URDF under `/arms`. A URL that means "this arm"
+never returns another model's lengths.
 
 !!! warning "The visuals are a stand-in, and the rendering is unverified"
     The visual geometry is a set of primitive cylinders derived from the link
@@ -341,6 +358,15 @@ These flags tell you what is installed and check a configuration before you comm
 fws --version       # print the installed version
 fws --check         # validate config and the startup safety gate, then exit
 fws --print-config  # print the fully-resolved config and exit (passwords redacted)
+```
+
+Two more print reference data and exit. They read no config and need no
+robot:
+
+```bash
+fws --arms                        # every FR arm: link lengths and trust
+fws --urdf fr10 > fr10.urdf       # a URDF for any FR arm
+fws --urdf fr10 --visuals none    # the same, without stand-in cylinders
 ```
 
 !!! note "Optional features are off by default"

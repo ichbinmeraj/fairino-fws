@@ -102,6 +102,15 @@ class TestItIsRealUrdf:
         with pytest.raises(ValueError, match="visuals"):
             model_mod.urdf(visuals="meshes")
 
+    @pytest.mark.parametrize("name", [
+        'cell "A"', 'x" injected="yes', "it's", "a<b>&c", "a--b"])
+    def test_any_name_still_gives_well_formed_xml(self, name):
+        """The name comes from a query parameter. A quote in it must stay
+        inside the attribute, not end it."""
+        root = ET.fromstring(model_mod.urdf(name=name))
+        assert root.get("name") == name
+        assert root.get("injected") is None
+
 
 class TestOverHttp:
     def test_the_urdf_is_served_as_xml(self, fake):

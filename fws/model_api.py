@@ -1,7 +1,10 @@
-"""Serve the robot's measured model.
+"""Serve the robot's measured model, and every FR arm's published one.
 
     GET /api/v1/model            what the model is and where it came from
     GET /api/v1/model/urdf       the URDF, in metres, as URDF requires
+    GET /api/v1/arms             every FR model: catalogue and geometry
+    GET /api/v1/arms/{arm}       one model, with the source of each number
+    GET /api/v1/arms/{arm}/urdf  a URDF for it, made without a robot
 
 Point RViz, Foxglove or a three.js scene at the URDF, drive it from
 `/ws/state`, and you have a digital shadow of this arm with nothing else
@@ -14,6 +17,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 
+from . import arm_reference as ref_mod
 from . import arms as arms_mod
 from . import model as model_mod
 
@@ -47,11 +51,26 @@ def build(get_driver) -> APIRouter:
             return None
 
     def _arm():
-        """This controller's arm, or the FR5 when it cannot be asked --
-        said in the answer, never silent."""
+        """The controller's model string and the chain FWS holds for it.
+        No chain is an answer, not a default: each route then refuses or
+        falls back to the FR5, and says which."""
         hw = _hardware()
         arm = model_mod.arm_for(hw)
         return hw, arm
+
+    def _no_model(hw: str, aid: str) -> HTTPException:
+        """The controller names an FR arm and FWS holds no chain it has
+        checked against that controller. Refuse rather than answer with
+        another model's lengths, and say where the published ones are."""
+        detail: dict = {
+            "message": (f"no kinematic model for {aid.upper()} yet. "
+                        "The gateway fits one from the controller's "
+                        "own GetForwardKin at startup."),
+            "fit": model_mod.LEARNED.get(aid),
+            "arm": arms_mod.describe(hw)}
+        if aid in ref_mod.REFERENCE:
+            detail["published"] = f"{PREFIX}/arms/{aid}/urdf"
+        return HTTPException(404, detail)
 
     @router.get("/model")
     def describe():
@@ -61,12 +80,7 @@ def build(get_driver) -> APIRouter:
         info: dict = {**model_mod.MODEL_INFO}
         if arm is None:
             if hw is not None and aid is not None:
-                raise HTTPException(404, {
-                    "message": (f"no kinematic model for {aid.upper()} yet. "
-                                "The gateway fits one from the controller's "
-                                "own GetForwardKin at startup."),
-                    "fit": model_mod.LEARNED.get(aid),
-                    "arm": arms_mod.describe(hw)})
+                raise _no_model(hw, aid)
             arm = model_mod.ARMS["fr5"]
             info["note"] = ("The controller could not be asked which arm "
                             "this is; this is the FR5's model.")
@@ -109,7 +123,45 @@ def build(get_driver) -> APIRouter:
         return {"this_arm": arms_mod.describe(hw),
                 "source": arms_mod.SOURCE,
                 "arms": arms_mod.catalogue(),
+                "kinematics": ref_mod.summary(),
+                "trust_levels": dict(ref_mod.TRUST_LEVELS),
                 "fits": dict(model_mod.LEARNED)}
+
+    def _unknown(arm: str) -> HTTPException:
+        return HTTPException(404, {
+            "message": f"no FR arm called {arm!r}",
+            "known": sorted(ref_mod.REFERENCE)})
+
+    @router.get("/arms/{arm}")
+    def one_arm(arm: str):
+        """One FR model: the catalogue numbers, the six link lengths, where
+        each comes from and how far to trust it. Needs no robot."""
+        aid = arm.lower()
+        d = ref_mod.describe(aid)
+        if d is None:
+            raise _unknown(arm)
+        # What this gateway's own controller said, when it is this model.
+        d["fit"] = model_mod.LEARNED.get(aid)
+        return d
+
+    @router.get("/arms/{arm}/urdf", response_class=PlainTextResponse)
+    def arm_urdf(arm: str,
+                 visuals: str = Query(
+                     default="primitives",
+                     description="'primitives' draws stand-in cylinders; "
+                                 "'none' is pure kinematics"),
+                 name: str | None = Query(default=None, max_length=64)):
+        """A URDF for any FR model, made without a robot: the measured
+        chain for the arms this project runs, the vendor's published
+        lengths (and a comment saying so) for the rest."""
+        aid = arm.lower()
+        if aid not in ref_mod.REFERENCE:
+            raise _unknown(arm)
+        try:
+            body = ref_mod.urdf(aid, visuals=visuals, name=name)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        return PlainTextResponse(body, media_type="application/xml")
 
     @router.get("/model/urdf", response_class=PlainTextResponse)
     def urdf(visuals: str = Query(
@@ -117,11 +169,23 @@ def build(get_driver) -> APIRouter:
                  description="'primitives' draws stand-in cylinders so a "
                              "viewer shows an arm; 'none' is pure kinematics"),
              name: str | None = Query(default=None, max_length=64)):
-        _, arm = _arm()
-        arm = arm or model_mod.ARMS["fr5"]
+        hw, arm = _arm()
+        if arm is None:
+            aid = arms_mod.arm_id(hw)
+            if hw is not None and aid is not None:
+                raise _no_model(hw, aid)
+            arm = model_mod.ARMS["fr5"]
+        limits = _soft_limits()
+        # The catalogue row of the arm being served, never of another one.
+        spec = arms_mod.SPECS.get(arm.name)
         try:
-            body = model_mod.urdf(name=name or arm.name, visuals=visuals,
-                                  soft_limits=_soft_limits(), arm=arm)
+            body = model_mod.urdf(
+                name=name or arm.name, visuals=visuals,
+                soft_limits=limits, arm=arm,
+                joint_speed_deg_s=spec.joint_speed_deg_s if spec else None,
+                limits_from=("this controller's own soft limits." if limits
+                             else "the controller did not answer: a full "
+                                  "turn per joint, not an invented bound."))
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
         return PlainTextResponse(body, media_type="application/xml")

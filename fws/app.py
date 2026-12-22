@@ -621,9 +621,16 @@ def _learn_arm() -> None:
             reach_mm=spec.reach_mm if spec else 0.0)
         aid = arms_mod.arm_id(hw)
         ev = model_mod.LEARNED.get(aid or "", {})
+        pub = ev.get("published")
+        versus = ("" if not arm or pub is None else
+                  "; agrees with the published lengths" if pub["agrees"] else
+                  f"; DIFFERS from the published lengths in "
+                  f"{', '.join(pub['differs_in'])} by up to "
+                  f"{pub['max_difference_mm']} mm -- this controller's own "
+                  f"lengths are used")
         print(f"[model] {aid or hw}: "
               + (f"fitted from {ev.get('samples')} GetForwardKin answers, "
-                 f"{ev.get('rms_mm')} mm RMS" if arm else
+                 f"{ev.get('rms_mm')} mm RMS{versus}" if arm else
                  f"no model ({ev.get('note', 'not an FR arm')})"), flush=True)
     except Exception as e:
         print(f"[model] could not fit the arm: {e}", flush=True)
