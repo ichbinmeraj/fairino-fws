@@ -25,9 +25,10 @@ from fws import config as config_mod
 from fws import driver as driver_mod
 from fws import model as model_mod
 from fws import zones as Z
-from fws.driver import TransportError
+from fws.driver import RobotError, TransportError, Version
 
 FR5 = "FR5-V1-002(V6.0)"
+FR10 = "FR10-V1-001(V6.0)"
 FR20 = "FR20-V1-001(V6.0)"
 
 
@@ -49,7 +50,13 @@ def _nothing_asked_yet():
 def gateway(fake) -> TestClient:
     """A gateway in front of the simulator, built and not started: no
     background thread asks anything, so a test decides when the controller
-    is asked (app_mod._learn_arm) and what it answers."""
+    is asked (app_mod._learn_arm) and what it answers.
+
+    The simulator starts with a 50 mm tool active. The kinematics a test
+    puts behind it (`controller`) answer for whatever end point the test
+    names, so the active tool starts at no offset here and a test that
+    wants one sets both (`with_tool`)."""
+    fake.state.tool_frames[fake.state.tool_num] = [0.0] * 6
     app_mod.create_app(config_mod.load(**{
         "robot.ip": fake.host,
         "robot.rpc_port": fake.rpc_port,
@@ -75,6 +82,26 @@ def controller(d1, a2, a3, d4, d5, end=(0.0, 0.0, 100.0)):
         fr = model_mod.frames(arm, joints)
         return [*model_mod.flange_point(arm, fr), 0.0, 0.0, 0.0]
     return forward_kin
+
+
+def active(tool=(0.0, 0.0, 0.0), work=(0.0,) * 6):
+    """What a controller says is active: the tool's offset from the flange
+    and the work frame's offset from the base, x y z in millimetres and
+    then rx ry rz in degrees. None stands for one it cannot be asked for."""
+    def read():
+        return {"tool": None if tool is None else [*tool, 0.0, 0.0, 0.0],
+                "work": None if work is None else list(work)}
+    return read
+
+
+def with_tool(fake, *xyz):
+    """Give the simulated controller's active tool this offset."""
+    fake.state.tool_frames[fake.state.tool_num] = [*xyz, 0.0, 0.0, 0.0]
+
+
+def with_work_frame(fake, *offset):
+    """Give the simulated controller's active work frame this offset."""
+    fake.state.work_frames[fake.state.wobj_num] = list(offset)
 
 
 class TestAControllerThatAgrees:
@@ -166,6 +193,14 @@ class TestTheRealFr20:
         assert model_mod.LEARNED["fr20"]["end_point_mm"] == pytest.approx(
             [0.0, 0.0, 248.0], abs=0.01)
         assert model_mod.BUILT_IN["fr20"].flange_mm == (0.0, 0.0, 120.0)
+
+
+    def test_a_zero_is_not_written_with_a_minus_sign(self):
+        """The fit puts the end point a ten-millionth of a millimetre to
+        one side of the axis. Rounded, that is zero, and it is printed in
+        the log and served as JSON: "-0.0" there reads as a finding."""
+        model_mod.learn_arm(FR20, self.forward_kin)
+        assert "-0.0" not in str(model_mod.LEARNED["fr20"]["end_point_mm"])
 
 
 class TestAControllerWithOtherLengths:
@@ -333,6 +368,222 @@ class TestAnswersThatChangeWhileAsking:
         assert "changed while" in capsys.readouterr().out
 
 
+class TestTheFlangeIsComparedWhenTheToolIsKnown:
+    """GetForwardKin's end point is the flange plus the active tool. With
+    the tool's own offset read from the same controller, what is left is
+    the controller's flange distance, and it is compared like the other
+    five lengths."""
+
+    def test_the_real_fr20s_flange_is_confirmed(self):
+        """Tool 1 was active when the FR20 answered, offset (0, 0, 128):
+        248 - 128 = 120, the built-in flange distance."""
+        arm = model_mod.learn_arm(FR20, TestTheRealFr20().forward_kin,
+                                  frames=active(tool=(0.0, 0.0, 128.0)))
+        assert arm is model_mod.BUILT_IN["fr20"]
+        rec = model_mod.LEARNED["fr20"]
+        assert rec["built_in"] == "agrees"
+        assert rec["flange"]["from"] == "controller"
+        assert rec["flange"]["mm"] == pytest.approx(120.0, abs=0.01)
+        assert rec["flange"]["tool_offset_mm"] == [0.0, 0.0, 128.0]
+        assert rec["fitted_mm"]["d6"] == pytest.approx(120.0, abs=0.01)
+        assert rec["built_in_mm"]["d6"] == 120.0
+
+    def test_a_tool_is_not_a_longer_flange(self):
+        """An FR5 with a 150 mm gripper active: the end point is 250 mm
+        out, 150 of it tool."""
+        arm = model_mod.learn_arm(
+            FR5, controller(152, 425, 395, 102, 102, end=(0.0, 0.0, 250.0)),
+            frames=active(tool=(0.0, 0.0, 150.0)))
+        assert arm is model_mod.BUILT_IN["fr5"]
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["built_in"] == "agrees"
+        assert rec["flange"]["mm"] == pytest.approx(100.0, abs=1e-3)
+
+    def test_a_longer_flange_replaces_the_flange_and_nothing_else(self):
+        """No tool active, and the controller puts its flange 110 mm out
+        where the measured FR5 has 100."""
+        arm = model_mod.learn_arm(
+            FR5, controller(152, 425, 395, 102, 102, end=(0.0, 0.0, 110.0)),
+            frames=active())
+        assert arm.flange_mm == pytest.approx((0.0, 0.0, 110.0), abs=1e-3)
+        assert model_mod.lengths_of(arm) == pytest.approx(
+            (152, 425, 395, 102, 102), abs=1e-3)
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["built_in"] == "replaced"
+        assert rec["differs_in"] == ["d6"]
+        assert rec["max_difference_mm"] == pytest.approx(10.0, abs=1e-3)
+        assert model_mod.ARMS["fr5"] is arm
+        assert model_mod.BUILT_IN["fr5"].flange_mm == (0.0, 0.0, 100.0)
+
+    def test_other_lengths_come_with_the_controllers_own_flange(self):
+        """The other FR5 generation, a 150 mm tool active, and its flange
+        104 mm out: end point 254."""
+        arm = model_mod.learn_arm(
+            FR5, controller(155, 425, 395, 130, 102, end=(0.0, 0.0, 254.0)),
+            frames=active(tool=(0.0, 0.0, 150.0)))
+        assert arm.flange_mm == pytest.approx((0.0, 0.0, 104.0), abs=1e-3)
+        assert model_mod.LEARNED["fr5"]["differs_in"] == ["d1", "d4", "d6"]
+        assert "less the active tool" in arm.provenance
+
+    def test_without_the_tools_offset_the_flange_is_not_compared(self):
+        arm = model_mod.learn_arm(
+            FR5, controller(152, 425, 395, 102, 102, end=(0.0, 0.0, 250.0)),
+            frames=active(tool=None))
+        assert arm is model_mod.BUILT_IN["fr5"]
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["built_in"] == "agrees"
+        assert rec["flange"]["from"] == "built_in"
+        assert rec["flange"]["mm"] == 100.0
+        assert "could not be read" in rec["flange"]["why"]
+        assert "d6" not in rec["fitted_mm"]
+        assert "d6" not in rec["built_in_mm"]
+
+    def test_a_tool_that_does_not_account_for_the_end_point_changes_nothing(
+            self):
+        """The end point is 40 mm off the last axis and the tool the
+        controller names is on it. Taking that tool off would be a guess:
+        the flange is left as built in, and said to be uncompared."""
+        arm = model_mod.learn_arm(
+            FR5, controller(152, 425, 395, 102, 102, end=(40.0, 0.0, 250.0)),
+            frames=active(tool=(0.0, 0.0, 150.0)))
+        assert arm is model_mod.BUILT_IN["fr5"]
+        flange = model_mod.LEARNED["fr5"]["flange"]
+        assert flange["from"] == "built_in"
+        assert "does not account" in flange["why"]
+
+    def test_a_replaced_flange_is_no_longer_the_fitted_shell(self):
+        """The FR5's capsules were fitted around the arm with the 100 mm
+        flange. Around another flange they are an estimate, and padded."""
+        model_mod.learn_arm(
+            FR5, controller(152, 425, 395, 102, 102, end=(0.0, 0.0, 110.0)),
+            frames=active())
+        b = Z.body_for(FR5)
+        assert b.provenance == "estimated"
+        assert b.padding_mm == Z.ESTIMATED_PADDING_MM
+
+
+class TestAWorkFrameIsActive:
+    """How GetForwardKin answers while a work frame is active has not been
+    seen on hardware. If its answers are then in that frame, a frame 100 mm
+    above the base reads as an arm with a 100 mm shorter column, and one
+    shifted sideways or turned as no FR arm at all. Neither is evidence
+    about the arm, so nothing is concluded until no work frame is active."""
+
+    UP = (0.0, 0.0, 100.0, 0.0, 0.0, 0.0)
+
+    def test_nothing_is_settled_and_the_caller_is_told(self):
+        with pytest.raises(model_mod.WorkFrameActive):
+            model_mod.learn_arm(FR5, controller(152, 425, 395, 102, 102),
+                                frames=active(work=self.UP))
+        assert model_mod.ARMS["fr5"] is model_mod.BUILT_IN["fr5"]
+        assert "fr5" not in model_mod.LEARNED
+
+    def test_a_shorter_column_is_not_what_it_is_taken_for(self):
+        """These are the answers of an FR5 seen from a frame 100 mm up, if
+        GetForwardKin follows the work frame: a 52 mm column fits them to
+        the last digit. Without the work frame they would replace the
+        chain."""
+        with pytest.raises(model_mod.WorkFrameActive):
+            model_mod.learn_arm(FR5, controller(52, 425, 395, 102, 102),
+                                frames=active(work=self.UP))
+        assert model_mod.lengths_of(model_mod.ARMS["fr5"])[0] == 152.0
+
+    def test_the_controller_is_not_asked_for_answers_it_cannot_use(self):
+        asked = []
+        answers = controller(152, 425, 395, 102, 102)
+
+        def forward_kin(joints):
+            asked.append(1)
+            return answers(joints)
+        with pytest.raises(model_mod.WorkFrameActive):
+            model_mod.learn_arm(FR5, forward_kin, frames=active(work=self.UP))
+        assert asked == []
+
+    def test_a_turned_frame_counts_as_much_as_a_shifted_one(self):
+        with pytest.raises(model_mod.WorkFrameActive):
+            model_mod.learn_arm(
+                FR5, controller(152, 425, 395, 102, 102),
+                frames=active(work=(0.0, 0.0, 0.0, 0.0, 0.0, 30.0)))
+
+    def test_an_arm_with_nothing_built_in_is_not_fitted(self):
+        with pytest.raises(model_mod.WorkFrameActive):
+            model_mod.learn_arm(
+                FR10, controller(180, 700, 586, 159, 114,
+                                 end=(0.0, 0.0, 106.0)),
+                frames=active(work=self.UP))
+        assert "fr10" not in model_mod.ARMS
+        assert "fr10" not in model_mod.LEARNED
+
+    def test_it_is_a_reason_to_ask_again_like_answers_that_changed(self):
+        assert issubclass(model_mod.WorkFrameActive, model_mod.NotSettled)
+        assert issubclass(model_mod.Unsteady, model_mod.NotSettled)
+
+    def test_a_work_frame_of_zeros_is_no_work_frame(self):
+        arm = model_mod.learn_arm(FR5, controller(152, 425, 395, 102, 102),
+                                  frames=active())
+        assert arm is model_mod.BUILT_IN["fr5"]
+        assert model_mod.LEARNED["fr5"]["work_frame"] == "none"
+
+    def test_a_work_frame_that_cannot_be_read_is_said_not_assumed(self):
+        """Firmware with no call for it. The comparison is still made, as
+        it always was, and the answer says what it could not rule out."""
+        arm = model_mod.learn_arm(FR5, controller(152, 425, 395, 102, 102),
+                                  frames=active(work=None))
+        assert arm is model_mod.BUILT_IN["fr5"]
+        assert model_mod.LEARNED["fr5"]["work_frame"] == "not read"
+
+    def test_asked_without_what_is_active_it_says_the_same(self):
+        model_mod.learn_arm(FR5, controller(152, 425, 395, 102, 102))
+        assert model_mod.LEARNED["fr5"]["work_frame"] == "not read"
+
+
+class TestWhatIsActiveChangesWhileAsking:
+    """The tool's offset is read before the twelve questions and again
+    after them. A program that switched tools before the first question
+    leaves answers that agree with each other and with neither reading
+    alone; only the two readings show it."""
+
+    @staticmethod
+    def readings(*each):
+        each = iter(each)
+        return lambda: next(each)()
+
+    def test_another_tool_after_than_before_settles_nothing(self):
+        with pytest.raises(model_mod.Unsteady):
+            model_mod.learn_arm(
+                FR5, controller(152, 425, 395, 102, 102,
+                                end=(0.0, 0.0, 300.0)),
+                frames=self.readings(active(tool=(0.0, 0.0, 150.0)),
+                                     active(tool=(0.0, 0.0, 200.0))))
+        assert model_mod.ARMS["fr5"] is model_mod.BUILT_IN["fr5"]
+        assert "fr5" not in model_mod.LEARNED
+
+    def test_a_work_frame_that_appears_while_asking_settles_nothing(self):
+        with pytest.raises(model_mod.NotSettled):
+            model_mod.learn_arm(
+                FR5, controller(152, 425, 395, 102, 102),
+                frames=self.readings(
+                    active(), active(work=TestAWorkFrameIsActive.UP)))
+        assert "fr5" not in model_mod.LEARNED
+
+    def test_an_arm_with_nothing_built_in_is_not_fitted_across_a_switch(
+            self):
+        with pytest.raises(model_mod.Unsteady):
+            model_mod.learn_arm(
+                FR10, controller(180, 700, 586, 159, 114,
+                                 end=(0.0, 0.0, 306.0)),
+                frames=self.readings(active(tool=(0.0, 0.0, 150.0)),
+                                     active(tool=(0.0, 0.0, 200.0))))
+        assert "fr10" not in model_mod.ARMS
+
+    def test_the_same_tool_twice_is_steady(self):
+        arm = model_mod.learn_arm(
+            FR5, controller(152, 425, 395, 102, 102, end=(0.0, 0.0, 250.0)),
+            frames=self.readings(active(tool=(0.0, 0.0, 150.0)),
+                                 active(tool=(0.0, 0.0, 150.0))))
+        assert arm is model_mod.BUILT_IN["fr5"]
+
+
 class TestWhatTheComparisonRestsOn:
     @pytest.mark.parametrize("aid", sorted(model_mod.BUILT_IN))
     def test_every_built_in_chain_is_five_lengths_on_the_fr_structure(
@@ -344,6 +595,12 @@ class TestWhatTheComparisonRestsOn:
         arm = model_mod.BUILT_IN[aid]
         assert arm.chain == model_mod.chain_from_lengths(
             *model_mod.lengths_of(arm))
+
+    @pytest.mark.parametrize("aid", sorted(model_mod.BUILT_IN))
+    def test_every_built_in_flange_lies_on_the_last_axis(self, aid):
+        """The flange is compared as one distance along that axis. A
+        built-in flange with a sideways part could not be."""
+        assert model_mod.BUILT_IN[aid].flange_mm[:2] == (0.0, 0.0)
 
 
 class TestTheZoneBodyOfAReplacedChain:
@@ -530,14 +787,289 @@ class TestTheGatewayAsksItsController:
             assert model_mod.LEARNED["fr5"]["built_in"] == "replaced"
 
 
-class TestWhatTheLogSays:
-    def ask(self, fake, monkeypatch, capsys, forward_kin=None) -> str:
+class TestTheDriverReadsWhatIsActive:
+    def test_the_active_tools_offset(self, fake, driver):
+        with_tool(fake, 10.0, -20.0, 128.0)
+        assert driver.tool_offset() == [10.0, -20.0, 128.0, 0.0, 0.0, 0.0]
+
+    def test_the_active_work_frames_offset(self, fake, driver):
+        assert driver.work_frame_offset() == [0.0] * 6
+        with_work_frame(fake, 0.0, 0.0, 100.0, 0.0, 0.0, 30.0)
+        assert driver.work_frame_offset() == [0.0, 0.0, 100.0,
+                                              0.0, 0.0, 30.0]
+
+    def test_a_refusal_is_not_an_offset_of_zeros(self, fake, driver,
+                                                 monkeypatch):
+        """A faulted controller answers many reads with error 14 and
+        zeros behind it. Zeros would read as "no tool"."""
+        monkeypatch.setattr(driver, "_call",
+                            lambda *a, **k: [14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        with pytest.raises(RobotError):
+            driver.tool_offset()
+        with pytest.raises(RobotError):
+            driver.work_frame_offset()
+
+    def test_an_answer_that_is_not_six_numbers_is_not_an_offset(
+            self, fake, driver, monkeypatch):
+        monkeypatch.setattr(driver, "_call", lambda *a, **k: [0, 1.0, 2.0])
+        with pytest.raises(RobotError):
+            driver.tool_offset()
+
+    @pytest.mark.parametrize("reply", [
+        [0, [10.0, -20.0, 128.0, 0.0, 0.0, 0.0]],
+        [0, 10.0, -20.0, 128.0, 0.0, 0.0, 0.0, 7.0],
+    ])
+    def test_the_other_shapes_a_controller_answers_in_are_read_the_same(
+            self, fake, driver, monkeypatch, reply):
+        """Six numbers in a list of their own, or with more behind them:
+        the shapes fws.tool_table already reads this call in."""
+        monkeypatch.setattr(driver, "_call", lambda *a, **k: reply)
+        assert driver.tool_offset() == [10.0, -20.0, 128.0, 0.0, 0.0, 0.0]
+
+
+class TestTheGatewayReadsWhatIsActive:
+    """The gateway asks its controller which tool and work frame are
+    active, before the twelve questions and after them
+    (model.learn_arm)."""
+
+    def test_the_active_tool_is_taken_off_the_end_point(
+            self, fake, monkeypatch):
+        c = gateway(fake)
+        with_tool(fake, 0.0, 0.0, 128.0)
+        monkeypatch.setattr(
+            app_mod.driver, "forward_kin",
+            controller(152, 425, 395, 102, 102, end=(0.0, 0.0, 228.0)))
+        app_mod._learn_arm()
+        fit = c.get("/api/v1/model").json()["fit"]
+        assert fit["built_in"] == "agrees"
+        assert fit["flange"] == {"mm": 100.0, "from": "controller",
+                                 "tool_offset_mm": [0.0, 0.0, 128.0]}
+        assert fit["work_frame"] == "none"
+
+    def test_an_fr10_with_a_tool_is_served_with_its_own_flange(
+            self, fake, monkeypatch):
+        c = gateway(fake)
+        monkeypatch.setattr(
+            app_mod.driver, "version",
+            lambda *a, **k: Version(hardware=FR10, software="V3.8.5",
+                                    qnx="7.0"))
+        with_tool(fake, 0.0, 0.0, 128.0)
+        monkeypatch.setattr(
+            app_mod.driver, "forward_kin",
+            controller(180, 700, 586, 159, 114, end=(0.0, 0.0, 234.0)))
+        app_mod._learn_arm()
+        d = c.get("/api/v1/model").json()
+        assert d["model"] == "fr10"
+        assert d["flange_mm"] == pytest.approx([0.0, 0.0, 106.0], abs=1e-3)
+        assert d["fit"]["flange"]["from"] == "controller"
+        root = ET.fromstring(c.get("/api/v1/model/urdf?visuals=none").text)
+        flange = next(j for j in root.findall("joint")
+                      if j.get("name") == "flange")
+        assert flange.find("origin").get("xyz").split()[2] == "0.106000"
+
+    def test_firmware_with_no_call_for_the_tool_offset_still_gets_a_model(
+            self, fake, monkeypatch):
+        """The flange is then not compared, and the answer says so."""
+        c = gateway(fake)
+        fake.fail_once("GetTCPOffset", code=-506,
+                       message="Method 'GetTCPOffset' not defined", times=50)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            controller(152, 425, 395, 102, 102))
+        app_mod._learn_arm()
+        fit = c.get("/api/v1/model").json()["fit"]
+        assert fit["built_in"] == "agrees"
+        assert fit["flange"]["from"] == "built_in"
+        assert "could not be read" in fit["flange"]["why"]
+
+    def test_firmware_with_no_call_for_the_work_frame_is_compared_and_says_so(
+            self, fake, monkeypatch):
+        c = gateway(fake)
+        fake.fail_once("GetWObjOffset", code=-506,
+                       message="Method 'GetWObjOffset' not defined", times=50)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            controller(152, 425, 395, 102, 102))
+        app_mod._learn_arm()
+        fit = c.get("/api/v1/model").json()["fit"]
+        assert fit["built_in"] == "agrees"
+        assert fit["work_frame"] == "not read"
+
+    def test_while_a_work_frame_is_active_nothing_is_claimed(
+            self, fake, monkeypatch):
+        c = gateway(fake)
+        with_work_frame(fake, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0)
+        # What an FR5 answers from a frame 100 mm up, if GetForwardKin
+        # follows the work frame.
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            controller(52, 425, 395, 102, 102))
+        app_mod._learn_arm()
+        d = c.get("/api/v1/model").json()
+        assert d["fit"] is None
+        assert d["chain"][1]["xyz_mm"] == [0.0, 0.0, 152.0]
+
+    def test_an_active_work_frame_makes_it_ask_again_later(
+            self, fake, monkeypatch, capsys):
         gateway(fake)
+        with_work_frame(fake, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            controller(152, 425, 395, 102, 102))
+        monkeypatch.setattr(app_mod, "MODEL_RETRY_S", 0.01)
+        real, attempts = app_mod.driver.version, []
+
+        def version(*a, **k):
+            # Each attempt starts by asking which arm this is. By the
+            # third, the program is done with its work frame.
+            attempts.append(1)
+            if len(attempts) == 3:
+                with_work_frame(fake, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return real(*a, **k)
+        monkeypatch.setattr(app_mod.driver, "version", version)
+        capsys.readouterr()
+        app_mod._learn_arm(threading.Event())
+        assert len(attempts) == 3
+        assert model_mod.LEARNED["fr5"]["built_in"] == "agrees"
+        out = capsys.readouterr().out
+        # Said once, and not as a controller that could not be asked.
+        assert out.count("a work frame is active") == 1
+        assert "could not ask" not in out
+        assert "asking again" in out
+
+    def test_a_tool_offset_refused_for_now_is_asked_for_again(
+            self, fake, monkeypatch):
+        """A faulted controller answers many reads with error 14. That is
+        not a controller without a tool, and not firmware without the
+        call: it is asked again, and the flange is compared when it
+        answers."""
+        gateway(fake)
+        real, calls = app_mod.driver.tool_offset, []
+
+        def refuses_twice():
+            calls.append(1)
+            if len(calls) <= 2:
+                raise RobotError("GetTCPOffset returned error 14")
+            return real()
+        monkeypatch.setattr(app_mod.driver, "tool_offset", refuses_twice)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            controller(152, 425, 395, 102, 102))
+        monkeypatch.setattr(app_mod, "MODEL_RETRY_S", 0.01)
+        app_mod._learn_arm(threading.Event())
+        assert model_mod.LEARNED["fr5"]["flange"]["from"] == "controller"
+        # Two refused attempts, then one that read it before the
+        # questions and after them.
+        assert len(calls) == 4
+
+    def test_its_readings_never_hold_the_connection_long(
+            self, fake, monkeypatch):
+        gateway(fake)
+        seen = []
+
+        def spy_on(real):
+            def spy():
+                seen.append(getattr(driver_mod._background, "timeout_s",
+                                    None))
+                return real()
+            return spy
+        for name in ("tool_offset", "work_frame_offset"):
+            monkeypatch.setattr(app_mod.driver, name,
+                                spy_on(getattr(app_mod.driver, name)))
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            controller(152, 425, 395, 102, 102))
+        app_mod._learn_arm()
+        assert len(seen) == 4           # each, before the questions and after
+        assert set(seen) == {driver_mod.BACKGROUND_TIMEOUT_S}
+
+    def test_a_reading_after_the_gateway_stopped_is_dropped(
+            self, fake, monkeypatch):
+        gateway(fake)
+        done = threading.Event()
+        real, calls = app_mod.driver.tool_offset, []
+
+        def stops_at_the_second_reading():
+            calls.append(1)
+            if len(calls) == 2:
+                done.set()
+            return real()
+        monkeypatch.setattr(app_mod.driver, "tool_offset",
+                            stops_at_the_second_reading)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            controller(152, 425, 395, 102, 102))
+        app_mod._learn_arm(done)
+        assert "fr5" not in model_mod.LEARNED
+
+
+class TestWhatTheLogSays:
+    def ask(self, fake, monkeypatch, capsys, forward_kin=None,
+            tool=None, hardware=None) -> str:
+        gateway(fake)
+        if tool is not None:
+            with_tool(fake, *tool)
+        if hardware is not None:
+            monkeypatch.setattr(
+                app_mod.driver, "version",
+                lambda *a, **k: Version(hardware=hardware,
+                                        software="V3.8.5", qnx="7.0"))
         if forward_kin is not None:
             monkeypatch.setattr(app_mod.driver, "forward_kin", forward_kin)
         capsys.readouterr()
         app_mod._learn_arm()
         return capsys.readouterr().out
+
+    def test_a_compared_flange_is_in_the_line(
+            self, fake, monkeypatch, capsys):
+        out = self.ask(fake, monkeypatch, capsys,
+                       controller(152, 425, 395, 102, 102,
+                                  end=(0.0, 0.0, 228.0)),
+                       tool=(0.0, 0.0, 128.0))
+        assert "[model] fr5: the built-in chain agrees" in out
+        assert "flange 100.0 mm, the active tool taken off" in out
+
+    def test_with_no_tool_active_it_says_so(self, fake, monkeypatch, capsys):
+        out = self.ask(fake, monkeypatch, capsys,
+                       controller(152, 425, 395, 102, 102))
+        assert "flange 100.0 mm, no tool active" in out
+
+    def test_a_flange_that_was_not_compared_is_said_not_to_be(
+            self, fake, monkeypatch, capsys):
+        fake.fail_once("GetTCPOffset", code=-506,
+                       message="Method 'GetTCPOffset' not defined", times=50)
+        out = self.ask(fake, monkeypatch, capsys,
+                       controller(152, 425, 395, 102, 102))
+        assert "[model] fr5: the built-in chain agrees" in out
+        assert "flange not compared" in out and "could not be read" in out
+
+    def test_another_flange_is_named_among_the_lengths(
+            self, fake, monkeypatch, capsys):
+        out = self.ask(fake, monkeypatch, capsys,
+                       controller(152, 425, 395, 102, 102,
+                                  end=(0.0, 0.0, 110.0)))
+        assert "DIFFER" in out and "in d6" in out and "10.0 mm" in out
+
+    def test_a_fitted_arm_says_where_its_flange_is_from(
+            self, fake, monkeypatch, capsys):
+        out = self.ask(fake, monkeypatch, capsys,
+                       controller(180, 700, 586, 159, 114,
+                                  end=(0.0, 0.0, 234.0)),
+                       tool=(0.0, 0.0, 128.0), hardware=FR10)
+        assert "[model] fr10: fitted from 12 GetForwardKin answers" in out
+        assert "flange 106.0 mm, the active tool taken off" in out
+        assert "agrees with the published lengths" in out
+
+    def test_a_published_flange_is_said_to_be_the_published_one(
+            self, fake, monkeypatch, capsys):
+        fake.fail_once("GetTCPOffset", code=-506,
+                       message="Method 'GetTCPOffset' not defined", times=50)
+        out = self.ask(fake, monkeypatch, capsys,
+                       controller(180, 700, 586, 159, 114,
+                                  end=(0.0, 0.0, 234.0)), hardware=FR10)
+        assert "flange 106.0 mm is the published one" in out
+        assert "could not be read" in out
+
+    def test_a_work_frame_that_could_not_be_read_is_in_the_line(
+            self, fake, monkeypatch, capsys):
+        fake.fail_once("GetWObjOffset", code=-506,
+                       message="Method 'GetWObjOffset' not defined", times=50)
+        out = self.ask(fake, monkeypatch, capsys,
+                       controller(152, 425, 395, 102, 102))
+        assert "work frame not read" in out
 
     def test_other_lengths_are_named_with_the_size_of_the_difference(
             self, fake, monkeypatch, capsys):

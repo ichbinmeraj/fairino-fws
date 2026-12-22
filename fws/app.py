@@ -622,23 +622,34 @@ def _learn_arm(done: threading.Event | None = None) -> None:
 
     A controller that cannot be asked is asked again every MODEL_RETRY_S
     until it answers or `done` is set: the gateway on a cell's computer is
-    usually up before the controller has booted. With no `done` it is asked
-    once. Every call carries the short background timeout, because nobody
-    waits on this thread."""
-    told = False
+    usually up before the controller has booted. So is one that answered
+    and settled nothing (model.NotSettled): a work frame is active, or the
+    active tool changed while it was being asked. With no `done` it is
+    asked once. Every call carries the short background timeout, because
+    nobody waits on this thread."""
+    from . import model as model_mod
+    told: set[type | None] = set()
     while not (done is not None and done.is_set()):
         try:
             with background_calls():
                 line = _ask_which_arm(done)
         except Exception as e:
-            if not told:
+            # Each reason is said once, not on every attempt.
+            unsettled = isinstance(e, model_mod.NotSettled)
+            reason = type(e) if unsettled else None
+            if reason not in told:
                 again = (f"; asking again every {MODEL_RETRY_S:.0f} s"
                          if done is not None else "")
-                print(f"[model] could not ask the controller which arm "
-                      f"this is ({e}). Until it answers, a built-in chain "
-                      f"is unchecked and any other arm has no model{again}",
-                      flush=True)
-                told = True
+                if unsettled:
+                    print(f"[model] nothing settled yet: {e}. Until then a "
+                          f"built-in chain is unchecked and any other arm "
+                          f"has no model{again}", flush=True)
+                else:
+                    print(f"[model] could not ask the controller which arm "
+                          f"this is ({e}). Until it answers, a built-in "
+                          f"chain is unchecked and any other arm has no "
+                          f"model{again}", flush=True)
+                told.add(reason)
             if done is None or done.wait(MODEL_RETRY_S):
                 return
             continue
@@ -654,12 +665,32 @@ def _ask_which_arm(done: threading.Event | None) -> str | None:
     from . import model as model_mod
     drv = driver
 
-    def forward_kin(joints: list[float]) -> list[float]:
+    def still_running() -> None:
         # A comparison still running when the gateway stops must not
         # finish against, or write into, whatever gateway comes next.
         if done is not None and done.is_set():
             raise _Stopped
+
+    def forward_kin(joints: list[float]) -> list[float]:
+        still_running()
         return drv.forward_kin(joints)
+
+    def frames() -> dict[str, list[float] | None]:
+        """What the controller has active (model.learn_arm): the tool's
+        offset and the work frame's. None for one this firmware has no
+        call for; any other failure is raised, because a read refused for
+        now (error 14 while faulted) says nothing about either."""
+        still_running()
+        out: dict[str, list[float] | None] = {}
+        for key, read in (("tool", drv.tool_offset),
+                          ("work", drv.work_frame_offset)):
+            try:
+                out[key] = read()
+            except ControllerFault:
+                out[key] = None
+        # The last reading is the last call before the result is written.
+        still_running()
+        return out
 
     hw = drv.version().hardware
     aid = arms_mod.arm_id(hw)
@@ -668,23 +699,26 @@ def _ask_which_arm(done: threading.Event | None) -> str | None:
     spec = arms_mod.spec_for(hw)
     try:
         arm = model_mod.learn_arm(hw, forward_kin,
-                                  reach_mm=spec.reach_mm if spec else 0.0)
+                                  reach_mm=spec.reach_mm if spec else 0.0,
+                                  frames=frames)
     except _Stopped:
         return None
     ev = model_mod.LEARNED.get(aid or "", {})
     name = aid or hw
     fitted = (f"{ev.get('samples')} GetForwardKin answers, "
               f"{ev.get('rms_mm')} mm RMS")
+    flange = _flange_words(ev)
     built_in = ev.get("built_in")
     if built_in == "agrees":
         return (f"[model] {name}: the built-in chain agrees with this "
                 f"controller ({fitted}; largest difference in a length "
-                f"{ev['max_difference_mm']} mm)")
+                f"{ev['max_difference_mm']} mm{flange})")
     if built_in == "replaced":
         return (f"[model] {name}: this controller's link lengths DIFFER "
                 f"from the built-in chain in {', '.join(ev['differs_in'])} "
                 f"by up to {ev['max_difference_mm']} mm -- its own lengths "
-                f"are used ({fitted}); the zone body is now an estimate")
+                f"are used ({fitted}{flange}); the zone body is now an "
+                f"estimate")
     if built_in == "simulator":
         return (f"[model] {name}: this is the gateway's own simulator; the "
                 f"built-in chain is served for drawing and was not "
@@ -699,7 +733,29 @@ def _ask_which_arm(done: threading.Event | None) -> str | None:
               f"{', '.join(pub['differs_in'])} by up to "
               f"{pub['max_difference_mm']} mm -- this controller's own "
               f"lengths are used")
-    return f"[model] {name}: fitted from {fitted}{versus}"
+    return f"[model] {name}: fitted from {fitted}{flange}{versus}"
+
+
+def _flange_words(ev: dict) -> str:
+    """Where the flange distance in a model.LEARNED record came from, for
+    the log line: compared with the controller, or not and why."""
+    flange = ev.get("flange")
+    if not flange:
+        return ""
+    if flange["from"] == "controller":
+        words = (f"flange {flange['mm']} mm, "
+                 + ("the active tool taken off"
+                    if any(flange["tool_offset_mm"]) else "no tool active"))
+    elif flange["from"] == "built_in":
+        words = f"flange not compared: {flange['why']}"
+    elif flange["from"] == "published":
+        words = (f"flange {flange['mm']} mm is the published one: "
+                 f"{flange['why']}")
+    else:
+        words = f"flange not known: {flange['why']}"
+    if ev.get("work_frame") == "not read":
+        words += "; work frame not read"
+    return f"; {words}"
 
 
 class _Stopped(Exception):
