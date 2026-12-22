@@ -225,9 +225,10 @@ class Report:
             out.append(
                 f"  As written, {outside} of {m} {_are(outside)} outside "
                 f"the bounding box of the link's own mesh.")
-            out.append(
-                f"  Read as DH-frame values and converted, {as_dh} of {m} "
-                f"{_are(as_dh)} inside it.")
+            if outside:
+                out.append(
+                    f"  Read as DH-frame values and converted, {as_dh} of "
+                    f"{m} {_are(as_dh)} inside it.")
         return ["", *out] if out else out
 
     def _tensor_summary(self) -> list[str]:

@@ -295,6 +295,16 @@ class TestTheSameNumberReadInTheDhFrame:
         assert "As written, 1 of 1" in text
         assert "Read as DH-frame values and converted, 1 of 1" in text
 
+    def test_a_file_that_is_right_is_not_told_about_the_other_reading(
+            self, tmp_path):
+        """Every centre of mass is inside its link as written, so there is
+        nothing for the DH-frame reading to explain."""
+        root = _own()
+        _give_the_upper_arm_a_mesh(tmp_path, root)
+        text = urdf_check.check(_write(tmp_path, root), "fr5").text()
+        assert "As written, 0 of 1 are outside" in text
+        assert "Read as DH-frame values" not in text
+
 
 def _set_tensor(root, link, ixx, iyy, izz, ixy=0.0, ixz=0.0, iyz=0.0):
     el = next(ln for ln in root.findall("link")

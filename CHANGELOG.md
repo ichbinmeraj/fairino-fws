@@ -38,8 +38,10 @@
   exits 0, 1 or 2. FAIRINO's own URDF files place every link's centre of
   mass outside the link: the manual's numbers fit the links when read in
   each link's DH frame, and the files put them in the link frame as
-  printed. `docs/arms.md` has the count for 22 of FAIRINO's files and how
-  to repeat it.
+  printed. Others reported this first (`frcobot_ros2` issues 42 and 46),
+  and NREC's fork has a fix, which this check agrees with on the six
+  standard models. `docs/arms.md` has the count for 22 of FAIRINO's files,
+  the earlier reports and how to repeat it.
 
 ### Fixed
 

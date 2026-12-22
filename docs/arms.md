@@ -158,8 +158,11 @@ The sources are FAIRINO's
 
 A simulator, a gravity model or a payload check needs to know what each link
 weighs and where that weight sits. FAIRINO publishes both for eleven models.
-The numbers here are FAIRINO's. What this project adds is the frame they
-have to be read in, and a way to check it.
+The numbers here are FAIRINO's. Before they go into a URDF they have to be
+carried from one frame to another, a step FAIRINO's own URDF files leave
+out. [Others reported that first](#who-reported-it-and-since-when). What
+this project adds is the converted numbers as data for every model, and a
+check anyone can run on a file.
 
 <!-- arms-masses:begin (tools/gen_arm_data.py) -->
 | Arm | Base | Link 1 | Link 2 | Link 3 | Link 4 | Link 5 | Link 6 | Links | With base | Catalogue weight | Difference | Trust |
@@ -266,6 +269,49 @@ own links takes 67.5 N·m at the shoulder joint. The same sum with the
 files' numbers gives 15.0 N·m, because the 10 kg upper arm is counted on the
 wrong side of the joint.
 
+### Who reported it, and since when
+
+This project did not find the error. Others did, and one team has already
+fixed it in its own copy:
+
+- [Issue 42](https://github.com/FAIR-INNOVATION/frcobot_ros2/issues/42) of
+  `frcobot_ros2`, opened on 21 Oct 2026, showed in MuJoCo that the inertias
+  of `FR3WML.urdf` sit in implausible places. A comment there of 7 Nov 2026
+  showed that all six centres of mass of that file lie outside their
+  collision meshes, named the commit that brought them in, and proposed the
+  reading used on this page: the numbers are in the frame at the far joint.
+- [Issue 46](https://github.com/FAIR-INNOVATION/frcobot_ros2/issues/46)
+  reports the upper arm's and the forearm's centre of mass on the wrong
+  side of the joint in the `v6` files of the FR3, FR5, FR10, FR16 and FR20.
+- NREC's fork carried the inertials of nine files into the link frames on
+  17 Nov 2026 ([pull 6](https://github.com/NREC/frcobot_ros2/pull/6)
+  there).
+
+The commit is `867cb32` of 29 Jul 2026, whose message reads "update the mass
+of the URDF links". In the six `fairino*_v6.urdf` files before it, 36 of 36
+centres of mass are inside their meshes. After it, none is. FAIRINO's files
+were unchanged in this on 15 Dec 2026 (`37a337b`), and `fr3c.urdf` and
+`fr5c.urdf`, added on 24 Nov 2026, came with the same kind of numbers.
+
+What this page adds is the count over every file of both repositories, a
+check anyone can run on a file of their own, and the converted numbers as
+data. They agree with NREC's fork (`dev` at `8ea4544`): `fws --check-urdf`
+has nothing to report on its six `fairino*_v6.urdf` files, and 34 of their
+36 centres of mass are within 0.2 mm of this page's. The other two are the
+FR16's upper arm, 4 mm apart because FAIRINO's file and the manual print
+different numbers for it, and the FR5's last link, 0.9 mm apart because the
+fork measures from the top of that link's mesh, at 99 mm, and the manual
+from the flange, at 100 mm.
+
+They differ on the FR5-WML. FAIRINO's file for it splits the manual's d4 of
+159 mm into 45 mm at joint 3 and 114 mm at joint 5. The fork converts by
+the file's joint frames and this page by the manual's DH table, so the
+upper arm's and the forearm's centres of mass come out 45 mm apart along
+the joint axis. Along that axis the forearm's own mesh, taken as a uniform
+solid, is centred 2 mm from the link frame. This page puts the centre of
+mass at 8 mm and the fork at 53 mm. That is a reading of the mesh, not a
+measurement of the arm.
+
 ### Check a file yourself
 
 ```bash
@@ -343,7 +389,9 @@ one of the masses table compares links plus base with the catalogue weight:
 four models are within about 1 %, and the FR3, the FR20 and the FR3-WMS miss
 it by 8 % to 12 %, in both directions. So the numbers are not exact for every arm.
 Treat them as a starting point for simulation, not as an identified model
-for control.
+for control. For the FR5-WML, two conversions of the same numbers are 45 mm
+apart on two links: see
+[Who reported it, and since when](#who-reported-it-and-since-when).
 
 <!-- arms-dynamics-open:begin (tools/gen_arm_data.py) -->
 **FR3**
