@@ -23,6 +23,7 @@ from .convert import BridgeConfig, StateOutputs
 from .core import BridgeCore
 
 URDF_RETRY_S = 5.0
+URDF_REREAD_S = 30.0
 
 
 def _stamp(t: float):
@@ -159,24 +160,38 @@ class FwsBridge(Node):
     def _urdf_loop(self) -> None:
         """The joint names and robot_description come from FWS, which
         measures the model on the connected controller. Until FWS answers,
-        joints go out as j1..j6, the names FWS uses for every arm."""
+        joints go out as j1..j6, the names FWS uses for every arm.
+
+        Read again every URDF_REREAD_S: after its own start the gateway
+        asks the controller and can replace a built-in chain or correct the
+        flange, or answer 409 while it fits one."""
+        wait_s = URDF_RETRY_S
         while not self._done.is_set():
             try:
                 urdf = stream.fetch_urdf(self.url, self.api_key,
                                          self.urdf_visuals)
             except Exception as e:
-                self.get_logger().warning(
-                    f"no URDF from FWS yet ({e}); retrying",
-                    throttle_duration_sec=30.0)
-                self._done.wait(URDF_RETRY_S)
+                if wait_s == URDF_RETRY_S:      # none read yet
+                    self.get_logger().warning(
+                        f"no URDF from FWS yet ({e}); retrying",
+                        throttle_duration_sec=30.0)
+                self._done.wait(wait_s)
                 continue
-            self.core.joint_names = convert.joint_names_from_urdf(urdf)
-            if self.pub_urdf is not None:
-                self.pub_urdf.publish(String(data=urdf))
-            self.get_logger().info(
-                f"URDF for {convert.robot_name_from_urdf(urdf)} from FWS, "
-                f"joints {', '.join(self.core.joint_names)}")
-            return
+            what = self.core.set_urdf(urdf)
+            if what != "same":
+                if self.pub_urdf is not None:
+                    self.pub_urdf.publish(String(data=urdf))
+                self.get_logger().info(
+                    f"URDF for {convert.robot_name_from_urdf(urdf)} from "
+                    f"FWS, joints {', '.join(self.core.joint_names)}")
+            if what == "changed":
+                self.get_logger().warning(
+                    "FWS now serves a different model of this arm. A "
+                    "robot_state_publisher started earlier still has the "
+                    "old one: restart it (or the launch file) to pick up "
+                    "the new model.")
+            wait_s = URDF_REREAD_S
+            self._done.wait(wait_s)
 
     def close(self) -> None:
         self._done.set()

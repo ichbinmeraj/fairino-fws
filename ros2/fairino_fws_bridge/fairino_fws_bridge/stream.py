@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import json
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -43,6 +44,35 @@ def http_get(base_url: str, path: str, api_key: str | None = None,
 def fetch_urdf(base_url: str, api_key: str | None = None,
                visuals: str = "primitives") -> str:
     return http_get(base_url, f"/api/v1/model/urdf?visuals={visuals}", api_key)
+
+
+class ModelNotReady(RuntimeError):
+    """FWS is up but has no model of this arm to serve yet."""
+
+
+def fetch_urdf_when_ready(base_url: str, api_key: str | None = None,
+                          visuals: str = "primitives", *,
+                          wait_s: float = 20.0, step_s: float = 1.0,
+                          fetch: Callable[..., str] = fetch_urdf,
+                          sleep: Callable[[float], None] = time.sleep,
+                          clock: Callable[[], float] = time.monotonic) -> str:
+    """The URDF, waiting while FWS answers 409: after its own start the
+    gateway fits a chain for an arm it has none for, and says 409 for the
+    few seconds that takes. Any other failure is raised at once."""
+    end = clock() + wait_s
+    while True:
+        try:
+            return fetch(base_url, api_key, visuals)
+        except urllib.error.HTTPError as e:
+            if e.code != 409:
+                raise
+            if clock() >= end:
+                raise ModelNotReady(
+                    f"FWS at {base_url} has no model for this arm yet "
+                    f"(HTTP 409 for {wait_s:g} s): it is still fitting one "
+                    "from the controller, or could not. See GET "
+                    "/api/v1/model on the gateway.") from e
+        sleep(step_s)
 
 
 def fetch_errors(base_url: str, api_key: str | None = None) -> dict[str, Any]:

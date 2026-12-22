@@ -257,3 +257,43 @@ def test_backoff_is_500ms_doubling_to_10s():
 ])
 def test_ws_url(base, want):
     assert convert.state_ws_url(base, 125.0) == want
+
+
+# --- the work frame --------------------------------------------------------
+
+@pytest.mark.parametrize("status", [None, {}, {"tool_num": 1},
+                                    {"wobj_num": 0}])
+def test_pose_is_published_under_work_frame_0_or_when_it_is_not_named(status):
+    """8083 does not carry the work frame number; CNDE does."""
+    m = state() if status is None else state(status=status)
+    out = convert_state(m, CFG, NOW)
+    assert out.pose is not None
+    p = diag(m)["fws: tool pose"]
+    assert p.level == OK and p.message == "publishing pose and TF"
+
+
+@pytest.mark.parametrize("wobj", [1, 14, -1, "3"])
+def test_no_pose_or_tf_under_another_work_frame(wobj):
+    """Whether the reported pose is then in the base frame or in the work
+    frame is not established, so it is not stamped base_link."""
+    m = state(status={"wobj_num": wobj})
+    out = convert_state(m, CFG, NOW)
+    assert out.pose is None
+    assert out.joints is not None and out.wrench is not None
+    assert any(f"work frame {wobj} is active" in n for n in out.notes)
+    p = diag(m)["fws: tool pose"]
+    assert p.level == WARN
+    assert f"work frame {wobj} is active" in p.message
+    assert ("work_frame", str(wobj)) in p.values
+
+
+def test_untrusted_pose_is_a_warning_in_the_diagnostics():
+    p = diag(state(tcp=None))["fws: tool pose"]
+    assert p.level == WARN and "not trusted" in p.message
+
+
+def test_diagnostics_name_four_things():
+    assert list(diag(state())) == ["fws: telemetry", "fws: fault",
+                                   "fws: force", "fws: tool pose"]
+    assert len(diag(None, rx=None)) == 4
+    assert len(diag(state(connected=False))) == 4

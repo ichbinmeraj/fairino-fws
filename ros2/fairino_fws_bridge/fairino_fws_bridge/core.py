@@ -25,6 +25,7 @@ class BridgeCore:
         self._last_key: tuple[Any, Any] | None = None
         self._errors_doc: dict[str, Any] | None = None
         self._socket_error = ""
+        self._urdf: str | None = None
         self.received = 0
         self.repeats = 0
         self.published = 0
@@ -54,6 +55,20 @@ class BridgeCore:
     def on_socket_status(self, text: str) -> None:
         with self._lock:
             self._socket_error = text
+
+    # -- the model ---------------------------------------------------------
+    def set_urdf(self, urdf: str) -> str:
+        """Takes the URDF FWS serves now. Returns "first" for the first
+        one, "changed" when it differs from the one before (the gateway
+        asks the controller after its own start and can correct the model),
+        and "same" otherwise. Joint names follow it."""
+        with self._lock:
+            before = self._urdf
+            if urdf == before:
+                return "same"
+            self._urdf = urdf
+            self.joint_names = convert.joint_names_from_urdf(urdf)
+        return "first" if before is None else "changed"
 
     # -- fault text --------------------------------------------------------
     def fault_code(self) -> tuple[int, int] | None:

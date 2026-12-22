@@ -10,6 +10,8 @@ The rules, all from FWS's own contract (WEBSOCKETS.md):
   published for it: no zeros, no last value. `force` in particular is None
   until FWS has confirmed the force block on this frame layout; the
   `ft_unconfirmed` field is never used.
+* The tool pose is published only while the controller's active work frame
+  is 0, or the source does not name it. See work_frame_reason().
 * Stale is unknown. A sample older than `stale_after_s`, or one sent while
   the gateway's robot link is down, publishes no joints, pose or wrench, and
   the diagnostics say STALE.
@@ -190,8 +192,11 @@ def convert_state(msg: dict[str, Any], cfg: BridgeConfig, now_s: float,
             efforts_nm=tuple(torque) if torque is not None else ())
 
     tcp = _six(msg.get("tcp"))
+    wobj = active_work_frame(msg)
     if tcp is None:
         out.notes.append("TCP pose not trusted on this firmware")
+    elif wobj not in (None, 0):
+        out.notes.append(work_frame_reason(wobj))
     else:
         out.pose = PoseSample(
             stamp_s=t, frame_id=cfg.frame(cfg.base_frame),
@@ -211,6 +216,22 @@ def convert_state(msg: dict[str, Any], cfg: BridgeConfig, now_s: float,
     return out
 
 
+def active_work_frame(msg: dict[str, Any]) -> Any:
+    """The controller's active work frame number when the source names it
+    (CNDE does, the 8083 frame does not), else None."""
+    status = msg.get("status")
+    return status.get("wobj_num") if isinstance(status, dict) else None
+
+
+def work_frame_reason(wobj: Any) -> str:
+    """Whether the reported pose is in the base frame or in the active work
+    frame has only been seen with work frame 0, where the two are the same.
+    Under any other work frame the pose's frame is unknown, so no pose and
+    no transform are published."""
+    return (f"work frame {wobj} is active: the frame of the reported tool "
+            "pose is not established, so no pose or TF is published")
+
+
 # --- diagnostics -----------------------------------------------------------
 
 def _v(d: dict[str, Any], *keys: str) -> tuple[tuple[str, str], ...]:
@@ -223,9 +244,10 @@ def build_diagnostics(msg: dict[str, Any] | None,
                       errors_doc: dict[str, Any] | None,
                       cfg: BridgeConfig, now_s: float,
                       socket_error: str = "") -> list[DiagStatus]:
-    """Three statuses: the telemetry link, the controller's fault, and
-    whether the force sensor is trusted. Built from the last /ws/state
-    message and the last GET /api/v1/errors answer."""
+    """Four statuses: the telemetry link, the controller's fault, whether
+    the force sensor is trusted, and whether the tool pose is published.
+    Built from the last /ws/state message and the last GET /api/v1/errors
+    answer."""
     hw = cfg.hardware_id
     silent = (msg is None or msg_received_s is None
               or now_s - msg_received_s > cfg.stale_after_s)
@@ -235,6 +257,8 @@ def build_diagnostics(msg: dict[str, Any] | None,
             DiagStatus(STALE, "fws: telemetry", f"stale: {detail}", hw),
             DiagStatus(STALE, "fws: fault", "unknown: telemetry is stale", hw),
             DiagStatus(STALE, "fws: force", "unknown: telemetry is stale", hw),
+            DiagStatus(STALE, "fws: tool pose", "unknown: telemetry is stale",
+                       hw),
         ]
 
     fresh, why = freshness(msg, cfg)
@@ -249,9 +273,11 @@ def build_diagnostics(msg: dict[str, Any] | None,
     if not fresh:
         return [link,
                 DiagStatus(STALE, "fws: fault", f"unknown: {why}", hw),
-                DiagStatus(STALE, "fws: force", f"unknown: {why}", hw)]
+                DiagStatus(STALE, "fws: force", f"unknown: {why}", hw),
+                DiagStatus(STALE, "fws: tool pose", f"unknown: {why}", hw)]
 
-    return [link, _fault_status(msg, errors_doc, hw), _force_status(msg, hw)]
+    return [link, _fault_status(msg, errors_doc, hw), _force_status(msg, hw),
+            _pose_status(msg, hw)]
 
 
 def _fault_status(msg: dict[str, Any], errors_doc: dict[str, Any] | None,
@@ -283,6 +309,18 @@ def _force_status(msg: dict[str, Any], hw: str) -> DiagStatus:
         return DiagStatus(OK, "fws: force", "trusted; publishing wrench", hw)
     return DiagStatus(WARN, "fws: force",
                       "not trusted on this firmware; no wrench published", hw)
+
+
+def _pose_status(msg: dict[str, Any], hw: str) -> DiagStatus:
+    name = "fws: tool pose"
+    wobj = active_work_frame(msg)
+    vals = (("work_frame", "not reported" if wobj is None else str(wobj)),)
+    if _six(msg.get("tcp")) is None:
+        return DiagStatus(WARN, name, "not trusted on this firmware; no "
+                          "pose or TF published", hw, vals)
+    if wobj not in (None, 0):
+        return DiagStatus(WARN, name, work_frame_reason(wobj), hw, vals)
+    return DiagStatus(OK, name, "publishing pose and TF", hw, vals)
 
 
 # --- reconnect -------------------------------------------------------------

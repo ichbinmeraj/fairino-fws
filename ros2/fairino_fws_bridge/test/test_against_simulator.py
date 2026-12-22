@@ -190,3 +190,18 @@ def test_a_frame_layout_fws_has_not_confirmed_publishes_no_joints():
         fresh = [m for m in got.raw if m.get("fresh")]
         assert fresh and all(m["joints"] is None for m in fresh)
         assert all(o.joints is None and o.pose is None for o in got.outs)
+
+
+def test_a_work_frame_on_the_simulated_controller_withholds_the_pose():
+    with _gateway_398(**{"robot.telemetry_source": "cnde",
+                         "robot.cnde_period_ms": 8}) as g:
+        _core, got, _ = _collect(g.url, 0.5)
+        assert got.raw[-1]["status"]["wobj_num"] == 0
+        assert got.outs[-1].pose is not None
+        g.controller.state.wobj_num = 3
+        core, got, _ = _collect(g.url, 0.5)
+        late = got.outs[-20:]
+        assert late and all(o.pose is None and o.joints is not None
+                            for o in late)
+        pose = core.diagnostics(time.time())[3]
+        assert pose.level == convert.WARN and "work frame 3" in pose.message

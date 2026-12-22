@@ -51,9 +51,6 @@ jobs:
   jazzy:
     name: ROS 2 Jazzy end to end (simulator)
     runs-on: ubuntu-latest
-    # Depends on a third-party image and package servers; a failure here is
-    # shown but does not turn the run red.
-    continue-on-error: true
     container: ros:jazzy-ros-base
     defaults:
       run:

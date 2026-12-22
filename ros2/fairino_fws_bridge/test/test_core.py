@@ -48,3 +48,20 @@ def test_urdf_names_are_used_once_known():
     core = BridgeCore(BridgeConfig())
     core.joint_names = ("a", "b", "c", "d", "e", "f")
     assert core.on_message(state(), 100.0).joints.names == core.joint_names
+
+
+URDF_A = '<robot name="fr20">' + "".join(
+    f'<joint name="j{i}" type="revolute"/>' for i in range(1, 7)) + "</robot>"
+URDF_B = URDF_A.replace('name="j', 'name="q')
+
+
+def test_a_changed_urdf_is_noticed_and_its_joint_names_used():
+    """The gateway asks the controller after its own start and can then
+    serve a corrected model."""
+    core = BridgeCore(BridgeConfig())
+    assert core.set_urdf(URDF_A) == "first"
+    assert core.set_urdf(URDF_A) == "same"
+    assert core.set_urdf(URDF_B) == "changed"
+    assert core.joint_names == ("q1", "q2", "q3", "q4", "q5", "q6")
+    assert core.set_urdf(URDF_B) == "same"
+    assert core.on_message(state(), 100.0).joints.names[0] == "q1"

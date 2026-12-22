@@ -18,7 +18,10 @@ def _start(context):
     rate = float(LaunchConfiguration("rate_hz").perform(context))
     import os
     try:
-        urdf = stream.fetch_urdf(url, os.environ.get("FWS_API_KEY"), visuals)
+        urdf = stream.fetch_urdf_when_ready(
+            url, os.environ.get("FWS_API_KEY"), visuals)
+    except stream.ModelNotReady as e:
+        raise RuntimeError(str(e)) from e
     except Exception as e:
         raise RuntimeError(
             f"could not read the URDF from FWS at {url}: {e}. Start FWS "

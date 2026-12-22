@@ -10,10 +10,10 @@
 | Topic | Type | From | Notes |
 |---|---|---|---|
 | `joint_states` | `sensor_msgs/JointState` | `/ws/state` `joints`, `joint_torque` | radians; names from the URDF FWS serves (`j1`..`j6`); `effort` in N·m when FWS trusts the torque, else empty; `velocity` always empty |
-| `tcp_pose` | `geometry_msgs/PoseStamped` | `/ws/state` `tcp` | metres, in `base_link` |
-| `/tf` | `base_link` → `fws_tcp` | `/ws/state` `tcp` | the tool pose as the controller reports it |
+| `tcp_pose` | `geometry_msgs/PoseStamped` | `/ws/state` `tcp` | metres, stamped `base_link`; **only while work frame 0 is active**, or the source does not name the work frame |
+| `/tf` | `base_link` → `fws_tcp` | `/ws/state` `tcp` | the tool pose as the controller reports it; same condition as `tcp_pose` |
 | `wrench` | `geometry_msgs/WrenchStamped` | `/ws/state` `force` | **only when FWS trusts the force on this firmware** |
-| `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | `/ws/state`, `GET /api/v1/errors` | 1 Hz: `fws: telemetry`, `fws: fault`, `fws: force` |
+| `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | `/ws/state`, `GET /api/v1/errors` | 1 Hz: `fws: telemetry`, `fws: fault`, `fws: force`, `fws: tool pose` |
 | `robot_description` | `std_msgs/String`, latched | `GET /api/v1/model/urdf` | from `robot_state_publisher` when the launch file is used, else from the bridge |
 
 `robot_state_publisher`, started by the launch file, turns `joint_states` and the URDF into the link frames (`base_link` … `flange_link`).
@@ -23,6 +23,7 @@
 These are FWS's own rules ([WebSockets](websockets.md)), applied to ROS:
 
 - **Nothing untrusted is published.** FWS sends `null` for a value whose place in the status frame is not confirmed on this firmware. The bridge then publishes nothing for it: no zeros, no last value. For force this means no `wrench` topic traffic at all until FWS trusts the force block, and `fws: force` in the diagnostics is a warning that says so. `ft_unconfirmed` is never used.
+- **No pose under a work frame.** Whether the controller reports the tool pose in the base frame or in the active work frame has not been established on a real arm; everything seen so far was with work frame 0, where the two are the same. So when the stream names the active work frame (CNDE does, as `status.wobj_num`; the 8083 frame does not) and it is not 0, the bridge publishes no `tcp_pose` and no TF, and `fws: tool pose` is a warning that says why. Joint states and the link frames from `robot_state_publisher` carry on.
 - **Stale is unknown.** A sample older than `stale_after_s` (0.5 s), or one sent while the gateway has no link to the controller, publishes no joints, pose or wrench. The diagnostics go to STALE with the reason, and the fault status says "unknown", not "no fault".
 - **Each controller frame goes out once.** `/ws/state` sends on a timer and can repeat a frame. Repeats are dropped, so `joint_states` runs at the controller's frame rate: 10 Hz on the 8083 stream, up to 125 Hz on [CNDE](cnde.md).
 - **Stamps are the frame's time**, not the time of arrival: the local clock minus the frame's `age_s`. Set `stamp:=frame` to use the gateway's own timestamp when both machines share a clock.
@@ -98,8 +99,9 @@ Against a simulated 3.9.8 controller this gave 120 Hz on `joint_states` and `/tf
 
 ## Things to know before relying on it
 
-- **`fws_tcp` is not `flange_link`.** `fws_tcp` is the pose the controller reports, for its active tool and in its active work frame; `flange_link` comes from the URDF. With tool 0 and work frame 0 they should coincide on a real arm when the model fits. On the simulator they do not: it moves a schematic arm of its own while FWS serves the FR5 model.
+- **`fws_tcp` is not `flange_link`.** `fws_tcp` is the pose the controller reports for its active tool; `flange_link` comes from the URDF. Which frame the controller reports that pose in under a work frame other than 0 is an open question (see below), and the bridge publishes no pose then. On the 8083 source the bridge cannot see the work frame at all: keep work frame 0 active there, or do not rely on `tcp_pose`. With tool 0 and work frame 0 the two frames should coincide on a real arm when the model fits. On the simulator they do not: it moves a schematic arm of its own while FWS serves the FR5 model.
 - **The wrench frame is a parameter, not a fact.** The force in the status frame is the sensor reading in the frame set with `FT_SetRCS`, with the tool's weight in it. The bridge cannot read that setting back, so `wrench_frame` defaults to `fws_tcp` and must be set to match the cell.
+- **The model can change after the gateway starts.** FWS asks the controller after its own start and can replace a built-in chain, correct the flange, or answer 409 for a few seconds while it fits an arm it has no chain for. The bridge reads the URDF again every 30 s, uses its joint names, and republishes `robot_description` when it publishes that topic itself. A `robot_state_publisher` started by the launch file keeps the model it was started with: the bridge logs a warning when the model has changed, and the launch file must then be restarted. The launch file waits about 20 s on a 409 before it gives up.
 - **MoveIt can read, not execute.** `joint_states` and `robot_description` are enough for RViz and for MoveIt's planning scene to follow the arm. There is no command topic, service or trajectory action, on purpose: motion goes through FWS's lease and confirmations.
 - **Nothing here is a safety function.** A ROS node that stops seeing the arm tells you the telemetry is stale. It does not stop anything.
 
@@ -113,7 +115,7 @@ Against a simulated 3.9.8 controller this gave 120 Hz on `joint_states` and `/tf
 
 ```bash
 pip install -e ".[dev]"
-pytest ros2/fairino_fws_bridge/test     # 54 tests, no ROS, against the simulator
+pytest ros2/fairino_fws_bridge/test     # 72 tests, no ROS, against the simulator
 ```
 
 The tests run a real gateway on the simulated controller, including one on robot software 3.9.8 with CNDE at 125 Hz (force not trusted: no wrench) and one on the 657-byte 8083 frame before FWS has confirmed it (joints not trusted: no joint states).
@@ -121,6 +123,8 @@ The tests run a real gateway on the simulated controller, including one on robot
 ## What is not tested
 
 - **A real arm.** Nothing here has run against an FR5 or FR20. First check on a robot: `python3 ros2/e2e_check.py`, then compare `flange_link` with `fws_tcp` at a few poses with tool 0 selected.
+- **Which frame the reported tool pose is in under a work frame.** Base frame or active work frame: not established on our arms, where every observation was with work frame 0. Until it is, the bridge publishes no pose when it can see a work frame other than 0, and on the 8083 source it cannot see it. To settle it: select a work frame with a known offset on a real arm, with the arm still, and compare `tcp` in `/ws/state` before and after.
+- **A model that changes on a real gateway.** The re-read is tested against a changed text, not against a gateway that corrects its model after start.
 - **Joint direction and zero against the real URDF.** The simulator cannot show whether the model in RViz stands as the real arm stands.
 - **The wrench frame and sign** on a real sensor.
 - **The Docker image build.** The build environment used for this work could not reach the Ubuntu package servers, so `ros2/Dockerfile` was not built there; the same steps were run by hand in the `ros:jazzy-ros-base` image. The CI job builds the package in that image.

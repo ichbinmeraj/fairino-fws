@@ -65,6 +65,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fws-url", default="http://127.0.0.1:8000")
     ap.add_argument("--seconds", type=float, default=5.0)
+    ap.add_argument("--expect-no-pose", action="store_true",
+                    help="pass only when no tool pose and no TF to fws_tcp "
+                         "arrive (a work frame other than 0 is active)")
     ap.add_argument("--expect-wrench", action="store_true",
                     help="fail when no wrench arrives (the simulator "
                          "trusts its force; a real arm may not)")
@@ -104,8 +107,15 @@ def main() -> int:
         check("the last stamp is recent", abs(now - stamps[-1]) < 1.0,
               f"{now - stamps[-1]:.3f} s ago")
 
-    check("tcp_pose arrives", bool(node.poses))
-    if node.poses:
+    if args.expect_no_pose:
+        check("no tcp_pose under a work frame", not node.poses,
+              f"{len(node.poses)} messages")
+        check("no TF to fws_tcp under a work frame",
+              not node.tf_buffer.can_transform("base_link", "fws_tcp",
+                                               Time()))
+    else:
+        check("tcp_pose arrives", bool(node.poses))
+    if node.poses and not args.expect_no_pose:
         p = node.poses[-1]
         want_m = [v / 1000.0 for v in state["tcp"][:3]]
         got = [p.pose.position.x, p.pose.position.y, p.pose.position.z]
@@ -115,13 +125,15 @@ def main() -> int:
         check("tcp_pose is in base_link", p.header.frame_id == "base_link",
               p.header.frame_id)
 
-    try:
-        t = node.tf_buffer.lookup_transform("base_link", "fws_tcp", Time())
-        tr = t.transform.translation
-        check("TF base_link -> fws_tcp", True,
-              f"{tr.x:.3f} {tr.y:.3f} {tr.z:.3f} m")
-    except Exception as e:
-        check("TF base_link -> fws_tcp", False, str(e))
+    if not args.expect_no_pose:
+        try:
+            t = node.tf_buffer.lookup_transform("base_link", "fws_tcp",
+                                                Time())
+            tr = t.transform.translation
+            check("TF base_link -> fws_tcp", True,
+                  f"{tr.x:.3f} {tr.y:.3f} {tr.z:.3f} m")
+        except Exception as e:
+            check("TF base_link -> fws_tcp", False, str(e))
     try:
         t = node.tf_buffer.lookup_transform("base_link", "flange_link", Time())
         tr = t.transform.translation
@@ -145,8 +157,9 @@ def main() -> int:
 
     names = {s.name: s for a in node.diags for s in a.status
              if s.name.startswith("fws: ")}
-    check("diagnostics carry telemetry, fault and force",
-          set(names) == {"fws: telemetry", "fws: fault", "fws: force"},
+    check("diagnostics carry telemetry, fault, force and tool pose",
+          set(names) == {"fws: telemetry", "fws: fault", "fws: force",
+                         "fws: tool pose"},
           "; ".join(f"{k}={v.message}" for k, v in sorted(names.items())))
 
     # Read-only: the bridge listens to nothing and offers nothing beyond
