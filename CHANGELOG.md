@@ -10,6 +10,14 @@
   label. A stop is still never refused for a missing or wrong key: with a
   valid key it is named, without one it stays "anonymous".
 
+### Changed
+
+- Firmware table: what the FR20 showed on robot software 3.9.8 between 17 and
+  22 Dec 2026 (the upload check that runs scripts against stubs, the Lua
+  argument counts that ran, the 20-character program name, and what has and
+  has not been timed for the stop), and one outside report about 4.0.2,
+  marked as not measured here.
+
 ## [0.1.0a15] — 2026-12-22
 
 The first release since August. It covers four months of work on two real
