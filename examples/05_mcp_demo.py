@@ -115,36 +115,18 @@ def _model(d: dict) -> None:
     print(_wrap(f"how the chain was measured: {d['measured_how']} "
                 f"({d['samples']} samples, worst case "
                 f"{d['worst_case_mm']} mm)"))
-    print(_wrap("on this controller: " + _fit(d.get("fit"))))
+    fit = d.get("fit")
+    print(_wrap("on this controller: "
+                + (fit["verdict"] if fit else "not compared yet")))
     for link in d["chain"]:
         _line(link["joint"], f"xyz {link['xyz_mm']} mm")
     _line("flange", f"{d['flange_mm']} mm")
-    flange = (d.get("fit") or {}).get("flange")
+    flange = (fit or {}).get("flange")
     if flange:
         _line("flange on this arm", f"{flange['mm']} mm, from "
                                     f"{flange['from']}")
     _line("joint limits from", d["joint_limits_source"])
     print(_wrap("note: " + d["note"]))
-
-
-def _fit(fit: dict | None) -> str:
-    """What the gateway found when it compared the chain with the connected
-    controller, in one sentence."""
-    if fit is None:
-        return "not asked yet"
-    verdict = fit.get("built_in")
-    if verdict is None:
-        return "the chain was fitted to this controller's own answers"
-    if verdict == "simulator":
-        return f"simulator -- {fit['note']}"
-    if verdict == "agrees":
-        return (f"the built-in chain agrees ({fit['samples']} samples, rms "
-                f"{fit['rms_mm']} mm, largest difference "
-                f"{fit['max_difference_mm']} mm)")
-    if verdict == "replaced":
-        return (f"the built-in chain was replaced; it differs in "
-                f"{fit['differs_in']}")
-    return f"{verdict}: {fit.get('note', 'see --raw')}"
 
 
 def _overview(d: dict) -> None:

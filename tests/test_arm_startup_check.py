@@ -1185,6 +1185,169 @@ class TestAControllerThatIsNotThereYet:
         assert set(seen) == {driver_mod.BACKGROUND_TIMEOUT_S}
 
 
+class TestARefusedModelIsAskedAgain:
+    """A refusal used to be final for the life of the gateway. But the
+    answers no FR chain reproduces need not be about the arm: whatever
+    setting changes what GetForwardKin means (an external tool, a mode
+    nobody here has seen) reads the same, and the model was gone until
+    someone restarted the gateway. So the controller is asked again, more
+    slowly, until it gives answers an FR chain reproduces."""
+
+    ODD = staticmethod(TestAControllerNoFrChainReproduces.odd)
+
+    @staticmethod
+    def refused_for(n, monkeypatch, then):
+        """The controller's kinematics are odd for the first `n` attempts
+        and `then` afterwards. Returns the list of attempts made."""
+        real, attempts = app_mod.driver.version, []
+        state = {"fk": TestARefusedModelIsAskedAgain.ODD}
+
+        def version(*a, **k):
+            # Each attempt starts by asking which arm this is.
+            attempts.append(1)
+            if len(attempts) > n:
+                state["fk"] = then
+            return real(*a, **k)
+        monkeypatch.setattr(app_mod.driver, "version", version)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            lambda joints: state["fk"](joints))
+        monkeypatch.setattr(app_mod, "MODEL_RECHECK_S", 0.01)
+        return attempts
+
+    def test_a_later_agreement_puts_the_model_back(
+            self, fake, monkeypatch, capsys):
+        c = gateway(fake)
+        attempts = self.refused_for(1, monkeypatch,
+                                    controller(152, 425, 395, 102, 102))
+        capsys.readouterr()
+        app_mod._learn_arm(threading.Event())
+        assert len(attempts) == 2
+        assert model_mod.ARMS["fr5"] is model_mod.BUILT_IN["fr5"]
+        assert model_mod.LEARNED["fr5"]["built_in"] == "agrees"
+        assert c.get("/api/v1/model").status_code == 200
+        out = capsys.readouterr().out
+        assert out.count("NO MODEL") == 1
+        assert "asking again" in out
+        assert "the built-in chain agrees" in out
+
+    def test_until_then_no_model_is_served(self, fake, monkeypatch):
+        c = gateway(fake)
+        seen = []
+        attempts = self.refused_for(2, monkeypatch,
+                                    controller(152, 425, 395, 102, 102))
+        real = app_mod.driver.version
+
+        def looks_in_between(*a, **k):
+            if attempts:
+                seen.append("fr5" in model_mod.ARMS)
+            return real(*a, **k)
+        monkeypatch.setattr(app_mod.driver, "version", looks_in_between)
+        app_mod._learn_arm(threading.Event())
+        # Looked at before attempts two and three: refused both times.
+        assert seen == [False, False]
+        assert c.get("/api/v1/model").status_code == 200
+
+    def test_it_is_said_once_however_often_it_is_refused(
+            self, fake, monkeypatch, capsys):
+        gateway(fake)
+        attempts = self.refused_for(3, monkeypatch,
+                                    controller(152, 425, 395, 102, 102))
+        capsys.readouterr()
+        app_mod._learn_arm(threading.Event())
+        assert len(attempts) == 4
+        assert capsys.readouterr().out.count("NO MODEL") == 1
+
+    def test_asked_directly_a_refusal_is_the_answer(
+            self, fake, monkeypatch, capsys):
+        gateway(fake)
+        attempts = self.refused_for(99, monkeypatch, self.ODD)
+        capsys.readouterr()
+        # On a thread, so that asking for ever fails here, not hangs.
+        t = threading.Thread(target=app_mod._learn_arm, daemon=True)
+        t.start()
+        t.join(5)
+        assert not t.is_alive(), "still asking, with nothing to stop it"
+        assert len(attempts) == 1
+        out = capsys.readouterr().out
+        assert "NO MODEL" in out and "asking again" not in out
+
+    def test_it_stops_asking_when_the_gateway_stops(self, fake, monkeypatch):
+        gateway(fake)
+        attempts = self.refused_for(10 ** 6, monkeypatch, self.ODD)
+        done = threading.Event()
+        t = threading.Thread(target=app_mod._learn_arm, args=(done,),
+                             daemon=True)
+        t.start()
+        until = time.monotonic() + 5
+        while len(attempts) < 3 and time.monotonic() < until:
+            time.sleep(0.01)
+        assert len(attempts) >= 3, "asked again while the gateway runs"
+        done.set()
+        t.join(5)
+        assert not t.is_alive()
+        assert "fr5" not in model_mod.ARMS
+
+    def test_an_arm_with_nothing_built_in_is_asked_again_too(
+            self, fake, monkeypatch):
+        gateway(fake)
+        attempts = self.refused_for(
+            1, monkeypatch,
+            controller(180, 700, 586, 159, 114, end=(0.0, 0.0, 106.0)))
+        counting = app_mod.driver.version
+
+        def an_fr10(*a, **k):
+            counting(*a, **k)
+            return Version(hardware=FR10, software="V3.8.5", qnx="7.0")
+        monkeypatch.setattr(app_mod.driver, "version", an_fr10)
+        app_mod._learn_arm(threading.Event())
+        assert len(attempts) == 2
+        assert model_mod.LEARNED["fr10"]["accepted"] is True
+        assert model_mod.lengths_of(model_mod.ARMS["fr10"]) == pytest.approx(
+            (180, 700, 586, 159, 114), abs=1e-3)
+
+    def test_a_controller_that_is_no_fr_arm_is_not_asked_again(
+            self, fake, monkeypatch, capsys):
+        """Its name says what it is. There is nothing to fit, and nothing
+        a setting could change."""
+        gateway(fake)
+        attempts = []
+
+        def not_an_arm(*a, **k):
+            attempts.append(1)
+            return Version(hardware="XYZ-100", software="V1", qnx="7.0")
+        monkeypatch.setattr(app_mod.driver, "version", not_an_arm)
+        monkeypatch.setattr(app_mod, "MODEL_RECHECK_S", 0.01)
+        capsys.readouterr()
+        t = threading.Thread(target=app_mod._learn_arm,
+                             args=(threading.Event(),), daemon=True)
+        t.start()
+        t.join(5)
+        assert not t.is_alive(), "still asking a controller that is no arm"
+        assert len(attempts) == 1
+        out = capsys.readouterr().out
+        assert "NO MODEL" in out and "asking again" not in out
+
+    def test_it_asks_again_more_slowly_than_a_controller_that_is_not_there(
+            self):
+        """A controller that is booting answers within the minute. One
+        that is refused may stay so for hours, and each attempt is
+        fourteen questions on the connection a running program uses."""
+        assert app_mod.MODEL_RECHECK_S > app_mod.MODEL_RETRY_S
+
+    def test_the_wait_after_a_refusal_is_that_slower_one(
+            self, fake, monkeypatch):
+        gateway(fake)
+        attempts = self.refused_for(1, monkeypatch,
+                                    controller(152, 425, 395, 102, 102))
+        # Were the short wait used, this would return at once.
+        monkeypatch.setattr(app_mod, "MODEL_RETRY_S", 0.0)
+        monkeypatch.setattr(app_mod, "MODEL_RECHECK_S", 0.4)
+        began = time.monotonic()
+        app_mod._learn_arm(threading.Event())
+        assert len(attempts) == 2
+        assert time.monotonic() - began >= 0.4
+
+
 class TestTheFallbackIsTheMeasuredFr5:
     """With the controller silent nobody can say which arm this is, and the
     page falls back to the FR5 and says so. That has to be the chain this
@@ -1211,3 +1374,195 @@ class TestTheFallbackIsTheMeasuredFr5:
         origin = {j.get("name"): j.find("origin").get("xyz").split()
                   for j in root.findall("joint")}
         assert origin["j2"][2] == "0.152000"
+
+
+class TestTheRecordSaysItInWords:
+    """`verdict`: what was found, in the sentence the gateway writes to its
+    log. It is kept with the record, so the log, GET /model, GET /arms and
+    whatever prints them say the same thing about this controller."""
+
+    def numbers(self, rec) -> str:
+        return (f"{rec['samples']} GetForwardKin answers, "
+                f"{rec['rms_mm']} mm RMS")
+
+    def test_an_arm_that_agrees(self):
+        model_mod.learn_arm(FR5, controller(152, 425, 395, 102, 102),
+                            frames=active())
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["samples"] == 12
+        assert rec["verdict"] == (
+            "the built-in chain agrees with this controller "
+            f"({self.numbers(rec)}; largest difference in a length 0.0 mm; "
+            "flange 100.0 mm, no tool active)")
+
+    def test_an_arm_with_other_lengths(self):
+        model_mod.learn_arm(FR5, controller(155, 425, 395, 130, 102),
+                            frames=active())
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["verdict"] == (
+            "this controller's link lengths DIFFER from the built-in chain "
+            "in d1, d4 by up to 28.0 mm -- its own lengths are used "
+            f"({self.numbers(rec)}; flange 100.0 mm, no tool active); the "
+            "zone body is now an estimate")
+
+    def test_the_gateways_own_simulator(self):
+        from fws.testing import kinematics
+        model_mod.learn_arm(FR5, kinematics.forward)
+        assert model_mod.LEARNED["fr5"]["verdict"] == (
+            "this is the gateway's own simulator; the built-in chain is "
+            "served for drawing and was not compared")
+
+    def test_a_built_in_arm_no_fr_chain_reproduces(self):
+        model_mod.learn_arm(FR5, TestAControllerNoFrChainReproduces.odd)
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["verdict"] == (
+            "NO MODEL -- no FR chain of any lengths reproduces this "
+            "controller's kinematics, so the built-in chain cannot be "
+            "confirmed for it; no model is served for it")
+
+    def test_an_arm_with_nothing_built_in(self):
+        model_mod.learn_arm(
+            FR10, controller(180, 700, 586, 159, 114, end=(0.0, 0.0, 234.0)),
+            frames=active(tool=(0.0, 0.0, 128.0)))
+        rec = model_mod.LEARNED["fr10"]
+        assert rec["verdict"] == (
+            f"fitted from {self.numbers(rec)}; flange 106.0 mm, the active "
+            "tool taken off; agrees with the published lengths")
+
+    def test_an_arm_with_nothing_built_in_and_other_lengths_than_published(
+            self):
+        """The FR10's published d1 is 180 mm; this one's is 190."""
+        model_mod.learn_arm(
+            FR10, controller(190, 700, 586, 159, 114, end=(0.0, 0.0, 106.0)),
+            frames=active())
+        rec = model_mod.LEARNED["fr10"]
+        assert rec["verdict"] == (
+            f"fitted from {self.numbers(rec)}; flange 106.0 mm, no tool "
+            "active; DIFFERS from the published lengths in d1 by up to "
+            "10.0 mm -- this controller's own lengths are used")
+
+    def test_an_arm_with_nothing_built_in_that_is_refused(self):
+        model_mod.learn_arm(FR10, TestAControllerNoFrChainReproduces.odd)
+        assert model_mod.LEARNED["fr10"]["verdict"] == (
+            "NO MODEL -- the FR chain structure does not reproduce this "
+            "controller's kinematics; no model is served for it")
+
+    @pytest.mark.parametrize("forward_kin", [
+        controller(152, 425, 395, 102, 102),
+        controller(155, 425, 395, 130, 102),
+        TestAControllerNoFrChainReproduces.odd,
+        None,                                  # the simulator's own
+    ], ids=["agrees", "replaced", "refused", "simulator"])
+    def test_the_log_line_is_the_verdict(
+            self, fake, monkeypatch, capsys, forward_kin):
+        gateway(fake)
+        if forward_kin is not None:
+            monkeypatch.setattr(app_mod.driver, "forward_kin", forward_kin)
+        capsys.readouterr()
+        app_mod._learn_arm()
+        out = capsys.readouterr().out
+        assert out == f"[model] fr5: {model_mod.LEARNED['fr5']['verdict']}\n"
+
+    def test_the_model_serves_it(self, fake, monkeypatch):
+        c = gateway(fake)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            controller(152, 425, 395, 102, 102))
+        app_mod._learn_arm()
+        verdict = c.get("/api/v1/model").json()["fit"]["verdict"]
+        assert verdict.startswith(
+            "the built-in chain agrees with this controller (12 ")
+        assert c.get("/api/v1/arms").json()["fits"]["fr5"][
+            "verdict"] == verdict
+
+    def test_a_refused_model_says_it_in_its_refusal(self, fake, monkeypatch):
+        c = gateway(fake)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            TestAControllerNoFrChainReproduces.odd)
+        app_mod._learn_arm()
+        detail = c.get("/api/v1/model").json()["detail"]
+        assert detail["fit"]["verdict"].startswith("NO MODEL -- no FR chain")
+
+
+class TestWhatTheModelSaysAboutItsOwnNumbers:
+    """GET /model describes the chain it serves. A built-in chain was
+    measured on an arm this project runs, which need not be the one
+    connected; what the connected controller said is under `fit`."""
+
+    def model(self, fake, monkeypatch, forward_kin=None, hardware=None):
+        c = gateway(fake)
+        if hardware is not None:
+            monkeypatch.setattr(
+                app_mod.driver, "version",
+                lambda *a, **k: Version(hardware=hardware,
+                                        software="V3.8.5", qnx="7.0"))
+        if forward_kin is not None:
+            monkeypatch.setattr(app_mod.driver, "forward_kin", forward_kin)
+        app_mod._learn_arm()
+        return c.get("/api/v1/model").json()
+
+    def test_a_built_in_chain_names_the_arm_it_was_measured_on(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch, controller(152, 425, 395, 102, 102))
+        assert d["fitted_against"] == (
+            "the GetForwardKin of the FR5 this project runs; `fit` says how "
+            "the connected controller compares")
+
+    def test_on_the_simulator_it_does_not_say_this_controller(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch)
+        assert d["fit"]["built_in"] == "simulator"
+        assert "this controller's own" not in d["fitted_against"]
+        assert "the FR5 this project runs" in d["fitted_against"]
+
+    def test_before_anything_was_asked_it_does_not_say_this_controller(
+            self, fake):
+        d = gateway(fake).get("/api/v1/model").json()
+        assert d["fit"] is None
+        assert "this controller's own" not in d["fitted_against"]
+
+    def test_the_fr20_names_the_fr20(self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch,
+                       controller(215, 1000, 716, 166, 138,
+                                  end=(0.0, 0.0, 120.0)), hardware=FR20)
+        assert d["fit"]["built_in"] == "agrees"
+        assert "the FR20 this project runs" in d["fitted_against"]
+
+    def test_the_fr20s_check_is_the_fr20s_own(self, fake, monkeypatch):
+        """Its chain was fitted over 63 poses, and the flange pose that arm
+        reported matched it to 0.01 mm. The console's 0.00 mm is the FR5's
+        and is not said of it."""
+        d = self.model(fake, monkeypatch,
+                       controller(215, 1000, 716, 166, 138,
+                                  end=(0.0, 0.0, 120.0)), hardware=FR20)
+        assert "on the FR20 this project runs" in d["verification"]
+        assert "63 poses" in d["verification"]
+        assert "to 0.01 mm" in d["verification"]
+        assert "0.00 mm" not in d["verification"]
+        assert "`fit`" in d["verification"]
+
+    def test_a_replaced_chain_was_fitted_to_this_controller(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch, controller(155, 425, 395, 130, 102))
+        assert d["fitted_against"] == "this controller's own GetForwardKin"
+
+    def test_a_fitted_chain_was_fitted_to_this_controller(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch,
+                       controller(180, 700, 586, 159, 114,
+                                  end=(0.0, 0.0, 106.0)), hardware=FR10)
+        assert d["fitted_against"] == "this controller's own GetForwardKin"
+
+    def test_the_check_of_a_built_in_chain_names_its_arm_and_points_to_fit(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch)
+        assert "on the FR5 this project runs" in d["verification"]
+        assert "holding 0.00 mm on the live arm" not in d["verification"]
+        assert "`fit`" in d["verification"]
+
+    def test_a_fitted_chain_says_where_its_flange_is_from(
+            self, fake, monkeypatch):
+        """Since the active tool is taken off the end point, 'the flange
+        distance is not part of the fit' no longer says what was done."""
+        d = self.model(fake, monkeypatch, controller(155, 425, 395, 130, 102))
+        assert "not part of the fit" not in d["verification"]
+        assert "fit.flange" in d["verification"]

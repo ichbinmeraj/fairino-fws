@@ -42,6 +42,15 @@
   and NREC's fork has a fix, which this check agrees with on the six
   standard models. `docs/arms.md` has the count for 22 of FAIRINO's files,
   the earlier reports and how to repeat it.
+- `fit.verdict`: what the gateway found when it compared the arm with the
+  connected controller, in one sentence. It is word for word what the
+  startup log says, so `GET /model`, `GET /arms` and the log cannot tell
+  different stories.
+- A read-only ROS 2 bridge, `ros2/fairino_fws_bridge`: joint states, tool
+  pose, TF, diagnostics and `robot_description` from a running gateway, and
+  a wrench only when FWS trusts the force on this firmware. It publishes
+  only and cannot command the arm. Tested on the simulator with ROS 2 Jazzy,
+  not yet on a real arm (`docs/ros2.md`).
 - MCP demo: `examples/05_mcp_demo.py` and docs/mcp-demo.md. An MCP client
   asks a read-only simulated cell eight questions and is refused a move, with
   the real transcript and a recording.
@@ -63,6 +72,14 @@
 - On a replaced chain the zone body is no longer the shell fitted to the
   measured FR5 with no padding. Each shape is moved to the joint it sits
   at, and the body is reported as `estimated` and padded by 30 mm.
+- The zone body of an arm fitted from its controller (FR3, FR10, FR16,
+  FR30 and variants) sits on that arm's joints. It was the FR20's shapes
+  where the FR20 has them: on an FR10 the upper-arm tube ran 300 mm past
+  the elbow, and the elbow housing sat out there with it. The shapes are
+  now moved to the arm's own joints, and an arm with wrist offsets no
+  larger than the FR5's borrows the FR5's shapes, not the FR20's. An arm
+  more than 5 % larger than the FR20 gets no body, and so no zone check,
+  rather than shapes that are too small.
 - A controller that was off or still booting when the gateway started is
   asked again every 15 seconds. Before, it was asked once: a model with no
   built-in chain then had no 3D view, URDF or zone check until the gateway
@@ -83,6 +100,11 @@
   compared with the controller like the other five lengths (`d6`), and
   replaced when it differs. On this project's FR20: 248 mm end point less
   the 128 mm tool is the built-in 120 mm.
+- A model refused at startup is no longer gone until the gateway is
+  restarted. Answers that no FR chain reproduces need not be about the
+  arm: a controller setting that changes what `GetForwardKin` means reads
+  the same. The gateway asks again every 60 seconds and serves the model
+  as soon as the answers fit.
 - Nothing is concluded about an arm while a work frame is active. What
   `GetForwardKin` answers under a work frame has not been established on
   hardware; if it follows the frame, one 100 mm above the base would have
@@ -107,6 +129,13 @@
   chain.
 - A double quote in `?name=` on `GET /model/urdf` ended the `<robot>`
   attribute early and gave a document that did not parse. It is now escaped.
+- `GET /model` no longer says a built-in chain was fitted against "this
+  controller's own GetForwardKin". It names the arm the chain was measured
+  on (the FR5 or the FR20 this project runs) and points to `fit` for the
+  connected controller; on the simulator the old wording was untrue. The
+  FR20 no longer carries the FR5's console check: it says what was done on
+  the FR20 (63 poses, and the reported flange pose within 0.01 mm). A
+  fitted chain no longer says its flange distance is not part of the fit.
 
 ### Changed
 

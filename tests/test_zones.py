@@ -125,6 +125,131 @@ class TestShapes:
             Z.Zone.from_dict(bad)
 
 
+class TestTheBodyOfAnArmWithNoShapesOfItsOwn:
+    """An FR10 fitted from its controller has joints and lengths, and no
+    shell anyone measured. It used to get the FR20's shapes where the FR20
+    has them: an upper-arm tube running 300 mm past the FR10's elbow, and
+    the elbow housing out there with it. The shapes are now moved to the
+    arm's own joints, and come from the built-in arm whose joint housings
+    are the next size up."""
+
+    @pytest.fixture(autouse=True)
+    def _put_back(self):
+        arms = dict(model_mod.ARMS)
+        yield
+        model_mod.ARMS.clear()
+        model_mod.ARMS.update(arms)
+
+    @staticmethod
+    def body(name, d1, a2, a3, d4, d5, d6):
+        """The body of a fitted arm with these lengths, as the gateway
+        would hold it after asking its controller."""
+        model_mod.ARMS[name] = model_mod.Arm(
+            name, model_mod.chain_from_lengths(d1, a2, a3, d4, d5),
+            (0.0, 0.0, d6), 0)
+        return Z.body_for(f"{name.upper()}-V1-001(V6.0)")
+
+    def fr10(self):
+        return self.body("fr10", 180, 700, 586, 159, 114, 106)
+
+    def test_the_elbow_housing_sits_on_the_fr10s_elbow(self):
+        # The FR20's: frame 2, (-1000, 0, 110) to (-1000, 0, 265), r 88.
+        elbow = self.fr10().links[4]
+        assert (elbow.frame, elbow.r) == (2, 88)
+        assert elbow.a == pytest.approx((-700, 0, 110), abs=1e-3)
+        assert elbow.b == pytest.approx((-700, 0, 265), abs=1e-3)
+
+    def test_the_upper_arm_tube_ends_at_the_elbow(self):
+        tube = self.fr10().links[3]
+        assert tube.a == pytest.approx((0, 0, 190), abs=1e-3)
+        assert tube.b == pytest.approx((-700, 0, 190), abs=1e-3)
+
+    def test_the_shoulder_the_wrist_and_the_flange_follow_too(self):
+        links = self.fr10().links
+        # Shoulder housing, 215..275 mm up a 215 mm column that is 180.
+        assert links[0].a == pytest.approx((0, 0, 180), abs=1e-3)
+        assert links[0].b == pytest.approx((0, 0, 240), abs=1e-3)
+        # Forearm tube and the housing at the wrist: 716 mm is 586.
+        assert links[6].b == pytest.approx((-586, 0, 16), abs=1e-3)
+        assert links[7].a == pytest.approx((-586, 0, -44), abs=1e-3)
+        # Wrist housing, 96..226 mm along a 166 mm offset that is 159:
+        # 96 - 7 * 96/166, and 226 - 7.
+        assert links[8].a == pytest.approx((0, 0, 91.952), abs=1e-3)
+        assert links[8].b == pytest.approx((0, 0, 219), abs=1e-3)
+        # The last housing, 62..120 mm along a 120 mm flange that is 106:
+        # 62 - 14 * 62/120, and 106.
+        assert links[12].a == pytest.approx((0, 0, 54.767), abs=1e-3)
+        assert links[12].b == pytest.approx((0, 0, 106), abs=1e-3)
+
+    def test_radii_are_kept(self):
+        assert [c.r for c in self.fr10().links] == [c.r for c in Z._FR20_BODY]
+
+    def test_placed_in_the_cell_the_elbow_housing_is_at_the_elbow(self):
+        """Stretched out along -x, the FR10's elbow is 700 mm from the
+        base axis and 180 mm up."""
+        b = self.fr10()
+        elbow = b.capsules([0.0] * 6)[4]
+        assert elbow.link == "upper_arm"
+        assert (elbow.a[0], elbow.a[2]) == pytest.approx((-700, 180),
+                                                         abs=1e-3)
+
+    def test_it_is_an_estimate_padded_and_says_whose_shapes_these_are(self):
+        b = self.fr10()
+        assert b.provenance == "estimated"
+        assert b.padding_mm == Z.ESTIMATED_PADDING_MM
+        assert "ESTIMATED" in b.note and "FR20" in b.note
+
+    def test_an_fr3_gets_the_fr5s_shapes_not_the_fr20s(self):
+        """The FR3's wrist offsets are the FR5's, 102 and 102 mm: joint
+        housings of the FR5's size at most. The FR20's 100 mm housings on
+        a 280 mm upper arm would leave no room to work in."""
+        b = self.body("fr3", 140, 280, 240, 102, 102, 100)
+        assert [c.r for c in b.links] == [c.r for c in Z._FR5_BODY]
+        assert "FR5" in b.note
+        assert b.provenance == "estimated"
+        assert b.padding_mm == Z.ESTIMATED_PADDING_MM
+        # The FR5's upper-arm tube, 60..365 mm along a 425 mm link that
+        # is 280: 60 * 280/425 and 365 * 280/425.
+        assert b.links[2].a == pytest.approx((-39.529, 0, 131), abs=1e-3)
+        assert b.links[2].b == pytest.approx((-240.471, 0, 131), abs=1e-3)
+        assert b.links[3].a == pytest.approx((-280, 0, 100), abs=1e-3)
+
+    def test_an_fr30_gets_the_fr20s(self):
+        """The same wrist offsets as the FR20: 166 and 138 mm."""
+        b = self.body("fr30", 215, 700, 536, 166, 138, 120)
+        assert [c.r for c in b.links] == [c.r for c in Z._FR20_BODY]
+        assert b.links[4].a == pytest.approx((-700, 0, 110), abs=1e-3)
+
+    def test_one_wrist_offset_over_the_fr5s_is_enough_for_the_bigger_shapes(
+            self):
+        b = self.body("fr16", 180, 520, 400, 159, 102, 106)
+        assert [c.r for c in b.links] == [c.r for c in Z._FR20_BODY]
+
+    def test_an_arm_a_little_over_the_biggest_still_gets_its_shapes_and_is_told(
+            self):
+        """An FR30 whose controller says 170 and 140 mm where 166 and 138
+        are published: 2.4 % over the FR20, the same size of housing. The
+        padding covers that; the note says it."""
+        b = self.body("fr30", 215, 700, 536, 170, 140, 120)
+        assert [c.r for c in b.links] == [c.r for c in Z._FR20_BODY]
+        assert "larger" in b.note
+        assert "larger" not in self.fr10().note
+
+    def test_an_arm_well_over_the_biggest_has_no_body_rather_than_one_too_small(
+            self):
+        """Wrist offsets of 200 and 170 mm: housings a fifth bigger than
+        the FR20's, and nothing here knows their size. Shapes known to be
+        too small are worse than none: the check would pass moves that
+        touch."""
+        assert self.body("fr50", 260, 900, 800, 200, 170, 140) is None
+
+    def test_the_fr20_itself_keeps_its_shapes_where_they_are(self):
+        b = fr20()
+        assert b.links == Z._FR20_BODY
+        # They are its own, estimated on the measured chain: not borrowed.
+        assert "no shapes of its own" not in b.note
+
+
 class TestTheBody:
     def test_an_unknown_arm_has_no_body_rather_than_a_borrowed_one(self):
         assert Z.body_for("FR30-V1") is None
