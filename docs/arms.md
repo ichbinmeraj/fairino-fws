@@ -18,9 +18,8 @@ curl -s localhost:8000/api/v1/arms/fr10    # one model, with its sources
 and as a plain data file for projects that do not run the gateway:
 [`docs/data/fairino-arms.json`](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/data/fairino-arms.json).
 
-The commands on this page need a fairino-fws newer than 0.1.0a15. Until one
-is on PyPI, install from the repository:
-`pip install git+https://github.com/ichbinmeraj/fairino-fws`.
+The commands on this page need fairino-fws 0.1.0a16 or newer:
+`pip install --pre fairino-fws`.
 
 ## The models
 

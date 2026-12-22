@@ -14,7 +14,7 @@ pip install --pre fairino-fws
     FWS is early alpha. Every published release is a pre-release, so `pip` will not install it without `--pre` — a bare `pip install fairino-fws` finds nothing. The same flag is needed to upgrade. While pre-1.0 you may prefer to pin an exact alpha so an install is reproducible:
 
     ```bash
-    pip install fairino-fws==0.1.0a14
+    pip install fairino-fws==0.1.0a16
     ```
 
 The package ships the gateway, the `fws` command, the Python client, and an in-process simulator. It has no client-side dependency to reimplement — see below.
