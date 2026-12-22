@@ -1185,6 +1185,169 @@ class TestAControllerThatIsNotThereYet:
         assert set(seen) == {driver_mod.BACKGROUND_TIMEOUT_S}
 
 
+class TestARefusedModelIsAskedAgain:
+    """A refusal used to be final for the life of the gateway. But the
+    answers no FR chain reproduces need not be about the arm: whatever
+    setting changes what GetForwardKin means (an external tool, a mode
+    nobody here has seen) reads the same, and the model was gone until
+    someone restarted the gateway. So the controller is asked again, more
+    slowly, until it gives answers an FR chain reproduces."""
+
+    ODD = staticmethod(TestAControllerNoFrChainReproduces.odd)
+
+    @staticmethod
+    def refused_for(n, monkeypatch, then):
+        """The controller's kinematics are odd for the first `n` attempts
+        and `then` afterwards. Returns the list of attempts made."""
+        real, attempts = app_mod.driver.version, []
+        state = {"fk": TestARefusedModelIsAskedAgain.ODD}
+
+        def version(*a, **k):
+            # Each attempt starts by asking which arm this is.
+            attempts.append(1)
+            if len(attempts) > n:
+                state["fk"] = then
+            return real(*a, **k)
+        monkeypatch.setattr(app_mod.driver, "version", version)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            lambda joints: state["fk"](joints))
+        monkeypatch.setattr(app_mod, "MODEL_RECHECK_S", 0.01)
+        return attempts
+
+    def test_a_later_agreement_puts_the_model_back(
+            self, fake, monkeypatch, capsys):
+        c = gateway(fake)
+        attempts = self.refused_for(1, monkeypatch,
+                                    controller(152, 425, 395, 102, 102))
+        capsys.readouterr()
+        app_mod._learn_arm(threading.Event())
+        assert len(attempts) == 2
+        assert model_mod.ARMS["fr5"] is model_mod.BUILT_IN["fr5"]
+        assert model_mod.LEARNED["fr5"]["built_in"] == "agrees"
+        assert c.get("/api/v1/model").status_code == 200
+        out = capsys.readouterr().out
+        assert out.count("NO MODEL") == 1
+        assert "asking again" in out
+        assert "the built-in chain agrees" in out
+
+    def test_until_then_no_model_is_served(self, fake, monkeypatch):
+        c = gateway(fake)
+        seen = []
+        attempts = self.refused_for(2, monkeypatch,
+                                    controller(152, 425, 395, 102, 102))
+        real = app_mod.driver.version
+
+        def looks_in_between(*a, **k):
+            if attempts:
+                seen.append("fr5" in model_mod.ARMS)
+            return real(*a, **k)
+        monkeypatch.setattr(app_mod.driver, "version", looks_in_between)
+        app_mod._learn_arm(threading.Event())
+        # Looked at before attempts two and three: refused both times.
+        assert seen == [False, False]
+        assert c.get("/api/v1/model").status_code == 200
+
+    def test_it_is_said_once_however_often_it_is_refused(
+            self, fake, monkeypatch, capsys):
+        gateway(fake)
+        attempts = self.refused_for(3, monkeypatch,
+                                    controller(152, 425, 395, 102, 102))
+        capsys.readouterr()
+        app_mod._learn_arm(threading.Event())
+        assert len(attempts) == 4
+        assert capsys.readouterr().out.count("NO MODEL") == 1
+
+    def test_asked_directly_a_refusal_is_the_answer(
+            self, fake, monkeypatch, capsys):
+        gateway(fake)
+        attempts = self.refused_for(99, monkeypatch, self.ODD)
+        capsys.readouterr()
+        # On a thread, so that asking for ever fails here, not hangs.
+        t = threading.Thread(target=app_mod._learn_arm, daemon=True)
+        t.start()
+        t.join(5)
+        assert not t.is_alive(), "still asking, with nothing to stop it"
+        assert len(attempts) == 1
+        out = capsys.readouterr().out
+        assert "NO MODEL" in out and "asking again" not in out
+
+    def test_it_stops_asking_when_the_gateway_stops(self, fake, monkeypatch):
+        gateway(fake)
+        attempts = self.refused_for(10 ** 6, monkeypatch, self.ODD)
+        done = threading.Event()
+        t = threading.Thread(target=app_mod._learn_arm, args=(done,),
+                             daemon=True)
+        t.start()
+        until = time.monotonic() + 5
+        while len(attempts) < 3 and time.monotonic() < until:
+            time.sleep(0.01)
+        assert len(attempts) >= 3, "asked again while the gateway runs"
+        done.set()
+        t.join(5)
+        assert not t.is_alive()
+        assert "fr5" not in model_mod.ARMS
+
+    def test_an_arm_with_nothing_built_in_is_asked_again_too(
+            self, fake, monkeypatch):
+        gateway(fake)
+        attempts = self.refused_for(
+            1, monkeypatch,
+            controller(180, 700, 586, 159, 114, end=(0.0, 0.0, 106.0)))
+        counting = app_mod.driver.version
+
+        def an_fr10(*a, **k):
+            counting(*a, **k)
+            return Version(hardware=FR10, software="V3.8.5", qnx="7.0")
+        monkeypatch.setattr(app_mod.driver, "version", an_fr10)
+        app_mod._learn_arm(threading.Event())
+        assert len(attempts) == 2
+        assert model_mod.LEARNED["fr10"]["accepted"] is True
+        assert model_mod.lengths_of(model_mod.ARMS["fr10"]) == pytest.approx(
+            (180, 700, 586, 159, 114), abs=1e-3)
+
+    def test_a_controller_that_is_no_fr_arm_is_not_asked_again(
+            self, fake, monkeypatch, capsys):
+        """Its name says what it is. There is nothing to fit, and nothing
+        a setting could change."""
+        gateway(fake)
+        attempts = []
+
+        def not_an_arm(*a, **k):
+            attempts.append(1)
+            return Version(hardware="XYZ-100", software="V1", qnx="7.0")
+        monkeypatch.setattr(app_mod.driver, "version", not_an_arm)
+        monkeypatch.setattr(app_mod, "MODEL_RECHECK_S", 0.01)
+        capsys.readouterr()
+        t = threading.Thread(target=app_mod._learn_arm,
+                             args=(threading.Event(),), daemon=True)
+        t.start()
+        t.join(5)
+        assert not t.is_alive(), "still asking a controller that is no arm"
+        assert len(attempts) == 1
+        out = capsys.readouterr().out
+        assert "NO MODEL" in out and "asking again" not in out
+
+    def test_it_asks_again_more_slowly_than_a_controller_that_is_not_there(
+            self):
+        """A controller that is booting answers within the minute. One
+        that is refused may stay so for hours, and each attempt is
+        fourteen questions on the connection a running program uses."""
+        assert app_mod.MODEL_RECHECK_S > app_mod.MODEL_RETRY_S
+
+    def test_the_wait_after_a_refusal_is_that_slower_one(
+            self, fake, monkeypatch):
+        gateway(fake)
+        attempts = self.refused_for(1, monkeypatch,
+                                    controller(152, 425, 395, 102, 102))
+        # Were the short wait used, this would return at once.
+        monkeypatch.setattr(app_mod, "MODEL_RETRY_S", 0.0)
+        monkeypatch.setattr(app_mod, "MODEL_RECHECK_S", 0.4)
+        began = time.monotonic()
+        app_mod._learn_arm(threading.Event())
+        assert len(attempts) == 2
+        assert time.monotonic() - began >= 0.4
+
+
 class TestTheFallbackIsTheMeasuredFr5:
     """With the controller silent nobody can say which arm this is, and the
     page falls back to the FR5 and says so. That has to be the chain this

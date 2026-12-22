@@ -77,6 +77,11 @@
   compared with the controller like the other five lengths (`d6`), and
   replaced when it differs. On this project's FR20: 248 mm end point less
   the 128 mm tool is the built-in 120 mm.
+- A model refused at startup is no longer gone until the gateway is
+  restarted. Answers that no FR chain reproduces need not be about the
+  arm: a controller setting that changes what `GetForwardKin` means reads
+  the same. The gateway asks again every 60 seconds and serves the model
+  as soon as the answers fit.
 - Nothing is concluded about an arm while a work frame is active. What
   `GetForwardKin` answers under a work frame has not been established on
   hardware; if it follows the frame, one 100 mm above the base would have
