@@ -335,9 +335,10 @@ fws --config /etc/fws/fws.toml
 FWS_CONFIG=/etc/fws/fws.toml fws
 ```
 
-Two flags help you check a configuration before committing to it:
+These flags tell you what is installed and check a configuration before you commit to it:
 
 ```bash
+fws --version       # print the installed version
 fws --check         # validate config and the startup safety gate, then exit
 fws --print-config  # print the fully-resolved config and exit (passwords redacted)
 ```

@@ -16,6 +16,16 @@ if TYPE_CHECKING:
     from .config import Settings
 
 
+def _version_line() -> str:
+    """'fws 0.1.0a15'. Read from the installed package, without importing the
+    gateway: asking for the version must not open a port or a file."""
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return f"fws {version('fairino-fws')}"
+    except PackageNotFoundError:  # a checkout that was never installed
+        return "fws 0.0.0+dev"
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="fws",
@@ -23,6 +33,8 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="FWS is not a safety device. No endpoint is an emergency stop. "
                "See SAFETY.md.",
     )
+    p.add_argument("--version", action="version", version=_version_line(),
+                   help="Print the installed version and exit.")
     p.add_argument("--config", type=pathlib.Path,
                    default=os.environ.get("FWS_CONFIG"),
                    help="path to fws.toml")

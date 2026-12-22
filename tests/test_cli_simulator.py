@@ -117,3 +117,17 @@ class TestBothUploadRoutesExplainThemselves:
         with TestClient(app_mod.app) as c:
             r = c.put(route, json={"content": "WaitMs(1)\n", "overwrite": True})
             assert r.status_code == 200
+
+
+class TestVersionFlag:
+    def test_it_prints_the_installed_version_and_exits(self, capsys):
+        import re
+
+        import pytest
+
+        from fws.cli import build_parser
+
+        with pytest.raises(SystemExit) as stop:
+            build_parser().parse_args(["--version"])
+        assert stop.value.code == 0
+        assert re.fullmatch(r"fws \d+\.\d+\.\d+\S*\n", capsys.readouterr().out)

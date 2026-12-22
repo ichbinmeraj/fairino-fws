@@ -32,6 +32,7 @@
   argument counts that ran, the 20-character program name, and what has and
   has not been timed for the stop), and one outside report about 4.0.2,
   marked as not measured here.
+- `fws --version` prints the installed version without starting the gateway.
 
 ## [0.1.0a15] — 2026-12-22
 
