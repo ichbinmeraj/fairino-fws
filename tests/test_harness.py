@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import socket
 import time
+import xmlrpc.client
 
 import pytest
 
@@ -208,3 +209,60 @@ class TestThePytestPlugin:
         from fws.testing import pytest_plugin
         assert hasattr(pytest_plugin, "fws_gateway")
         assert hasattr(pytest_plugin, "fws_gateway_session")
+
+
+def _ports_still_bound(controller) -> list[str]:
+    """The controller's ports that nobody else can listen on yet."""
+    held = []
+    for name in ("rpc_port", "stream_port", "cnde_port", "upload_port",
+                 "download_port"):
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind((controller.host, getattr(controller, name)))
+            except OSError:
+                held.append(name)
+    return held
+
+
+class TestAStoppedController:
+    def test_it_gives_its_ports_back(self):
+        """stop() ends the threads the controller started. Closing a
+        listening socket does not wake a thread that waits in accept(): the
+        thread stayed, and its port stayed bound until the next connection
+        to it. A full run of this suite ended with two such threads and two
+        bound ports for every controller it had started."""
+        c = FakeController()
+        c.start()
+        c.stop()
+        assert _ports_still_bound(c) == []
+
+    def test_so_does_one_that_was_waiting_for_a_file(self):
+        """A transfer that was announced and never sent left a third thread
+        waiting, on the upload port."""
+        c = FakeController()
+        c.start()
+        with xmlrpc.client.ServerProxy(
+                f"http://{c.host}:{c.rpc_port}") as rpc:
+            assert rpc.FileUpload(0, "never_sent.lua") == 0
+        time.sleep(0.1)         # its thread is waiting for the file by now
+        c.stop()
+        assert _ports_still_bound(c) == []
+
+    def test_stopping_does_not_wait_for_a_poll_to_end(self):
+        """A suite starts a controller for every test, so what stop() costs
+        is paid a thousand times. It cost the half second the XML-RPC
+        server waits between two looks at its shutdown flag."""
+        took = 0.0
+        for _ in range(10):
+            c = FakeController()
+            c.start()
+            # One answered call: the server is in its loop, not before it.
+            with xmlrpc.client.ServerProxy(
+                    f"http://{c.host}:{c.rpc_port}") as rpc:
+                rpc.GetSoftwareVersion()
+            t0 = time.monotonic()
+            c.stop()
+            took += time.monotonic() - t0
+        assert took < 2.0, f"ten stops took {took:.1f} s"
+
