@@ -32,6 +32,7 @@ FWS is independent and not affiliated with Fairino / FAIR Innovation.
 - [Programs from a prompt](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/prompt.md): Ask for a program in plain words.
 - [FWS for AI assistants](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/ai-assistants.md): This page is for people building Fairino applications with an AI assistant, and for the assistants themselves.
 - [The MCP server](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/mcp.md): The FWS MCP server, `fws-mcp`, connects an AI assistant (Claude Desktop, Claude Code, Cursor, VS Code and any other MCP client) to a Fairino robot through FWS.
+- [ROS 2 bridge](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/ros2.md): These are FWS's own rules (WebSockets), applied to ROS:
 - [Sanding](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/sanding.md): FWS holds the data of a sanding process and switches the sander.
 - [Testing your code](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/testing.md): You can run your cell logic against a fake robot, in CI, with no hardware.
 - [Events, recordings & metrics](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/events-and-observability.md): Reading live state is only half of operating a cell.

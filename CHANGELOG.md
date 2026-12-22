@@ -42,6 +42,11 @@
   and NREC's fork has a fix, which this check agrees with on the six
   standard models. `docs/arms.md` has the count for 22 of FAIRINO's files,
   the earlier reports and how to repeat it.
+- A read-only ROS 2 bridge, `ros2/fairino_fws_bridge`: joint states, tool
+  pose, TF, diagnostics and `robot_description` from a running gateway, and
+  a wrench only when FWS trusts the force on this firmware. It publishes
+  only and cannot command the arm. Tested on the simulator with ROS 2 Jazzy,
+  not yet on a real arm (`docs/ros2.md`).
 
 ### Fixed
 
