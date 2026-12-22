@@ -72,6 +72,7 @@ nav:
       - Programs from a prompt: prompt.md
       - FWS for AI assistants: ai-assistants.md
       - The MCP server: mcp.md
+      - ROS 2 bridge: ros2.md
       - Sanding: sanding.md
       - Testing your code: testing.md
       - Events, recordings & metrics: events-and-observability.md

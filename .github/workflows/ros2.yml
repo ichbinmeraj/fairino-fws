@@ -1,0 +1,88 @@
+name: ROS 2 bridge
+
+# Its own workflow, so nothing here is one of the CI workflow's checks. It
+# runs only when the bridge or the stream it reads changes.
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "ros2/**"
+      - "WEBSOCKETS.md"
+      - "fws/app.py"
+      - "fws/telemetry.py"
+      - "fws/cnde.py"
+      - "fws/testing/**"
+      - ".github/workflows/ros2.yml"
+  pull_request:
+    paths:
+      - "ros2/**"
+      - "WEBSOCKETS.md"
+      - "fws/app.py"
+      - "fws/telemetry.py"
+      - "fws/cnde.py"
+      - "fws/testing/**"
+      - ".github/workflows/ros2.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conversion:
+    name: bridge logic (no ROS)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check ros2
+      - run: python tools/check_terminology.py ros2
+      - name: Conversion, trust and staleness rules, against the simulator
+        run: pytest -q --tb=short -p no:cacheprovider ros2/fairino_fws_bridge/test
+
+  jazzy:
+    name: ROS 2 Jazzy end to end (simulator)
+    runs-on: ubuntu-latest
+    # Depends on a third-party image and package servers; a failure here is
+    # shown but does not turn the run red.
+    continue-on-error: true
+    container: ros:jazzy-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the gateway and the bridge's one extra package
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            python3-pip python3-websockets curl \
+            ros-jazzy-robot-state-publisher
+          pip install --break-system-packages --ignore-installed -e .
+      - name: Build the package
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          mkdir -p /ws/src && cp -r ros2/fairino_fws_bridge /ws/src/
+          cd /ws && colcon build --packages-select fairino_fws_bridge
+      - name: Bridge and robot_state_publisher against fws --simulator
+        run: |
+          fws --simulator --port 8123 > /tmp/fws.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf localhost:8123/api/v1/system/health > /dev/null && break
+            sleep 1
+          done
+          source /opt/ros/jazzy/setup.bash
+          source /ws/install/setup.bash
+          ros2 launch fairino_fws_bridge bridge.launch.py \
+            fws_url:=http://127.0.0.1:8123 > /tmp/launch.log 2>&1 &
+          sleep 8
+          python3 ros2/e2e_check.py --fws-url http://127.0.0.1:8123 \
+            --expect-wrench || { cat /tmp/launch.log /tmp/fws.log; exit 1; }

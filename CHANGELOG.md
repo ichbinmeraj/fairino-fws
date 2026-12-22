@@ -7,6 +7,11 @@
 - Docs: "Field notes from real controllers", what an FR5 and an FR20 showed
   that the manuals do not say: the calls that take a controller down, why a
   stop can wait, what the upgrade to 3.9.8 changed, and how programs load.
+- A read-only ROS 2 bridge, `ros2/fairino_fws_bridge`: joint states, tool
+  pose, TF, diagnostics and `robot_description` from a running gateway, and
+  a wrench only when FWS trusts the force on this firmware. It publishes
+  only and cannot command the arm. Tested on the simulator with ROS 2 Jazzy,
+  not yet on a real arm (`docs/ros2.md`).
 
 ### Fixed
 
