@@ -217,12 +217,14 @@ prefix (`motion`, `watchdog`, `recording`, …). Each event carries a monotonic
 `seq`, a `ts`, the `action`, an `actor`, and the command's own detail fields.
 
 !!! note "What `actor` is, and is not"
-    Most records — the typed routes (`motion.*`, `robot.enable`, `poses.*`,
-    program and recording actions) — are recorded with `actor: "anonymous"`,
-    even when a key was used. Only two carry a meaningful actor: a
-    `watchdog.stop` names the lapsed lease's `client_id`, and a raw
-    `POST /invoke/{name}` names whoever the gate resolved. Do not read `actor`
-    as "which API key ran this" for the typed routes.
+    When API keys are configured, `actor` is the audit label of the key that
+    sent the request (the second word on the key's line in the key file), for
+    every route. Records that know a lease holder name the lease's
+    `client_id` instead: `watchdog.stop`, the lease actions, and a raw
+    `POST /invoke/{name}`. `"anonymous"` means the request carried no valid
+    key. That is always the case when no keys are configured, and it can
+    happen for a stop, which is never refused for a missing key. A label says
+    which key was used, not which person held it.
 
 !!! warning "Secrets are never written to the trail"
     A `token` field is stripped from every record before it is stored, and API

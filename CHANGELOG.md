@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The audit trail names the API key behind every command. Program runs,
+  stops and error resets were recorded as "anonymous" even when the request
+  carried a valid key; only leases, the sander and frame changes carried a
+  label. A stop is still never refused for a missing or wrong key: with a
+  valid key it is named, without one it stays "anonymous".
+
 ### Changed
 
 - Firmware table: what the FR20 showed on robot software 3.9.8 between 17 and
