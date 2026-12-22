@@ -1374,3 +1374,195 @@ class TestTheFallbackIsTheMeasuredFr5:
         origin = {j.get("name"): j.find("origin").get("xyz").split()
                   for j in root.findall("joint")}
         assert origin["j2"][2] == "0.152000"
+
+
+class TestTheRecordSaysItInWords:
+    """`verdict`: what was found, in the sentence the gateway writes to its
+    log. It is kept with the record, so the log, GET /model, GET /arms and
+    whatever prints them say the same thing about this controller."""
+
+    def numbers(self, rec) -> str:
+        return (f"{rec['samples']} GetForwardKin answers, "
+                f"{rec['rms_mm']} mm RMS")
+
+    def test_an_arm_that_agrees(self):
+        model_mod.learn_arm(FR5, controller(152, 425, 395, 102, 102),
+                            frames=active())
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["samples"] == 12
+        assert rec["verdict"] == (
+            "the built-in chain agrees with this controller "
+            f"({self.numbers(rec)}; largest difference in a length 0.0 mm; "
+            "flange 100.0 mm, no tool active)")
+
+    def test_an_arm_with_other_lengths(self):
+        model_mod.learn_arm(FR5, controller(155, 425, 395, 130, 102),
+                            frames=active())
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["verdict"] == (
+            "this controller's link lengths DIFFER from the built-in chain "
+            "in d1, d4 by up to 28.0 mm -- its own lengths are used "
+            f"({self.numbers(rec)}; flange 100.0 mm, no tool active); the "
+            "zone body is now an estimate")
+
+    def test_the_gateways_own_simulator(self):
+        from fws.testing import kinematics
+        model_mod.learn_arm(FR5, kinematics.forward)
+        assert model_mod.LEARNED["fr5"]["verdict"] == (
+            "this is the gateway's own simulator; the built-in chain is "
+            "served for drawing and was not compared")
+
+    def test_a_built_in_arm_no_fr_chain_reproduces(self):
+        model_mod.learn_arm(FR5, TestAControllerNoFrChainReproduces.odd)
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["verdict"] == (
+            "NO MODEL -- no FR chain of any lengths reproduces this "
+            "controller's kinematics, so the built-in chain cannot be "
+            "confirmed for it; no model is served for it")
+
+    def test_an_arm_with_nothing_built_in(self):
+        model_mod.learn_arm(
+            FR10, controller(180, 700, 586, 159, 114, end=(0.0, 0.0, 234.0)),
+            frames=active(tool=(0.0, 0.0, 128.0)))
+        rec = model_mod.LEARNED["fr10"]
+        assert rec["verdict"] == (
+            f"fitted from {self.numbers(rec)}; flange 106.0 mm, the active "
+            "tool taken off; agrees with the published lengths")
+
+    def test_an_arm_with_nothing_built_in_and_other_lengths_than_published(
+            self):
+        """The FR10's published d1 is 180 mm; this one's is 190."""
+        model_mod.learn_arm(
+            FR10, controller(190, 700, 586, 159, 114, end=(0.0, 0.0, 106.0)),
+            frames=active())
+        rec = model_mod.LEARNED["fr10"]
+        assert rec["verdict"] == (
+            f"fitted from {self.numbers(rec)}; flange 106.0 mm, no tool "
+            "active; DIFFERS from the published lengths in d1 by up to "
+            "10.0 mm -- this controller's own lengths are used")
+
+    def test_an_arm_with_nothing_built_in_that_is_refused(self):
+        model_mod.learn_arm(FR10, TestAControllerNoFrChainReproduces.odd)
+        assert model_mod.LEARNED["fr10"]["verdict"] == (
+            "NO MODEL -- the FR chain structure does not reproduce this "
+            "controller's kinematics; no model is served for it")
+
+    @pytest.mark.parametrize("forward_kin", [
+        controller(152, 425, 395, 102, 102),
+        controller(155, 425, 395, 130, 102),
+        TestAControllerNoFrChainReproduces.odd,
+        None,                                  # the simulator's own
+    ], ids=["agrees", "replaced", "refused", "simulator"])
+    def test_the_log_line_is_the_verdict(
+            self, fake, monkeypatch, capsys, forward_kin):
+        gateway(fake)
+        if forward_kin is not None:
+            monkeypatch.setattr(app_mod.driver, "forward_kin", forward_kin)
+        capsys.readouterr()
+        app_mod._learn_arm()
+        out = capsys.readouterr().out
+        assert out == f"[model] fr5: {model_mod.LEARNED['fr5']['verdict']}\n"
+
+    def test_the_model_serves_it(self, fake, monkeypatch):
+        c = gateway(fake)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            controller(152, 425, 395, 102, 102))
+        app_mod._learn_arm()
+        verdict = c.get("/api/v1/model").json()["fit"]["verdict"]
+        assert verdict.startswith(
+            "the built-in chain agrees with this controller (12 ")
+        assert c.get("/api/v1/arms").json()["fits"]["fr5"][
+            "verdict"] == verdict
+
+    def test_a_refused_model_says_it_in_its_refusal(self, fake, monkeypatch):
+        c = gateway(fake)
+        monkeypatch.setattr(app_mod.driver, "forward_kin",
+                            TestAControllerNoFrChainReproduces.odd)
+        app_mod._learn_arm()
+        detail = c.get("/api/v1/model").json()["detail"]
+        assert detail["fit"]["verdict"].startswith("NO MODEL -- no FR chain")
+
+
+class TestWhatTheModelSaysAboutItsOwnNumbers:
+    """GET /model describes the chain it serves. A built-in chain was
+    measured on an arm this project runs, which need not be the one
+    connected; what the connected controller said is under `fit`."""
+
+    def model(self, fake, monkeypatch, forward_kin=None, hardware=None):
+        c = gateway(fake)
+        if hardware is not None:
+            monkeypatch.setattr(
+                app_mod.driver, "version",
+                lambda *a, **k: Version(hardware=hardware,
+                                        software="V3.8.5", qnx="7.0"))
+        if forward_kin is not None:
+            monkeypatch.setattr(app_mod.driver, "forward_kin", forward_kin)
+        app_mod._learn_arm()
+        return c.get("/api/v1/model").json()
+
+    def test_a_built_in_chain_names_the_arm_it_was_measured_on(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch, controller(152, 425, 395, 102, 102))
+        assert d["fitted_against"] == (
+            "the GetForwardKin of the FR5 this project runs; `fit` says how "
+            "the connected controller compares")
+
+    def test_on_the_simulator_it_does_not_say_this_controller(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch)
+        assert d["fit"]["built_in"] == "simulator"
+        assert "this controller's own" not in d["fitted_against"]
+        assert "the FR5 this project runs" in d["fitted_against"]
+
+    def test_before_anything_was_asked_it_does_not_say_this_controller(
+            self, fake):
+        d = gateway(fake).get("/api/v1/model").json()
+        assert d["fit"] is None
+        assert "this controller's own" not in d["fitted_against"]
+
+    def test_the_fr20_names_the_fr20(self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch,
+                       controller(215, 1000, 716, 166, 138,
+                                  end=(0.0, 0.0, 120.0)), hardware=FR20)
+        assert d["fit"]["built_in"] == "agrees"
+        assert "the FR20 this project runs" in d["fitted_against"]
+
+    def test_the_fr20s_check_is_the_fr20s_own(self, fake, monkeypatch):
+        """Its chain was fitted over 63 poses, and the flange pose that arm
+        reported matched it to 0.01 mm. The console's 0.00 mm is the FR5's
+        and is not said of it."""
+        d = self.model(fake, monkeypatch,
+                       controller(215, 1000, 716, 166, 138,
+                                  end=(0.0, 0.0, 120.0)), hardware=FR20)
+        assert "on the FR20 this project runs" in d["verification"]
+        assert "63 poses" in d["verification"]
+        assert "to 0.01 mm" in d["verification"]
+        assert "0.00 mm" not in d["verification"]
+        assert "`fit`" in d["verification"]
+
+    def test_a_replaced_chain_was_fitted_to_this_controller(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch, controller(155, 425, 395, 130, 102))
+        assert d["fitted_against"] == "this controller's own GetForwardKin"
+
+    def test_a_fitted_chain_was_fitted_to_this_controller(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch,
+                       controller(180, 700, 586, 159, 114,
+                                  end=(0.0, 0.0, 106.0)), hardware=FR10)
+        assert d["fitted_against"] == "this controller's own GetForwardKin"
+
+    def test_the_check_of_a_built_in_chain_names_its_arm_and_points_to_fit(
+            self, fake, monkeypatch):
+        d = self.model(fake, monkeypatch)
+        assert "on the FR5 this project runs" in d["verification"]
+        assert "holding 0.00 mm on the live arm" not in d["verification"]
+        assert "`fit`" in d["verification"]
+
+    def test_a_fitted_chain_says_where_its_flange_is_from(
+            self, fake, monkeypatch):
+        """Since the active tool is taken off the end point, 'the flange
+        distance is not part of the fit' no longer says what was done."""
+        d = self.model(fake, monkeypatch, controller(155, 425, 395, 130, 102))
+        assert "not part of the fit" not in d["verification"]
+        assert "fit.flange" in d["verification"]

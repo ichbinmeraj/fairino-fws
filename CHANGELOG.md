@@ -42,6 +42,10 @@
   and NREC's fork has a fix, which this check agrees with on the six
   standard models. `docs/arms.md` has the count for 22 of FAIRINO's files,
   the earlier reports and how to repeat it.
+- `fit.verdict`: what the gateway found when it compared the arm with the
+  connected controller, in one sentence. It is word for word what the
+  startup log says, so `GET /model`, `GET /arms` and the log cannot tell
+  different stories.
 - A read-only ROS 2 bridge, `ros2/fairino_fws_bridge`: joint states, tool
   pose, TF, diagnostics and `robot_description` from a running gateway, and
   a wrench only when FWS trusts the force on this firmware. It publishes
@@ -119,6 +123,13 @@
   chain.
 - A double quote in `?name=` on `GET /model/urdf` ended the `<robot>`
   attribute early and gave a document that did not parse. It is now escaped.
+- `GET /model` no longer says a built-in chain was fitted against "this
+  controller's own GetForwardKin". It names the arm the chain was measured
+  on (the FR5 or the FR20 this project runs) and points to `fit` for the
+  connected controller; on the simulator the old wording was untrue. The
+  FR20 no longer carries the FR5's console check: it says what was done on
+  the FR20 (63 poses, and the reported flange pose within 0.01 mm). A
+  fitted chain no longer says its flange distance is not part of the fit.
 
 ### Changed
 

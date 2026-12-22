@@ -106,13 +106,17 @@ def build(get_driver) -> APIRouter:
                             "lengths are this model's own, fitted to its "
                             "controller's GetForwardKin. Visual geometry in "
                             "the URDF is a primitive stand-in.")
-            if not measured_here:
+            if measured_here:
+                info.update(model_mod.built_in_words(arm.name))
+            else:
+                info["fitted_against"] = "this controller's own GetForwardKin"
                 info["verification"] = (
                     "This chain was fitted at startup to this controller's "
                     "own GetForwardKin answers, and compared with nothing "
                     "else: not with the position the arm reports while it "
                     "moves, and not in a URDF consumer against the live "
-                    "arm. The flange distance is not part of the fit.")
+                    "arm. Where its flange distance comes from is under "
+                    "fit.flange.")
         return {
             **info,
             "chain": [

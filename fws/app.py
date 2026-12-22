@@ -717,66 +717,19 @@ def _ask_which_arm(done: threading.Event | None) -> tuple[str | None, bool]:
         return None, True                # fitted earlier in this process
     spec = arms_mod.spec_for(hw)
     try:
-        arm = model_mod.learn_arm(hw, forward_kin,
-                                  reach_mm=spec.reach_mm if spec else 0.0,
-                                  frames=frames)
+        model_mod.learn_arm(hw, forward_kin,
+                            reach_mm=spec.reach_mm if spec else 0.0,
+                            frames=frames)
     except _Stopped:
         return None, True
-    ev = model_mod.LEARNED.get(aid or "", {})
     name = aid or hw
-    fitted = (f"{ev.get('samples')} GetForwardKin answers, "
-              f"{ev.get('rms_mm')} mm RMS")
-    flange = _flange_words(ev)
-    built_in = ev.get("built_in")
-    if built_in == "agrees":
-        return (f"[model] {name}: the built-in chain agrees with this "
-                f"controller ({fitted}; largest difference in a length "
-                f"{ev['max_difference_mm']} mm{flange})"), True
-    if built_in == "replaced":
-        return (f"[model] {name}: this controller's link lengths DIFFER "
-                f"from the built-in chain in {', '.join(ev['differs_in'])} "
-                f"by up to {ev['max_difference_mm']} mm -- its own lengths "
-                f"are used ({fitted}{flange}); the zone body is now an "
-                f"estimate"), True
-    if built_in == "simulator":
-        return (f"[model] {name}: this is the gateway's own simulator; the "
-                f"built-in chain is served for drawing and was not "
-                f"compared"), True
-    if arm is None:
-        # Refused after a fit is worth asking again; a controller whose
-        # name is no FR arm's has nothing to fit.
-        return (f"[model] {name}: NO MODEL -- "
-                f"{ev.get('note', 'not an FR arm')}"), aid is None
-    pub = ev.get("published")
-    versus = ("" if pub is None else
-              "; agrees with the published lengths" if pub["agrees"] else
-              f"; DIFFERS from the published lengths in "
-              f"{', '.join(pub['differs_in'])} by up to "
-              f"{pub['max_difference_mm']} mm -- this controller's own "
-              f"lengths are used")
-    return f"[model] {name}: fitted from {fitted}{flange}{versus}", True
-
-
-def _flange_words(ev: dict) -> str:
-    """Where the flange distance in a model.LEARNED record came from, for
-    the log line: compared with the controller, or not and why."""
-    flange = ev.get("flange")
-    if not flange:
-        return ""
-    if flange["from"] == "controller":
-        words = (f"flange {flange['mm']} mm, "
-                 + ("the active tool taken off"
-                    if any(flange["tool_offset_mm"]) else "no tool active"))
-    elif flange["from"] == "built_in":
-        words = f"flange not compared: {flange['why']}"
-    elif flange["from"] == "published":
-        words = (f"flange {flange['mm']} mm is the published one: "
-                 f"{flange['why']}")
-    else:
-        words = f"flange not known: {flange['why']}"
-    if ev.get("work_frame") == "not read":
-        words += "; work frame not read"
-    return f"; {words}"
+    found = model_mod.LEARNED.get(aid or "")
+    if found is None:
+        # A controller whose name is no FR arm's: nothing to fit, and
+        # nothing to ask again.
+        return f"[model] {name}: NO MODEL -- not an FR arm", True
+    # A model refused after a fit is worth asking for again.
+    return f"[model] {name}: {found['verdict']}", found["accepted"]
 
 
 class _Stopped(Exception):
