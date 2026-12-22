@@ -171,10 +171,42 @@ def flange_point(arm: Arm, fr: list[tuple[Mat3, Vec3]]) -> Vec3:
     t = mat_vec(r, arm.flange_mm)
     return (p[0] + t[0], p[1] + t[1], p[2] + t[2])
 
+#: How each built-in chain was checked on the arm it was measured on.
+_CHECKED_ON: dict[str, str] = {
+    "fr5": ("fairino-fws-console renders from these same numbers and "
+            "compares its forward kinematics against the "
+            "controller-reported TCP on every frame, holding 0.00 mm on "
+            "that arm"),
+    "fr20": ("it was fitted to that controller's GetForwardKin over 63 "
+             "poses (0.00008 mm worst case), and the flange pose the arm "
+             "reported matched it to 0.01 mm"),
+}
+
+
+def built_in_words(aid: str) -> dict[str, str]:
+    """What GET /model says of a built-in chain: which arm it was measured
+    on and how it was checked there. That arm need not be the one
+    connected, so both point at `fit` for the connected controller."""
+    label = aid.upper()
+    return {
+        "fitted_against": (
+            f"the GetForwardKin of the {label} this project runs; `fit` "
+            "says how the connected controller compares"),
+        "verification": (
+            f"The CHAIN is hardware-verified on the {label} this project "
+            f"runs: {_CHECKED_ON[aid]}. Whether the controller connected "
+            "now agrees with the chain is what `fit` reports. This URDF is "
+            "a transcription of that chain, and the transcription is pinned "
+            "by test (tests/test_model.py). What has NOT been done is an "
+            "end-to-end check of this document in a URDF consumer against "
+            "the live arm -- treat the rendering as unverified until it "
+            "has."),
+    }
+
+
 MODEL_INFO: dict[str, Any] = {
     "model": "fr5",
     "provenance": "measured",
-    "fitted_against": "this controller's own GetForwardKin",
     "samples": 59,
     "rms_mm": 0.0,
     "worst_case_mm": 0.000035,
@@ -184,15 +216,7 @@ MODEL_INFO: dict[str, Any] = {
              "controller's own and are measurably better than the published "
              "ones. Visual geometry in the URDF is a primitive stand-in, not "
              "the real shell -- the meshes ship with fairino-fws-console."),
-    "verification": (
-        "The CHAIN is hardware-verified: fairino-fws-console renders from "
-        "these same numbers and compares its forward kinematics against the "
-        "controller-reported TCP on every frame, holding 0.00 mm on the live "
-        "arm. This URDF is a transcription of that chain, and the "
-        "transcription is pinned by test (tests/test_model.py). What has NOT "
-        "been done is an end-to-end check of this document in a URDF consumer "
-        "against the live arm -- treat the rendering as unverified until it "
-        "has."),
+    **built_in_words("fr5"),
 }
 
 
@@ -617,6 +641,65 @@ def _is_the_simulator(samples) -> bool:
         for a, b in zip(sim.forward(joints)[:3], xyz, strict=True))
 
 
+def _flange_words(record: dict[str, Any]) -> str:
+    """Where the flange distance in a LEARNED record came from: compared
+    with the controller, or not and why."""
+    flange = record.get("flange")
+    if not flange:
+        return ""
+    if flange["from"] == "controller":
+        words = (f"flange {flange['mm']} mm, "
+                 + ("the active tool taken off"
+                    if any(flange["tool_offset_mm"]) else "no tool active"))
+    elif flange["from"] == "built_in":
+        words = f"flange not compared: {flange['why']}"
+    elif flange["from"] == "published":
+        words = (f"flange {flange['mm']} mm is the published one: "
+                 f"{flange['why']}")
+    else:
+        words = f"flange not known: {flange['why']}"
+    if record.get("work_frame") == "not read":
+        words += "; work frame not read"
+    return f"; {words}"
+
+
+def _verdict(record: dict[str, Any]) -> str:
+    """What a LEARNED record found, in one sentence. The gateway writes it
+    to its log and serves it as `verdict` in the record, so both say the
+    same about this controller."""
+    if not record["accepted"]:
+        return f"NO MODEL -- {record['note']}"
+    built_in = record.get("built_in")
+    if built_in == "simulator":
+        return ("this is the gateway's own simulator; the built-in chain is "
+                "served for drawing and was not compared")
+    fitted = (f"{record['samples']} GetForwardKin answers, "
+              f"{record['rms_mm']} mm RMS")
+    flange = _flange_words(record)
+    if built_in == "agrees":
+        return (f"the built-in chain agrees with this controller ({fitted}; "
+                f"largest difference in a length "
+                f"{record['max_difference_mm']} mm{flange})")
+    if built_in == "replaced":
+        return (f"this controller's link lengths DIFFER from the built-in "
+                f"chain in {', '.join(record['differs_in'])} by up to "
+                f"{record['max_difference_mm']} mm -- its own lengths are "
+                f"used ({fitted}{flange}); the zone body is now an estimate")
+    pub = record.get("published")
+    versus = ("" if pub is None else
+              "; agrees with the published lengths" if pub["agrees"] else
+              f"; DIFFERS from the published lengths in "
+              f"{', '.join(pub['differs_in'])} by up to "
+              f"{pub['max_difference_mm']} mm -- this controller's own "
+              f"lengths are used")
+    return f"fitted from {fitted}{flange}{versus}"
+
+
+def _remember(aid: str, record: dict[str, Any]) -> None:
+    """Keep what this controller said, with the sentence for it."""
+    LEARNED[aid] = {**record, "verdict": _verdict(record)}
+
+
 def _check_built_in(aid: str, built_in: Arm, forward_kin,
                     reach_mm: float, frames=None) -> Arm | None:
     """Compare a built-in chain with the connected controller's own
@@ -651,19 +734,19 @@ def _check_built_in(aid: str, built_in: Arm, forward_kin,
     if evidence["rms_mm"] > FIT_TOLERANCE_MM:
         if _is_the_simulator(samples):
             ARMS[aid] = built_in
-            LEARNED[aid] = {
+            _remember(aid, {
                 "accepted": True, "built_in": "simulator",
                 "samples": evidence["samples"],
                 "note": ("this is the gateway's own simulator, which moves "
                          "a schematic arm and not this model; the built-in "
-                         "chain is served for drawing and was not compared")}
+                         "chain is served for drawing and was not compared")})
             return built_in
         ARMS.pop(aid, None)
-        LEARNED[aid] = {
+        _remember(aid, {
             "accepted": False, "built_in": "refused", **evidence,
             "note": ("no FR chain of any lengths reproduces this "
                      "controller's kinematics, so the built-in chain cannot "
-                     "be confirmed for it; no model is served for it")}
+                     "be confirmed for it; no model is served for it")})
         return None
     d6, why = _flange_distance(fitted.flange_mm, active["tool"])
     measured = d6 is not None
@@ -690,7 +773,7 @@ def _check_built_in(aid: str, built_in: Arm, forward_kin,
         "published": _against_published(aid, fitted, d6)}
     if not differs_in:
         ARMS[aid] = built_in
-        LEARNED[aid] = {**record, "built_in": "agrees"}
+        _remember(aid, {**record, "built_in": "agrees"})
         return built_in
     arm = dataclasses.replace(
         fitted,
@@ -702,7 +785,7 @@ def _check_built_in(aid: str, built_in: Arm, forward_kin,
                        "the built-in model's, which GetForwardKin cannot "
                        "tell from the active tool")))
     ARMS[aid] = arm
-    LEARNED[aid] = {**record, "built_in": "replaced"}
+    _remember(aid, {**record, "built_in": "replaced"})
     return arm
 
 
@@ -743,10 +826,10 @@ def learn_arm(model_string: str | None, forward_kin,
     samples, active = _sample(forward_kin, frames)
     arm, evidence = fit_arm(aid, samples, reach_mm)
     if evidence["rms_mm"] > FIT_TOLERANCE_MM:
-        LEARNED[aid] = {"accepted": False, **evidence,
+        _remember(aid, {"accepted": False, **evidence,
                         "note": ("the FR chain structure does not reproduce "
                                  "this controller's kinematics; no model is "
-                                 "served for it")}
+                                 "served for it")})
         return None
     end = arm.flange_mm
     d6, why = _flange_distance(end, active["tool"])
@@ -777,9 +860,9 @@ def learn_arm(model_string: str | None, forward_kin,
                                  "is the fitted end point, which includes "
                                  "any active tool"))
     ARMS[aid] = arm
-    LEARNED[aid] = {
+    _remember(aid, {
         "accepted": True, **evidence,
         "end_point_mm": list(end), "flange": flange,
         "work_frame": "none" if active["work"] is not None else "not read",
-        "published": _against_published(aid, arm, d6)}
+        "published": _against_published(aid, arm, d6)})
     return arm

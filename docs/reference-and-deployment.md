@@ -205,9 +205,13 @@ published chain and a URDF too, and they need no robot:
 
 [Every Fairino arm](arms.md) has the table and says what each row rests on.
 
-**Provenance.** The chain was fitted against this controller's own
-`GetForwardKin` over 59 sampled joint configurations: 0.0000 mm RMS, 0.000035 mm
-worst case. It is an FR5 with a 922 mm reach. The joint `<limit>` values are the
+**Provenance.** The built-in FR5 chain was fitted against the `GetForwardKin`
+of the FR5 this project runs, over 59 sampled joint configurations: 0.0000 mm
+RMS, 0.000035 mm worst case. It is an FR5 with a 922 mm reach. When the gateway
+starts it compares the chain with the connected controller, and `fit` in
+`GET /api/v1/model` says what it found
+([With a robot connected](arms.md#with-a-robot-connected)). The joint
+`<limit>` values are the
 controller's own soft limits when it will report them; when it will not, the
 URDF falls back to a full turn per joint rather than inventing a tighter bound
 that would make a planner refuse reachable poses. The model is served even when
@@ -224,10 +228,11 @@ never returns another model's lengths.
     lengths — a recognisable arm, not the real shell. The actual collision
     meshes ship with `fairino-fws-console`.
 
-    The *chain* is hardware-verified: the console renders from these same
-    numbers and compares its forward kinematics against the controller-reported
-    TCP on every frame, holding 0.00 mm on the live arm, and this URDF is a
-    transcription of that chain pinned by test. What has **not** been done is an
+    The FR5 *chain* is hardware-verified on the FR5 this project runs: the
+    console renders from these same numbers and compares its forward kinematics
+    against the controller-reported TCP on every frame, holding 0.00 mm on that
+    arm, and this URDF is a transcription of that chain pinned by test. What
+    has **not** been done is an
     end-to-end check of this URDF inside a consumer (RViz, Foxglove, …) against
     the live arm. Treat the rendering as unverified until you have done that
     check yourself.

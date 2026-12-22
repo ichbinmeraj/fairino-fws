@@ -491,6 +491,23 @@ curl -s localhost:8000/api/v1/model | jq .fit
 `fit` is `null` until the controller has answered. Until then the FR5 and
 the FR20 use their built-in chain unchecked.
 
+`fit.verdict` is the finding in one sentence, word for word what the
+gateway wrote to its log. On this project's FR20 it reads:
+
+```bash
+curl -s localhost:8000/api/v1/model | jq -r .fit.verdict
+```
+
+```text
+the built-in chain agrees with this controller (12 GetForwardKin answers, 0.00024 mm RMS; largest difference in a length 0.0 mm; flange 120.0 mm, the active tool taken off)
+```
+
+The rest of `GET /api/v1/model` describes the chain that is served.
+`fitted_against` and `verification` say which arm it was measured on and
+how it was checked there. For a built-in chain that is the FR5 or the FR20
+this project runs, not the controller connected now; `fit` is the only part
+that is about the connected controller.
+
 A refusal is not final. Answers that no FR chain reproduces need not be
 about the arm: a controller setting that changes what `GetForwardKin` means
 reads the same. So the gateway asks again every 60 seconds, for the FR5 and
