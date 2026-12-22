@@ -23,6 +23,25 @@
 - A fitted chain is compared with the published lengths. `GET /arms` and the
   startup log say whether a controller's own lengths agree with the table,
   and name the lengths that differ.
+- Link masses, centres of mass and inertia tensors for eleven FR models,
+  from FAIRINO's manual and Gazebo package, each in two frames: as FAIRINO
+  prints it, and in the URDF link frame. `GET /api/v1/arms/{arm}` carries
+  them under `dynamics`, and so does `docs/data/fairino-arms.json`.
+  `fws --urdf ARM --dynamics published`, `?dynamics=published` on
+  `GET /api/v1/arms/{arm}/urdf` and `FwsClient.arm_urdf(dynamics=...)` write
+  them into the URDF with an effort limit per joint, for a simulator. Two
+  models whose sources disagree (FR3-WML, FR5-C) are refused with the
+  reason. None of it was measured by this project.
+- `fws --check-urdf FILE --arm ARM` compares any URDF of an FR arm with the
+  reference: link lengths, each link's centre of mass, each inertia tensor,
+  and where each centre of mass lies against the file's own meshes. It
+  exits 0, 1 or 2. FAIRINO's own URDF files place every link's centre of
+  mass outside the link: the manual's numbers fit the links when read in
+  each link's DH frame, and the files put them in the link frame as
+  printed. Others reported this first (`frcobot_ros2` issues 42 and 46),
+  and NREC's fork has a fix, which this check agrees with on the six
+  standard models. `docs/arms.md` has the count for 22 of FAIRINO's files,
+  the earlier reports and how to repeat it.
 - MCP demo: `examples/05_mcp_demo.py` and docs/mcp-demo.md. An MCP client
   asks a read-only simulated cell eight questions and is refused a move, with
   the real transcript and a recording.
@@ -32,6 +51,31 @@
 
 ### Fixed
 
+- A controller that names itself FR5 or FR20 no longer gets the built-in
+  chain unasked. The gateway fits the controller's own `GetForwardKin`
+  answers and compares: the built-in chain is kept when every length agrees
+  within 0.5 mm, replaced by the controller's own lengths when they differ
+  (an FR5 of another hardware generation has 155 mm to the shoulder and a
+  130 mm wrist offset, not 152 and 102), and withdrawn when no FR chain
+  reproduces the controller. The log says which, and `GET /model` and
+  `GET /arms` report it under `fit`. The gateway's own simulator is
+  recognised and keeps the model it is drawn with.
+- On a replaced chain the zone body is no longer the shell fitted to the
+  measured FR5 with no padding. Each shape is moved to the joint it sits
+  at, and the body is reported as `estimated` and padded by 30 mm.
+- A controller that was off or still booting when the gateway started is
+  asked again every 15 seconds. Before, it was asked once: a model with no
+  built-in chain then had no 3D view, URDF or zone check until the gateway
+  was restarted.
+- A chain is no longer fitted to answers that changed while the controller
+  was being asked. `GetForwardKin` answers for the active tool, so a
+  program switching tools between two of the twelve questions produced a
+  mix that fits no arm. The first joint set is now asked again at the end,
+  and two answers to it mean the controller is asked again later.
+- `GET /model` no longer describes a chain fitted at startup with the
+  sample count and the verification of the FR5 this project measured.
+- With the controller silent, `GET /model` and `GET /model/urdf` fall back
+  to the measured FR5 chain, whatever chain the last controller left.
 - The audit trail names the API key behind every command. Program runs,
   stops and error resets were recorded as "anonymous" even when the request
   carried a valid key; only leases, the sander and frame changes carried a

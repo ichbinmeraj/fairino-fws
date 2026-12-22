@@ -272,18 +272,27 @@ def summary() -> list[dict[str, Any]]:
 
 
 def urdf(aid: str, visuals: str = "primitives",
-         name: str | None = None) -> str:
+         name: str | None = None, dynamics: str = "none") -> str:
     """A URDF for a model id, made without a robot.
 
     Limits and speeds are the catalogue's where the model is catalogued, a
-    full turn where it is not. KeyError for an unknown model."""
+    full turn where it is not. `dynamics="published"` adds the inertials
+    and effort limits from fws.arm_dynamics; ValueError, with the reason,
+    for a model that has none fit to write. KeyError for an unknown model."""
     arm = reference_arm(aid)
     if arm is None:
         raise KeyError(f"no published geometry for {aid}; known: "
                        + ", ".join(sorted(REFERENCE)))
+    if dynamics not in ("none", "published"):
+        raise ValueError("dynamics must be 'none' or 'published'")
+    inertials = None
+    if dynamics == "published":
+        from . import arm_dynamics  # it imports this module
+        inertials = arm_dynamics.for_urdf(aid)
     spec = arms.SPECS.get(aid)
     return model_mod.urdf(
         name=name or aid, visuals=visuals, arm=arm,
         soft_limits=list(spec.joint_range_deg) if spec else None,
         joint_speed_deg_s=spec.joint_speed_deg_s if spec else None,
-        limits_from=CATALOGUE_LIMITS if spec else NO_LIMITS)
+        limits_from=CATALOGUE_LIMITS if spec else NO_LIMITS,
+        inertials=inertials)

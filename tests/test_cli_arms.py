@@ -38,6 +38,22 @@ class TestUrdf:
         assert cli.main(["--urdf", "fr10"]) == 0
         assert "<visual>" in capsys.readouterr().out
 
+    def test_dynamics_adds_what_a_simulator_needs(self, capsys):
+        assert cli.main(["--urdf", "fr10", "--dynamics", "published"]) == 0
+        root = ET.fromstring(capsys.readouterr().out)
+        upper = next(ln for ln in root.findall("link")
+                     if ln.get("name") == "j2_link")
+        assert float(upper.find("inertial").find("mass").get("value")) == 19.59
+        assert cli.main(["--urdf", "fr10"]) == 0
+        assert "<inertial>" not in capsys.readouterr().out
+
+    def test_a_model_with_no_usable_dynamics_exits_2_and_says_why(
+            self, capsys):
+        assert cli.main(["--urdf", "fr5-c", "--dynamics", "published"]) == 2
+        cap = capsys.readouterr()
+        assert cap.out == "", "nothing half-written on stdout"
+        assert "disagree" in cap.err
+
     def test_an_unknown_model_exits_2_and_names_the_known_ones(self, capsys):
         assert cli.main(["--urdf", "fr99"]) == 2
         cap = capsys.readouterr()

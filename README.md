@@ -189,7 +189,7 @@ All routes are under `/api/v1`. The full, live specification is served at
 | `/robot`, `/io`, `/frames`, `/gripper` | control layer: pose, I/O, frames, payload, gripper |
 | `/signals`, `/io/signals`, `/modbus` | named signals on the controller or a Modbus device, guarded writes by name; one open/close/state interface for any gripper |
 | `/model` | the measured kinematic model, served as URDF |
-| `/arms` | every FR model: catalogue numbers, link lengths with their sources, and a URDF without a robot |
+| `/arms` | every FR model: catalogue numbers, link lengths, link masses and centres of mass with their sources, and a URDF without a robot, with inertials when asked |
 | `/poses` | named poses: capture, edit, generate a program from them |
 | `/programs`, `/execution` | program CRUD, load, run/pause/resume/stop |
 | `/files` | controller file manager |

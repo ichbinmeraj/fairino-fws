@@ -123,6 +123,7 @@ others. The console says so.
 |---|---|---|
 | FR5 | `fitted` | Capsules enclose the vendor's collision meshes. |
 | FR20 | `estimated` | Joint positions and link lengths are measured from the controller. Housing radii and the upper arm's sideways offset are **not**: no licensed shell model is available. Padded by 30 mm by default. |
+| FR5 or FR20 with other link lengths | `estimated` | The gateway [compares the built-in chain with the controller](arms.md#with-a-robot-connected). When the controller has other lengths, the joints and lengths are its own, and each shape is moved to the joint it sits at. Radii and sideways offsets are still those of the arm the shapes were made for. Padded by 30 mm by default. |
 | simulator | `simulator` | The simulator's schematic arm. |
 
 For an estimated body, switch on **Show body** in the console and compare
@@ -132,7 +133,8 @@ is enough) before working close to an obstacle. Adjust
 the arm and the tool.
 
 A robot model the gateway has no geometry for refuses motion while enabled
-zones exist. Set `zones.model` if the controller's model string is not
+zones exist. That includes an FR5 or FR20 whose controller no FR chain
+reproduces. Set `zones.model` if the controller's model string is not
 recognised.
 
 ## Dry run, live status, events

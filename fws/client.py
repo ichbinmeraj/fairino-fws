@@ -190,10 +190,15 @@ class FwsClient:
         every number. It need not be the arm the gateway is connected to."""
         return self.get(f"/api/v1/arms/{urllib.parse.quote(arm)}")
 
-    def arm_urdf(self, arm: str, visuals: str = "primitives") -> str:
-        """A URDF for any FR model, made without a robot."""
+    def arm_urdf(self, arm: str, visuals: str = "primitives",
+                 dynamics: str = "none") -> str:
+        """A URDF for any FR model, made without a robot. With
+        dynamics="published" each link carries a mass, a centre of mass and
+        an inertia tensor, for a simulator."""
+        query = urllib.parse.urlencode({"visuals": visuals,
+                                        "dynamics": dynamics})
         return self._text(f"/api/v1/arms/{urllib.parse.quote(arm)}/urdf"
-                          f"?visuals={visuals}")
+                          f"?{query}")
 
     # -- the lease ---------------------------------------------------------
     @contextlib.contextmanager

@@ -5,14 +5,17 @@
 
 The data file is for projects that do not run the gateway or are not written
 in Python: a ROS 2 description package, a simulator, a reach study. It holds
-what FWS knows about each FR arm's geometry and nothing about any one site.
+what FWS knows about each FR arm's geometry and dynamics, and nothing about
+any one site.
 
-Everything is read from fws/arms.py and fws/arm_reference.py, so the file and
-the page cannot drift from what the gateway serves at GET /api/v1/arms.
+Everything is read from fws/arms.py, fws/arm_reference.py and
+fws/arm_dynamics.py, so the file and the page cannot drift from what the
+gateway serves at GET /api/v1/arms.
 """
 from __future__ import annotations
 
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -20,6 +23,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from fws import arm_dynamics as dyn  # noqa: E402
 from fws import arm_reference as ref  # noqa: E402
 from fws import arms  # noqa: E402
 
@@ -37,12 +41,24 @@ MARKS = {
                 "<!-- arms-lengths:end -->"),
     "open": ("<!-- arms-open:begin (tools/gen_arm_data.py) -->",
              "<!-- arms-open:end -->"),
+    "masses": ("<!-- arms-masses:begin (tools/gen_arm_data.py) -->",
+               "<!-- arms-masses:end -->"),
+    "frames": ("<!-- arms-frames:begin (tools/gen_arm_data.py) -->",
+               "<!-- arms-frames:end -->"),
+    "effort": ("<!-- arms-effort:begin (tools/gen_arm_data.py) -->",
+               "<!-- arms-effort:end -->"),
+    "dynamics-open": (
+        "<!-- arms-dynamics-open:begin (tools/gen_arm_data.py) -->",
+        "<!-- arms-dynamics-open:end -->"),
 }
+#: The arm whose numbers illustrate the two frames on the page.
+EXAMPLE = "fr5"
 
 
 def _arm(aid: str) -> dict[str, Any]:
     d = ref.describe(aid)
     assert d is not None
+    d["dynamics"] = dyn.describe(aid)
     d["urdf"] = f"fws --urdf {aid}"
     return d
 
@@ -50,16 +66,19 @@ def _arm(aid: str) -> dict[str, Any]:
 def build() -> dict[str, Any]:
     return {
         "schema": SCHEMA,
-        "about": "Geometry of FAIRINO FR collaborative robots as known to "
-                 "fairino-fws: the six Denavit-Hartenberg lengths per model, "
-                 "the catalogue numbers, where each comes from and how far "
-                 "to trust it. Evidence, not a specification: check it on "
-                 "your own arm.",
+        "about": "Geometry and dynamics of FAIRINO FR collaborative robots "
+                 "as known to fairino-fws: the six Denavit-Hartenberg "
+                 "lengths per model, each link's mass, centre of mass and "
+                 "inertia tensor, the catalogue numbers, where each comes "
+                 "from and how far to trust it. Evidence, not a "
+                 "specification: check it on your own arm.",
         "source": "https://github.com/ichbinmeraj/fairino-fws",
         "licence": "Apache-2.0",
         "reviewed": REVIEWED,
         "units": {"lengths": "mm", "alpha": "rad", "joint_range": "deg",
-                  "joint_speed": "deg/s", "payload": "kg"},
+                  "joint_speed": "deg/s", "payload": "kg", "mass": "kg",
+                  "centre_of_mass": "mm", "inertia": "kg m^2",
+                  "effort": "N m"},
         "convention": {
             "dh": "standard (distal) Denavit-Hartenberg: one transform per "
                   "joint, Rz(theta) Tz(d) Tx(a) Rx(alpha)",
@@ -68,6 +87,9 @@ def build() -> dict[str, Any]:
             "base": "at the mounting face, z up",
             "flange": "the last frame: the flange face, z out of it",
             "alpha_rad": list(ref.ALPHA),
+            "dynamics": dyn.FRAME_NOTE,
+            "inertia_order": "ixx, ixy, ixz, iyy, iyz, izz, about the "
+                             "link's centre of mass",
         },
         "trust_levels": dict(ref.TRUST_LEVELS),
         "arms": [_arm(row["arm"]) for row in ref.summary()],
@@ -132,9 +154,84 @@ def open_points() -> str:
     return "\n\n".join(out)
 
 
+def _vec(v) -> str:
+    return "(" + ", ".join(_num(round(x, 2) + 0.0) for x in v) + ")"
+
+
+def masses_table() -> str:
+    rows = ["| Arm | Base | Link 1 | Link 2 | Link 3 | Link 4 | Link 5 "
+            "| Link 6 | Links | With base | Catalogue weight | Difference "
+            "| Trust |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for row in ref.summary():
+        d = dyn.DYNAMICS.get(row["arm"])
+        if d is None:
+            continue
+        t = dyn.totals(row["arm"])
+        # From the number as printed in the row, so that a reader with a
+        # calculator gets the same figure.
+        total = round(t["with_base_kg"], 2)
+        catalogue = t["catalogue_weight_kg"]
+        if catalogue is None:
+            weight, diff = "not catalogued", ""
+        else:
+            weight = _num(catalogue)
+            diff = f"{(total - catalogue) / catalogue * 100:+.1f} %"
+        rows.append(
+            f"| {row['label']} | {_num(d.base.mass_kg)} | "
+            + " | ".join(_num(k.mass_kg) for k in d.links)
+            + f" | {_num(round(t['links_kg'], 2))} | {_num(total)} "
+              f"| {weight} | {diff} | {d.trust} |")
+    return "\n".join(rows)
+
+
+def frames_table() -> str:
+    """One arm's centres of mass, as printed and in the URDF link frame."""
+    rows = ["| Link | As FAIRINO prints it | In the URDF link frame | Apart |",
+            "|---|---|---|---|"]
+    links = dyn.DYNAMICS[EXAMPLE].links
+    for i, (k, p) in enumerate(zip(links, dyn.com_link_mm(EXAMPLE),
+                                   strict=True)):
+        apart = _num(round(math.dist(k.com_dh_mm, p), 1))
+        rows.append(f"| {i + 1} | {_vec(k.com_dh_mm)} | {_vec(p)} "
+                    f"| {apart} mm |")
+    return "\n".join(rows)
+
+
+def effort_table() -> str:
+    rows = ["| Arm | J1 | J2 | J3 | J4 | J5 | J6 |",
+            "|---|---|---|---|---|---|---|"]
+    for row in ref.summary():
+        d = dyn.DYNAMICS.get(row["arm"])
+        if d is None:
+            continue
+        rows.append(f"| {row['label']} | "
+                    + " | ".join(_num(v) for v in d.effort_nm) + " |")
+    return "\n".join(rows)
+
+
+def dynamics_open_points() -> str:
+    out = []
+    for row in ref.summary():
+        d = dyn.DYNAMICS.get(row["arm"])
+        if d is None:
+            continue
+        items = [f"**{c.what}: {', '.join(_num(v) for v in c.taken)} in the "
+                 f"manual, {', '.join(_num(v) for v in c.other)} in "
+                 f"FAIRINO's Gazebo URDF.** {c.why}"
+                 for c in d.conflicts]
+        items += list(d.notes)
+        if items:
+            out.append(f"**{row['label']}**\n\n"
+                       + "\n".join(f"- {i}" for i in items))
+    return "\n\n".join(out)
+
+
 def render(page: str) -> str:
     for key, body in (("models", models_table()), ("lengths", lengths_table()),
-                      ("open", open_points())):
+                      ("open", open_points()), ("masses", masses_table()),
+                      ("frames", frames_table()), ("effort", effort_table()),
+                      ("dynamics-open", dynamics_open_points())):
         begin, end = MARKS[key]
         a, b = page.index(begin), page.index(end)
         page = page[:a] + begin + "\n" + body + "\n" + page[b:]
