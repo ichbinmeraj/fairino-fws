@@ -94,6 +94,7 @@ def _faults(d: dict) -> None:
 def _firmware(d: dict) -> None:
     this = d["this_controller"]
     target = d["upgrade_target"]
+    SEEN["version"] = this["version"]
     _line("this controller", f"{this['version']} ({this['status']}, "
                              f"arm on site: {this.get('arm_on_site')})")
     _line("comms-loss stop", f"{this['comms_loss_stop']} "
@@ -152,7 +153,15 @@ def _lua(d: dict) -> None:
     _line("same call over RPC", f"{d['rpc']['arity']} arguments "
                                 f"(danger: {d['rpc']['danger']})")
     print(_wrap("note: " + d["arity_differs"]["note"]))
+    here = SEEN.get("version")
+    if here and here not in m["firmware"]:
+        print(_wrap(f"this controller runs {here}: the count above was "
+                    f"probed on {m['firmware']}, not here, so treat it as "
+                    f"documented for this controller, not measured"))
 
+
+#: What an earlier answer said, for a later answer to be read against.
+SEEN: dict = {}
 
 SHOW = {"fws_robot_state": _state, "fws_current_faults": _faults,
         "fws_firmware_support": _firmware, "fws_arm_model": _model,

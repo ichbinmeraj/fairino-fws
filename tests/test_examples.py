@@ -83,3 +83,26 @@ def test_the_mcp_demo_sends_nothing_to_a_gateway_that_is_not_read_only(
     if with_key:
         assert "is not read-only" in proc.stdout
         assert "telemetry age" in proc.stdout      # the reads were answered
+
+
+def test_the_mcp_demo_says_when_a_lua_count_was_probed_on_other_firmware():
+    """The Lua table was probed on one release. On a controller that runs
+    another, the demo must not print the count as if it were measured there."""
+    from fws.testing import FakeController, gateway
+
+    repo = EXAMPLES.parent
+    fake = FakeController(software_version="v3.9.8")
+    fake.start()
+    try:
+        with gateway(controller=fake, **{"server.read_only": True}) as g:
+            proc = subprocess.run(
+                [sys.executable, str(EXAMPLES / "05_mcp_demo.py"),
+                 "--url", g.url],
+                cwd=EXAMPLES, capture_output=True, text=True, timeout=180,
+                env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(repo),
+                     "HOME": str(repo)})
+    finally:
+        fake.stop()
+    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    assert "this controller runs 3.9.8" in proc.stdout
+    assert "not measured" in proc.stdout
