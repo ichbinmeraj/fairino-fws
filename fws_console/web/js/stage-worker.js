@@ -111,12 +111,17 @@ function smoothNormals(v, f) {
  * vendor's material) is shaded with a ramp built from that colour instead
  * of the two-tone default: shadow, the colour a little under full strength
  * so highlights have somewhere to go, then near-white. */
-function tintStops(c, dark) {
-  const k = dark ? 0.8 : 0.9, sh = dark ? 0.17 : 0.5;
+function tintStops(c, dark, accent) {
+  // An accent (the joint-cap rings) stays strong in shadow, or orange
+  // reads as brown on the dark stage.
+  const k = accent ? 1 : 0.97;
+  const sh = accent ? 0.7 : dark ? 0.5 : 0.6;
   return [
     [c[0] * sh, c[1] * sh, c[2] * sh],
     [c[0] * k, c[1] * k, c[2] * k],
-    dark ? [252, 252, 250] : [255, 255, 254],
+    // Three quarters of the way to white: a white link gleams white, a
+    // coloured one keeps its colour in the highlight.
+    [c[0] + (255 - c[0]) * 0.75, c[1] + (255 - c[1]) * 0.75, c[2] + (255 - c[2]) * 0.75],
   ];
 }
 
@@ -150,6 +155,10 @@ function buildLUT(dark, linkMeshes) {
     if (!mesh.c) continue;
     mesh.lutBase = colors.length;
     colors.push(...ramp(...tintStops(mesh.c, dark)));
+    if (mesh.accent) {
+      mesh.lutAccent = colors.length;
+      colors.push(...ramp(...tintStops(mesh.accent, dark, true)));
+    }
   }
   return colors;
 }
@@ -511,8 +520,10 @@ function drawMeshes(g) {
     }
 
     const f = mesh.f;
-    const base = mesh.lutBase ?? MAT[li] ?? 0;
+    const body = mesh.lutBase ?? MAT[li] ?? 0;
+    const accentFrom = mesh.lutAccent != null ? mesh.accentFrom * 3 : Infinity;
     for (let i = 0; i < f.length; i += 3) {
+      const base = i >= accentFrom ? mesh.lutAccent : body;
       const a = f[i] * 3, b = f[i + 1] * 3, c = f[i + 2] * 3;
       const ax = s[a], ay = s[a + 1];
       const bx = s[b], by = s[b + 1];
@@ -747,7 +758,16 @@ function handleMessage(m) {
         src.f.forEach((t, i) => { f[i * 3] = t[0]; f[i * 3 + 1] = t[1]; f[i * 3 + 2] = t[2]; });
         const c = Array.isArray(src.c) && src.c.length === 3
           && src.c.every((x) => Number.isFinite(x)) ? src.c.map((x) => +x) : null;
-        return { v, f, c, fn: smoothNormals(v, f), proj: new Float64Array(v.length) };
+        // Faces from index `k` on are an accent in colour `a` (the rings on
+        // the joint caps). Only with a body colour: both ride the same path.
+        const rgb = (x) => (Array.isArray(x) && x.length === 3
+          && x.every((y) => Number.isFinite(y)) ? x.map((y) => +y) : null);
+        const accent = c && Number.isInteger(src.k) && src.k >= 0
+          && src.k < src.f.length ? rgb(src.a) : null;
+        return {
+          v, f, c, accent, accentFrom: accent ? src.k : 0, lutAccent: null,
+          fn: smoothNormals(v, f), proj: new Float64Array(v.length),
+        };
       });
       const total = meshes.reduce((s, x) => s + (x ? x.f.length / 3 : 0), 0);
       fb = {
@@ -855,7 +875,7 @@ uniform vec3 uEye;      // toward the camera, world space
 uniform vec3 uLight;    // camera-locked key light, world space
 uniform vec3 uHalfVec;  // light/view half-vector
 uniform float uMat;     // 0 joint, 1 tube, 2 tool
-uniform vec4 uTint;      // rgb 0-255 and 1 when the link has its own colour
+uniform vec4 uTint;      // rgb 0-255; a: 1 the link's own colour, 2 an accent
 uniform float uDark;    // 1 dark theme, 0 light
 uniform float uHl;      // 1 = this link is jog-highlighted
 uniform vec3 uAccent;   // page accent color for the highlight tint
@@ -878,9 +898,10 @@ vec3 ramp(float m, float t, float dark) {
     hi   = mix(vec3(200.,244.,255.), vec3(190.,240.,252.), dark);
   }
   if (uTint.a > 0.5) {  // the link's own colour: tintStops() above
-    sh   = uTint.rgb * mix(0.5, 0.17, dark);
-    base = uTint.rgb * mix(0.9, 0.8, dark);
-    hi   = mix(vec3(255.,255.,254.), vec3(252.,252.,250.), dark);
+    float accent = step(1.5, uTint.a);
+    sh   = uTint.rgb * mix(mix(0.6, 0.5, dark), 0.7, accent);
+    base = uTint.rgb * mix(0.97, 1.0, accent);
+    hi   = mix(uTint.rgb, vec3(255.), 0.75);
   }
   vec3 c = t < 0.72 ? mix(sh, base, t / 0.72) : mix(base, hi, (t - 0.72) / 0.28);
   return c / 255.0;
@@ -1024,11 +1045,20 @@ function glDraw() {
     ]);
     g.uniform3f(glp.uT, fr.p[0], fr.p[1], fr.p[2]);
     g.uniform1f(glp.uMat, GL_MAT[li] ?? 0);
-    const tint = meshes[li] && meshes[li].c;
+    g.uniform1f(glp.uHl, li === hl ? 1 : 0);
+    const mesh = meshes[li];
+    const tint = mesh && mesh.c;
     g.uniform4f(glp.uTint, tint ? tint[0] : 0, tint ? tint[1] : 0, tint ? tint[2] : 0,
       tint ? 1 : 0);
-    g.uniform1f(glp.uHl, li === hl ? 1 : 0);
     g.bindVertexArray(link.vao);
+    if (mesh && mesh.accent) {
+      // Body faces first, then the accent faces in their own colour.
+      const split = mesh.accentFrom * 3;
+      g.drawArrays(g.TRIANGLES, 0, split);
+      g.uniform4f(glp.uTint, mesh.accent[0], mesh.accent[1], mesh.accent[2], 2);
+      g.drawArrays(g.TRIANGLES, split, link.count - split);
+      continue;
+    }
     g.drawArrays(g.TRIANGLES, 0, link.count);
   }
   g.bindVertexArray(null);

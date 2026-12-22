@@ -26,6 +26,23 @@ def test_every_meshed_arm_has_a_file_with_seven_links():
             assert all(len(p) == 3 for p in v), (aid, name)
             ok = all(len(t) == 3 and min(t) >= 0 and max(t) < len(v) for t in f)
             assert ok, (aid, name)
+            # Accent faces (the joint-cap rings) come last, from face k on.
+            if "k" in data[name]:
+                assert 0 < data[name]["k"] < len(f), (aid, name)
+                assert len(data[name]["a"]) == 3 and "c" in data[name], (aid, name)
+
+
+def test_every_arm_has_its_six_joint_cap_rings():
+    """One ring a joint: the shoulder's top and side, the elbow, the forearm's
+    end and the two wrists. A rebuild that loses one shows here."""
+    for aid in meshed_ids():
+        data = json.loads((WEB / "models" / f"{aid}.json").read_text())
+        ring_faces = sum(len(m["f"]) - m["k"] for name, m in data.items()
+                         if "k" in m and name != "j6_Link")
+        per_ring = 40 * 10 * 2          # ring_mesh: 40 segments, 10 strips
+        assert ring_faces == 6 * per_ring, (aid, ring_faces)
+        # The last link's accent is the metal tool flange, not a ring.
+        assert "k" in data["j6_Link"], aid
 
 
 def test_no_model_file_without_an_entry():

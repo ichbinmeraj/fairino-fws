@@ -529,8 +529,13 @@ export class View3D {
       m.f.forEach((t, i) => { f[i * 3] = t[0]; f[i * 3 + 1] = t[1]; f[i * 3 + 2] = t[2]; });
       const c = Array.isArray(m.c) && m.c.length === 3
         && m.c.every((x) => Number.isFinite(x)) ? m.c.map((x) => +x) : null;
+      // Faces from index `k` on are an accent in colour `a` (the rings on
+      // the joint caps), as in stage-worker.js.
+      const accent = c && Number.isInteger(m.k) && m.k >= 0 && m.k < m.f.length
+        && Array.isArray(m.a) && m.a.length === 3
+        && m.a.every((x) => Number.isFinite(x)) ? m.a.map((x) => +x) : null;
       return {
-        v, f, c,
+        v, f, c, accent, accentFrom: accent ? m.k : 0, lutAccent: null,
         fn: smoothNormals(v, f),
         proj: new Float64Array(v.length),
       };
@@ -974,10 +979,21 @@ export class View3D {
       if (!mesh) continue;
       mesh.lutBase = null;
       if (!mesh.c) continue;
-      const c = mesh.c, k = dark ? 0.8 : 0.9, sh = dark ? 0.17 : 0.5;
+      const stops = (c, accent) => {
+        const k = accent ? 1 : 0.97;
+        const sh = accent ? 0.7 : dark ? 0.5 : 0.6;
+        return [
+          [c[0] * sh, c[1] * sh, c[2] * sh], [c[0] * k, c[1] * k, c[2] * k],
+          [c[0] + (255 - c[0]) * 0.75, c[1] + (255 - c[1]) * 0.75,
+            c[2] + (255 - c[2]) * 0.75],
+        ];
+      };
       mesh.lutBase = colors.length;
-      colors.push(...ramp([c[0] * sh, c[1] * sh, c[2] * sh], [c[0] * k, c[1] * k, c[2] * k],
-        dark ? [252, 252, 250] : [255, 255, 254]));
+      colors.push(...ramp(...stops(mesh.c)));
+      if (mesh.accent) {
+        mesh.lutAccent = colors.length;
+        colors.push(...ramp(...stops(mesh.accent, true)));
+      }
     }
     return colors;
   }
@@ -1051,8 +1067,10 @@ export class View3D {
       }
 
       const f = mesh.f;
-      const base = mesh.lutBase ?? MAT[li] ?? 0;
+      const body = mesh.lutBase ?? MAT[li] ?? 0;
+      const accentFrom = mesh.lutAccent != null ? mesh.accentFrom * 3 : Infinity;
       for (let i = 0; i < f.length; i += 3) {
+        const base = i >= accentFrom ? mesh.lutAccent : body;
         const a = f[i] * 3, b = f[i + 1] * 3, c = f[i + 2] * 3;
         const ax = s[a], ay = s[a + 1];
         const bx = s[b], by = s[b + 1];

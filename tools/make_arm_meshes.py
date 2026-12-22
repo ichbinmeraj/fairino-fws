@@ -37,6 +37,16 @@ arm comes out at 21 000 to 47 000 triangles. Then rounded to whole
 millimetres and renamed base_link, j1_Link .. j6_Link. Each link carries
 `c`, the RGB of the material covering most of it, which the viewer shades
 it with.
+
+RINGS. The real arms carry an orange ring on the rim of every round joint
+end cap. FAIRINO's files have no such part and no orange, so this tool adds
+it: find_caps() finds the closed outer end of each joint housing, and
+ring_mesh() lays a thin band on its rim, following the link's own profile.
+The band's faces come last in the link (from face index `k`) in colour `a`.
+The colour and the choice of where the band sits are OURS, matched by eye
+to FAIRINO's product picture; --no-rings leaves them out. The same goes
+for the bare-metal tool flange: the outer part of the last link (see
+FLANGE_FROM) is given a metal grey the same way.
 """
 from __future__ import annotations
 
@@ -382,7 +392,141 @@ def wander(chain, joints, deltas, samples, i, verts):
     return worst
 
 
-def build(src: Path, aid: str, faces_per_link: int, rng, kind: str = "visual"):
+# --- joint end caps and their rings -----------------------------------------
+
+#: The ring's colour. NOT from FAIRINO's files, which carry none: matched by
+#: eye to FAIRINO's product picture (see NOTICE).
+RING_RGB = [244, 108, 52]
+#: The tool flange is bare metal on the real arm. Ours too, by eye.
+FLANGE_RGB = [128, 132, 138]
+#: FAIRINO's files give a few links (the FR3 and FR5-C families' joint
+#: housings) a tan material; the product picture shows every arm white all
+#: over. A link colour darker than this is replaced by BODY_RGB, ours too.
+BODY_MIN = 215
+BODY_RGB = [245, 245, 245]
+def find_caps(i, pts, density, lines, others):
+    """The closed outer ends of link i's joint housings.
+
+    A joint housing is a drum around a joint axis. `lines` are the joint
+    axes that pass through this link, as (point, direction) in its frame:
+    its own and its child's. Looking along each, both ways, the link ends
+    somewhere; that end is a cap when the drum is closed there (surface
+    right across the axis) and no neighbouring link is mounted on it.
+    `pts` are points spread over this link's surface at `density` per mm2,
+    `others` the same for the neighbouring links, in this link's frame.
+    Returns (centre, outward normal, drum radius) per cap, all in mm."""
+    caps = []
+    for o, axis, skip in lines:
+        for sign in (1.0, -1.0):
+            if sign in skip:
+                continue
+            d = axis * sign
+            q = pts - o
+            up = q @ d
+            side = np.linalg.norm(q - np.outer(up, d), axis=1)
+            core = side < 15
+            if core.sum() < 50:
+                continue
+            top = float(np.percentile(up[core], 99.9))
+            # The drum's wall: where the surface just behind the end piles
+            # up at one distance from the axis.
+            big = 50.0
+            for _ in range(3):
+                slab = (up > top - 0.6 * big) & (up < top - 0.2 * big) & (side > 20) \
+                    & (side < 230)
+                if slab.sum() < 200:
+                    big = 0.0
+                    break
+                hist = np.bincount(side[slab].astype(int), minlength=232)
+                smooth = hist[:-2] + hist[1:-1] + hist[2:]
+                big = float(np.argmax(smooth)) + 1.5
+            if big < 25:
+                continue
+            lid = (side < 0.7 * big) & (up > top - 0.3 * big)
+            if lid.sum() < 0.5 * density * math.pi * (0.7 * big) ** 2:
+                continue                   # open, or not a drum's end
+            # A cap looks the same all the way round. The round side of a
+            # drum lying ACROSS this axis also ends the link here, but falls
+            # away to two sides.
+            ref = np.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else np.array([0, 1.0, 0])
+            e1 = np.cross(d, ref)
+            e1 /= np.linalg.norm(e1)
+            e2 = np.cross(d, e1)
+            band = (side > 0.3 * big) & (side < 0.6 * big) & (up > top - 0.3 * big)
+            turn = np.arctan2(q[band] @ e2, q[band] @ e1)
+            sector = (turn // (math.pi / 4)).astype(int)
+            heights = [np.median(up[band][sector == k]) for k in range(-4, 4)
+                       if (sector == k).sum() > 5]
+            if len(heights) < 8 or max(heights) - min(heights) > 0.05 * big:
+                continue
+            wall = (np.abs(side - big) < 3) & (up > top - 0.6 * big) \
+                & (up < top - 0.2 * big)
+            if wall.sum() < 0.5 * density * 2 * math.pi * big * 0.4 * big:
+                continue                   # no full drum behind it
+
+            def beyond(p, o=o, d=d, top=top, big=big):
+                r = p - o
+                h = r @ d
+                s_ = np.linalg.norm(r - np.outer(h, d), axis=1)
+                return int(((s_ < big) & (h > top + 0.5) & (h < top + 30)).sum())
+
+            if any(beyond(x) > 20 for x in others):
+                continue                   # a neighbour is mounted here
+            caps.append((o + d * top, d, big))
+    return caps
+
+
+def ring_mesh(c, d, big, pts, lift=0.8, seg=40):
+    """A band lying on the cap's rim: from 76 % of the housing radius, over
+    the edge, to 2 mm down the wall, `lift` mm proud of the surface. It
+    follows the link's own profile, read from `pts`."""
+    q = pts - c
+    up = q @ d
+    side = np.linalg.norm(q - np.outer(up, d), axis=1)
+    keep = (up > -0.6 * big) & (side < big + 1)
+    up, side = up[keep], side[keep]
+    radii = np.linspace(0.76 * big, big, 10)
+    prof = []
+    for r in radii:
+        m = np.abs(side - r) < max(1.0, 0.012 * big)
+        top = float(up[m].max()) if m.any() else (prof[-1][1] if prof else 0.0)
+        if prof:
+            top = min(top, prof[-1][1])    # an edge only ever falls away
+        prof.append((float(r), top))
+    line = [(r + 0.3 * lift, t + lift) for r, t in prof]
+    line.append((big + lift, prof[-1][1] - 2.0))
+    ref = np.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else np.array([0, 1.0, 0])
+    u = np.cross(d, ref)
+    u /= np.linalg.norm(u)
+    w = np.cross(d, u)
+    v, f = [], []
+    for k in range(seg):
+        ang = 2 * math.pi * k / seg
+        radial = math.cos(ang) * u + math.sin(ang) * w
+        v += [c + r * radial + t * d for r, t in line]
+    n = len(line)
+    for k in range(seg):
+        a0, b0 = k * n, ((k + 1) % seg) * n
+        for j in range(n - 1):
+            f += [[a0 + j, b0 + j, b0 + j + 1], [a0 + j, b0 + j + 1, a0 + j + 1]]
+    return np.array(v), np.array(f)
+
+
+#: How far along the last link the metal starts. One vendor file marks it:
+#: fr5v6's j6_Link has a grey material from 18 mm into a 46 mm link. The
+#: other arms' files are one colour, so the same share is used for all.
+FLANGE_FROM = 0.39
+
+
+def flange_start(pts):
+    """Where the last link's white housing ends and the metal tool flange
+    begins, as a height along the link's z axis."""
+    z = pts[:, 2]
+    return float(z.min() + FLANGE_FROM * (z.max() - z.min()))
+
+
+def build(src: Path, aid: str, faces_per_link: int, rng, kind: str = "visual",
+          rings: bool = True):
     pkg_name, lengths = ARMS[aid]
     pkg = src / f"{pkg_name}_ros2_control"
     urdfs = sorted((pkg / "urdf").glob("*.urdf"))
@@ -390,8 +534,8 @@ def build(src: Path, aid: str, faces_per_link: int, rng, kind: str = "visual"):
         raise SystemExit(f"{pkg}: expected one URDF, found {len(urdfs)}")
     joints, links, meshes = read_urdf(urdfs[0], kind)
     chain, deltas, samples = link_offsets(joints, lengths, rng)
-    out, report = {}, []
-    for i, (link, name) in enumerate(zip(links, NAMES, strict=True)):
+    full = []
+    for i, link in enumerate(links):
         fn, Tm, scale = meshes[link]
         s = np.array(floats(scale)) if scale else np.ones(3)
         path = resolve(pkg, fn)
@@ -406,15 +550,65 @@ def build(src: Path, aid: str, faces_per_link: int, rng, kind: str = "visual"):
         w = wander(chain, joints, deltas, samples, i, verts)
         D = deltas[i]                                           # -> console frame
         verts = (D[:3, :3] @ verts.T).T + D[:3, 3]
+        full.append((verts, faces, rgb, w,
+                     _surface(verts, faces, 300000, np.random.default_rng(i))))
+    # Where each link frame sits with every joint at zero: enough to bring a
+    # neighbour into a link's frame, since the two share that joint's axis.
+    world = console_frames(chain, [0.0] * 6)
+    out, report = {}, []
+    for i, (link, name) in enumerate(zip(links, NAMES, strict=True)):
+        verts, faces, rgb, w, pts = full[i]
         dv, df, dev = decimate(verts, faces, faces_per_link)
-        out[name] = {"v": [[round(float(c)) for c in p] for p in dv],
-                     "f": [[int(a) for a in tri] for tri in df]}
+        body = {"v": [[round(float(c)) for c in p] for p in dv],
+                "f": [[int(a) for a in tri] for tri in df]}
         if rgb is not None:
-            out[name]["c"] = rgb
+            body["c"] = rgb if min(rgb) >= BODY_MIN else BODY_RGB
+        caps = []
+        cut = flange_start(pts) if rings and i == 6 else None
+        if cut is not None:
+            # The flange's faces go last, from face index `k`, in colour `a`.
+            centre_z = dv[df][:, :, 2].mean(1)
+            order = np.argsort(centre_z > cut + 0.5, kind="stable")
+            body["f"] = [[int(a) for a in tri] for tri in df[order]]
+            body["k"] = int((centre_z <= cut + 0.5).sum())
+            body["a"] = FLANGE_RGB
+        if rings:
+            others = []
+            for j in (i - 1, i + 1):
+                if 0 <= j < len(full):
+                    T = np.linalg.inv(world[i]) @ world[j]
+                    others.append(full[j][4] @ T[:3, :3].T + T[:3, 3])
+            tri = verts[faces]
+            area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0],
+                                           tri[:, 2] - tri[:, 0]), axis=1).sum() / 2
+            lines = []
+            if i >= 1:                     # its own joint; on the last link
+                lines.append((np.zeros(3), np.array([0.0, 0, 1]),   # +z is the
+                              (1.0,) if i == 6 else ()))            # tool flange
+            if 1 <= i < 6:
+                T = np.linalg.inv(world[i]) @ world[i + 1]
+                lines.append((T[:3, 3], T[:3, 2], ()))
+            caps = find_caps(i, pts, len(pts) / area, lines, others)
+            if caps and cut is not None:
+                raise SystemExit(f"{aid} {name}: a flange and a cap ring on one link")
+            if caps:
+                # Ring faces go last, from face index `k` on, in colour `a`.
+                body["k"] = len(body["f"])
+                body["a"] = RING_RGB
+                for c, d, big in caps:
+                    rv, rf = ring_mesh(c, d, big, pts)
+                    o = len(body["v"])
+                    body["v"] += [[round(float(x), 1) for x in p] for p in rv]
+                    body["f"] += [[int(a) + o for a in tri] for tri in rf]
+        out[name] = body
         dp = deltas[i][:3, 3]
         cos = (np.trace(deltas[i][:3, :3]) - 1) / 2
         ang = math.degrees(math.acos(max(-1.0, min(1.0, cos))))
-        report.append((name, link, len(faces), len(df), dp, ang, w, dev, rgb))
+        if cut is not None:
+            caps = [(np.array([0.0, 0, cut]), np.array([0.0, 0, 1]), -1.0)]
+        report.append((name, link, len(faces), len(df), dp, ang, w, dev, rgb,
+                       [(c.round(0).tolist(), d.round(2).tolist(), round(big))
+                        for c, d, big in caps]))
     return out, report
 
 
@@ -428,20 +622,25 @@ def main(argv=None):
     ap.add_argument("--faces", type=int, default=FACES)
     ap.add_argument("--kind", choices=("visual", "collision"), default="visual",
                     help="which of the URDF's meshes to use")
+    ap.add_argument("--no-rings", action="store_true",
+                    help="leave out the joint-cap rings")
     ap.add_argument("--check", action="store_true", help="report only, write nothing")
     a = ap.parse_args(argv)
     rng = np.random.default_rng(7)
     ids = a.arms or [k for k in ARMS if k not in DEFAULT_SKIP]
     failed = False
     for aid in ids:
-        data, report = build(a.src, aid, a.faces, rng, a.kind)
+        data, report = build(a.src, aid, a.faces, rng, a.kind, not a.no_rings)
         print(f"{aid}  ({ARMS[aid][0]})")
-        for name, link, nf0, nf, dp, ang, w, dev, rgb in report:
+        for name, link, nf0, nf, dp, ang, w, dev, rgb, caps in report:
             flag = "FAIL" if w > LIMIT_MM else "ok"
             print(f"  {name:9s} {link:15s} {nf0:6d} -> {nf:5d} tris  "
                   f"frame offset ({dp[0]:7.2f} {dp[1]:7.2f} {dp[2]:7.2f}) mm "
                   f"{ang:5.1f} deg  wander {w:5.2f} mm  shape {dev:4.1f} mm  "
                   f"rgb {rgb}  {flag}")
+            for c, d, big in caps:
+                what = "flange from" if big < 0 else "cap at"
+                print(f"            {what} {c} facing {d} radius {big} mm")
             failed |= w > LIMIT_MM
         if not a.check:
             path = a.out / f"{aid}.json"
