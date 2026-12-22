@@ -57,8 +57,10 @@ UNKNOWN = "unknown"
 STATUSES: dict[str, str] = {
     VERIFIED: "this exact build runs on one of our arms and FWS has been "
               "measured against it (status frame, call shapes, Lua, faults)",
-    TARGET: "the release we plan to upgrade to; FWS knows its call shapes "
-            "from Fairino's SDK, but nothing was measured on a robot yet",
+    TARGET: "the release our arms are moving to; FWS knows its call shapes "
+            "from Fairino's SDK. What has been measured on a robot so far is "
+            "in the release's notes; it is not verified until a stop has "
+            "been timed there",
     DOCUMENTED: "Fairino published an SDK for it, so FWS knows its call "
                 "shapes; never run here. Usable with care, not supported",
     UNLISTED: "not in FWS's release table: only calls that never changed "
