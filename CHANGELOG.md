@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Docs: "Field notes from real controllers", what an FR5 and an FR20 showed
+  that the manuals do not say: the calls that take a controller down, why a
+  stop can wait, what the upgrade to 3.9.8 changed, and how programs load.
+
 ### Fixed
 
 - The audit trail names the API key behind every command. Program runs,

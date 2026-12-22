@@ -1,0 +1,115 @@
+# Field notes from real controllers
+
+What an FR5 and an FR20 taught us that the manuals do not say. Each note names
+the robot software it was seen on. These are observations from two arms at one
+site, not a specification: check them on your own controller before you rely
+on them, and read [Firmware support](firmware-support.md) for the per-release
+table.
+
+!!! warning "Not a safety document"
+    Nothing here is a safety function. A stop sent by software is a functional
+    stop. Your risk assessment, the emergency stop and the safety
+    configuration of the controller decide what is safe. See
+    [Safety](safety.md).
+
+## Calls that take the controller down
+
+Each of these left the controller unusable for a time, some until the control
+box was restarted. FWS refuses them or never sends them.
+
+| Call | What happened | Seen on |
+|---|---|---|
+| `system.listMethods` (XML-RPC introspection) | The controller stopped behaving until a restart | 3.8.5.1 |
+| `GetLuaList`, `GetLuaListPrepare`, `GetLuaNameWithID` | The command channel wedged until a restart | 3.8.5.1, 3.8.1.1 |
+| `ShutDownRobotOS` | Works, and there is no remote way to power on again | all |
+| A blocking move over the command channel (blend value −1) | Holds the one connection for the whole move, so a stop cannot get through | 3.8.x |
+| A hand-guided replay at 25 % with the global speed at 5 % | A 21-second path ran for 22 minutes 40 seconds, and the controller answered no command until it ended; three stops timed out | 3.8.1.1 |
+| Uploading into a running program | Stopped the program in the middle of a move. An upload that landed just after a stop wedged the controller until a restart | 3.8.5.1 |
+| Two archive transfers at once | They collide: the file ports have one transfer slot | 3.8.x |
+
+## One connection, so a stop can wait
+
+The command port (20003) serves one call at a time. A stop waits for the call
+that is already on the wire. FWS puts stops at the front of its own queue and
+never sends a blocking move, but it cannot cut a call in flight. Delays between
+0 and 5 seconds were seen on 3.8.1.1 when a slow read was in the way.
+
+Three things follow:
+
+- Keep slow reads off the command port while a program runs. From 3.9.5 the
+  controller offers a second, fast status channel (CNDE, port 20005). On the
+  FR20, moving status reads to it ended the stalls: 54 slow calls of up to 5
+  seconds on one day before, none on state reads after.
+- "Stopped" must be measured, not assumed. FWS reports standstill only after
+  the joints stayed within 0.02° for about 0.4 seconds.
+- A stop does not switch outputs off unless the controller is configured to do
+  so. A tool that is powered by a digital output keeps running after a
+  software stop. FWS drives the outputs it was told are safe before it sends
+  the stop.
+
+Before robot software 3.9.4 the controller has no stop for a lost connection.
+If the gateway or its computer dies, a running program runs on. The only
+protection that lives in the controller is a heartbeat inside the program
+itself, and the force limits of the force-control functions.
+
+## What an upgrade to 3.9.8 changed
+
+The FR20 went from 3.8.1.1 to 3.9.8 through 3.8.2.1 in December 2026.
+
+- **The tool table came back empty.** Tool slots read zero by number while the
+  active tool kept its offset. The planner used the empty slot, so the first
+  linear move failed with fault 1/2, "linear target point error". Writing the
+  tool again fixed it. Record every tool slot before an upgrade.
+- **The force sensor came back switched off.** Its settings file was
+  reinstalled with defaults, and the sensor read exactly zero. An exact zero
+  from a force sensor means "off", not "no contact".
+- **The vendor backup does not hold either of those.** Neither the tool table
+  nor the force sensor settings are in the backup archive.
+- **The status frame grew** from 429 to 657 bytes. A reader that assumes the
+  old length reads wrong values without any error. FWS parses a frame only
+  when it knows the layout for its length.
+- **The upload check now runs the script** against stub functions. A valid
+  script that uses a return value can be rejected, because in the check
+  `GetActualTCPPose` returns a single number.
+- **Lua argument counts changed.** These compiled and ran: `MoveL` 30, `MoveJ`
+  29, `FT_Control` 24, `FT_Guard` 26, `FT_FindSurface` 7.
+- **The loaded program's name is cut at 20 characters** in the status frame.
+- **Closing the send side of the status socket closes the stream.** A client
+  that half-closes after connecting gets no frames.
+
+## Loading and running programs
+
+- `RobotEnable(1)` leaves the controller in manual mode. Set automatic mode
+  again after enabling, or the next program start fails without an error
+  (3.8.x).
+- On 3.8.x `ProgramLoad` needs the full path (`/fruser/x.lua`). A bare name
+  answers 0, the program is reported as loaded, `ProgramRun` answers 0, and
+  nothing runs. From 3.9.7 it wants the name only. After a load, ask what was
+  loaded; after a start, wait until the program state says running.
+- The Lua interpreter runs ahead of the motion. A Lua `error()` thrown while a
+  move executes ends that move without a fault. `GetProgramState` can report
+  "stopped" at every pause between lines, so watch the position to detect the
+  end (3.8.5.1).
+- A healthy upload compiles in about 0.55 seconds. A wedged one answers −1
+  after about 4.09 seconds, every time.
+
+## Smaller surprises
+
+- Writing a tool slot made it the active tool (FR20, 3.8.1.1). Select the tool
+  you mean after any write.
+- Asking for a tool digital input above index 1 raised a controller fault.
+  FWS refuses the index without asking.
+- The global speed cannot be read back on 3.8. After anyone used the pendant
+  or the WebApp, a cached value can be wrong, and a replay multiplies its own
+  speed by the global one. Set it again before a replay.
+- A wrong payload weakens collision detection and force control. From the 3.9
+  SDKs a payload is numbered and tied to a tool.
+- In hand-guide mode, a joint reaching its soft limit raised fault 3/6, and
+  the controller left hand-guide mode by itself (FR20, 3.9.8).
+
+## How to add your own
+
+If your controller behaves differently, or you run a release we have not
+measured, open an issue with the robot model, the full software version and
+what you saw. Facts enter the table with their source: measured on an arm, or
+read from FAIRINO's SDK for that release.

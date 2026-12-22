@@ -78,6 +78,7 @@ nav:
       - History & backups: history-and-backups.md
   - Concepts:
       - Control lease & safety: control-and-safety.md
+      - Field notes from real controllers: field-notes.md
       - Safety (policy): safety.md
       - Program heartbeat: heartbeat.md
   - Reference:
