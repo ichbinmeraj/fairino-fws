@@ -123,3 +123,37 @@ def test_the_published_table_matches_the_matrix():
     page = (root / "docs" / "firmware-support.md").read_text()
     for release in ("3.7.6", "3.8.5", "3.9.8", "4.0.2"):
         assert f"| {release} |" in page
+
+
+def test_the_published_data_file_matches_the_tables():
+    """docs/data/fairino-firmware.json is what other projects read. It is
+    generated, so a fact added to the tables must reach it."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run(
+        [sys.executable, str(root / "tools" / "gen_firmware_data.py"),
+         "--check"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    data = json.loads(
+        (root / "docs" / "data" / "fairino-firmware.json").read_text())
+    assert data["schema"] == 1
+    assert [r["version"] for r in data["releases"]] == list(sm.MATRIX)
+    # Nothing about one site's network belongs in a public file.
+    text = json.dumps(data)
+    for private in ("192.168.", "10.10."):
+        assert private not in text, private
+    # Every layout's fields end exactly at its declared length.
+    for lay in data["status_frame_layouts"]:
+        last = lay["fields"][-1]
+        assert last["offset"] + last["size"] + 2 == lay["bytes"]
+
+
+def test_the_doc_example_for_other_projects_is_true():
+    v = fw.FirmwareVersion.parse("V3.9.8")
+    assert fw.expect("MoveL", v).shapes == ("[31]", "[33]", "[34]")
+    assert fw.frame_check(v, 657)["verdict"] == "match"
+    assert fw.frame_check(v, 429)["verdict"] == "mismatch"

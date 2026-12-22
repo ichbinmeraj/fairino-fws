@@ -86,6 +86,45 @@ Robot software 4.0.0 can encrypt the command protocol. It uses mutual TLS on por
 
 FWS uses neither 8080 nor 20007, so encryption does not block it. `GET /api/v1/system/firmware` reports the state under `command_encryption`. On 4.0 and later it holds `applies` and `enabled`. Older releases are never asked. A failed read is reported in the response and does not fail the request.
 
+## Use the table from your own code
+
+You do not need to run the gateway to use what it knows.
+
+**As a data file.** [`data/fairino-firmware.json`](data/fairino-firmware.json)
+holds every release, the shape of every call per release, and the status
+frame layouts with their byte offsets. It is generated from the same tables
+the gateway uses (`python tools/gen_firmware_data.py`), and a test fails when
+it is stale. Read it from any language:
+
+```
+https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/data/fairino-firmware.json
+```
+
+| Key | What it holds |
+|---|---|
+| `releases` | One entry per robot software release: date, the vendor SDK that matches, status, where it was verified, whether the controller can stop on a lost connection, how `ProgramLoad` wants the name, known status frame lengths, and notes. |
+| `calls` | For each XML-RPC call, the release where each shape first appeared. `"12"` is twelve arguments, `"[33]"` is one flat list of 33 values. |
+| `status_frame_layouts` | For each known frame length on port 8083: every field with its offset, `struct` format and size, and whether it was checked on an arm. |
+
+The `schema` number goes up only when a key is renamed or removed. Pin a
+commit instead of `master` if you need the file not to change under you.
+
+**In Python.** The same tables import with no dependency beyond the standard
+library:
+
+```python
+from fws import firmware as fw
+
+v = fw.FirmwareVersion.parse("V3.9.8")      # from GetSoftwareVersion
+fw.level_of(v)                               # how well this build is known
+fw.expect("MoveL", v).shapes                 # ('[31]', '[33]', '[34]')
+fw.frame_check(v, 657)["verdict"]            # 'match'
+```
+
+A frame whose length has no layout is a frame you cannot read. Refuse it
+and say so: a reader that assumes the previous layout gets wrong joint values
+and no error.
+
 ## Keeping it current
 
 1. **The weekly release watch** (`.github/workflows/fairino-watch.yml`,

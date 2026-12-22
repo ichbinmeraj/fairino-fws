@@ -77,6 +77,7 @@ FRAME_LENGTHS: dict[str, tuple[int, str]] = {
     "3.8.1.1": (429, "seen on site"),
     "3.8.5.1": (433, "seen on site"),
     "3.9.0": (657, "vendor 8083 manual V3.9.0, not seen on site"),
+    "3.9.8": (657, "seen on site"),
 }
 
 # -- how sure an expectation is ----------------------------------------------

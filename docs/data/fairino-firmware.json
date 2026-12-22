@@ -1,0 +1,6268 @@
+{
+ "schema": 1,
+ "about": "What each FAIRINO robot software release sends and accepts, as known to fairino-fws. Evidence, not a specification: check it on your own controller.",
+ "source": "https://github.com/ichbinmeraj/fairino-fws",
+ "licence": "Apache-2.0",
+ "reviewed": "2026-12-16",
+ "status_levels": {
+  "verified": "this exact build runs on one of our arms and FWS has been measured against it (status frame, call shapes, Lua, faults)",
+  "upgrade_target": "the release our arms are moving to; FWS knows its call shapes from Fairino's SDK. What has been measured on a robot so far is in the release's notes; it is not verified until a stop has been timed there",
+  "documented": "Fairino published an SDK for it, so FWS knows its call shapes; never run here. Usable with care, not supported",
+  "unlisted": "not in FWS's release table: only calls that never changed shape are sent. Regenerate the table and review this matrix",
+  "unknown": "the controller did not report a readable version"
+ },
+ "shape_notation": {
+  "12": "twelve positional arguments",
+  "[33]": "one argument: a flat list of 33 values",
+  "*": "assembled at run time",
+  "[]": "an empty list in 'shapes' means the vendor SDK stopped sending the call from that release"
+ },
+ "field_trust": {
+  "checked": "compared with the controller's own Get* calls on a real arm",
+  "documented": "from the vendor's manual or SDK, not compared on an arm",
+  "contradicted": "compared on a real arm and found NOT to match; do not use"
+ },
+ "releases": [
+  {
+   "version": "3.7.6",
+   "released": null,
+   "vendor_python_sdk": "2.0.6",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "oldest release in the call table"
+   ]
+  },
+  {
+   "version": "3.7.8",
+   "released": null,
+   "vendor_python_sdk": "2.0.8",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "upgrade first to 3.8.2 at most, then on: Fairino allows no direct jump from 3.7.8-3.8.1 past 3.8.2"
+   ]
+  },
+  {
+   "version": "3.8.0",
+   "released": null,
+   "vendor_python_sdk": "2.1.0",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": []
+  },
+  {
+   "version": "3.8.1",
+   "released": "2025-04-14",
+   "vendor_python_sdk": "2.1.1",
+   "status": "verified",
+   "verified_on": [
+    {
+     "build": "3.8.1.1",
+     "arm": "FR20"
+    }
+   ],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [
+    {
+     "build": "3.8.1.1",
+     "bytes": 429,
+     "source": "seen on site"
+    }
+   ],
+   "notes": [
+    "the FR20 ran build 3.8.1.1 (429-byte status frame) until 17 Dec 2026, then went to 3.9.8 through 3.8.2.1",
+    "upgrade first to 3.8.2 at most (Fairino, 'How to update Fairino Robot Software'); the FR20 did 3.8.1.1 -> 3.8.2.1 -> 3.9.8",
+    "SDK can download logs and the all-data-source backup"
+   ]
+  },
+  {
+   "version": "3.8.2",
+   "released": "2025-05-29",
+   "vendor_python_sdk": "2.1.2",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "MoveL shape becomes 12 or 13"
+   ]
+  },
+  {
+   "version": "3.8.3",
+   "released": "2025-06-27",
+   "vendor_python_sdk": "2.1.3.1",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "ServoJ shape becomes 8"
+   ]
+  },
+  {
+   "version": "3.8.4",
+   "released": "2025-07-18",
+   "vendor_python_sdk": "2.1.4",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "MoveL shape becomes 13"
+   ]
+  },
+  {
+   "version": "3.8.5",
+   "released": "2025-08-19",
+   "vendor_python_sdk": "2.1.5",
+   "status": "verified",
+   "verified_on": [
+    {
+     "build": "3.8.5.1",
+     "arm": "FR5"
+    }
+   ],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [
+    {
+     "build": "3.8.5.1",
+     "bytes": 433,
+     "source": "seen on site"
+    }
+   ],
+   "notes": [
+    "the FR5 runs build 3.8.5.1: 433-byte status frame",
+    "MoveL and MoveC may be sent as one flat list ([33], [58])",
+    "3.8.4.1 notes allow a downgrade only to 3.7.6-3.8.4"
+   ]
+  },
+  {
+   "version": "3.8.6",
+   "released": "2025-09-19",
+   "vendor_python_sdk": "2.1.6",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "per-slot reads GetToolCoordWithID / GetWObjCoordWithID / GetTargetPayloadWithID appear; SetLoadCoord shape becomes 4"
+   ]
+  },
+  {
+   "version": "3.8.7",
+   "released": "2025-10-21",
+   "vendor_python_sdk": "2.1.7",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "FT_Control shape becomes 14",
+    "backups from here on can be imported by 3.9.2 and later"
+   ]
+  },
+  {
+   "version": "3.8.7.1",
+   "released": null,
+   "vendor_python_sdk": "2.1.7.1",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": []
+  },
+  {
+   "version": "3.9.0",
+   "released": "2025-11-27",
+   "vendor_python_sdk": "2.2.0",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [
+    {
+     "build": "3.9.0",
+     "bytes": 657,
+     "source": "vendor 8083 manual V3.9.0, not seen on site"
+    }
+   ],
+   "notes": [
+    "status frame grows to 657 bytes (8083 manual V3.9.0); layout documented only",
+    "WebApp 2.0; user configuration backup and rollback"
+   ]
+  },
+  {
+   "version": "3.9.1",
+   "released": "2025-12-30",
+   "vendor_python_sdk": "2.2.1",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": []
+  },
+  {
+   "version": "3.9.2",
+   "released": "2026-01-26",
+   "vendor_python_sdk": "2.2.2",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "the fault table FWS decodes with (Appendix 1) is this release's",
+    "imports backup packages only from 3.8.7 onward: a 3.8.1.1 or 3.8.5.1 backup cannot be restored into it",
+    "FT_RotInsertion shape becomes 8"
+   ]
+  },
+  {
+   "version": "3.9.3",
+   "released": "2026-02-11",
+   "vendor_python_sdk": "2.2.3",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": false,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "SetOutputResetCtlBoxDO / AO take 2 arguments (reload flag)",
+    "ServoCart shape becomes 9"
+   ]
+  },
+  {
+   "version": "3.9.4",
+   "released": "2026-04-08",
+   "vendor_python_sdk": "2.2.4",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": true,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "controller comms-loss stop: SetRobotStopOnComDisc / GetRobotStopOnComDisc",
+    "overspeed now stops with an error and disables the arm"
+   ]
+  },
+  {
+   "version": "3.9.5",
+   "released": "2026-04-24",
+   "vendor_python_sdk": "2.2.5",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": true,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "controller 'safety stop' function; DO/AO read-back instructions",
+    "CNDE status channel on TCP 20005 (C++ SDK V3.9.5 changelog): fields asked for and answered by name; see docs/cnde.md"
+   ]
+  },
+  {
+   "version": "3.9.6",
+   "released": "2026-05-26",
+   "vendor_python_sdk": "2.2.6",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": true,
+   "program_load": "full_path",
+   "status_frame": [],
+   "notes": [
+    "DI deceleration reworked"
+   ]
+  },
+  {
+   "version": "3.9.7",
+   "released": "2026-06-25",
+   "vendor_python_sdk": "2.2.7",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": true,
+   "program_load": "name_only",
+   "status_frame": [],
+   "notes": [
+    "Lua file input takes a name only, not a path: FWS loads by name from here (documented, to be confirmed on the first arm)",
+    "MoveL is sent only as a flat list of 31, 33 or 34 values; MoveC only as [58]",
+    "Lua print(); gripper drop detection stops motion"
+   ]
+  },
+  {
+   "version": "3.9.8",
+   "released": "2026-07-27",
+   "vendor_python_sdk": "2.2.8",
+   "status": "upgrade_target",
+   "verified_on": [],
+   "comms_loss_stop": true,
+   "program_load": "name_only",
+   "status_frame": [
+    {
+     "build": "3.9.8",
+     "bytes": 657,
+     "source": "seen on site"
+    }
+   ],
+   "notes": [
+    "tool/work frame and payload set and get over the SDK and 8080",
+    "Lua files over 50 MB can be uploaded",
+    "GetLuaList dropped; GetLuaListPrepare / GetLuaNameWithID appear (all stay refused: they wedged the RPC channel)",
+    "upgrade target: newest 3.9 build on the distributor's download list",
+    "closes the 8083 status stream when the client half-closes its send side (measured on the FR20, 17 Dec 2026); FWS no longer half-closes",
+    "657-byte status frame measured on the FR20 (data length 650)",
+    "the upgrade reset the tool table: slots read zero by number while the active tool kept its offset, and inverse kinematics used the slot (FR20, 17 Dec 2026). FWS refuses sanding generation while they disagree: GET /frames/tool-table",
+    "F/T settings moved to /root/robot/dynamic.config, reinstalled with defaults: the sensor comes back inactive and reads exactly 0. FWS reports that as 'off', not as no contact",
+    "neither user.config's tool table nor dynamic.config is in the vendor backup archive: record tool slots and the F/T zero before an upgrade",
+    "CNDE (TCP 20005) measured on the FR20, 17 Dec 2026: all 33 FWS fields accepted; joints within 0.0007 deg and TCP within 0.01 mm of the 8083 frame; program state present. Set robot.telemetry_source auto on this release"
+   ]
+  },
+  {
+   "version": "3.9.9",
+   "released": "2026-09-01",
+   "vendor_python_sdk": "2.2.9",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": true,
+   "program_load": "name_only",
+   "status_frame": [],
+   "notes": [
+    "safety configuration needs a password and produces a PDF report",
+    "FT_FindSurface 8, FT_SpiralSearch 6, FT_LinInsertion 7 arguments"
+   ]
+  },
+  {
+   "version": "4.0.0",
+   "released": "2026-09-23",
+   "vendor_python_sdk": "2.3.0",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": true,
+   "program_load": "name_only",
+   "status_frame": [],
+   "notes": [
+    "WebApp moves to HTTPS; the command protocol gets a certificate; integrity check at start-up",
+    "encryption covers 8080 (mutual TLS) and UDP 20007 (DTLS); the vendor's 4.0.2 SDK still uses plain XML-RPC on 20003 and CNDE on 20005 (SDK source, Robot.py RPC.__init__). FWS reports the state: GET /system/firmware command_encryption"
+   ]
+  },
+  {
+   "version": "4.0.1",
+   "released": "2026-10-27",
+   "vendor_python_sdk": "2.3.1",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": true,
+   "program_load": "name_only",
+   "status_frame": [],
+   "notes": [
+    "configurable safety-stop pause/resume; backup upload and factory restore over port 8082"
+   ]
+  },
+  {
+   "version": "4.0.2",
+   "released": "2026-11-27",
+   "vendor_python_sdk": "2.3.2",
+   "status": "documented",
+   "verified_on": [],
+   "comms_loss_stop": true,
+   "program_load": "name_only",
+   "status_frame": [],
+   "notes": [
+    "factory reset needs the safety password; backup import can skip safety parameters",
+    "WeaveSetPara 16 and DataPackageUpgrade 2 arguments"
+   ]
+  }
+ ],
+ "status_frame_layouts": [
+  {
+   "bytes": 429,
+   "seen_on": "v3.8.1.1",
+   "note": "FR20. Joints, TCP and program matched the RPCs. Joint torque did not match GetJointTorques, and no force sensor was fitted to compare. That the missing 4 bytes are the trailing smart_tool_state is a working guess: every field after program_name is documented only.",
+   "byte_order": "little",
+   "fields": [
+    {
+     "field": "program_state",
+     "offset": 5,
+     "format": "B",
+     "size": 1,
+     "trust_key": "program_state",
+     "trust": "checked"
+    },
+    {
+     "field": "error_code",
+     "offset": 6,
+     "format": "B",
+     "size": 1,
+     "trust_key": "error_code",
+     "trust": "documented"
+    },
+    {
+     "field": "robot_mode",
+     "offset": 7,
+     "format": "B",
+     "size": 1,
+     "trust_key": "robot_mode",
+     "trust": "documented"
+    },
+    {
+     "field": "joints",
+     "offset": 8,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "joints",
+     "trust": "checked"
+    },
+    {
+     "field": "tcp",
+     "offset": 56,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "tcp",
+     "trust": "checked"
+    },
+    {
+     "field": "tool_num",
+     "offset": 104,
+     "format": "i",
+     "size": 4,
+     "trust_key": "tool_num",
+     "trust": "documented"
+    },
+    {
+     "field": "joint_torque",
+     "offset": 108,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "joint_torque",
+     "trust": "contradicted"
+    },
+    {
+     "field": "program_name",
+     "offset": 156,
+     "format": "20s",
+     "size": 20,
+     "trust_key": "program_name",
+     "trust": "checked"
+    },
+    {
+     "field": "prog_total_line",
+     "offset": 176,
+     "format": "B",
+     "size": 1,
+     "trust_key": "prog_total_line",
+     "trust": "documented"
+    },
+    {
+     "field": "prog_cur_line",
+     "offset": 177,
+     "format": "B",
+     "size": 1,
+     "trust_key": "prog_cur_line",
+     "trust": "documented"
+    },
+    {
+     "field": "do_high",
+     "offset": 178,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_out",
+     "trust": "documented"
+    },
+    {
+     "field": "do_low",
+     "offset": 179,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_out",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_do",
+     "offset": 180,
+     "format": "B",
+     "size": 1,
+     "trust_key": "tool_do",
+     "trust": "documented"
+    },
+    {
+     "field": "di_high",
+     "offset": 181,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_in",
+     "trust": "documented"
+    },
+    {
+     "field": "di_low",
+     "offset": 182,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_in",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_di",
+     "offset": 183,
+     "format": "B",
+     "size": 1,
+     "trust_key": "tool_di",
+     "trust": "documented"
+    },
+    {
+     "field": "ft",
+     "offset": 184,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "ft",
+     "trust": "documented"
+    },
+    {
+     "field": "ft_active",
+     "offset": 232,
+     "format": "B",
+     "size": 1,
+     "trust_key": "ft_active",
+     "trust": "documented"
+    },
+    {
+     "field": "estop",
+     "offset": 233,
+     "format": "B",
+     "size": 1,
+     "trust_key": "estop",
+     "trust": "documented"
+    },
+    {
+     "field": "motion_done",
+     "offset": 234,
+     "format": "i",
+     "size": 4,
+     "trust_key": "motion_done",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_motion_done",
+     "offset": 238,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_motion_done",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_id",
+     "offset": 239,
+     "format": "B",
+     "size": 1,
+     "trust_key": "servo_id",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_errcode",
+     "offset": 240,
+     "format": "i",
+     "size": 4,
+     "trust_key": "servo_errcode",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_state",
+     "offset": 244,
+     "format": "i",
+     "size": 4,
+     "trust_key": "servo_state",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_pos",
+     "offset": 248,
+     "format": "d",
+     "size": 8,
+     "trust_key": "servo_pos",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_speed",
+     "offset": 256,
+     "format": "f",
+     "size": 4,
+     "trust_key": "servo_speed",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_torque",
+     "offset": 260,
+     "format": "f",
+     "size": 4,
+     "trust_key": "servo_torque",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_out_slimit_error",
+     "offset": 264,
+     "format": "B",
+     "size": 1,
+     "trust_key": "exaxis_out_slimit_error",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_status",
+     "offset": 265,
+     "format": "116s",
+     "size": 116,
+     "trust_key": "exaxis_status",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_active",
+     "offset": 381,
+     "format": "B",
+     "size": 1,
+     "trust_key": "exaxis_active",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_motion_status",
+     "offset": 382,
+     "format": "B",
+     "size": 1,
+     "trust_key": "exaxis_motion_status",
+     "trust": "documented"
+    },
+    {
+     "field": "analog_in",
+     "offset": 383,
+     "format": "2H",
+     "size": 4,
+     "trust_key": "analog_in",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_analog_in",
+     "offset": 387,
+     "format": "H",
+     "size": 2,
+     "trust_key": "tool_analog_in",
+     "trust": "documented"
+    },
+    {
+     "field": "analog_out",
+     "offset": 389,
+     "format": "2H",
+     "size": 4,
+     "trust_key": "analog_out",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_analog_out",
+     "offset": 393,
+     "format": "H",
+     "size": 2,
+     "trust_key": "tool_analog_out",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_fault_id",
+     "offset": 395,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_fault_id",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_fault",
+     "offset": 396,
+     "format": "H",
+     "size": 2,
+     "trust_key": "gripper_fault",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_active",
+     "offset": 398,
+     "format": "H",
+     "size": 2,
+     "trust_key": "gripper_active",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_position",
+     "offset": 400,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_position",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_speed",
+     "offset": 401,
+     "format": "b",
+     "size": 1,
+     "trust_key": "gripper_speed",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_current",
+     "offset": 402,
+     "format": "b",
+     "size": 1,
+     "trust_key": "gripper_current",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_temp",
+     "offset": 403,
+     "format": "i",
+     "size": 4,
+     "trust_key": "gripper_temp",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_voltage",
+     "offset": 407,
+     "format": "i",
+     "size": 4,
+     "trust_key": "gripper_voltage",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_rot_num",
+     "offset": 411,
+     "format": "f",
+     "size": 4,
+     "trust_key": "gripper_rot_num",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_rot_speed",
+     "offset": 415,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_rot_speed",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_rot_torque",
+     "offset": 416,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_rot_torque",
+     "trust": "documented"
+    },
+    {
+     "field": "main_errcode",
+     "offset": 417,
+     "format": "i",
+     "size": 4,
+     "trust_key": "error_codes",
+     "trust": "documented"
+    },
+    {
+     "field": "sub_errcode",
+     "offset": 421,
+     "format": "i",
+     "size": 4,
+     "trust_key": "error_codes",
+     "trust": "documented"
+    },
+    {
+     "field": "welding_state",
+     "offset": 425,
+     "format": "2B",
+     "size": 2,
+     "trust_key": "welding_state",
+     "trust": "documented"
+    }
+   ]
+  },
+  {
+   "bytes": 433,
+   "seen_on": "v3.8.5.1",
+   "note": "FR5. Positions, torque, program and force were compared with the Get* RPCs on site.",
+   "byte_order": "little",
+   "fields": [
+    {
+     "field": "program_state",
+     "offset": 5,
+     "format": "B",
+     "size": 1,
+     "trust_key": "program_state",
+     "trust": "checked"
+    },
+    {
+     "field": "error_code",
+     "offset": 6,
+     "format": "B",
+     "size": 1,
+     "trust_key": "error_code",
+     "trust": "documented"
+    },
+    {
+     "field": "robot_mode",
+     "offset": 7,
+     "format": "B",
+     "size": 1,
+     "trust_key": "robot_mode",
+     "trust": "documented"
+    },
+    {
+     "field": "joints",
+     "offset": 8,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "joints",
+     "trust": "checked"
+    },
+    {
+     "field": "tcp",
+     "offset": 56,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "tcp",
+     "trust": "checked"
+    },
+    {
+     "field": "tool_num",
+     "offset": 104,
+     "format": "i",
+     "size": 4,
+     "trust_key": "tool_num",
+     "trust": "documented"
+    },
+    {
+     "field": "joint_torque",
+     "offset": 108,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "joint_torque",
+     "trust": "checked"
+    },
+    {
+     "field": "program_name",
+     "offset": 156,
+     "format": "20s",
+     "size": 20,
+     "trust_key": "program_name",
+     "trust": "checked"
+    },
+    {
+     "field": "prog_total_line",
+     "offset": 176,
+     "format": "B",
+     "size": 1,
+     "trust_key": "prog_total_line",
+     "trust": "documented"
+    },
+    {
+     "field": "prog_cur_line",
+     "offset": 177,
+     "format": "B",
+     "size": 1,
+     "trust_key": "prog_cur_line",
+     "trust": "documented"
+    },
+    {
+     "field": "do_high",
+     "offset": 178,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_out",
+     "trust": "documented"
+    },
+    {
+     "field": "do_low",
+     "offset": 179,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_out",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_do",
+     "offset": 180,
+     "format": "B",
+     "size": 1,
+     "trust_key": "tool_do",
+     "trust": "documented"
+    },
+    {
+     "field": "di_high",
+     "offset": 181,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_in",
+     "trust": "documented"
+    },
+    {
+     "field": "di_low",
+     "offset": 182,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_in",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_di",
+     "offset": 183,
+     "format": "B",
+     "size": 1,
+     "trust_key": "tool_di",
+     "trust": "documented"
+    },
+    {
+     "field": "ft",
+     "offset": 184,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "ft",
+     "trust": "checked"
+    },
+    {
+     "field": "ft_active",
+     "offset": 232,
+     "format": "B",
+     "size": 1,
+     "trust_key": "ft_active",
+     "trust": "documented"
+    },
+    {
+     "field": "estop",
+     "offset": 233,
+     "format": "B",
+     "size": 1,
+     "trust_key": "estop",
+     "trust": "documented"
+    },
+    {
+     "field": "motion_done",
+     "offset": 234,
+     "format": "i",
+     "size": 4,
+     "trust_key": "motion_done",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_motion_done",
+     "offset": 238,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_motion_done",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_id",
+     "offset": 239,
+     "format": "B",
+     "size": 1,
+     "trust_key": "servo_id",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_errcode",
+     "offset": 240,
+     "format": "i",
+     "size": 4,
+     "trust_key": "servo_errcode",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_state",
+     "offset": 244,
+     "format": "i",
+     "size": 4,
+     "trust_key": "servo_state",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_pos",
+     "offset": 248,
+     "format": "d",
+     "size": 8,
+     "trust_key": "servo_pos",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_speed",
+     "offset": 256,
+     "format": "f",
+     "size": 4,
+     "trust_key": "servo_speed",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_torque",
+     "offset": 260,
+     "format": "f",
+     "size": 4,
+     "trust_key": "servo_torque",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_out_slimit_error",
+     "offset": 264,
+     "format": "B",
+     "size": 1,
+     "trust_key": "exaxis_out_slimit_error",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_status",
+     "offset": 265,
+     "format": "116s",
+     "size": 116,
+     "trust_key": "exaxis_status",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_active",
+     "offset": 381,
+     "format": "B",
+     "size": 1,
+     "trust_key": "exaxis_active",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_motion_status",
+     "offset": 382,
+     "format": "B",
+     "size": 1,
+     "trust_key": "exaxis_motion_status",
+     "trust": "documented"
+    },
+    {
+     "field": "analog_in",
+     "offset": 383,
+     "format": "2H",
+     "size": 4,
+     "trust_key": "analog_in",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_analog_in",
+     "offset": 387,
+     "format": "H",
+     "size": 2,
+     "trust_key": "tool_analog_in",
+     "trust": "documented"
+    },
+    {
+     "field": "analog_out",
+     "offset": 389,
+     "format": "2H",
+     "size": 4,
+     "trust_key": "analog_out",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_analog_out",
+     "offset": 393,
+     "format": "H",
+     "size": 2,
+     "trust_key": "tool_analog_out",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_fault_id",
+     "offset": 395,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_fault_id",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_fault",
+     "offset": 396,
+     "format": "H",
+     "size": 2,
+     "trust_key": "gripper_fault",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_active",
+     "offset": 398,
+     "format": "H",
+     "size": 2,
+     "trust_key": "gripper_active",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_position",
+     "offset": 400,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_position",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_speed",
+     "offset": 401,
+     "format": "b",
+     "size": 1,
+     "trust_key": "gripper_speed",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_current",
+     "offset": 402,
+     "format": "b",
+     "size": 1,
+     "trust_key": "gripper_current",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_temp",
+     "offset": 403,
+     "format": "i",
+     "size": 4,
+     "trust_key": "gripper_temp",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_voltage",
+     "offset": 407,
+     "format": "i",
+     "size": 4,
+     "trust_key": "gripper_voltage",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_rot_num",
+     "offset": 411,
+     "format": "f",
+     "size": 4,
+     "trust_key": "gripper_rot_num",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_rot_speed",
+     "offset": 415,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_rot_speed",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_rot_torque",
+     "offset": 416,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_rot_torque",
+     "trust": "documented"
+    },
+    {
+     "field": "main_errcode",
+     "offset": 417,
+     "format": "i",
+     "size": 4,
+     "trust_key": "error_codes",
+     "trust": "documented"
+    },
+    {
+     "field": "sub_errcode",
+     "offset": 421,
+     "format": "i",
+     "size": 4,
+     "trust_key": "error_codes",
+     "trust": "documented"
+    },
+    {
+     "field": "welding_state",
+     "offset": 425,
+     "format": "2B",
+     "size": 2,
+     "trust_key": "welding_state",
+     "trust": "documented"
+    },
+    {
+     "field": "smart_tool_state",
+     "offset": 427,
+     "format": "i",
+     "size": 4,
+     "trust_key": "smart_tool_state",
+     "trust": "documented"
+    }
+   ]
+  },
+  {
+   "bytes": 657,
+   "seen_on": "V3.9.0 manual",
+   "note": "The full list from the vendor manual. Not seen on site, so nothing is checked and nothing is used for guards until run-time evidence confirms it.",
+   "byte_order": "little",
+   "fields": [
+    {
+     "field": "program_state",
+     "offset": 5,
+     "format": "B",
+     "size": 1,
+     "trust_key": "program_state",
+     "trust": "documented"
+    },
+    {
+     "field": "error_code",
+     "offset": 6,
+     "format": "B",
+     "size": 1,
+     "trust_key": "error_code",
+     "trust": "documented"
+    },
+    {
+     "field": "robot_mode",
+     "offset": 7,
+     "format": "B",
+     "size": 1,
+     "trust_key": "robot_mode",
+     "trust": "documented"
+    },
+    {
+     "field": "joints",
+     "offset": 8,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "joints",
+     "trust": "documented"
+    },
+    {
+     "field": "tcp",
+     "offset": 56,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "tcp",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_num",
+     "offset": 104,
+     "format": "i",
+     "size": 4,
+     "trust_key": "tool_num",
+     "trust": "documented"
+    },
+    {
+     "field": "joint_torque",
+     "offset": 108,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "joint_torque",
+     "trust": "documented"
+    },
+    {
+     "field": "program_name",
+     "offset": 156,
+     "format": "20s",
+     "size": 20,
+     "trust_key": "program_name",
+     "trust": "documented"
+    },
+    {
+     "field": "prog_total_line",
+     "offset": 176,
+     "format": "B",
+     "size": 1,
+     "trust_key": "prog_total_line",
+     "trust": "documented"
+    },
+    {
+     "field": "prog_cur_line",
+     "offset": 177,
+     "format": "B",
+     "size": 1,
+     "trust_key": "prog_cur_line",
+     "trust": "documented"
+    },
+    {
+     "field": "do_high",
+     "offset": 178,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_out",
+     "trust": "documented"
+    },
+    {
+     "field": "do_low",
+     "offset": 179,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_out",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_do",
+     "offset": 180,
+     "format": "B",
+     "size": 1,
+     "trust_key": "tool_do",
+     "trust": "documented"
+    },
+    {
+     "field": "di_high",
+     "offset": 181,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_in",
+     "trust": "documented"
+    },
+    {
+     "field": "di_low",
+     "offset": 182,
+     "format": "B",
+     "size": 1,
+     "trust_key": "digital_in",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_di",
+     "offset": 183,
+     "format": "B",
+     "size": 1,
+     "trust_key": "tool_di",
+     "trust": "documented"
+    },
+    {
+     "field": "ft",
+     "offset": 184,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "ft",
+     "trust": "documented"
+    },
+    {
+     "field": "ft_active",
+     "offset": 232,
+     "format": "B",
+     "size": 1,
+     "trust_key": "ft_active",
+     "trust": "documented"
+    },
+    {
+     "field": "estop",
+     "offset": 233,
+     "format": "B",
+     "size": 1,
+     "trust_key": "estop",
+     "trust": "documented"
+    },
+    {
+     "field": "motion_done",
+     "offset": 234,
+     "format": "i",
+     "size": 4,
+     "trust_key": "motion_done",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_motion_done",
+     "offset": 238,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_motion_done",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_id",
+     "offset": 239,
+     "format": "B",
+     "size": 1,
+     "trust_key": "servo_id",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_errcode",
+     "offset": 240,
+     "format": "i",
+     "size": 4,
+     "trust_key": "servo_errcode",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_state",
+     "offset": 244,
+     "format": "i",
+     "size": 4,
+     "trust_key": "servo_state",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_pos",
+     "offset": 248,
+     "format": "d",
+     "size": 8,
+     "trust_key": "servo_pos",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_speed",
+     "offset": 256,
+     "format": "f",
+     "size": 4,
+     "trust_key": "servo_speed",
+     "trust": "documented"
+    },
+    {
+     "field": "servo_torque",
+     "offset": 260,
+     "format": "f",
+     "size": 4,
+     "trust_key": "servo_torque",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_out_slimit_error",
+     "offset": 264,
+     "format": "B",
+     "size": 1,
+     "trust_key": "exaxis_out_slimit_error",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_status",
+     "offset": 265,
+     "format": "116s",
+     "size": 116,
+     "trust_key": "exaxis_status",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_active",
+     "offset": 381,
+     "format": "B",
+     "size": 1,
+     "trust_key": "exaxis_active",
+     "trust": "documented"
+    },
+    {
+     "field": "exaxis_motion_status",
+     "offset": 382,
+     "format": "B",
+     "size": 1,
+     "trust_key": "exaxis_motion_status",
+     "trust": "documented"
+    },
+    {
+     "field": "analog_in",
+     "offset": 383,
+     "format": "2H",
+     "size": 4,
+     "trust_key": "analog_in",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_analog_in",
+     "offset": 387,
+     "format": "H",
+     "size": 2,
+     "trust_key": "tool_analog_in",
+     "trust": "documented"
+    },
+    {
+     "field": "analog_out",
+     "offset": 389,
+     "format": "2H",
+     "size": 4,
+     "trust_key": "analog_out",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_analog_out",
+     "offset": 393,
+     "format": "H",
+     "size": 2,
+     "trust_key": "tool_analog_out",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_fault_id",
+     "offset": 395,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_fault_id",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_fault",
+     "offset": 396,
+     "format": "H",
+     "size": 2,
+     "trust_key": "gripper_fault",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_active",
+     "offset": 398,
+     "format": "H",
+     "size": 2,
+     "trust_key": "gripper_active",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_position",
+     "offset": 400,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_position",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_speed",
+     "offset": 401,
+     "format": "b",
+     "size": 1,
+     "trust_key": "gripper_speed",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_current",
+     "offset": 402,
+     "format": "b",
+     "size": 1,
+     "trust_key": "gripper_current",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_temp",
+     "offset": 403,
+     "format": "i",
+     "size": 4,
+     "trust_key": "gripper_temp",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_voltage",
+     "offset": 407,
+     "format": "i",
+     "size": 4,
+     "trust_key": "gripper_voltage",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_rot_num",
+     "offset": 411,
+     "format": "f",
+     "size": 4,
+     "trust_key": "gripper_rot_num",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_rot_speed",
+     "offset": 415,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_rot_speed",
+     "trust": "documented"
+    },
+    {
+     "field": "gripper_rot_torque",
+     "offset": 416,
+     "format": "B",
+     "size": 1,
+     "trust_key": "gripper_rot_torque",
+     "trust": "documented"
+    },
+    {
+     "field": "main_errcode",
+     "offset": 417,
+     "format": "i",
+     "size": 4,
+     "trust_key": "error_codes",
+     "trust": "documented"
+    },
+    {
+     "field": "sub_errcode",
+     "offset": 421,
+     "format": "i",
+     "size": 4,
+     "trust_key": "error_codes",
+     "trust": "documented"
+    },
+    {
+     "field": "welding_state",
+     "offset": 425,
+     "format": "2B",
+     "size": 2,
+     "trust_key": "welding_state",
+     "trust": "documented"
+    },
+    {
+     "field": "smart_tool_state",
+     "offset": 427,
+     "format": "i",
+     "size": 4,
+     "trust_key": "smart_tool_state",
+     "trust": "documented"
+    },
+    {
+     "field": "tool_coord",
+     "offset": 431,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "tool_coord",
+     "trust": "documented"
+    },
+    {
+     "field": "wobj_coord",
+     "offset": 479,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "wobj_coord",
+     "trust": "documented"
+    },
+    {
+     "field": "ex_tool_coord",
+     "offset": 527,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "ex_tool_coord",
+     "trust": "documented"
+    },
+    {
+     "field": "ex_axis_coord",
+     "offset": 575,
+     "format": "6d",
+     "size": 48,
+     "trust_key": "ex_axis_coord",
+     "trust": "documented"
+    },
+    {
+     "field": "load",
+     "offset": 623,
+     "format": "d",
+     "size": 8,
+     "trust_key": "load",
+     "trust": "documented"
+    },
+    {
+     "field": "load_cog",
+     "offset": 631,
+     "format": "3d",
+     "size": 24,
+     "trust_key": "load_cog",
+     "trust": "documented"
+    }
+   ]
+  }
+ ],
+ "calls": {
+  "ARCEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "ARCStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "AccSmoothEnd": [
+   {
+    "from": "3.8.1",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "AccSmoothStart": [
+   {
+    "from": "3.8.1",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ActGripper": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "AllDataSourceDownloadPrepare": [
+   {
+    "from": "3.8.1",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "AngularSpeedEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "AngularSpeedStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ArcWeldTraceAIChannelCurrent": [
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ArcWeldTraceAIChannelVoltage": [
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ArcWeldTraceControl": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "11"
+    ]
+   },
+   {
+    "from": "3.8.0",
+    "shapes": [
+     "13"
+    ]
+   }
+  ],
+  "ArcWeldTraceCurrentPara": [
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "ArcWeldTraceExtAIChannelConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ArcWeldTraceReplayEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ArcWeldTraceReplayStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ArcWeldTraceVoltagePara": [
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "AuxServoClearError": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "AuxServoEnable": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "AuxServoGetAcc": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "AuxServoGetEmergencyStopAcc": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "AuxServoGetParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "AuxServoGetStatus": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "AuxServoHoming": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "AuxServoSetAcc": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "AuxServoSetControlMode": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "AuxServoSetEmergencyStopAcc": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "AuxServoSetParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "AuxServoSetStatusID": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "AuxServoSetTargetPos": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "AuxServoSetTargetSpeed": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "AuxServoSetTargetTorque": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "AxleSensorActivate": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "AxleSensorConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "AxleSensorConfigGet": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "AxleSensorRegWrite": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "Circle": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "11"
+    ]
+   },
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "[51]"
+    ]
+   }
+  ],
+  "ClearDexterousHandsError": [
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ComputeExTCF": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ComputeFileMD5": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ComputeFocusCalib": [
+   {
+    "from": "3.8.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ComputePostPick": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "ComputePrePick": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "ComputeTcp4": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ComputeTool": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ComputeToolCoordWithPoints": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "ComputeWObjCoord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "ComputeWObjCoordWithPoints": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "ConveyorCatchPointComp": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ConveyorComDetect": [
+   {
+    "from": "3.8.1",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ConveyorGetTrackData": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ConveyorIODetect": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ConveyorPointARecord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ConveyorPointBRecord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ConveyorPointIORecord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ConveyorRefPointRecord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ConveyorSetParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.8.1",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "ConveyorStartEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ConveyorTrackEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ConveyorTrackMoveL": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "9"
+    ]
+   }
+  ],
+  "ConveyorTrackStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "CtrlOpenLuaUpLoadCheck": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "CustomCollisionDetectionEnd": [
+   {
+    "from": "3.8.0",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "CustomCollisionDetectionStart": [
+   {
+    "from": "3.8.0",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "CustomWeaveGetPara": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "CustomWeaveSetPara": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "[45]"
+    ]
+   }
+  ],
+  "DataPackageDownloadPrepare": [
+   {
+    "from": "3.8.1",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "DataPackageUpgrade": [
+   {
+    "from": "4.0.1",
+    "shapes": [
+     "0"
+    ]
+   },
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "DragTeachSwitch": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "EndForceDragControl": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "9"
+    ]
+   },
+   {
+    "from": "3.8.0",
+    "shapes": [
+     "10"
+    ]
+   },
+   {
+    "from": "3.8.3",
+    "shapes": [
+     "11"
+    ]
+   }
+  ],
+  "ExtAxisActiveECoordSys": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "9"
+    ]
+   }
+  ],
+  "ExtAxisComputeECoordSys": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ExtAxisGetCoord": [
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ExtAxisGetParamConfig": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ExtAxisMoveJ": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "6"
+    ]
+   },
+   {
+    "from": "3.8.4",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "ExtAxisParamConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "13"
+    ]
+   }
+  ],
+  "ExtAxisServoOn": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "ExtAxisSetHoming": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "ExtAxisSetRefPoint": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ExtAxisStartJog": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "ExtDevGetUDPComParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ExtDevLoadUDPDriver": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ExtDevSetUDPComParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "9"
+    ]
+   },
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "10"
+    ]
+   }
+  ],
+  "ExtDevUDPClientComClose": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ExtDevUDPClientComReset": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ExtDevUnloadUDPDriver": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "FT_Activate": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "FT_CalCenterEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "FT_CalCenterStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "FT_ComplianceStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "FT_ComplianceStop": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "FT_Control": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "12"
+    ]
+   },
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "14"
+    ]
+   }
+  ],
+  "FT_FindSurface": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "7"
+    ]
+   },
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "8"
+    ]
+   }
+  ],
+  "FT_GetConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "FT_Guard": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "FT_LinInsertion": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "6"
+    ]
+   },
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "FT_PdCogIdenCompute": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "FT_PdCogIdenRecord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "FT_PdIdenCompute": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "FT_PdIdenRecord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "FT_RotInsertion": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "7"
+    ]
+   },
+   {
+    "from": "3.9.2",
+    "shapes": [
+     "8"
+    ]
+   }
+  ],
+  "FT_SetConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "FT_SetRCS": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "FT_SetZero": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "FT_SpiralSearch": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   },
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "FieldBusSlaveReadAI": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "FieldBusSlaveReadDI": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "FieldBusSlaveWaitAI": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "FieldBusSlaveWaitDI": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "FieldBusSlaveWriteAO": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "FieldBusSlaveWriteDO": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "FileDelete": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "FileDownload": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "FileUpload": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "FocusEnd": [
+   {
+    "from": "3.8.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "FocusStart": [
+   {
+    "from": "3.8.4",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "ForceAndJointImpedanceStartStop": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "ForceSensorComputeLoad": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ForceSensorSetSaveDataFlag": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "FrictionCompensationOnOff": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetActualJointPosDegree": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.7.8",
+    "shapes": []
+   },
+   {
+    "from": "3.9.5",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetActualJointPosRadian": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetActualTCPPose": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.7.8",
+    "shapes": []
+   },
+   {
+    "from": "3.9.5",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetAuxAI": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "GetAuxDI": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "GetAxleCommunicationParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetAxleGenComCycleData": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetAxleLuaEnableDevice": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetAxleLuaEnableDeviceType": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetAxleLuaEnableStatus": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetAxleLuaGripperFunc": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetAxlePointRecordBtnState": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   },
+   {
+    "from": "3.8.2",
+    "shapes": []
+   }
+  ],
+  "GetAxleSuckerFunc": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetAxleSuckerState": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetControllerIP": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetCtrlOpenLUAName": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetCurrentLine": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDHAllParam": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDHCompenMode": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDHCompensation": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDIConfig": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDIConfigLevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDOConfig": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDOConfigLevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDataPackageUpgradeProgress": [
+   {
+    "from": "4.0.1",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDefaultTransVel": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetDexterousHandsFunc": [
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetExAxisCoordWithID": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetExAxisDriverConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetExDevProtocol": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetExToolCoordWithID": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetExtDIConfig": [
+   {
+    "from": "3.9.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetExtDOConfig": [
+   {
+    "from": "3.9.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetFieldBusConfig": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetForceAndTorqueDragState": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetForceSensorPayload": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetForceSensorPayloadCog": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetForwardKin": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetGripperConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetGripperMotionDone": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetInverseKin": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "GetInverseKinExaxis": [
+   {
+    "from": "3.9.3",
+    "shapes": [
+     "5"
+    ]
+   },
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "GetInverseKinHasSolution": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "GetInverseKinRef": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "GetJointAllParamUpgradeProgress": [
+   {
+    "from": "4.0.1",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetJointSoftLimitDeg": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetKernelUpgradeResult": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetLaserSeamPos": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "[7]"
+    ]
+   }
+  ],
+  "GetLaserWeldingErrState": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetLaserWeldingParamActual": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetLaserWeldingParamTarget": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetLaserWeldingRunningState": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetLoadedProgram": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetLuaList": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   },
+   {
+    "from": "3.9.8",
+    "shapes": []
+   }
+  ],
+  "GetLuaListPrepare": [
+   {
+    "from": "3.9.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetLuaNameWithID": [
+   {
+    "from": "3.9.8",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetRobotCurJointsConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetRobotInstallAngle": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetRobotRealtimeStateSamplePeriod": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetRobotSN": [
+   {
+    "from": "3.8.1",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetRobotStopOnComDisc": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetRobotTeachingPoint": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetSDKComState": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   },
+   {
+    "from": "3.8.2",
+    "shapes": []
+   }
+  ],
+  "GetSSHKeygen": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetSafetyParamsCheckSum": [
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetSegWeldDisDir": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "GetSegmentWeldPoint": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "GetSlaveFirmVersion": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetSlaveHardVersion": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetSlavePortErrCounter": [
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetSoftwareVersion": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetStandardDILevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetStandardDOLevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetSuckerState": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetSysVarValue": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetSystemClock": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetTCPOffset": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetTLSEnableState": [
+   {
+    "from": "4.0.0",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetTPDStartPose": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetTargetPayload": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetTargetPayloadCog": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetTargetPayloadWithID": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetToolCoordWithID": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetToolDIConfig": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetToolDIConfigLevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetTrajectoryPointNum": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetTrajectoryStartPose": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetVelFeedForwardRatio": [
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetWObjCoordWithID": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetWObjOffset": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetWeaveBackCenterConfig": [
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetWeldMachineCtrlMode": [
+   {
+    "from": "3.9.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetWeldSynState": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetWeldWfsFeedback": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "GetWideBoxTempFanMonitorParam": [
+   {
+    "from": "3.8.3",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "GetWireSearchOffset": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "14"
+    ]
+   }
+  ],
+  "GripperWaitMotionDone": [
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "HiSpeedManualSwitch": [
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ImmStopJOG": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ImpedanceControlStartStop": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "[30]"
+    ]
+   }
+  ],
+  "IsInDragTeach": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "JointAllParamUpgrade": [
+   {
+    "from": "3.8.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "JointHysteresisError": [
+   {
+    "from": "3.9.0",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "JointOverSpeedProtectEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "JointOverSpeedProtectStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "JointRepeatability": [
+   {
+    "from": "3.9.0",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "JointSensitivityCalibration": [
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "JointSensitivityCollect": [
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "JointSensitivityEnable": [
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "[1]"
+    ]
+   }
+  ],
+  "KernelUpgrade": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "LaserRecordPoint": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "LaserSensorRecord": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "LaserSensorRecord1": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "LaserSensorRecordandReplay": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "7"
+    ]
+   },
+   {
+    "from": "3.9.2",
+    "shapes": [
+     "10"
+    ]
+   }
+  ],
+  "LaserSensorReplay": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "LaserTrackingLaserOff": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "LaserTrackingLaserOn": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "LaserTrackingLaserOnOff": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "LaserTrackingSearchStart": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "6"
+    ]
+   },
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "8"
+    ]
+   }
+  ],
+  "LaserTrackingSearchStart_point": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "8"
+    ]
+   }
+  ],
+  "LaserTrackingSearchStart_xyz": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "LaserTrackingSearchStop": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "LaserTrackingSensorConfig": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "LaserTrackingSensorSamplePeriod": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "LaserTrackingTrackOff": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "LaserTrackingTrackOn": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "LaserTrackingTrackOnOff": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "LinArcFIRPlanningEnd": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "LinArcFIRPlanningStart": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "LoadCtrlOpenLUA": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "LoadDefaultProgConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "LoadIdentifyDynFilterInit": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "LoadIdentifyDynVarInit": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "LoadIdentifyGetResult": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "LoadIdentifyMain": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "LoadPosSensorDriver": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "LoadTPD": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "LoadTrajectoryJ": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "LoadTrajectoryLA": [
+   {
+    "from": "3.8.0",
+    "shapes": [
+     "8"
+    ]
+   },
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "9"
+    ]
+   }
+  ],
+  "LuaUpLoadUpdate": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "Mode": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "MotionQueueClear": [
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "MoveAOStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "MoveAOStop": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "MoveC": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "14"
+    ]
+   },
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "14",
+     "[58]"
+    ]
+   },
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "[58]"
+    ]
+   }
+  ],
+  "MoveCart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "8"
+    ]
+   }
+  ],
+  "MoveGripper": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "10"
+    ]
+   }
+  ],
+  "MoveIntersectLine": [
+   {
+    "from": "3.9.0",
+    "shapes": [
+     "[150]"
+    ]
+   }
+  ],
+  "MoveJ": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "11"
+    ]
+   }
+  ],
+  "MoveL": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "12"
+    ]
+   },
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "12",
+     "13"
+    ]
+   },
+   {
+    "from": "3.8.4",
+    "shapes": [
+     "13"
+    ]
+   },
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "13",
+     "[33]"
+    ]
+   },
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "[31]",
+     "[33]",
+     "[34]"
+    ]
+   }
+  ],
+  "MoveLTR": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "MoveStationary": [
+   {
+    "from": "3.9.2",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "MoveTPD": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "MoveToIntersectLineStart": [
+   {
+    "from": "3.9.0",
+    "shapes": [
+     "[139]"
+    ]
+   }
+  ],
+  "MoveToLaserRecordEnd": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "MoveToLaserRecordStart": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "MoveToLaserSeamPos": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "[11]"
+    ]
+   }
+  ],
+  "MoveToTPDStart": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "MoveToolAOStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "MoveToolAOStop": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "MoveTrajectoryJ": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "MoveTrajectoryLA": [
+   {
+    "from": "3.8.0",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "MultilayerOffsetTrsfToBase": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "12"
+    ]
+   }
+  ],
+  "NewSpiral": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "11"
+    ]
+   },
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "[35]"
+    ]
+   }
+  ],
+  "NewSplineEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "NewSplinePoint": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "9"
+    ]
+   }
+  ],
+  "NewSplineStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "OriginPointWeaveEnd": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "OriginPointWeaveStart": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "PointTableDownload": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "PointTableSwitch": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "PointTableUpdateLua": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "PointTableUpload": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "PointsOffsetDisable": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "PointsOffsetEnable": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "PositionorComputeECoordSys": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "PositionorSetRefPoint": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ProgramLoad": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ProgramPause": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ProgramResume": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ProgramRun": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ProgramStop": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "PtpFIRPlanningEnd": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "PtpFIRPlanningStart": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "RbLogDownloadPrepare": [
+   {
+    "from": "3.8.1",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ResetAllError": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ResetLaserWeldingErr": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "RobotEnable": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "RobotMCULogCollect": [
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "SafetyOPPasswordCheck": [
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SegmentWeldEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SerCoderCompenParams": [
+   {
+    "from": "3.9.1",
+    "shapes": [
+     "[7]"
+    ]
+   },
+   {
+    "from": "3.9.7",
+    "shapes": []
+   }
+  ],
+  "ServoCart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "8"
+    ]
+   },
+   {
+    "from": "3.9.3",
+    "shapes": [
+     "9"
+    ]
+   }
+  ],
+  "ServoJ": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "7"
+    ]
+   },
+   {
+    "from": "3.8.3",
+    "shapes": [
+     "8"
+    ]
+   }
+  ],
+  "ServoJT": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   },
+   {
+    "from": "3.8.7.1",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "ServoJTEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ServoJTStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ServoJV": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "8"
+    ]
+   }
+  ],
+  "ServoMIT": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "ServoMITEnd": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ServoMITStart": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ServoMoveEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ServoMoveStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   },
+   {
+    "from": "4.0.1",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "SetAO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetAdmittanceParams": [
+   {
+    "from": "3.9.0",
+    "shapes": [
+     "[31]"
+    ]
+   }
+  ],
+  "SetAirControlExtDoNum": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetAnticollision": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetArcDoneExtDiNum": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetArcStartExtDoNum": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetAspirated": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetAuxAIFilterTime": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetAuxAO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetAuxDIFilterTime": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetAuxDO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "SetAxisDHParaConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "9"
+    ]
+   }
+  ],
+  "SetAxleCommunicationParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "SetAxleFileType": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetAxleGenComEnable": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetAxleLuaEnable": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetAxleLuaEnableDeviceType": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   },
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "4"
+    ]
+   },
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "4",
+     "5"
+    ]
+   }
+  ],
+  "SetAxleLuaGripperFunc": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetAxleSuckerAct": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetAxleSuckerCtrl": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "SetAxleSuckerFunc": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetCoderCompenParams": [
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "[7]"
+    ]
+   }
+  ],
+  "SetCollisionDetectionMethod": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetCollisionStrategy": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   },
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "SetCtrlOpenLUAName": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetCtrlOpenLuaErrCode": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetDIConfig": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetDIConfigLevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetDO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "SetDOConfig": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetDOConfigLevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetDexterousHandsAct": [
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetDexterousHandsFunc": [
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetDexterousHandsMove": [
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "SetEncoderUpgrade": [
+   {
+    "from": "3.8.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetExAxisCmdDoneTime": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetExAxisRobotPlan": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetExDevProtocol": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetExTCPPoint": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetExToolCoord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetExToolList": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetExtDIWeldBreakOffRecover": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetFocusCalibPoint": [
+   {
+    "from": "3.8.4",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "SetFocusPosition": [
+   {
+    "from": "3.8.4",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetForceSensorDragAutoFlag": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetForceSensorPayload": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetForceSensorPayloadCog": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetForwardWireFeed": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetFrictionValue_ceiling": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetFrictionValue_freedom": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetFrictionValue_level": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetFrictionValue_wall": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetGripperConfig": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "SetLaserWeldingEnable": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetLaserWeldingEnableExtDoNum": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetLaserWeldingErrResetExtDoNum": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetLaserWeldingErrStateExtDiNum": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetLaserWeldingParam": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "SetLaserWeldingRunningStateExtDiNum": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetLaserWeldingStartEnd": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetLaserWeldingStartExtDoNum": [
+   {
+    "from": "3.9.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetLimitNegative": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetLimitPositive": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetLoadCoord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   },
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "SetLoadWeight": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetOaccScale": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetOutputResetAxleAO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.9.3",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetOutputResetAxleDO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.9.3",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetOutputResetCtlBoxAO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.9.3",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetOutputResetCtlBoxDO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.9.3",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetOutputResetExtAO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.9.3",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetOutputResetExtDO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.9.3",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetOutputResetSmartToolDO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.9.3",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetPointToDatabase": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetPowerLimit": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetRecoverAxleLuaErr": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetRefPointInExAxisEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "SetReverseWireFeed": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetRobotInstallAngle": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetRobotInstallPos": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetRobotPosToAxis": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetRobotRealtimeStateSamplePeriod": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetRobotStopOnComDisc": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetSSHScpCmd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "SetSafetyDIConfig": [
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetSafetyDOConfig": [
+   {
+    "from": "3.9.9",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetSpeed": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetStandardDILevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetStandardDOLevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetStaticCollisionOnOff": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetStationaryTrackPara": [
+   {
+    "from": "3.9.8",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetSuckerCtrl": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetSysServoBootMode": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "SetSysVarValue": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetTPDDelete": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetTPDParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "SetTPDStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "SetTcp4RefPoint": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetToolAO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetToolCoord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "SetToolDIConfig": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetToolDIConfigLevel": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetToolDO": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "SetToolList": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "SetToolPoint": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetTorqueDetectionSwitch": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetTrajectoryJForceFx": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetTrajectoryJForceFy": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetTrajectoryJForceTorque": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetTrajectoryJSpeed": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.9.5",
+    "shapes": [
+     "2"
+    ]
+   },
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "1",
+     "2",
+     "3"
+    ]
+   }
+  ],
+  "SetTrajectoryJTorqueTx": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetUserLEDColor": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetVelFeedForwardRatio": [
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "[6]"
+    ]
+   }
+  ],
+  "SetVelReducePara": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWObjCoord": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetWObjCoordPoint": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWObjList": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SetWeaveBackCenterConfig": [
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWebTPDStop": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "SetWeldArcCtrl": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetWeldArcCtrlUdpNum": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWeldArcLen": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetWeldArcLenUdpNum": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWeldCompany": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWeldDisable": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetWeldDisableExtDoNum": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWeldMachineCtrlMode": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.9.7",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetWeldMachineCtrlModeExtDoNum": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWeldReadyExtDiNum": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWeldSlot": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetWeldSlotUdpNum": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWeldSynStateExtDINum": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWeldType": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWeldWFS": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetWeldWfsFeedbackUdpNum": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWideBoxTempFanMonitorParam": [
+   {
+    "from": "3.8.3",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetWireForwardFeedExtDoNum": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWireReverseFeedExtDoNum": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SetWireSearchExtDIONum": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "SetweldWFSUdpNum": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "ShutDownRobotOS": [
+   {
+    "from": "3.8.1",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "SingularAvoidEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "SingularAvoidStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "SlaveFileWrite": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SlavePortErrCounterClear": [
+   {
+    "from": "3.8.7",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "SndRcvAxleGenComCmdData": [
+   {
+    "from": "3.9.4",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "SoftwareUpgrade": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "SplineEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "SplinePTP": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "SplineStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "StartJOG": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "6"
+    ]
+   }
+  ],
+  "StopJOG": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "StopMotion": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "TCFToAllJoint": [
+   {
+    "from": "4.0.0",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "TCPComputeRPY": [
+   {
+    "from": "3.9.2",
+    "shapes": [
+     "[24]"
+    ]
+   }
+  ],
+  "TCPComputeXYZ": [
+   {
+    "from": "3.9.2",
+    "shapes": [
+     "[14]"
+    ]
+   }
+  ],
+  "TCPGetRecordFlangePos": [
+   {
+    "from": "3.9.2",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "TCPRecordFlangePosEnd": [
+   {
+    "from": "3.9.2",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "TCPRecordFlangePosStart": [
+   {
+    "from": "3.9.2",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ToolTrsfEnd": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "ToolTrsfStart": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "TractorEnable": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "TractorHoming": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "TractorMoveC": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "TractorMoveL": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "UnLoadPosSensorDriver": [
+   {
+    "from": "3.8.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "UnloadCtrlOpenLUA": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WaitAI": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "WaitAuxAI": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "WaitAuxDI": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "WaitAxleSuckerState": [
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "WaitDI": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "WaitMs": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WaitMultiDI": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "WaitStationaryMotionDone": [
+   {
+    "from": "3.9.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WaitSuckerState": [
+   {
+    "from": "3.8.5",
+    "shapes": [
+     "3"
+    ]
+   }
+  ],
+  "WaitToolAI": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "WaitToolDI": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "WeaveChangeEnd": [
+   {
+    "from": "3.8.0",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WeaveChangeStart": [
+   {
+    "from": "3.8.0",
+    "shapes": [
+     "1"
+    ]
+   },
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "WeaveEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WeaveEndSim": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WeaveInspectEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WeaveInspectStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WeaveOnlineSetPara": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "9"
+    ]
+   }
+  ],
+  "WeaveSetPara": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "13"
+    ]
+   },
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "14"
+    ]
+   },
+   {
+    "from": "4.0.2",
+    "shapes": [
+     "16"
+    ]
+   }
+  ],
+  "WeaveStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WeaveStartSim": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WeldingAbortWeldAfterBreakOff": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WeldingGetCheckArcInterruptionParam": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WeldingGetCurrentRelation": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WeldingGetProcessParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WeldingGetReWeldAfterBreakOffParam": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WeldingGetVoltageRelation": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WeldingSetCheckArcInterruptionParam": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "2"
+    ]
+   }
+  ],
+  "WeldingSetCurrent": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "WeldingSetCurrentGradualChangeEnd": [
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WeldingSetCurrentGradualChangeStart": [
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "WeldingSetCurrentRelation": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "WeldingSetProcessParam": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "9"
+    ]
+   }
+  ],
+  "WeldingSetReWeldAfterBreakOffParam": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "WeldingSetVoltage": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "4"
+    ]
+   }
+  ],
+  "WeldingSetVoltageGradualChangeEnd": [
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WeldingSetVoltageGradualChangeStart": [
+   {
+    "from": "3.8.2",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "WeldingSetVoltageRelation": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "5"
+    ]
+   }
+  ],
+  "WeldingStartReWeldAfterBreakOff": [
+   {
+    "from": "3.7.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WireSearchEnd": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "WireSearchStart": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "7"
+    ]
+   }
+  ],
+  "WireSearchWait": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "WorkPieceTrsfEnd": [
+   {
+    "from": "3.9.8",
+    "shapes": [
+     "0"
+    ]
+   }
+  ],
+  "WorkPieceTrsfStart": [
+   {
+    "from": "3.9.8",
+    "shapes": [
+     "1"
+    ]
+   }
+  ],
+  "save_point": [
+   {
+    "from": "3.7.6",
+    "shapes": [
+     "2"
+    ]
+   },
+   {
+    "from": "3.8.0",
+    "shapes": []
+   }
+  ]
+ }
+}
