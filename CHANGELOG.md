@@ -23,6 +23,23 @@
 - A fitted chain is compared with the published lengths. `GET /arms` and the
   startup log say whether a controller's own lengths agree with the table,
   and name the lengths that differ.
+- Link masses, centres of mass and inertia tensors for eleven FR models,
+  from FAIRINO's manual and Gazebo package, each in two frames: as FAIRINO
+  prints it, and in the URDF link frame. `GET /api/v1/arms/{arm}` carries
+  them under `dynamics`, and so does `docs/data/fairino-arms.json`.
+  `fws --urdf ARM --dynamics published`, `?dynamics=published` on
+  `GET /api/v1/arms/{arm}/urdf` and `FwsClient.arm_urdf(dynamics=...)` write
+  them into the URDF with an effort limit per joint, for a simulator. Two
+  models whose sources disagree (FR3-WML, FR5-C) are refused with the
+  reason. None of it was measured by this project.
+- `fws --check-urdf FILE --arm ARM` compares any URDF of an FR arm with the
+  reference: link lengths, each link's centre of mass, each inertia tensor,
+  and where each centre of mass lies against the file's own meshes. It
+  exits 0, 1 or 2. FAIRINO's own URDF files place every link's centre of
+  mass outside the link: the manual's numbers fit the links when read in
+  each link's DH frame, and the files put them in the link frame as
+  printed. `docs/arms.md` has the count for 22 of FAIRINO's files and how
+  to repeat it.
 
 ### Fixed
 

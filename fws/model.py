@@ -219,11 +219,27 @@ def _attr(text: str) -> str:
     return escape(text, {'"': "&quot;"})
 
 
+def _inertial(part: dict[str, Any]) -> list[str]:
+    """One <inertial> block. `part` holds mass (kg), xyz (m, the centre of
+    mass in the link frame) and inertia (ixx, ixy, ixz, iyy, iyz, izz in
+    kg m^2 about that point, in the link frame's axes)."""
+    x, y, z = (v + 0.0 for v in part["xyz"])        # no "-0.000000"
+    names = ("ixx", "ixy", "ixz", "iyy", "iyz", "izz")
+    tensor = " ".join(f'{n}="{v:.10g}"'
+                      for n, v in zip(names, part["inertia"], strict=True))
+    return ["    <inertial>",
+            f'      <origin xyz="{x:.6f} {y:.6f} {z:.6f}" rpy="0 0 0"/>',
+            f'      <mass value="{part["mass"]:.10g}"/>',
+            f"      <inertia {tensor}/>",
+            "    </inertial>"]
+
+
 def urdf(*, name: str = "fr5", visuals: str = "primitives",
          soft_limits: list[tuple[float, float]] | None = None,
          arm: Arm | None = None,
          joint_speed_deg_s: tuple[float, ...] | None = None,
-         limits_from: str | None = None) -> str:
+         limits_from: str | None = None,
+         inertials: dict[str, Any] | None = None) -> str:
     """Render a chain as URDF.
 
     `arm` is the arm to render; the FR5 when none is given, which is what
@@ -233,6 +249,11 @@ def urdf(*, name: str = "fr5", visuals: str = "primitives",
     them -- so the served model refuses the same poses the real arm does.
     `joint_speed_deg_s` are the catalogue's joint speeds when the model has
     them; `limits_from` says in the document where both came from.
+
+    `inertials` adds what a simulator needs: a mass, centre of mass and
+    inertia tensor for the base and for each moving link, an effort limit
+    per joint, and a comment naming their source. fws.arm_dynamics.for_urdf
+    builds it. Without it the document has no <inertial> and effort 0.
     """
     if visuals not in ("primitives", "none"):
         raise ValueError("visuals must be 'primitives' or 'none'")
@@ -260,10 +281,14 @@ def urdf(*, name: str = "fr5", visuals: str = "primitives",
     ]
     if limits_from:
         out.append(f"<!-- Joint limits: {escape(limits_from)} -->")
-    out += [
-        f'<robot name="{_attr(name)}">',
-        '  <link name="base_link"/>',
-    ]
+    if inertials:
+        out.append(f"<!-- {escape(inertials['comment'])} -->")
+    out.append(f'<robot name="{_attr(name)}">')
+    if inertials:
+        out += ['  <link name="base_link">',
+                *_inertial(inertials["base"]), "  </link>"]
+    else:
+        out.append('  <link name="base_link"/>')
 
     parent = "base_link"
     for i, link in enumerate(chain):
@@ -279,11 +304,14 @@ def urdf(*, name: str = "fr5", visuals: str = "primitives",
         speed = (f"{math.radians(joint_speed_deg_s[i]):.6f}"
                  if joint_speed_deg_s and i < len(joint_speed_deg_s)
                  else "3.14")
+        effort = (f"{inertials['effort'][i]:.10g}" if inertials else "0")
         out.append(f'    <limit lower="{lo:.6f}" upper="{hi:.6f}" '
-                   f'effort="0" velocity="{speed}"/>')
+                   f'effort="{effort}" velocity="{speed}"/>')
         out.append("  </joint>")
 
         out.append(f'  <link name="{child}">')
+        if inertials:
+            out += _inertial(inertials["links"][i])
         if visuals == "primitives":
             # A capsule-ish cylinder spanning to the NEXT frame, so the arm
             # reads as an arm. Length comes from the following link's offset;
