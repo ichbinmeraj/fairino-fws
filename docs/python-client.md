@@ -50,6 +50,9 @@ None of these need a lease or a key (health and stop are never authenticated by 
 | `capabilities()` | `GET /api/v1/capabilities` | What this controller actually answers to |
 | `errors()` | `GET /api/v1/errors` | Current fault/error state |
 | `model_urdf(visuals="primitives")` | `GET /api/v1/model/urdf` | The measured kinematic model as a URDF **string** |
+| `arms()` | `GET /api/v1/arms` | Every FR model: catalogue numbers, link lengths and how far to trust them |
+| `arm("fr10")` | `GET /api/v1/arms/fr10` | One model, with the source of every number. Not only the connected arm |
+| `arm_urdf("fr10", visuals="primitives")` | `GET /api/v1/arms/fr10/urdf` | A URDF **string** for any FR model, made without a robot |
 
 ```python
 st = fws.state()

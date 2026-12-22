@@ -17,6 +17,11 @@ class TestMatchingAModelString:
         ("FR3-WML-V1", "fr3-wml"),
         ("FR5WML", "fr5-wml"),
         ("FR10-WMX", "fr10"),
+        ("FR5C-V1-001", "fr5-c"),
+        ("FR5-C", "fr5-c"),
+        ("FR3C", "fr3-c"),
+        ("FR3MT-V1", "fr3-mt"),
+        ("FR5-Cobot", "fr5"),
         ("", None),
         (None, None),
         ("UR5e", None),
@@ -34,6 +39,12 @@ class TestMatchingAModelString:
         finally:
             model_mod.ARMS.clear()
             model_mod.ARMS.update(saved)
+
+    def test_a_compact_fr5_never_borrows_the_fr5_chain(self):
+        """The FR5-C stands 140 mm to its shoulder, the FR5 152 mm. Read as
+        a plain FR5 it would be zone-checked against the wrong arm."""
+        assert model_mod.arm_for("FR5C-V1-001") is None
+        assert model_mod.arm_for("FR5-V1-002(V6.0)") is model_mod.ARMS["fr5"]
 
 
 class TestTheCatalogue:
@@ -98,6 +109,66 @@ class TestFittingAnArmFromItsController:
             model_mod.ARMS.clear()
             model_mod.ARMS.update(saved)
             model_mod.LEARNED.pop("fr10", None)
+
+    def test_a_fit_is_compared_with_the_published_lengths(self):
+        """The controller is the authority. When it agrees with what the
+        vendor printed, the answer says so; that is how a published model
+        becomes a confirmed one."""
+        from fws import arm_reference as ref
+        saved = dict(model_mod.ARMS)
+        try:
+            model_mod.learn_arm("FR10-V1-001",
+                                _fk_of(ref.reference_arm("fr10")), 1400)
+            pub = model_mod.LEARNED["fr10"]["published"]
+            assert pub["agrees"] is True
+            assert pub["max_difference_mm"] == pytest.approx(0.0, abs=1e-3)
+        finally:
+            model_mod.ARMS.clear()
+            model_mod.ARMS.update(saved)
+            model_mod.LEARNED.pop("fr10", None)
+
+    def test_a_fit_that_differs_from_the_published_lengths_says_where(self):
+        """An FR10 whose controller reports a 196 mm wrist offset where the
+        published one is 159 mm; the vendor's ROS 1 package holds an
+        'FR10-V5.0' description that fits about that. The fitted chain is
+        what is used; the answer must say it is not the published arm, and
+        in which length."""
+        from fws import arm_reference as ref
+        L = model_mod.Link
+        older = model_mod.Arm("truth", (
+            L("j1", (0, 0, 0), 0.0), L("j2", (0, 0, 180.0), 1.5707963267948966),
+            L("j3", (-700.0, 0, 0), 0.0), L("j4", (-586.0, 0, 0), 0.0),
+            L("j5", (0, 0, 196.0), 1.5707963267948966),
+            L("j6", (0, 0, 114.0), -1.5707963267948966)), (0, 0, 106.0), 0)
+        saved = dict(model_mod.ARMS)
+        try:
+            arm = model_mod.learn_arm("FR10-V1-001", _fk_of(older), 1400)
+            assert arm.chain[4].xyz_mm == pytest.approx((0, 0, 196.0))
+            pub = model_mod.LEARNED["fr10"]["published"]
+            assert pub["agrees"] is False
+            assert pub["max_difference_mm"] == pytest.approx(37.0, abs=1e-3)
+            assert pub["differs_in"] == ["d4"]
+            assert ref.REFERENCE["fr10"].lengths_mm[3] == 159.0
+        finally:
+            model_mod.ARMS.clear()
+            model_mod.ARMS.update(saved)
+            model_mod.LEARNED.pop("fr10", None)
+
+    def test_a_model_with_nothing_published_has_nothing_to_compare(self):
+        L = model_mod.Link
+        odd = model_mod.Arm("truth", (
+            L("j1", (0, 0, 0), 0.0), L("j2", (0, 0, 160.0), 1.5707963267948966),
+            L("j3", (-500.0, 0, 0), 0.0), L("j4", (-450.0, 0, 0), 0.0),
+            L("j5", (0, 0, 110.0), 1.5707963267948966),
+            L("j6", (0, 0, 105.0), -1.5707963267948966)), (0, 0, 100.0), 0)
+        saved = dict(model_mod.ARMS)
+        try:
+            assert model_mod.learn_arm("FR7-V1", _fk_of(odd)) is not None
+            assert model_mod.LEARNED["fr7"]["published"] is None
+        finally:
+            model_mod.ARMS.clear()
+            model_mod.ARMS.update(saved)
+            model_mod.LEARNED.pop("fr7", None)
 
     def test_a_chain_that_does_not_fit_is_refused_not_served(self):
         """Wrong geometry is worse than none for a zone check."""
