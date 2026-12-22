@@ -487,9 +487,11 @@ the FR20 use their built-in chain unchecked.
 
 The fit cannot check the flange distance. `GetForwardKin` answers for the
 tool the controller has active, and a tool that points straight out of the
-flange looks the same as a longer flange. A replaced chain therefore keeps
-the built-in flange distance, and `fit.end_point_mm` shows the point the
-controller answered for: the flange plus the active tool.
+flange looks the same as a longer flange. On this project's FR20, with a
+128 mm tool active, all twelve answers were 248 mm from the last joint: the
+120 mm flange plus the tool (22 Dec 2026, robot software 3.9.8). A replaced
+chain therefore keeps the built-in flange distance, and `fit.end_point_mm`
+shows the point the controller answered for.
 
 For every other model the fit is compared with the published row:
 

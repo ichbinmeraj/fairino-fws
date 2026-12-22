@@ -15,6 +15,7 @@ from __future__ import annotations
 import threading
 import time
 import xml.etree.ElementTree as ET
+from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
@@ -118,6 +119,53 @@ class TestAControllerThatAgrees:
         rec = model_mod.LEARNED["fr5"]
         assert rec["built_in"] == "agrees"
         assert rec["max_difference_mm"] == pytest.approx(0.3, abs=1e-3)
+
+
+class TestTheRealFr20:
+    """What the FR20 this project runs answered through its gateway on
+    22 Dec 2026 (robot software v3.9.8), for the twelve joint sets the
+    check asks for. Tool 1 was active, 128 mm straight out of the flange,
+    and work frame 0. Millimetres, as returned, rounded to three decimals.
+    """
+
+    ANSWERS: ClassVar[dict[tuple[int, ...], tuple[float, ...]]] = {
+        (0, -90, 90, -90, -90, 0): (-854.000, -166.000, 967.000),
+        (20, -70, 60, -80, -70, 15): (-1027.884, -641.037, 1045.981),
+        (-30, -110, 100, -60, -100, 40): (-415.886, 98.159, 1002.323),
+        (45, -60, 45, -120, -45, -30): (-757.892, -1240.651, 1239.921),
+        (-60, -120, 70, -45, -120, 60): (-94.588, 79.831, 1427.584),
+        (10, -45, 30, -100, -80, -60): (-1565.976, -488.414, 944.393),
+        (90, -100, 110, -70, -60, 90): (290.000, -543.599, 820.476),
+        (-90, -80, 50, -110, -110, -90): (-81.179, 1060.949, 1513.724),
+        (30, -130, 120, -40, -30, 10): (113.880, -373.932, 921.682),
+        (-15, -55, 80, -150, -135, 120): (-1384.762, 380.739, 667.062),
+        (70, -95, 40, -85, -95, -120): (-70.042, -614.594, 1744.617),
+        (-45, -65, 115, -95, -50, 150): (-828.383, 368.182, 340.904),
+    }
+
+    def forward_kin(self, joints):
+        return [*self.ANSWERS[tuple(joints)], 0.0, 0.0, 0.0]
+
+    def test_these_are_the_joint_sets_the_check_asks_for(self):
+        assert set(self.ANSWERS) == set(model_mod.FIT_POSES)
+
+    def test_it_agrees_with_the_built_in_chain(self):
+        arm = model_mod.learn_arm(FR20, self.forward_kin)
+        assert arm is model_mod.BUILT_IN["fr20"]
+        rec = model_mod.LEARNED["fr20"]
+        assert rec["built_in"] == "agrees"
+        assert rec["max_difference_mm"] == pytest.approx(0.0, abs=0.01)
+        assert rec["worst_mm"] < 0.001
+
+    def test_its_answers_are_for_the_active_tool_not_the_flange(self):
+        """The first row by hand: joints (0, -90, 90, -90, -90, 0) put the
+        upper arm straight up and the tool straight down, so the height is
+        215 + 1000 - 248 = 967. The flange alone would be at 1087. The
+        248 is the 120 mm flange plus the 128 mm tool."""
+        model_mod.learn_arm(FR20, self.forward_kin)
+        assert model_mod.LEARNED["fr20"]["end_point_mm"] == pytest.approx(
+            [0.0, 0.0, 248.0], abs=0.01)
+        assert model_mod.BUILT_IN["fr20"].flange_mm == (0.0, 0.0, 120.0)
 
 
 class TestAControllerWithOtherLengths:
