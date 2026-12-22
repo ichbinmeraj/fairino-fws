@@ -19,6 +19,10 @@ import pytest
 
 EXAMPLES = pathlib.Path(__file__).resolve().parent.parent / "examples"
 SCRIPTS = sorted(p.name for p in EXAMPLES.glob("[0-9]*.py"))
+#: Examples that need an optional extra, and the module that extra installs.
+#: Without it the tests that run the example are skipped, as
+#: tests/test_mcp_server.py is.
+NEEDS = {"05_mcp_demo.py": "mcp"}
 
 
 def test_there_are_examples():
@@ -29,6 +33,8 @@ def test_there_are_examples():
 
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_the_example_runs_against_the_simulator(script):
+    if script in NEEDS:
+        pytest.importorskip(NEEDS[script])
     repo = EXAMPLES.parent
     proc = subprocess.run(
         [sys.executable, str(EXAMPLES / script)],
@@ -61,6 +67,7 @@ def test_the_mcp_demo_sends_nothing_to_a_gateway_that_is_not_read_only(
     """Pointed at a commanding gateway behind a key, the demo must stop at
     its last question with a sentence, not a traceback, and never send the
     jog request -- whether or not it was given the key."""
+    pytest.importorskip(NEEDS["05_mcp_demo.py"])
     from fws.testing import gateway
 
     keys = tmp_path / "keys"
@@ -88,6 +95,7 @@ def test_the_mcp_demo_sends_nothing_to_a_gateway_that_is_not_read_only(
 def test_the_mcp_demo_says_when_a_lua_count_was_probed_on_other_firmware():
     """The Lua table was probed on one release. On a controller that runs
     another, the demo must not print the count as if it were measured there."""
+    pytest.importorskip(NEEDS["05_mcp_demo.py"])
     from fws.testing import FakeController, gateway
 
     repo = EXAMPLES.parent
