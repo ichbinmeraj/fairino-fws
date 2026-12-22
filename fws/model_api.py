@@ -17,6 +17,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 
+from . import arm_dynamics as dyn_mod
 from . import arm_reference as ref_mod
 from . import arms as arms_mod
 from . import model as model_mod
@@ -140,6 +141,7 @@ def build(get_driver) -> APIRouter:
         d = ref_mod.describe(aid)
         if d is None:
             raise _unknown(arm)
+        d["dynamics"] = dyn_mod.describe(aid)
         # What this gateway's own controller said, when it is this model.
         d["fit"] = model_mod.LEARNED.get(aid)
         return d
@@ -150,7 +152,13 @@ def build(get_driver) -> APIRouter:
                      default="primitives",
                      description="'primitives' draws stand-in cylinders; "
                                  "'none' is pure kinematics"),
-                 name: str | None = Query(default=None, max_length=64)):
+                 name: str | None = Query(default=None, max_length=64),
+                 dynamics: str = Query(
+                     default="none",
+                     description="'published' adds a mass, centre of mass "
+                                 "and inertia tensor per link and an effort "
+                                 "limit per joint, from FAIRINO's manual and "
+                                 "Gazebo package; 'none' leaves them out")):
         """A URDF for any FR model, made without a robot: the measured
         chain for the arms this project runs, the vendor's published
         lengths (and a comment saying so) for the rest."""
@@ -158,7 +166,8 @@ def build(get_driver) -> APIRouter:
         if aid not in ref_mod.REFERENCE:
             raise _unknown(arm)
         try:
-            body = ref_mod.urdf(aid, visuals=visuals, name=name)
+            body = ref_mod.urdf(aid, visuals=visuals, name=name,
+                                dynamics=dynamics)
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
         return PlainTextResponse(body, media_type="application/xml")

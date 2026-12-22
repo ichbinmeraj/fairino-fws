@@ -52,7 +52,7 @@ None of these need a lease or a key (health and stop are never authenticated by 
 | `model_urdf(visuals="primitives")` | `GET /api/v1/model/urdf` | The measured kinematic model as a URDF **string** |
 | `arms()` | `GET /api/v1/arms` | Every FR model: catalogue numbers, link lengths and how far to trust them |
 | `arm("fr10")` | `GET /api/v1/arms/fr10` | One model, with the source of every number. Not only the connected arm |
-| `arm_urdf("fr10", visuals="primitives")` | `GET /api/v1/arms/fr10/urdf` | A URDF **string** for any FR model, made without a robot |
+| `arm_urdf("fr10", visuals="primitives", dynamics="none")` | `GET /api/v1/arms/fr10/urdf` | A URDF **string** for any FR model, made without a robot. `dynamics="published"` adds inertials for a simulator |
 
 ```python
 st = fws.state()

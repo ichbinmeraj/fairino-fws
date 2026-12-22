@@ -74,6 +74,20 @@ def build_parser() -> argparse.ArgumentParser:
                    default="primitives",
                    help="with --urdf: 'primitives' draws stand-in cylinders "
                         "(default), 'none' is pure kinematics")
+    p.add_argument("--dynamics", choices=("none", "published"),
+                   default="none",
+                   help="with --urdf: 'published' adds a mass, centre of "
+                        "mass and inertia tensor per link and an effort "
+                        "limit per joint, for a simulator. 'none' (default) "
+                        "leaves them out")
+    p.add_argument("--check-urdf", metavar="FILE",
+                   help="compare someone else's URDF of an FR arm with the "
+                        "reference and exit: link lengths, and each link's "
+                        "centre of mass. Needs --arm. Exits 0 when they "
+                        "agree and 1 when they do not. Needs no robot: "
+                        "fws --check-urdf fairino5_v6.urdf --arm fr5")
+    p.add_argument("--arm", metavar="ARM",
+                   help="with --check-urdf: the FR arm the file describes")
     p.add_argument("--check", action="store_true",
                    help="validate configuration and exit without starting")
     p.add_argument("--print-config", action="store_true",
@@ -105,16 +119,44 @@ def _print_arms() -> int:
     return 0
 
 
-def _print_urdf(arm: str, visuals: str) -> int:
+def _print_urdf(arm: str, visuals: str, dynamics: str) -> int:
     from . import arm_reference as ref
     try:
-        body = ref.urdf(arm.lower(), visuals=visuals)
+        body = ref.urdf(arm.lower(), visuals=visuals, dynamics=dynamics)
     except KeyError:
         print(f"fws: no FR arm called {arm!r}. Known: "
               + ", ".join(sorted(ref.REFERENCE)), file=sys.stderr)
         return 2
+    except ValueError as e:
+        print(f"fws: {e}", file=sys.stderr)
+        return 2
     sys.stdout.write(body)
     return 0
+
+
+def _check_urdf(path: str, arm: str | None) -> int:
+    """0: the file agrees with the reference. 1: it does not. 2: not run."""
+    from . import arm_reference as ref
+    from . import urdf_check
+    if not arm:
+        print("fws: --check-urdf needs --arm, the FR arm the file "
+              "describes. Known: " + ", ".join(sorted(ref.REFERENCE)),
+              file=sys.stderr)
+        return 2
+    if arm.lower() not in ref.REFERENCE:
+        print(f"fws: no FR arm called {arm!r}. Known: "
+              + ", ".join(sorted(ref.REFERENCE)), file=sys.stderr)
+        return 2
+    try:
+        report = urdf_check.check(path, arm.lower())
+    except OSError as e:
+        print(f"fws: cannot read {path}: {e.strerror or e}", file=sys.stderr)
+        return 2
+    except ValueError as e:
+        print(f"fws: {e}", file=sys.stderr)
+        return 2
+    sys.stdout.write(report.text())
+    return 1 if report.problems() else 0
 
 
 def _discard_stdout() -> None:
@@ -176,10 +218,12 @@ def main(
     args = build_parser().parse_args(argv)
     # Reference data: printed and done, before any config is read or any
     # simulator started. A broken config must not stand in the way.
-    if args.urdf or args.arms:
+    if args.check_urdf or args.urdf or args.arms:
         try:
-            return (_print_urdf(args.urdf, args.visuals) if args.urdf
-                    else _print_arms())
+            if args.check_urdf:
+                return _check_urdf(args.check_urdf, args.arm)
+            return (_print_urdf(args.urdf, args.visuals, args.dynamics)
+                    if args.urdf else _print_arms())
         except BrokenPipeError:
             # `fws --arms | head`: the reader left early. Not an error.
             _discard_stdout()
