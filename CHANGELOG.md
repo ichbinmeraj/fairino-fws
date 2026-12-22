@@ -39,6 +39,14 @@ is connected to. The sections below this summary are the full record.
   publishes only. Tested on the simulator with ROS 2 Jazzy, not yet on a
   real arm.
 
+**AI assistants**
+- A demo anyone can run with no robot: `python examples/05_mcp_demo.py`
+  asks a read-only simulated cell eight questions through `fws-mcp` and is
+  refused a move. `docs/mcp-demo.md` has the transcript of a real run.
+- `fws_arm_model` gives an assistant the link lengths and where they come
+  from, and `fws_robot_state` now reports mode, motion and program state
+  with how far each can be trusted.
+
 **Firmware and operations**
 - The firmware table as plain data (`docs/data/fairino-firmware.json`),
   what the FR20 showed on robot software 3.9.8, and field notes from real

@@ -135,7 +135,7 @@ Also point it at
 [FWS for AI assistants](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/ai-assistants.md).
 
 To watch it read a simulated cell and be refused a move, run
-`python examples/05_mcp_demo.py` ([docs/mcp-demo.md](docs/mcp-demo.md)):
+`python examples/05_mcp_demo.py` ([docs/mcp-demo.md](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/mcp-demo.md)):
 
 ![An assistant's MCP client reading a simulated Fairino cell](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/img/mcp-demo.gif)
 
