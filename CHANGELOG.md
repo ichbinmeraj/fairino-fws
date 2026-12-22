@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A gateway run closes the status reader it started. Shutdown closed
+  whichever reader the process held at that moment, so a gateway started
+  while another was still running (two `fws.testing.gateway()` blocks
+  nested, or `create_app()` called inside a running app) left the first
+  one's reader connected, or retrying its port every 2 s, for the life of
+  the process. In a long test run that reader could take the status stream
+  or an upload of a later simulator, and an unrelated test failed. A
+  deployment runs one gateway per process and behaves as before.
+
 ## [0.1.0a16] — 2026-12-22
 
 This release is about the arm itself. It answers two questions for any FR
