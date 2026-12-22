@@ -2,6 +2,65 @@
 
 ## [Unreleased]
 
+## [0.1.0a15] — 2026-12-22
+
+The first release since August. It covers four months of work on two real
+arms, an FR5 on robot software 3.8.5.1 and an FR20 that went from 3.8.1.1 to
+3.9.8 on 17 December 2026. The sections below this summary are the full
+record, newest first.
+
+### Highlights
+
+**Firmware differences, handled and published**
+- One table of every release from 3.7.6 to 4.0.2 and what it changes,
+  generated from the same data the gateway serves.
+- A support matrix for robot software 3.7.6 to 4.0.2: what each release
+  changes in call shapes, the status frame and Lua, and how far FWS has been
+  proven on it (`GET /api/v1/system/support`, `docs/firmware-support.md`).
+- A weekly watch on Fairino's releases that opens an issue with the call
+  shapes that changed.
+- Status frame layouts for 429, 433 and 657 bytes from one field list, with
+  per-field trust: a field is used by a guard only once it is confirmed.
+- CNDE (TCP 20005, robot software 3.9.5 and later) as a status source that
+  names every field, at up to 125 Hz, with joint speeds, currents,
+  temperatures, tool force and the controller's targets.
+- Ready for robot software 4.0: command encryption is reported and does not
+  block FWS.
+
+**Reading a cell safely**
+- One status document (`GET /api/v1/robot/status`), a power-up report, the
+  controller's own log kept for every fault, a support bundle for bug
+  reports, and an update center that shows every version on the controller.
+- Durable alarm and command history, and kept, hashed backups that only read
+  the controller. Backups keep what an upgrade resets.
+
+**For AI assistants**
+- `fws-mcp`, an MCP server that reads the robot, explains faults, lints Lua
+  and drafts programs. It cannot move the arm.
+- `docs/llms.txt`, `AGENTS.md` and a controller profile for generators.
+
+**Setup, teaching and motion**
+- Tool, work frame and payload setup; named poses; hand-guide mode and
+  hand-guided paths; a teach, check, preview, approve and release flow.
+- Keep-out and keep-in zones checked against every link.
+- Named signals, Modbus devices and one gripper interface.
+- Sanding: recipes, coverage, disc life, and a program from four taught
+  corners.
+
+**Stops and guards**
+- A stop also drives every output that has a safe value, and a slow device
+  cannot delay the motion stop.
+- Force control: a block on force motion after a force-limit fault until
+  the controller restarts, and a heartbeat inside generated programs.
+- The controller's own comms-loss stop (3.9.4 and later) is reported and
+  can be switched on.
+- Installing robot software from FWS is off by default and guarded.
+  Joint-drive firmware is never flashed from FWS.
+
+**Security**
+- WebSocket API keys move from the query string to a header, so they no
+  longer reach the access log.
+
 ### Changed
 - `GET /robot/state` says why `force_torque` is null: it adds `force_torque_unconfirmed` (the reading, until a person attests the force block on this source) and `force_torque_trust`. On CNDE the force block starts unconfirmed, so since the switch to CNDE `force_torque` has been null on the FR20.
 
@@ -791,8 +850,6 @@
 All notable changes to FWS are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
-
-## [0.1.0a15] — unreleased
 
 ### Fixed
 

@@ -1,19 +1,79 @@
 # FWS — Fairino Web Services
 
-A REST + WebSocket gateway for Fairino collaborative robots. FWS puts an
-ordinary HTTP API in front of the controller, so you can read live state and
-drive the robot from any language — no vendor SDK, no Python dependency in your
-client, no direct exposure to the robot network.
+[![CI](https://github.com/ichbinmeraj/fairino-fws/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ichbinmeraj/fairino-fws/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/fairino-fws?include_prereleases)](https://pypi.org/project/fairino-fws/)
+[![Python](https://img.shields.io/pypi/pyversions/fairino-fws)](https://pypi.org/project/fairino-fws/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+A REST and WebSocket gateway for Fairino (FAIRINO) FR-series collaborative
+robots, and a tested record of which robot software release does what.
+
+Fairino changes call shapes, the status frame and Lua between releases, and
+much of the controller's command set is not in the manuals. FWS maps those
+differences so your code does not have to:
+
+- **A firmware support matrix** for robot software 3.7.6 to 4.0.2, with what
+  each release changes ([firmware support](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/firmware-support.md)).
+- **594 controller commands** catalogued with their wire shapes, browsable
+  over the API.
+- **Measured on real arms**: an FR5 on 3.8.5.1 and an FR20 on 3.8.1.1 and
+  3.9.8. Close to 2,000 tests run against a simulator that reproduces what
+  those controllers really do.
+- **Safe first**: `--read-only` observes a cell and commands nothing.
+  Motion needs a lease, limits and confirmations.
 
 It is, in spirit, what ABB's Robot Web Services is for ABB controllers: a
-language-agnostic web layer for a robot that did not ship with one.
+language-agnostic web layer for a robot that did not ship with one. Any
+language over HTTP, no vendor SDK in your client.
+
+## Five minutes, no robot needed
 
 ```bash
-pip install --pre fairino-fws   # early alpha — --pre selects the pre-release
-fws --simulator                 # run the whole gateway with no robot
+pip install --pre fairino-fws   # early alpha; --pre selects the pre-release
+fws --simulator                 # the whole gateway, with a simulated FR5
 ```
 
-Then open <http://127.0.0.1:8000/docs> for the interactive API.
+In another terminal:
+
+```bash
+curl -s localhost:8000/api/v1/state
+```
+
+```json
+{"joints":[0.0,-90.0,90.0,-90.0,-90.0,0.0],"tcp":[495.0,0.0,-273.0,-90.0,-90.0,0.0],
+ "force":[0.0,0.0,0.0,0.0,0.0,0.0],"error_main":0,"error_sub":0,
+ "stream_connected":true,"age_s":0.019}
+```
+
+Ask what this controller's robot software means for you:
+
+```bash
+curl -s localhost:8000/api/v1/system/support | jq .this_controller
+```
+
+```json
+{"software": "v3.8.5.1", "status": "verified", "arm_on_site": "FR5",
+ "meaning": "this exact build runs on one of our arms and FWS has been measured against it (status frame, call shapes, Lua, faults)",
+ "facts": {"comms_loss_stop": {"value": false, "from": "3.9.4"},
+           "program_load": {"value": "full_path"}}}
+```
+
+The interactive API is at <http://127.0.0.1:8000/docs>.
+
+## On a real robot, read-only first
+
+```bash
+fws --read-only --robot-ip 192.168.58.2
+```
+
+The same two calls now answer for your arm. In this mode every command is
+refused, so it is safe to point at a running cell:
+
+```json
+{"detail":"this gateway is running read-only: it observes the robot and commands nothing, including stop. Use the physical E-stop for emergencies. Restart without read_only to enable commanding."}
+```
+
+When you are ready to command the arm, read [`SAFETY.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/SAFETY.md) first.
 
 ---
 
@@ -32,7 +92,8 @@ robot.
 ## What it does
 
 - **Live telemetry** — joint angles, TCP pose, force/torque, joint torques,
-  program and fault state, over REST and a 10 Hz WebSocket stream.
+  program and fault state, over REST and a WebSocket stream (10 Hz by
+  default, up to 125 Hz on robot software 3.9.5 and later).
 - **Bounded motion** — jogging with server-side limits and an
   inverse-kinematics pre-flight, on top of the controller's own soft limits.
 - **Programs** — upload, load, run/pause/resume/stop Lua programs, with
@@ -204,7 +265,7 @@ reviewed commit; [`VERSIONING.md`](VERSIONING.md) states which changes are
 additive (any release) and which are breaking (changelog + CI classification).
 The WebSocket streams, which OpenAPI cannot describe, are documented in
 [`WEBSOCKETS.md`](WEBSOCKETS.md). Pin an exact alpha while pre-1.0:
-`fairino-fws==0.1.0a14`.
+`fairino-fws==0.1.0a15`.
 
 ## Development
 
