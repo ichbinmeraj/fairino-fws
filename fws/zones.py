@@ -486,11 +486,50 @@ def reseated(links: tuple[LinkCapsule, ...], was: model_mod.Arm,
         for c in links)
 
 
+#: An arm with no shapes of its own may be this much larger than the
+#: biggest arm that has some, and still borrow them: the same size of
+#: housing, and well inside what ESTIMATED_PADDING_MM covers.
+BORROWED_SHAPES_OVERSIZE = 1.05
+
+
+def _shapes_from(arm: model_mod.Arm) -> tuple[str, bool] | None:
+    """Whose shapes stand in for an arm that has none of its own: the
+    smallest built-in arm whose two wrist offsets are at least this arm's.
+
+    The wrist offsets are how far apart the wrist joints sit, which is set
+    by the size of the joint housings. So they are the one hint the fitted
+    lengths give about what the shapes' radii stand for.
+
+    Returns (that arm's id, False). An arm a little over the biggest
+    built-in one (BORROWED_SHAPES_OVERSIZE) gets (the biggest one's id,
+    True). One well over it gets None: shapes known to be too small are
+    worse than none."""
+    def wrist(a: model_mod.Arm) -> tuple[float, float]:
+        return model_mod.lengths_of(a)[3:5]
+    d4, d5 = wrist(arm)
+    by_size = sorted(_BUILT_IN_BODY,
+                     key=lambda aid: wrist(model_mod.BUILT_IN[aid]))
+    for aid in by_size:
+        own4, own5 = wrist(model_mod.BUILT_IN[aid])
+        if (d4 <= own4 + model_mod.FIT_TOLERANCE_MM
+                and d5 <= own5 + model_mod.FIT_TOLERANCE_MM):
+            return aid, False
+    own4, own5 = wrist(model_mod.BUILT_IN[by_size[-1]])
+    if max(d4 / own4, d5 / own5) <= BORROWED_SHAPES_OVERSIZE:
+        return by_size[-1], True
+    return None
+
+
 def body_for(model_string: str | None, *, simulator: bool = False,
              padding_mm: float | None = None,
              tool_radius_mm: float = 60.0) -> Body | None:
     """The body matching a controller's model string, or None when this
-    gateway has no geometry for it. None means zones cannot be checked."""
+    gateway has no geometry for it. None means zones cannot be checked.
+
+    The FR5 has a shell fitted to the vendor's meshes and the FR20 an
+    estimated one. Any other arm has only what its controller said, its
+    joints and lengths (model.learn_arm), and borrows the shapes of one of
+    those two, moved to its own joints (_shapes_from, reseated)."""
     if simulator:
         return Body("sim", "simulator",
                     "The simulator's schematic arm, not a real robot.",
@@ -521,12 +560,32 @@ def body_for(model_string: str | None, *, simulator: bool = False,
                     padding_mm=(ESTIMATED_PADDING_MM if padding_mm is None
                                 else padding_mm),
                     tool_radius_mm=tool_radius_mm)
+    if built_in is not None:
+        return Body(arm.name, "estimated",
+                    "ESTIMATED body: joint positions and link lengths are "
+                    "measured, housing radii and the upper arm's sideways "
+                    "offset are not. Padded by default; compare with the "
+                    "real arm before relying on it near an obstacle.",
+                    arm, _BUILT_IN_BODY[arm.name],
+                    padding_mm=(ESTIMATED_PADDING_MM if padding_mm is None
+                                else padding_mm),
+                    tool_radius_mm=tool_radius_mm)
+    # An arm fitted from its controller: joints and lengths, and no shell.
+    borrowed = _shapes_from(arm)
+    if borrowed is None:
+        return None
+    donor, oversize = borrowed
     return Body(arm.name, "estimated",
-                "ESTIMATED body: joint positions and link lengths are "
-                "measured, housing radii and the upper arm's sideways "
-                "offset are not. Padded by default; compare with the real "
-                "arm before relying on it near an obstacle.",
-                arm, _FR20_BODY,
+                f"ESTIMATED body: this arm has no shapes of its own. The "
+                f"{donor.upper()}'s were moved to this arm's joints, which "
+                f"are its controller's own; their radii and sideways "
+                f"offsets are the {donor.upper()}'s"
+                + (f", and this arm is slightly larger than the "
+                   f"{donor.upper()}" if oversize else "")
+                + ". Padded by default; compare with the real arm before "
+                  "relying on it near an obstacle.",
+                arm, reseated(_BUILT_IN_BODY[donor],
+                              model_mod.BUILT_IN[donor], arm),
                 padding_mm=(ESTIMATED_PADDING_MM if padding_mm is None
                             else padding_mm),
                 tool_radius_mm=tool_radius_mm)
