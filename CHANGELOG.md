@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
-### Added
+### Fixed
 
-- `fws --version` prints the installed version.
+- The audit trail names the API key behind every command. Program runs,
+  stops and error resets were recorded as "anonymous" even when the request
+  carried a valid key; only leases, the sander and frame changes carried a
+  label. A stop is still never refused for a missing or wrong key: with a
+  valid key it is named, without one it stays "anonymous".
 
 ### Changed
 
@@ -13,6 +17,7 @@
   argument counts that ran, the 20-character program name, and what has and
   has not been timed for the stop), and one outside report about 4.0.2,
   marked as not measured here.
+- `fws --version` prints the installed version without starting the gateway.
 
 ## [0.1.0a15] — 2026-12-22
 

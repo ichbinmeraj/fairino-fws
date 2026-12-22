@@ -374,3 +374,41 @@ class TestCredentialsStayOutOfTheLog:
         logger = logging.getLogger("uvicorn.access")
         assert sum(isinstance(f, logsafe.RedactQuery)
                    for f in logger.filters) == 1
+
+
+class TestAuditActor:
+    """A command's audit record names the key that sent it."""
+
+    def _last(self, action):
+        # recent() is newest first.
+        rows = [e for e in app_mod.audit.recent(200) if e["action"] == action]
+        assert rows, f"no {action} in the audit log"
+        return rows[0]
+
+    def test_a_stop_sent_with_a_key_names_that_key(self, secured):
+        r = secured.post("/api/v1/motion/stop",
+                         headers={"X-API-Key": "secret-key-one"})
+        assert r.status_code == 200
+        assert self._last("motion.stop")["actor"] == "ci-runner"
+
+    def test_a_stop_with_no_key_still_works_and_is_anonymous(self, secured):
+        r = secured.post("/api/v1/motion/stop")
+        assert r.status_code == 200
+        assert self._last("motion.stop")["actor"] == "anonymous"
+
+    def test_a_stop_with_a_wrong_key_is_never_refused(self, secured):
+        r = secured.post("/api/v1/motion/stop", headers={"X-API-Key": "nope"})
+        assert r.status_code == 200
+        assert self._last("motion.stop")["actor"] == "anonymous"
+
+    def test_the_label_does_not_leak_into_the_next_request(self, secured):
+        secured.post("/api/v1/motion/stop",
+                     headers={"X-API-Key": "secret-key-one"})
+        secured.post("/api/v1/motion/stop")
+        assert self._last("motion.stop")["actor"] == "anonymous"
+
+    def test_an_error_reset_names_the_key(self, secured):
+        r = secured.post("/api/v1/errors/reset",
+                         headers={"X-API-Key": "secret-key-one"})
+        assert r.status_code == 200, r.text
+        assert self._last("errors.reset")["actor"] == "ci-runner"

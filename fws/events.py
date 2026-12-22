@@ -6,6 +6,7 @@ tokens are truncated. Bounded in memory with an optional file sink.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import json
 import pathlib
 import threading
@@ -14,6 +15,13 @@ from collections import deque
 from typing import Any
 
 MAX_IN_MEMORY = 2000
+
+#: The audit label of the API key that made the current request, set by the
+#: gateway's auth middleware. A record that names no actor of its own takes
+#: this, so a program run or a stop says whose key sent it. A label, never
+#: the key.
+request_actor: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "fws_request_actor", default=None)
 
 
 class AuditLog:
@@ -32,8 +40,13 @@ class AuditLog:
         # argument: the log is built before the bus and must work without it.
         self.on_record = None
 
-    def record(self, action: str, *, actor: str = "anonymous",
+    def record(self, action: str, *, actor: str | None = None,
                **detail: Any) -> dict:
+        # A caller that knows a lease holder passes it. Otherwise the key's
+        # label from the request stands in; "anonymous" is left for a call
+        # that came with no key at all.
+        if actor is None or actor == "anonymous":
+            actor = request_actor.get() or "anonymous"
         with self._lock:
             self._seq += 1
             event = {

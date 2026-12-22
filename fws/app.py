@@ -53,7 +53,7 @@ from .driver import (
     background_calls,
 )
 from .eventbus import EdgeDetector, EventBus
-from .events import AuditLog
+from .events import AuditLog, request_actor
 from .fault_evidence import FaultEvidence
 from .files_api import build as build_files_api
 from .firmware_api import build as build_firmware_api
@@ -1131,11 +1131,15 @@ async def _auth_middleware(request: Request, call_next):
     a key file with zero usable keys 401s every request rather than disabling
     auth.
     """
-    if not keys.configured or is_open_path(request.url.path):
+    if not keys.configured:
         return await call_next(request)
-
     label = keys.identify(request.headers.get("X-API-Key"))
-    if label is None:
+    if is_open_path(request.url.path):
+        # Open paths (the stop above all) are never refused for a missing or
+        # wrong key. A valid key is still named in the audit trail.
+        if label is None:
+            return await call_next(request)
+    elif label is None:
         from fastapi.responses import JSONResponse
         return JSONResponse(
             status_code=401,
@@ -1143,7 +1147,11 @@ async def _auth_middleware(request: Request, call_next):
             headers={"WWW-Authenticate": "X-API-Key"},
         )
     request.state.api_key_label = label
-    return await call_next(request)
+    mark = request_actor.set(label)
+    try:
+        return await call_next(request)
+    finally:
+        request_actor.reset(mark)
 
 
 # Added after (therefore wrapping) the auth middleware: whether a caller holds
