@@ -466,7 +466,11 @@ the answers and serves that chain at `GET /api/v1/model/urdf`. A controller
 that is off or still booting when the gateway starts is asked again every
 15 seconds until it answers. So is one whose answers changed while it was
 being asked, as when a program switches the active tool: the first joint
-set is asked twice, and two answers to it settle nothing.
+set is asked twice, and two answers to it settle nothing. And so is one
+with a work frame active. What `GetForwardKin` answers under a work frame
+has not been established on hardware, and answers in a shifted or turned
+frame would read as another arm, so the arm is compared once no work frame
+is active. The log says which of these it is waiting for.
 
 The FR5 and the FR20 are asked too. Their chains are built in, measured on
 the two arms this project runs (hardware generation V6.0), and a controller
@@ -487,13 +491,28 @@ curl -s localhost:8000/api/v1/model | jq .fit
 `fit` is `null` until the controller has answered. Until then the FR5 and
 the FR20 use their built-in chain unchecked.
 
-The fit cannot check the flange distance. `GetForwardKin` answers for the
-tool the controller has active, and a tool that points straight out of the
-flange looks the same as a longer flange. On this project's FR20, with a
-128 mm tool active, all twelve answers were 248 mm from the last joint: the
-120 mm flange plus the tool (22 Dec 2026, robot software 3.9.8). A replaced
-chain therefore keeps the built-in flange distance, and `fit.end_point_mm`
-shows the point the controller answered for.
+`GetForwardKin` answers for the tool the controller has active, and to the
+fit a tool that points straight out of the flange looks the same as a
+longer flange. On this project's FR20, with a 128 mm tool active, all
+twelve answers were 248 mm from the last joint: the 120 mm flange plus the
+tool (22 Dec 2026, robot software 3.9.8). So the gateway also reads the
+active tool's offset (`GetTCPOffset`), before the twelve questions and
+again after them, and takes it off the end point. What is left is the
+controller's own flange distance. `fit.flange` says where the distance in
+use came from:
+
+| `fit.flange.from` | When | The flange distance in use |
+|---|---|---|
+| `controller` | The tool's offset was read both times, and it accounts for the end point. | The end point less the tool. On the FR5 and the FR20 it is compared like the other five lengths, as `d6`. |
+| `built_in` | FR5 and FR20 only: the offset could not be read, or does not account for the end point. `why` says which. | The built-in one, not compared. |
+| `published` | Any other model, in the same two cases. | The published one for the model. |
+| `end_point` | The same, for a model with nothing published. | The end point itself, which includes any active tool. |
+
+`fit.end_point_mm` is the point the controller answered for. A tool offset
+"accounts for" it when the two are equally far off the last joint's axis,
+within 0.5 mm; how the flange frame is turned about that axis is not
+assumed. `fit.work_frame` is `none`, or `not read` on firmware with no call
+for it.
 
 For every other model the fit is compared with the published row:
 
@@ -501,7 +520,8 @@ For every other model the fit is compared with the published row:
 curl -s localhost:8000/api/v1/arms/fr10 | jq .fit.published
 ```
 
-`agrees` is true when every length is within 0.5 mm. When it is false,
+`agrees` is true when every length is within 0.5 mm. The flange distance
+is one of them when it came from the controller. When it is false,
 `differs_in` names the lengths, the gateway log says so at startup, and the
 controller's own lengths are the ones used. A difference is not always an
 error. FAIRINO's ROS 1 package describes two FR5s: `fr5v6.urdf` with the
