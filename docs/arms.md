@@ -485,11 +485,17 @@ curl -s localhost:8000/api/v1/model | jq .fit
 |---|---|---|
 | `agrees` | Every fitted length is within 0.5 mm of the built-in one. | The built-in chain. |
 | `replaced` | An FR chain with other lengths. `differs_in` names them. | The controller's own lengths. The [zone body](zones.md#the-body-and-how-far-to-trust-it) becomes an estimate. |
-| `refused` | No FR chain of any lengths reproduces them. | No model, as for any arm without one: `/model` answers 404, and the zone check refuses motion while zones exist. |
+| `refused` | No FR chain of any lengths reproduces them. | No model, as for any arm without one: `/model` answers 404, and the zone check refuses motion while zones exist. The controller is asked again every 60 seconds. |
 | `simulator` | The gateway's own simulator, which moves a schematic arm. | The built-in chain, for drawing. Nothing was compared. |
 
 `fit` is `null` until the controller has answered. Until then the FR5 and
 the FR20 use their built-in chain unchecked.
+
+A refusal is not final. Answers that no FR chain reproduces need not be
+about the arm: a controller setting that changes what `GetForwardKin` means
+reads the same. So the gateway asks again every 60 seconds, for the FR5 and
+FR20 and for any other model alike, and serves the model as soon as the
+answers fit. The log says `NO MODEL` once, and then what it found.
 
 `GetForwardKin` answers for the tool the controller has active, and to the
 fit a tool that points straight out of the flange looks the same as a

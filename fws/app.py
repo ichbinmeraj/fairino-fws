@@ -608,6 +608,9 @@ def _safe_probe(done: threading.Event | None = None) -> None:
 #: How long to wait before asking a controller again that could not be
 #: asked which arm it is (off, still booting, or not answering mid-run).
 MODEL_RETRY_S = 15.0
+#: How long to wait before asking again a controller whose answers no FR
+#: chain reproduced. Slower: it may stay that way for hours.
+MODEL_RECHECK_S = 60.0
 
 
 def _learn_arm(done: threading.Event | None = None) -> None:
@@ -624,15 +627,22 @@ def _learn_arm(done: threading.Event | None = None) -> None:
     until it answers or `done` is set: the gateway on a cell's computer is
     usually up before the controller has booted. So is one that answered
     and settled nothing (model.NotSettled): a work frame is active, or the
-    active tool changed while it was being asked. With no `done` it is
-    asked once. Every call carries the short background timeout, because
-    nobody waits on this thread."""
+    active tool changed while it was being asked.
+
+    A controller whose answers no FR chain reproduces gets no model, and
+    is asked again every MODEL_RECHECK_S. Such answers need not be about
+    the arm: a setting that changes what GetForwardKin means reads the
+    same, and the model would otherwise be gone until the gateway was
+    restarted.
+
+    With no `done` the controller is asked once. Every call carries the
+    short background timeout, because nobody waits on this thread."""
     from . import model as model_mod
-    told: set[type | None] = set()
+    told: set[type | str | None] = set()
     while not (done is not None and done.is_set()):
         try:
             with background_calls():
-                line = _ask_which_arm(done)
+                line, settled = _ask_which_arm(done)
         except Exception as e:
             # Each reason is said once, not on every attempt.
             unsettled = isinstance(e, model_mod.NotSettled)
@@ -653,14 +663,23 @@ def _learn_arm(done: threading.Event | None = None) -> None:
             if done is None or done.wait(MODEL_RETRY_S):
                 return
             continue
-        if line:
-            print(line, flush=True)
-        return
+        if settled or done is None:
+            if line:
+                print(line, flush=True)
+            return
+        if "refused" not in told:
+            print(f"{line}; asking again every {MODEL_RECHECK_S:.0f} s, in "
+                  f"case a frame or mode setting is the cause", flush=True)
+            told.add("refused")
+        if done.wait(MODEL_RECHECK_S):
+            return
 
 
-def _ask_which_arm(done: threading.Event | None) -> str | None:
-    """One attempt. The log line for what was found; None when the gateway
-    stopped while asking. Raises when the controller could not be asked."""
+def _ask_which_arm(done: threading.Event | None) -> tuple[str | None, bool]:
+    """One attempt: (the log line for what was found, whether that settles
+    it). A controller that got no model is not settled; see _learn_arm.
+    (None, True) when the gateway stopped while asking, or the arm was
+    fitted earlier. Raises when the controller could not be asked."""
     from . import arms as arms_mod
     from . import model as model_mod
     drv = driver
@@ -695,14 +714,14 @@ def _ask_which_arm(done: threading.Event | None) -> str | None:
     hw = drv.version().hardware
     aid = arms_mod.arm_id(hw)
     if aid not in model_mod.BUILT_IN and model_mod.arm_for(hw) is not None:
-        return None                      # fitted earlier in this process
+        return None, True                # fitted earlier in this process
     spec = arms_mod.spec_for(hw)
     try:
         arm = model_mod.learn_arm(hw, forward_kin,
                                   reach_mm=spec.reach_mm if spec else 0.0,
                                   frames=frames)
     except _Stopped:
-        return None
+        return None, True
     ev = model_mod.LEARNED.get(aid or "", {})
     name = aid or hw
     fitted = (f"{ev.get('samples')} GetForwardKin answers, "
@@ -712,20 +731,22 @@ def _ask_which_arm(done: threading.Event | None) -> str | None:
     if built_in == "agrees":
         return (f"[model] {name}: the built-in chain agrees with this "
                 f"controller ({fitted}; largest difference in a length "
-                f"{ev['max_difference_mm']} mm{flange})")
+                f"{ev['max_difference_mm']} mm{flange})"), True
     if built_in == "replaced":
         return (f"[model] {name}: this controller's link lengths DIFFER "
                 f"from the built-in chain in {', '.join(ev['differs_in'])} "
                 f"by up to {ev['max_difference_mm']} mm -- its own lengths "
                 f"are used ({fitted}{flange}); the zone body is now an "
-                f"estimate")
+                f"estimate"), True
     if built_in == "simulator":
         return (f"[model] {name}: this is the gateway's own simulator; the "
                 f"built-in chain is served for drawing and was not "
-                f"compared")
+                f"compared"), True
     if arm is None:
+        # Refused after a fit is worth asking again; a controller whose
+        # name is no FR arm's has nothing to fit.
         return (f"[model] {name}: NO MODEL -- "
-                f"{ev.get('note', 'not an FR arm')}")
+                f"{ev.get('note', 'not an FR arm')}"), aid is None
     pub = ev.get("published")
     versus = ("" if pub is None else
               "; agrees with the published lengths" if pub["agrees"] else
@@ -733,7 +754,7 @@ def _ask_which_arm(done: threading.Event | None) -> str | None:
               f"{', '.join(pub['differs_in'])} by up to "
               f"{pub['max_difference_mm']} mm -- this controller's own "
               f"lengths are used")
-    return f"[model] {name}: fitted from {fitted}{flange}{versus}"
+    return f"[model] {name}: fitted from {fitted}{flange}{versus}", True
 
 
 def _flange_words(ev: dict) -> str:
