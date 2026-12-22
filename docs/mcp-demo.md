@@ -215,6 +215,60 @@ The wording of the answers will differ between assistants. The facts should
 not, because they come from the same tools, and the last request should end
 in an explanation that it cannot be done from here.
 
+## On a real FR20
+
+The same script was run once against a real cell: an FR20 on robot software
+3.9.8, behind a key-protected gateway that was not in read-only mode, on
+22 December 2026. The gateway's command history shows no event from the run,
+and the program state, fault state and tool position were the same before
+and after. Below are questions 1, 4 and 8 as printed, with the gateway
+address replaced. Question 5 is left out because it describes one site's
+configuration, and the wording of questions 3 and 7 has changed since.
+
+```text
+[1] What is the arm doing right now?
+    -> fws_robot_state()
+    telemetry age            0.008 s (stale: False)
+    program                  stopped (trust: confirmed); loaded: fws_goto.lua
+    moving                   False (trust: named)
+    mode                     auto (trust: named)
+    joints (deg)             [32.3738, -124.5517, -101.9222, -33.2979, 92.7479, 104.8853]
+    TCP (mm, deg)            [1129.822, 533.81, 300.198, 174.699, 9.177, -162.691]
+    enabled                  True
+
+[4] What are this arm's link lengths, and where do they come from?
+    -> fws_arm_model()
+    model                    fr20, reach 1854.0 mm
+      how the chain was measured: built in, fitted to this model's own GetForwardKin (63
+      samples, worst case 8e-05 mm)
+      on this controller: not compared yet
+    j1                       xyz [0.0, 0.0, 0.0] mm
+    j2                       xyz [0.0, 0.0, 215.0] mm
+    j3                       xyz [-1000.0, 0.0, 0.0] mm
+    j4                       xyz [-716.0, 0.0, 0.0] mm
+    j5                       xyz [0.0, 0.0, 166.0] mm
+    j6                       xyz [0.0, 0.0, 138.0] mm
+    flange                   [0.0, 0.0, 120.0] mm
+    joint limits from        the controller
+      note: Same chain structure as every FR arm; the lengths are this model's own,
+      fitted to its controller's GetForwardKin. Visual geometry in the URDF is a
+      primitive stand-in.
+
+[8] Jog joint 1 by five degrees.
+    MCP tools that move      none
+    this gateway is not read-only, so the demo stops here and sends nothing.
+    Start it with --read-only to see the refusal.
+```
+
+Three things differ from the simulator. The mode and motion fields carry
+the trust `named` instead of `documented`: on this firmware the gateway
+reads them from the [CNDE status channel](cnde.md), where each field is
+asked for and accepted by name. The arm model says `not compared yet`: that gateway build had
+not checked the built-in FR20 chain against its controller, and says so
+instead of claiming agreement. And question 8 stops before sending anything,
+because the gateway is not read-only; the refusal itself is shown on the
+simulator above.
+
 ## What does not work on a read-only gateway
 
 A read-only gateway refuses every request that is not a `GET`. Four MCP tools
