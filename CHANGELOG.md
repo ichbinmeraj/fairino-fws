@@ -18,6 +18,13 @@
   fetch went to that one's controller: in a test run, a later test's
   simulator was asked for its log. A gateway process that ends has always
   taken the waiting fetch with it, and still does.
+- The simulator's `stop()` ends the threads `start()` made and gives its
+  ports back. Two threads stayed behind waiting for a connection, three
+  after a file transfer that was announced and never sent, and their ports
+  stayed bound until the next connection to them. `stop()` also waited for
+  the XML-RPC server's half-second poll. One stop now takes 0.02 s instead
+  of 0.48 s. This project's suite starts about 1,200 simulators, and a
+  full run took 10 minutes instead of 17 on the same machine.
 
 ## [0.1.0a16] — 2026-12-22
 

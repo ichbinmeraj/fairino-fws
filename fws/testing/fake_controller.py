@@ -41,6 +41,12 @@ from dataclasses import dataclass, field
 from .. import firmware as fw
 from . import kinematics
 
+# How often the fake's own server threads look at its stop flag. This is the
+# fake's housekeeping, not controller behaviour: it bounds how long stop()
+# takes and how long a stopped fake keeps its ports.
+_RPC_POLL_S = 0.02
+_ACCEPT_POLL_S = 0.05
+
 # Frame layout for the v3.8.5.1 telemetry frame.
 FRAME_LEN = 433
 DATA_LEN = 426
@@ -325,6 +331,7 @@ class FakeController:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
+        self._transfer_threads: list[threading.Thread] = []
 
         self.calls: list[tuple[str, tuple]] = []      # for assertions in tests
         # Test switches: a load the controller answers 0 to but does not
@@ -406,12 +413,14 @@ class FakeController:
         self._stream_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._stream_sock.bind((host, 0))
         self._stream_sock.listen(4)
+        self._stream_sock.settimeout(_ACCEPT_POLL_S)
         self.stream_port = self._stream_sock.getsockname()[1]
 
         self._cnde_sock = socket.socket()
         self._cnde_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._cnde_sock.bind((host, 0))
         self._cnde_sock.listen(8)
+        self._cnde_sock.settimeout(_ACCEPT_POLL_S)
         self.cnde_port = self._cnde_sock.getsockname()[1]
 
         # Persistent transfer listeners on ephemeral ports.
@@ -425,12 +434,14 @@ class FakeController:
         self._xfer_up.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._xfer_up.bind((host, 0))
         self._xfer_up.listen(2)
+        self._xfer_up.settimeout(_ACCEPT_POLL_S)
         self._xfer_up_port = self._xfer_up.getsockname()[1]
 
         self._xfer_down = socket.socket()
         self._xfer_down.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._xfer_down.bind((host, 0))
         self._xfer_down.listen(2)
+        self._xfer_down.settimeout(_ACCEPT_POLL_S)
         self._xfer_down_port = self._xfer_down.getsockname()[1]
 
     # ------------------------------------------------------------- lifecycle
@@ -442,20 +453,55 @@ class FakeController:
         self.stop()
 
     def start(self) -> None:
-        for target in (self._rpc.serve_forever, self._serve_stream,
+        for target in (self._serve_rpc, self._serve_stream,
                        self._serve_cnde):
             t = threading.Thread(target=target, daemon=True)
             t.start()
             self._threads.append(t)
 
     def stop(self) -> None:
+        """End the fake: when this returns, the threads start() made have
+        ended and the ports are free."""
         self._stop.set()
         self._rpc.shutdown()
         self._rpc.server_close()
-        for sock in (self._stream_sock, self._cnde_sock, self._xfer_up,
-                     self._xfer_down):
+        listeners = (self._stream_sock, self._cnde_sock, self._xfer_up,
+                     self._xfer_down)
+        for sock in listeners:
+            # Closing a listening socket does not wake a thread waiting in
+            # accept() on it. Shutting it down does, at once, on Linux;
+            # elsewhere the listener's timeout brings the thread back.
+            with contextlib.suppress(OSError, AttributeError):
+                sock.shutdown(socket.SHUT_RDWR)
+        me = threading.current_thread()
+        for t in self._threads:
+            if t is not me:
+                t.join(timeout=1.0)
+        # One that waits for a file comes back as fast as the others. One
+        # in the middle of a transfer is not waited for.
+        for t in self._transfer_threads:
+            if t is not me:
+                t.join(timeout=2 * _ACCEPT_POLL_S)
+        for sock in listeners:
             with contextlib.suppress(OSError, AttributeError):
                 sock.close()
+
+    def _serve_rpc(self) -> None:
+        # The default poll is 0.5 s, and shutdown() waits for it to end.
+        self._rpc.serve_forever(poll_interval=_RPC_POLL_S)
+
+    def _accept(self, sock: socket.socket) -> socket.socket | None:
+        """The next connection on one of the fake's listeners, or None once
+        the fake is stopping. A thread left waiting in accept() keeps its
+        port bound after the socket is closed, until the next connection."""
+        while not self._stop.is_set():
+            try:
+                return sock.accept()[0]
+            except TimeoutError:
+                continue
+            except OSError:
+                return None
+        return None
 
     # ---------------------------------------------------------------- helpers
     @classmethod
@@ -1552,11 +1598,7 @@ class FakeController:
     def _serve_stream(self) -> None:
         """Port 8083 serves exactly one client; a second connection is accepted
         at TCP level but never receives a frame."""
-        while not self._stop.is_set():
-            try:
-                conn, _ = self._stream_sock.accept()
-            except OSError:
-                return
+        while (conn := self._accept(self._stream_sock)) is not None:
             if self._stream_client_connected:
                 # Accepted, then ignored. Deliberately not closed.
                 continue
@@ -1693,11 +1735,7 @@ class FakeController:
         (before 3.9.5) the port is closed: the fake accepts and closes at
         once, which a client sees as the connection ending before a reply,
         the nearest a test can get to a refused port."""
-        while not self._stop.is_set():
-            try:
-                conn, _ = self._cnde_sock.accept()
-            except OSError:
-                return
+        while (conn := self._accept(self._cnde_sock)) is not None:
             if not self.has_cnde:
                 with contextlib.suppress(OSError):
                     conn.close()
@@ -1894,9 +1932,8 @@ class FakeController:
         sock = self._xfer_up if upload else self._xfer_down
 
         def serve():
-            try:
-                conn, _ = sock.accept()
-            except OSError:
+            conn = self._accept(sock)
+            if conn is None:
                 return
             try:
                 if upload:
@@ -1953,7 +1990,9 @@ class FakeController:
             finally:
                 conn.close()
 
-        threading.Thread(target=serve, daemon=True).start()
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        self._transfer_threads.append(t)
 
     @property
     def upload_port(self) -> int | None:
