@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The audit trail names the API key behind every command. Program runs,
+  stops and error resets were recorded as "anonymous" even when the request
+  carried a valid key; only leases, the sander and frame changes carried a
+  label. A stop is still never refused for a missing or wrong key: with a
+  valid key it is named, without one it stays "anonymous".
+
 ## [0.1.0a15] — 2026-12-22
 
 The first release since August. It covers four months of work on two real
