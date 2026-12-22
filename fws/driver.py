@@ -600,6 +600,30 @@ class RobotDriver:
             self._call("GetForwardKin", [float(j) for j in joints]), "forward_kin"
         )
 
+    def _six(self, method: str) -> list[float]:
+        """A read that answers six numbers after its error code: flat, or
+        in a list of their own (the two shapes fws.tool_table reads). An
+        error code, or fewer than six numbers, raises: zeros behind an
+        error are not an offset of zero."""
+        got = self._ok(self._call(method, 0), method)
+        if len(got) == 1 and isinstance(got[0], list):
+            got = got[0]
+        if len(got) < 6:
+            raise RobotError(
+                f"{method} returned {len(got)} values where six were "
+                f"expected")
+        return [float(v) for v in got[:6]]
+
+    def tool_offset(self) -> list[float]:
+        """The active tool's offset from the flange: x, y, z in millimetres,
+        then rx, ry, rz in degrees. GetForwardKin answers for this tool."""
+        return self._six("GetTCPOffset")
+
+    def work_frame_offset(self) -> list[float]:
+        """The active work frame's offset from the base, the same six
+        numbers. All zero when no work frame is active."""
+        return self._six("GetWObjOffset")
+
     # -- state changing ---------------------------------------------------
     def set_mode(self, manual: bool) -> None:
         """0 = automatic, 1 = manual."""
