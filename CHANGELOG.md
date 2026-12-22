@@ -74,6 +74,23 @@
   program switching tools between two of the twelve questions produced a
   mix that fits no arm. The first joint set is now asked again at the end,
   and two answers to it mean the controller is asked again later.
+- The active tool is no longer part of a fitted arm's flange. An FR10 with
+  a 128 mm tool active got a flange 234 mm out: the URDF's flange at the
+  tool tip, and no zone shape over the tool. The gateway now reads the
+  active tool's offset (`GetTCPOffset`) before its twelve questions and
+  after them, and takes it off the end point. When the offset cannot be
+  read, or does not account for the end point, the published flange
+  distance for the model is used instead. `fit.flange` says which.
+- With the tool's offset known, the flange distance of an FR5 or FR20 is
+  compared with the controller like the other five lengths (`d6`), and
+  replaced when it differs. On this project's FR20: 248 mm end point less
+  the 128 mm tool is the built-in 120 mm.
+- Nothing is concluded about an arm while a work frame is active. What
+  `GetForwardKin` answers under a work frame has not been established on
+  hardware; if it follows the frame, one 100 mm above the base would have
+  read as a 100 mm shorter column and replaced the chain, and any other as
+  no FR arm at all, which withdraws the model. The gateway waits and asks
+  again every 15 seconds, and the log says why.
 - `GET /model` no longer describes a chain fitted at startup with the
   sample count and the verification of the FR5 this project measured.
 - With the controller silent, `GET /model` and `GET /model/urdf` fall back

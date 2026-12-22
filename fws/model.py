@@ -453,7 +453,8 @@ def fit_arm(name: str, samples: list[tuple[list[float], list[float]]],
     d1, a2, a3, d4, d5, ex, ey, ez = (v + 0.0 for v in x)
     chain = chain_from_lengths(round(d1, 3), round(a2, 3), round(a3, 3),
                                round(d4, 3), round(d5, 3))
-    end = (round(ex, 3), round(ey, 3), round(ez, 3))
+    # "+ 0.0" after rounding: a -1e-7 rounds to -0.0, and that is 0.
+    end = (round(ex, 3) + 0.0, round(ey, 3) + 0.0, round(ez, 3) + 0.0)
     arm = Arm(name, chain, end, reach_mm or round(abs(a2) + abs(a3) + abs(d5),
                                                   1),
               samples=len(samples), rms_mm=round(rms, 5),
@@ -476,20 +477,23 @@ def lengths_of(arm: Arm) -> tuple[float, float, float, float, float]:
             c[4].xyz_mm[2], c[5].xyz_mm[2])
 
 
-def _against_published(aid: str, arm: Arm) -> dict[str, Any] | None:
+def _against_published(aid: str, arm: Arm,
+                       d6: float | None = None) -> dict[str, Any] | None:
     """How a fitted chain compares with the vendor's published lengths for
     the same model, or None when nothing is published for it.
 
-    The flange distance is left out: the fitted end point includes whatever
-    tool frame the controller had active. A difference is information, not
-    an error -- an older hardware generation has other lengths -- and the
-    fitted chain is the one used either way."""
+    `d6` is the flange distance when the controller itself gave it
+    (_flange_distance); without it the flange is left out, because the
+    fitted end point includes whatever tool the controller had active. A
+    difference is information, not an error -- an older hardware
+    generation has other lengths -- and the fitted chain is the one used
+    either way."""
     from . import arm_reference as ref
     r = ref.REFERENCE.get(aid)
     if r is None:
         return None
-    names = LENGTH_NAMES
-    fitted = lengths_of(arm)
+    names = LENGTH_NAMES + (("d6",) if d6 is not None else ())
+    fitted = lengths_of(arm) + ((d6,) if d6 is not None else ())
     diffs = {n: round(f - p, 3)
              for n, f, p in zip(names, fitted, r.lengths_mm, strict=False)}
     worst = max(abs(v) for v in diffs.values())
@@ -508,18 +512,58 @@ FIT_TOLERANCE_MM = 0.5
 LEARNED: dict[str, dict[str, Any]] = {}
 
 
-class Unsteady(RuntimeError):
+class NotSettled(RuntimeError):
+    """Nothing can be concluded from the controller as it is now. Nothing
+    was changed or recorded; ask again later."""
+
+
+class Unsteady(NotSettled):
     """The controller's answers changed while it was being asked."""
 
 
-def _sample(forward_kin) -> list[tuple[list[float], list[float]]]:
-    """(joints, reported xyz) for every pose in FIT_POSES.
+class WorkFrameActive(NotSettled):
+    """A work frame is active, and what GetForwardKin answers then is not
+    known."""
 
-    The first pose is asked once more at the end. GetForwardKin answers
-    for the active tool, so a program that switches tools between two of
-    the questions moves the later answers, and the mix fits no arm. Two
-    answers to one question raise Unsteady: nothing was learned, ask again.
+
+def _active(frames) -> dict[str, tuple[float, ...] | None]:
+    """What the controller says is active now: the tool's offset from the
+    flange and the work frame's offset from the base, each six numbers
+    (x y z in mm, rx ry rz in degrees), or None for one that could not be
+    read. `frames` is the caller's reader; with none, neither is known."""
+    got = frames() if frames is not None else {}
+    return {key: (None if got.get(key) is None else
+                  tuple(round(float(v), 6) for v in list(got[key])[:6]))
+            for key in ("tool", "work")}
+
+
+def _sample(forward_kin, frames=None) -> tuple[
+        list[tuple[list[float], list[float]]],
+        dict[str, tuple[float, ...] | None]]:
+    """(joints, reported xyz) for every pose in FIT_POSES, and what was
+    active while the controller answered (_active).
+
+    GetForwardKin answers for the active tool, and what it answers under a
+    work frame is not known. So:
+
+    - with a work frame active nothing is asked and WorkFrameActive is
+      raised: answers in a shifted or turned frame would read as another
+      arm, or as none;
+    - the first pose is asked once more at the end, and what is active is
+      read before the questions and again after them. A program that
+      switches tools in between moves the answers, or leaves answers that
+      belong to another tool than the one read. Either raises Unsteady.
+
+    Both mean nothing was learned and nothing changed: ask again later.
     """
+    before = _active(frames)
+    work = before["work"]
+    if work is not None and any(abs(v) > 1e-6 for v in work):
+        raise WorkFrameActive(
+            f"a work frame is active (offset {list(work)}), and what "
+            f"GetForwardKin answers under a work frame has not been "
+            f"established on hardware; the arm is compared once no work "
+            f"frame is active")
     samples = []
     for joints in FIT_POSES:
         pose = forward_kin(list(joints))
@@ -531,7 +575,35 @@ def _sample(forward_kin) -> list[tuple[list[float], list[float]]]:
             f"the controller's answers changed while it was being asked: "
             f"the same joint set came out {moved:.1f} mm apart, as when the "
             f"active tool or frame is switched")
-    return samples
+    if _active(frames) != before:
+        raise Unsteady(
+            "the active tool or work frame changed while the controller "
+            "was being asked")
+    return samples, before
+
+
+def _flange_distance(end: tuple[float, float, float],
+                     tool: tuple[float, ...] | None
+                     ) -> tuple[float | None, str]:
+    """The distance from the last joint to the flange face, from a fitted
+    end point and the offset of the tool that was active while the
+    controller answered. (None, why) when it cannot be told.
+
+    The end point is the flange plus that tool. The tool's offset is
+    given in the flange frame, whose z is the last joint's axis; how its x
+    and y are turned against the chain's last frame is not assumed. So the
+    tool's z comes off the end point's z, and the two must be equally far
+    off the axis, or these answers were not given for that tool."""
+    if tool is None:
+        return None, ("the active tool's offset could not be read from "
+                      "this controller")
+    off_axis = abs(math.hypot(end[0], end[1]) - math.hypot(tool[0], tool[1]))
+    d6 = end[2] - tool[2]
+    if off_axis > FIT_TOLERANCE_MM or d6 <= 0.0:
+        return None, (f"the active tool's offset {list(tool[:3])} does not "
+                      f"account for the end point {list(end)} of these "
+                      f"answers")
+    return round(d6, 3), ""
 
 
 def _is_the_simulator(samples) -> bool:
@@ -546,7 +618,7 @@ def _is_the_simulator(samples) -> bool:
 
 
 def _check_built_in(aid: str, built_in: Arm, forward_kin,
-                    reach_mm: float) -> Arm | None:
+                    reach_mm: float, frames=None) -> Arm | None:
     """Compare a built-in chain with the connected controller's own
     GetForwardKin, and settle which chain this process uses for that arm.
 
@@ -563,15 +635,18 @@ def _check_built_in(aid: str, built_in: Arm, forward_kin,
       known case of this and keeps the model it is drawn with
       ("simulator").
 
-    The flange distance is not compared and not replaced. GetForwardKin
-    answers for the active tool, and a tool that points straight out
-    cannot be told from a longer flange.
+    GetForwardKin answers for the active tool, and a tool that points
+    straight out cannot be told from a longer flange. The flange distance
+    is therefore compared, and replaced like any other length, only when
+    `frames` gave the active tool's offset and that offset accounts for
+    the end point (_flange_distance). Otherwise it stays the built-in one,
+    and the record says it was not compared and why.
 
-    An error from `forward_kin` is not caught: could not ask is not
-    evidence, nothing is changed, and the caller decides when to ask
-    again."""
+    An error from `forward_kin` or `frames` is not caught: could not ask
+    is not evidence, nothing is changed, and the caller decides when to
+    ask again. NotSettled is raised the same way (_sample)."""
     import dataclasses
-    samples = _sample(forward_kin)
+    samples, active = _sample(forward_kin, frames)
     fitted, evidence = fit_arm(aid, samples, reach_mm or built_in.reach_mm)
     if evidence["rms_mm"] > FIT_TOLERANCE_MM:
         if _is_the_simulator(samples):
@@ -590,60 +665,121 @@ def _check_built_in(aid: str, built_in: Arm, forward_kin,
                      "controller's kinematics, so the built-in chain cannot "
                      "be confirmed for it; no model is served for it")}
         return None
-    was, now = lengths_of(built_in), lengths_of(fitted)
+    d6, why = _flange_distance(fitted.flange_mm, active["tool"])
+    measured = d6 is not None
+    names = LENGTH_NAMES + (("d6",) if measured else ())
+    was = lengths_of(built_in) + ((built_in.flange_mm[2],) if measured
+                                  else ())
+    now = lengths_of(fitted) + ((d6,) if measured else ())
     diffs = {n: round(f - b, 3)
-             for n, f, b in zip(LENGTH_NAMES, now, was, strict=True)}
+             for n, f, b in zip(names, now, was, strict=True)}
     differs_in = [n for n, v in diffs.items() if abs(v) > FIT_TOLERANCE_MM]
     record = {
         "accepted": True, **evidence,
-        "built_in_mm": dict(zip(LENGTH_NAMES, was, strict=True)),
-        "fitted_mm": dict(zip(LENGTH_NAMES, now, strict=True)),
+        "built_in_mm": dict(zip(names, was, strict=True)),
+        "fitted_mm": dict(zip(names, now, strict=True)),
         "max_difference_mm": round(max(abs(v) for v in diffs.values()), 3),
         "differs_in": differs_in,
-        # The flange plus whatever tool frame was active; see above.
+        # The flange plus whatever tool was active; see above.
         "end_point_mm": list(fitted.flange_mm),
-        "published": _against_published(aid, fitted)}
+        "flange": ({"mm": d6, "from": "controller",
+                    "tool_offset_mm": list(active["tool"][:3])} if measured
+                   else {"mm": built_in.flange_mm[2], "from": "built_in",
+                         "why": why}),
+        "work_frame": "none" if active["work"] is not None else "not read",
+        "published": _against_published(aid, fitted, d6)}
     if not differs_in:
         ARMS[aid] = built_in
         LEARNED[aid] = {**record, "built_in": "agrees"}
         return built_in
     arm = dataclasses.replace(
-        fitted, flange_mm=built_in.flange_mm,
+        fitted,
+        flange_mm=(0.0, 0.0, d6) if measured else built_in.flange_mm,
         provenance=("measured at startup from this controller's own "
-                    "GetForwardKin; the flange distance is the built-in "
-                    "model's, which GetForwardKin cannot tell from the "
-                    "active tool"))
+                    "GetForwardKin; the flange distance is "
+                    + ("its end point less the active tool's offset"
+                       if measured else
+                       "the built-in model's, which GetForwardKin cannot "
+                       "tell from the active tool")))
     ARMS[aid] = arm
     LEARNED[aid] = {**record, "built_in": "replaced"}
     return arm
 
 
 def learn_arm(model_string: str | None, forward_kin,
-              reach_mm: float = 0.0) -> Arm | None:
+              reach_mm: float = 0.0, frames=None) -> Arm | None:
     """The arm for this controller: built in and compared with it now, or
     fitted now from its own GetForwardKin; remembered for this process.
 
     `forward_kin(joints) -> [x, y, z, rx, ry, rz]` is the driver's. A fit
     that does not reproduce the controller within FIT_TOLERANCE_MM is
     refused, recorded, and None is returned: no geometry beats wrong
-    geometry for a zone check."""
+    geometry for a zone check.
+
+    `frames() -> {"tool": [...] | None, "work": [...] | None}` reads what
+    the controller has active: the tool's offset from the flange and the
+    work frame's offset from the base, six numbers each, None for one this
+    controller cannot be asked for. With it the active tool is kept out of
+    the flange distance, and nothing is concluded while a work frame is
+    active or while either changes (NotSettled; see _sample). Without it
+    neither is known, and the record says so.
+
+    The flange distance of a fitted arm is, in this order: its end point
+    less the active tool's offset; the published one for the model, when
+    the tool's offset is unknown or does not account for the end point;
+    the end point itself, flagged, when nothing is published either."""
+    import dataclasses
+
     from .arms import arm_id
     aid = arm_id(model_string)
     if aid in BUILT_IN:
-        return _check_built_in(aid, BUILT_IN[aid], forward_kin, reach_mm)
+        return _check_built_in(aid, BUILT_IN[aid], forward_kin, reach_mm,
+                               frames)
     known = arm_for(model_string)
     if known is not None:
         return known
     if aid is None:
         return None
-    arm, evidence = fit_arm(aid, _sample(forward_kin), reach_mm)
+    samples, active = _sample(forward_kin, frames)
+    arm, evidence = fit_arm(aid, samples, reach_mm)
     if evidence["rms_mm"] > FIT_TOLERANCE_MM:
         LEARNED[aid] = {"accepted": False, **evidence,
                         "note": ("the FR chain structure does not reproduce "
                                  "this controller's kinematics; no model is "
                                  "served for it")}
         return None
+    end = arm.flange_mm
+    d6, why = _flange_distance(end, active["tool"])
+    if d6 is not None:
+        flange = {"mm": d6, "from": "controller",
+                  "tool_offset_mm": list(active["tool"][:3])}
+        arm = dataclasses.replace(
+            arm, flange_mm=(0.0, 0.0, d6),
+            provenance=(arm.provenance + "; the flange distance is its end "
+                        "point less the active tool's offset"))
+    else:
+        from . import arm_reference as ref
+        published = ref.REFERENCE.get(aid)
+        if published is not None:
+            flange = {"mm": published.lengths_mm[5], "from": "published",
+                      "why": why}
+            arm = dataclasses.replace(
+                arm, flange_mm=(0.0, 0.0, published.lengths_mm[5]),
+                provenance=(arm.provenance + "; the flange distance is the "
+                            "published one, because " + why))
+        else:
+            flange = {"mm": end[2], "from": "end_point",
+                      "why": (why + ", and nothing is published for this "
+                              "model: the end point stands for the flange "
+                              "and includes any active tool")}
+            arm = dataclasses.replace(
+                arm, provenance=(arm.provenance + "; the flange distance "
+                                 "is the fitted end point, which includes "
+                                 "any active tool"))
     ARMS[aid] = arm
-    LEARNED[aid] = {"accepted": True, **evidence,
-                    "published": _against_published(aid, arm)}
+    LEARNED[aid] = {
+        "accepted": True, **evidence,
+        "end_point_mm": list(end), "flange": flange,
+        "work_frame": "none" if active["work"] is not None else "not read",
+        "published": _against_published(aid, arm, d6)}
     return arm
