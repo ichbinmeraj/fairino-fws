@@ -40,6 +40,7 @@ FWS is independent and not affiliated with Fairino / FAIR Innovation.
 ## Concepts
 
 - [Control lease & safety](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/control-and-safety.md): This page describes how FWS arbitrates who may command the robot, how it stops gateway-initiated motion, and what those mechanisms are — and are not.
+- [Field notes from real controllers](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/field-notes.md): What an FR5 and an FR20 taught us that the manuals do not say.
 - [Safety (policy)](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/SAFETY.md): FWS sits between a network and a machine that can move and can injure someone.
 - [Program heartbeat](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/heartbeat.md): On robot software 3.8 the controller has no stop on lost communication: `SetRobotStopOnComDisc` first appears for 3.9.4.
 

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Docs: "Field notes from real controllers", what an FR5 and an FR20 showed
+  that the manuals do not say: the calls that take a controller down, why a
+  stop can wait, what the upgrade to 3.9.8 changed, and how programs load.
+
 ## [0.1.0a15] — 2026-12-22
 
 The first release since August. It covers four months of work on two real
