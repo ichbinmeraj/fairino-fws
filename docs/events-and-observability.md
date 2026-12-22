@@ -197,7 +197,8 @@ Each event arrives as an SSE frame whose `event:` line is the kind and whose
     Under a configured key, the SSE stream needs the `X-API-Key` header
     (`curl -H 'X-API-Key: ...'`). A browser `EventSource` cannot set headers and
     cannot pass a key here — in an authenticated deployment, use `/ws/events`
-    with `?key=` from the browser instead.
+    from the browser instead, with the key in a subprotocol
+    ([Authentication](#authentication)).
 
 ---
 
