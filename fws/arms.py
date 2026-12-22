@@ -21,9 +21,11 @@ with the values this project measured and with fws/cell.py.
 
 MATCHING. A controller names its model in GetSoftwareVersion, e.g.
 "FR20-V1-002(V6.0)". The arm id is the size number plus an optional
-variant suffix (WML, WMS). How the WML/WMS variants spell themselves there is
+variant suffix (WML, WMS, C, MT). How the variants spell themselves there is
 not confirmed [?]: an unrecognised suffix falls back to the plain size, and
-the answer says so.
+the answer says so. A variant is never read as the plain size when its
+suffix IS recognised: an FR5-C is a different arm from an FR5 (140 mm to the
+shoulder, not 152 mm) and must not borrow its measured chain.
 
 Stdlib only.
 """
@@ -93,11 +95,20 @@ SPECS: dict[str, ArmSpec] = {s.id: s for s in (
             _speeds(120, 120), 2.0),
 )}
 
-_ID_RE = re.compile(r"FR\s*-?(\d+)(?:\s*-?\s*(WML|WMS))?", re.IGNORECASE)
+#: Variants with geometry of their own. The catalogue above has a spec for
+#: three of them; fws/arm_reference.py has published lengths for all.
+VARIANTS = frozenset({"fr3-wms", "fr3-wml", "fr3-c", "fr3-mt", "fr5-c",
+                      "fr5-wml"})
+
+# The suffix must end the word: "FR5C-V1" and "FR5-C" are the compact arm,
+# "FR5-Cobot" is not.
+_ID_RE = re.compile(r"FR\s*-?(\d+)(?:\s*-?\s*(WML|WMS|MT|C)(?![A-Za-z]))?",
+                    re.IGNORECASE)
 
 
 def arm_id(model_string: str | None) -> str | None:
-    """'FR20-V1-002(V6.0)' -> 'fr20'; 'FR3-WML...' -> 'fr3-wml'.
+    """'FR20-V1-002(V6.0)' -> 'fr20'; 'FR3-WML...' -> 'fr3-wml';
+    'FR5C-V1' -> 'fr5-c'.
 
     The plain size when the variant is unknown; None when the string names
     no FR arm at all."""
@@ -107,7 +118,7 @@ def arm_id(model_string: str | None) -> str | None:
     size = f"fr{int(m.group(1))}"
     if m.group(2):
         variant = f"{size}-{m.group(2).lower()}"
-        if variant in SPECS:
+        if variant in SPECS or variant in VARIANTS:
             return variant
     return size
 

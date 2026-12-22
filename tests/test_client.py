@@ -45,6 +45,25 @@ class TestReading:
         with gateway() as g, FwsClient(g.url) as fws:
             assert fws.model_urdf(visuals="none").startswith("<?xml")
 
+    def test_any_fr_arm_can_be_asked_for_by_name(self):
+        """Geometry for a model the gateway is not connected to: the
+        simulator is an FR5, the question is about an FR10."""
+        with gateway() as g, FwsClient(g.url) as fws:
+            assert fws.arm("fr10")["kinematics"]["lengths_mm"]["a2"] == 700.0
+            body = fws.arm_urdf("FR10", visuals="none")
+            assert body.startswith("<?xml") and 'name="fr10"' in body
+            assert "<visual>" not in body
+            listed = {a["arm"] for a in fws.arms()["kinematics"]}
+            assert {"fr3", "fr5-wml", "fr30"} <= listed
+
+    def test_an_unknown_arm_is_refused_with_the_known_ones(self):
+        with gateway() as g, FwsClient(g.url) as fws:
+            for ask in (fws.arm, fws.arm_urdf):
+                with pytest.raises(Refused) as e:
+                    ask("fr99")
+                assert e.value.status == 404
+                assert "fr10" in e.value.detail["known"]
+
     def test_an_unreachable_gateway_says_so_plainly(self):
         fws = FwsClient("http://127.0.0.1:1")     # nothing listens here
         with pytest.raises(Exception) as e:

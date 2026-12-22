@@ -1,0 +1,1286 @@
+{
+ "schema": 1,
+ "about": "Geometry of FAIRINO FR collaborative robots as known to fairino-fws: the six Denavit-Hartenberg lengths per model, the catalogue numbers, where each comes from and how far to trust it. Evidence, not a specification: check it on your own arm.",
+ "source": "https://github.com/ichbinmeraj/fairino-fws",
+ "licence": "Apache-2.0",
+ "reviewed": "2026-12-22",
+ "units": {
+  "lengths": "mm",
+  "alpha": "rad",
+  "joint_range": "deg",
+  "joint_speed": "deg/s",
+  "payload": "kg"
+ },
+ "convention": {
+  "dh": "standard (distal) Denavit-Hartenberg: one transform per joint, Rz(theta) Tz(d) Tx(a) Rx(alpha)",
+  "theta": "the joint angle as the controller reports it, with no offset",
+  "base": "at the mounting face, z up",
+  "flange": "the last frame: the flange face, z out of it",
+  "alpha_rad": [
+   1.5707963267948966,
+   0.0,
+   0.0,
+   1.5707963267948966,
+   -1.5707963267948966,
+   0.0
+  ]
+ },
+ "trust_levels": {
+  "measured": "Fitted to the controller of an arm this project runs, from its own GetForwardKin answers, and equal to FAIRINO's manual.",
+  "published": "FAIRINO's manual and FAIRINO's URDF give the same lengths. Not measured by this project.",
+  "conflict": "FAIRINO's own sources disagree. The entry shows both values, which one was taken and why. Measure before relying on it.",
+  "single_source": "One FAIRINO source only. Not measured by this project."
+ },
+ "arms": [
+  {
+   "arm": "fr3",
+   "label": "FR3",
+   "spec": {
+    "id": "fr3",
+    "label": "FR3",
+    "rated_payload_kg": 3,
+    "max_payload_kg": 5,
+    "reach_mm": 622,
+    "weight_kg": 15,
+    "repeatability_mm": 0.02,
+    "joint_range_deg": [
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -150,
+      150
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -175.0,
+      175.0
+     ]
+    ],
+    "joint_speed_deg_s": [
+     180,
+     180,
+     180,
+     180.0,
+     180.0,
+     180.0
+    ],
+    "max_tcp_speed_m_s": 1.0,
+    "note": "J6 optionally +-360 deg"
+   },
+   "spec_source": "https://www.fairino.be/cobot-comparison (vendor specs, read 2026-12-16)",
+   "kinematics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's URDF give the same lengths. Not measured by this project.",
+    "lengths_mm": {
+     "d1": 140.0,
+     "a2": 280.0,
+     "a3": 240.0,
+     "d4": 102.0,
+     "d5": 102.0,
+     "d6": 100.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 140.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -280.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -240.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 100.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-1 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF fairino3_v6.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [
+     "The URDF says 240.01 for a3."
+    ],
+    "conflicts": [],
+    "reach_check": {
+     "a2_a3_d5_mm": 622.0,
+     "catalogue_reach_mm": 622.0,
+     "agrees": true
+    }
+   },
+   "urdf": "fws --urdf fr3"
+  },
+  {
+   "arm": "fr3-c",
+   "label": "FR3-C",
+   "spec": null,
+   "spec_source": null,
+   "kinematics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's URDF give the same lengths. Not measured by this project.",
+    "lengths_mm": {
+     "d1": 140.0,
+     "a2": 280.0,
+     "a3": 240.0,
+     "d4": 102.0,
+     "d5": 102.0,
+     "d6": 100.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 140.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -280.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -240.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 100.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-4 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF fr3c.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [
+     "In the manual's table for this model the a and d values sit under each other's headers (as read on 2026-12-21). The numbers themselves agree with FAIRINO's URDF.",
+     "The URDF carries stray offsets of up to 0.033 mm."
+    ],
+    "conflicts": [],
+    "reach_check": null
+   },
+   "urdf": "fws --urdf fr3-c"
+  },
+  {
+   "arm": "fr3-mt",
+   "label": "FR3-MT",
+   "spec": null,
+   "spec_source": null,
+   "kinematics": {
+    "trust": "single_source",
+    "trust_meaning": "One FAIRINO source only. Not measured by this project.",
+    "lengths_mm": {
+     "d1": 140.0,
+     "a2": 280.0,
+     "a3": 240.0,
+     "d4": 102.0,
+     "d5": 102.0,
+     "d6": 100.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 140.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -280.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -240.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 100.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO's URDF fr3mt.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [
+     "Not in the manual's tables. The URDF gives it the FR3-C's lengths."
+    ],
+    "conflicts": [],
+    "reach_check": null
+   },
+   "urdf": "fws --urdf fr3-mt"
+  },
+  {
+   "arm": "fr3-wml",
+   "label": "FR3-WML",
+   "spec": {
+    "id": "fr3-wml",
+    "label": "FR3-WML",
+    "rated_payload_kg": 3,
+    "max_payload_kg": 3,
+    "reach_mm": 922,
+    "weight_kg": 11.25,
+    "repeatability_mm": 0.05,
+    "joint_range_deg": [
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -150,
+      150
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -360,
+      360
+     ]
+    ],
+    "joint_speed_deg_s": [
+     150,
+     150,
+     150,
+     180.0,
+     180.0,
+     180.0
+    ],
+    "max_tcp_speed_m_s": 1.0,
+    "note": "lightweight long-reach variant"
+   },
+   "spec_source": "https://www.fairino.be/cobot-comparison (vendor specs, read 2026-12-16)",
+   "kinematics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's URDF give the same lengths. Not measured by this project.",
+    "lengths_mm": {
+     "d1": 140.0,
+     "a2": 425.0,
+     "a3": 395.0,
+     "d4": 102.0,
+     "d5": 102.0,
+     "d6": 100.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 140.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -425.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -395.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 100.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-3 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF FR3WML.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [
+     "In the manual's table for this model the a and d values sit under each other's headers (as read on 2026-12-21). The numbers themselves agree with FAIRINO's URDF.",
+     "The URDF adds a stray offset of (0.111, -1.049) mm at joint 2."
+    ],
+    "conflicts": [],
+    "reach_check": {
+     "a2_a3_d5_mm": 922.0,
+     "catalogue_reach_mm": 922.0,
+     "agrees": true
+    }
+   },
+   "urdf": "fws --urdf fr3-wml"
+  },
+  {
+   "arm": "fr3-wms",
+   "label": "FR3-WMS",
+   "spec": {
+    "id": "fr3-wms",
+    "label": "FR3-WMS",
+    "rated_payload_kg": 3,
+    "max_payload_kg": 3,
+    "reach_mm": 622,
+    "weight_kg": 10.5,
+    "repeatability_mm": 0.02,
+    "joint_range_deg": [
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -150,
+      150
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -360,
+      360
+     ]
+    ],
+    "joint_speed_deg_s": [
+     150,
+     150,
+     150,
+     180.0,
+     180.0,
+     180.0
+    ],
+    "max_tcp_speed_m_s": 1.0,
+    "note": "lightweight variant"
+   },
+   "spec_source": "https://www.fairino.be/cobot-comparison (vendor specs, read 2026-12-16)",
+   "kinematics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's URDF give the same lengths. Not measured by this project.",
+    "lengths_mm": {
+     "d1": 140.0,
+     "a2": 280.0,
+     "a3": 240.0,
+     "d4": 102.0,
+     "d5": 102.0,
+     "d6": 100.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 140.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -280.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -240.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 100.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-2 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF FR3WMS.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [
+     "In the manual's table for this model the a and d values sit under each other's headers (as read on 2026-12-21). The numbers themselves agree with FAIRINO's URDF.",
+     "The URDF adds a stray offset of (0.653, 0.56) mm at joint 2."
+    ],
+    "conflicts": [],
+    "reach_check": {
+     "a2_a3_d5_mm": 622.0,
+     "catalogue_reach_mm": 622.0,
+     "agrees": true
+    }
+   },
+   "urdf": "fws --urdf fr3-wms"
+  },
+  {
+   "arm": "fr5",
+   "label": "FR5",
+   "spec": {
+    "id": "fr5",
+    "label": "FR5",
+    "rated_payload_kg": 5,
+    "max_payload_kg": 7,
+    "reach_mm": 922,
+    "weight_kg": 22,
+    "repeatability_mm": 0.02,
+    "joint_range_deg": [
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -160,
+      160
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -175.0,
+      175.0
+     ]
+    ],
+    "joint_speed_deg_s": [
+     180,
+     180,
+     180,
+     180.0,
+     180.0,
+     180.0
+    ],
+    "max_tcp_speed_m_s": 1.0,
+    "note": "J6 optionally +-360 deg"
+   },
+   "spec_source": "https://www.fairino.be/cobot-comparison (vendor specs, read 2026-12-16)",
+   "kinematics": {
+    "trust": "measured",
+    "trust_meaning": "Fitted to the controller of an arm this project runs, from its own GetForwardKin answers, and equal to FAIRINO's manual.",
+    "lengths_mm": {
+     "d1": 152.0,
+     "a2": 425.0,
+     "a3": 395.0,
+     "d4": 102.0,
+     "d5": 102.0,
+     "d6": 100.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 152.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -425.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -395.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 100.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "Fitted to an FR5's own GetForwardKin over 59 joint sets: 0.0000 mm RMS (fws/model.py)",
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-5 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF fairino5_v6.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [
+     "The URDF says 395.01 for a3 and 102.1 for d4. The controller's own answers fit 395 and 102, as the manual prints."
+    ],
+    "conflicts": [],
+    "reach_check": {
+     "a2_a3_d5_mm": 922.0,
+     "catalogue_reach_mm": 922.0,
+     "agrees": true
+    }
+   },
+   "urdf": "fws --urdf fr5"
+  },
+  {
+   "arm": "fr5-c",
+   "label": "FR5-C",
+   "spec": null,
+   "spec_source": null,
+   "kinematics": {
+    "trust": "conflict",
+    "trust_meaning": "FAIRINO's own sources disagree. The entry shows both values, which one was taken and why. Measure before relying on it.",
+    "lengths_mm": {
+     "d1": 140.0,
+     "a2": 425.0,
+     "a3": 395.0,
+     "d4": 102.0,
+     "d5": 102.0,
+     "d6": 100.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 140.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -425.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -395.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 102.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 100.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO's URDF fr5c.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)",
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-6 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)"
+    ],
+    "notes": [],
+    "conflicts": [
+     {
+      "what": "a2, a3",
+      "taken": [
+       425.0,
+       395.0
+      ],
+      "other": [
+       280.0,
+       240.0
+      ],
+      "other_source": "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-6 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+      "why": "The manual's FR5-C table prints the FR3's link lengths. The same table puts link 2's centre of mass 211 mm along the link, which fits a 425 mm link and not a 280 mm one, and FAIRINO's URDF says 425 and 395."
+     }
+    ],
+    "reach_check": null
+   },
+   "urdf": "fws --urdf fr5-c"
+  },
+  {
+   "arm": "fr5-wml",
+   "label": "FR5-WML",
+   "spec": {
+    "id": "fr5-wml",
+    "label": "FR5-WML",
+    "rated_payload_kg": 5,
+    "max_payload_kg": 5,
+    "reach_mm": 1900,
+    "weight_kg": 45,
+    "repeatability_mm": 0.1,
+    "joint_range_deg": [
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -170,
+      170
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -360,
+      360
+     ]
+    ],
+    "joint_speed_deg_s": [
+     120,
+     120,
+     180,
+     180.0,
+     180.0,
+     180.0
+    ],
+    "max_tcp_speed_m_s": 2.0,
+    "note": "long-reach variant"
+   },
+   "spec_source": "https://www.fairino.be/cobot-comparison (vendor specs, read 2026-12-16)",
+   "kinematics": {
+    "trust": "conflict",
+    "trust_meaning": "FAIRINO's own sources disagree. The entry shows both values, which one was taken and why. Measure before relying on it.",
+    "lengths_mm": {
+     "d1": 180.0,
+     "a2": 970.0,
+     "a3": 816.0,
+     "d4": 159.0,
+     "d5": 114.0,
+     "d6": 106.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 180.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -970.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -816.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 159.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 114.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 106.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-7 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF FR5WML.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [
+     "In the manual's table for this model the a and d values sit under each other's headers (as read on 2026-12-21). The first five lengths agree with FAIRINO's URDF.",
+     "The URDF splits d4 into 45 mm and 114 mm and has no flange frame, so it says nothing about d6."
+    ],
+    "conflicts": [
+     {
+      "what": "d6",
+      "taken": [
+       106.0
+      ],
+      "other": [
+       160.0
+      ],
+      "other_source": "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-7 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+      "why": "The manual prints 160. The wrist is the FR10's and FR16's (d4 159, d5 114), whose d6 is 106, and FAIRINO's own mesh of this arm's last link ends 106 mm from joint 6."
+     }
+    ],
+    "reach_check": {
+     "a2_a3_d5_mm": 1900.0,
+     "catalogue_reach_mm": 1900.0,
+     "agrees": true
+    }
+   },
+   "urdf": "fws --urdf fr5-wml"
+  },
+  {
+   "arm": "fr10",
+   "label": "FR10",
+   "spec": {
+    "id": "fr10",
+    "label": "FR10",
+    "rated_payload_kg": 10,
+    "max_payload_kg": 14,
+    "reach_mm": 1400,
+    "weight_kg": 40,
+    "repeatability_mm": 0.05,
+    "joint_range_deg": [
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -160,
+      160
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -175.0,
+      175.0
+     ]
+    ],
+    "joint_speed_deg_s": [
+     120,
+     120,
+     180,
+     180.0,
+     180.0,
+     180.0
+    ],
+    "max_tcp_speed_m_s": 1.5,
+    "note": "J6 optionally +-360 deg"
+   },
+   "spec_source": "https://www.fairino.be/cobot-comparison (vendor specs, read 2026-12-16)",
+   "kinematics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's URDF give the same lengths. Not measured by this project.",
+    "lengths_mm": {
+     "d1": 180.0,
+     "a2": 700.0,
+     "a3": 586.0,
+     "d4": 159.0,
+     "d5": 114.0,
+     "d6": 106.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 180.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -700.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -586.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 159.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 114.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 106.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-8 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF fairino10_v6.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [],
+    "conflicts": [],
+    "reach_check": {
+     "a2_a3_d5_mm": 1400.0,
+     "catalogue_reach_mm": 1400.0,
+     "agrees": true
+    }
+   },
+   "urdf": "fws --urdf fr10"
+  },
+  {
+   "arm": "fr16",
+   "label": "FR16",
+   "spec": {
+    "id": "fr16",
+    "label": "FR16",
+    "rated_payload_kg": 16,
+    "max_payload_kg": 20,
+    "reach_mm": 1034,
+    "weight_kg": 40,
+    "repeatability_mm": 0.03,
+    "joint_range_deg": [
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -160,
+      160
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -175.0,
+      175.0
+     ]
+    ],
+    "joint_speed_deg_s": [
+     120,
+     120,
+     180,
+     180.0,
+     180.0,
+     180.0
+    ],
+    "max_tcp_speed_m_s": 1.0,
+    "note": "J6 optionally +-360 deg"
+   },
+   "spec_source": "https://www.fairino.be/cobot-comparison (vendor specs, read 2026-12-16)",
+   "kinematics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's URDF give the same lengths. Not measured by this project.",
+    "lengths_mm": {
+     "d1": 180.0,
+     "a2": 520.0,
+     "a3": 400.0,
+     "d4": 159.0,
+     "d5": 114.0,
+     "d6": 106.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 180.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -520.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -400.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 159.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 114.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 106.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-9 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF fairino16_v6.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [],
+    "conflicts": [],
+    "reach_check": {
+     "a2_a3_d5_mm": 1034.0,
+     "catalogue_reach_mm": 1034.0,
+     "agrees": true
+    }
+   },
+   "urdf": "fws --urdf fr16"
+  },
+  {
+   "arm": "fr20",
+   "label": "FR20",
+   "spec": {
+    "id": "fr20",
+    "label": "FR20",
+    "rated_payload_kg": 20,
+    "max_payload_kg": 25,
+    "reach_mm": 1854,
+    "weight_kg": 85,
+    "repeatability_mm": 0.1,
+    "joint_range_deg": [
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -160,
+      160
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -175.0,
+      175.0
+     ]
+    ],
+    "joint_speed_deg_s": [
+     120,
+     120,
+     120,
+     180.0,
+     180.0,
+     180.0
+    ],
+    "max_tcp_speed_m_s": 2.0,
+    "note": ""
+   },
+   "spec_source": "https://www.fairino.be/cobot-comparison (vendor specs, read 2026-12-16)",
+   "kinematics": {
+    "trust": "measured",
+    "trust_meaning": "Fitted to the controller of an arm this project runs, from its own GetForwardKin answers, and equal to FAIRINO's manual.",
+    "lengths_mm": {
+     "d1": 215.0,
+     "a2": 1000.0,
+     "a3": 716.0,
+     "d4": 166.0,
+     "d5": 138.0,
+     "d6": 120.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 215.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -1000.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -716.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 166.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 138.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 120.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "Fitted to an FR20's own GetForwardKin over 63 joint sets: 0.00003 mm RMS (fws/model.py)",
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-10 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF fairino20_v6.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [
+     "The URDF says 166.01 for d4. The controller's own answers fit 166, as the manual prints."
+    ],
+    "conflicts": [],
+    "reach_check": {
+     "a2_a3_d5_mm": 1854.0,
+     "catalogue_reach_mm": 1854.0,
+     "agrees": true
+    }
+   },
+   "urdf": "fws --urdf fr20"
+  },
+  {
+   "arm": "fr30",
+   "label": "FR30",
+   "spec": {
+    "id": "fr30",
+    "label": "FR30",
+    "rated_payload_kg": 30,
+    "max_payload_kg": 35,
+    "reach_mm": 1403,
+    "weight_kg": 85,
+    "repeatability_mm": 0.1,
+    "joint_range_deg": [
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -160,
+      160
+     ],
+     [
+      -265.0,
+      85.0
+     ],
+     [
+      -175.0,
+      175.0
+     ],
+     [
+      -175.0,
+      175.0
+     ]
+    ],
+    "joint_speed_deg_s": [
+     120,
+     120,
+     120,
+     180.0,
+     180.0,
+     180.0
+    ],
+    "max_tcp_speed_m_s": 2.0,
+    "note": ""
+   },
+   "spec_source": "https://www.fairino.be/cobot-comparison (vendor specs, read 2026-12-16)",
+   "kinematics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's URDF give the same lengths. Not measured by this project.",
+    "lengths_mm": {
+     "d1": 215.0,
+     "a2": 700.0,
+     "a3": 536.0,
+     "d4": 166.0,
+     "d5": 138.0,
+     "d6": 120.0
+    },
+    "dh": [
+     {
+      "joint": 1,
+      "a_mm": 0.0,
+      "d_mm": 215.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 2,
+      "a_mm": -700.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 3,
+      "a_mm": -536.0,
+      "d_mm": 0.0,
+      "alpha_rad": 0.0
+     },
+     {
+      "joint": 4,
+      "a_mm": 0.0,
+      "d_mm": 166.0,
+      "alpha_rad": 1.5707963267948966
+     },
+     {
+      "joint": 5,
+      "a_mm": 0.0,
+      "d_mm": 138.0,
+      "alpha_rad": -1.5707963267948966
+     },
+     {
+      "joint": 6,
+      "a_mm": 0.0,
+      "d_mm": 120.0,
+      "alpha_rad": 0.0
+     }
+    ],
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-11 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21)",
+     "FAIRINO's URDF fairino30_v6.urdf (https://github.com/FAIR-INNOVATION/frcobot_ros2, fairino_description at commit 37a337b of 2026-12-15)"
+    ],
+    "notes": [
+     "The URDF says 166.01 for d4.",
+     "Open question: these lengths give a2 + a3 + d5 = 1374 mm, and the catalogue reach is 1403 mm. On every other model that sum is the catalogue reach exactly. Not resolved; an FR30 controller's GetForwardKin would settle it."
+    ],
+    "conflicts": [],
+    "reach_check": {
+     "a2_a3_d5_mm": 1374.0,
+     "catalogue_reach_mm": 1403.0,
+     "agrees": false
+    }
+   },
+   "urdf": "fws --urdf fr30"
+  }
+ ]
+}

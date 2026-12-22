@@ -156,13 +156,44 @@ class FwsClient:
     def errors(self) -> dict:
         return self.get("/api/v1/errors")
 
+    def _text(self, path: str) -> str:
+        """GET a document that is not JSON. Refusals carry their reason,
+        like every other call."""
+        req = urllib.request.Request(
+            self.url + path,
+            headers={"X-API-Key": self.api_key} if self.api_key else {})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return r.read().decode()
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            detail = None
+            with contextlib.suppress(Exception):
+                detail = _json.loads(raw).get("detail")
+            if detail is None:
+                detail = raw.decode("utf-8", "replace")
+            raise _refusal(e.code, detail, path) from None
+        except urllib.error.URLError as e:
+            raise FwsError(f"could not reach {self.url}{path}: {e}") from e
+
     def model_urdf(self, visuals: str = "primitives") -> str:
         """The measured kinematic model. Feed it to RViz or Foxglove."""
-        req = urllib.request.Request(
-            f"{self.url}/api/v1/model/urdf?visuals={visuals}",
-            headers={"X-API-Key": self.api_key} if self.api_key else {})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return r.read().decode()
+        return self._text(f"/api/v1/model/urdf?visuals={visuals}")
+
+    def arms(self) -> dict:
+        """Every FR model the gateway knows: catalogue numbers, link
+        lengths and how far to trust them. Needs no robot."""
+        return self.get("/api/v1/arms")
+
+    def arm(self, arm: str) -> dict:
+        """One FR model ('fr10', 'fr5-wml', ...) with the source of
+        every number. It need not be the arm the gateway is connected to."""
+        return self.get(f"/api/v1/arms/{urllib.parse.quote(arm)}")
+
+    def arm_urdf(self, arm: str, visuals: str = "primitives") -> str:
+        """A URDF for any FR model, made without a robot."""
+        return self._text(f"/api/v1/arms/{urllib.parse.quote(arm)}/urdf"
+                          f"?visuals={visuals}")
 
     # -- the lease ---------------------------------------------------------
     @contextlib.contextmanager
