@@ -123,3 +123,6 @@ def test_arm_model_says_where_its_numbers_come_from():
     out = json.loads(m.fws_arm_model())
     assert out["model"] and out["reach_mm"] > 0
     assert out["provenance"]
+    # The verdict on THIS controller, not only how the chain was measured:
+    # the simulator moves a schematic arm, so nothing was compared.
+    assert out["fit"]["built_in"] == "simulator"

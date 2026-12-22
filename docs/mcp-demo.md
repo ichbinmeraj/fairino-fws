@@ -50,7 +50,7 @@ Connected to MCP server 'fws' over stdio; gateway http://127.0.0.1:8000
 ```text
 [1] What is the arm doing right now?
     -> fws_robot_state()
-    telemetry age            0.055 s (stale: False)
+    telemetry age            0.048 s (stale: False)
     program                  stopped (trust: confirmed); loaded: none
     moving                   False (trust: documented)
     mode                     manual (trust: documented)
@@ -109,9 +109,11 @@ This is the question FWS exists for. The controller runs 3.8.5.1, a build FWS ha
 [4] What are this arm's link lengths, and where do they come from?
     -> fws_arm_model()
     model                    fr5, reach 922.0 mm
-    provenance               measured
-      fitted against this controller's own GetForwardKin: 59 samples, worst case 3.5e-05
-      mm
+      how the chain was measured: built in, fitted to this model's own GetForwardKin (59
+      samples, worst case 3.5e-05 mm)
+      on this controller: simulator -- this is the gateway's own simulator, which moves
+      a schematic arm and not this model; the built-in chain is served for drawing and
+      was not compared
     j1                       xyz [0.0, 0.0, 0.0] mm
     j2                       xyz [0.0, 0.0, 152.0] mm
     j3                       xyz [-425.0, 0.0, 0.0] mm
@@ -126,7 +128,7 @@ This is the question FWS exists for. The controller runs 3.8.5.1, a build FWS ha
       console.
 ```
 
-The link lengths come with their provenance: fitted against this controller's own forward kinematics, with the sample count and the worst-case error, not copied from a datasheet. In the simulator the model is fitted against the simulated controller; on a real arm the same answer reports what was measured there.
+The link lengths come with two statements of provenance. The first is how the built-in chain was measured: fitted to a real arm of this model, with the sample count and the worst-case error, not copied from a datasheet. The second is what the gateway found on the controller it is connected to. Here that is the simulator, which moves a schematic arm, so the FR5 chain is served for drawing and was not compared, and the answer says so. On a real arm the same answer says whether the built-in chain agrees with that controller, was replaced, or was fitted to the controller's own answers.
 
 ### 5. Is the cell set up safely for unattended work?
 

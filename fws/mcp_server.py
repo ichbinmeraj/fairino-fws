@@ -143,8 +143,9 @@ def fws_alarm_history(limit: int = 20) -> str:
 
 def fws_arm_model() -> str:
     """This arm's kinematic model: link lengths, joint ranges, reach and
-    where the numbers come from (measured on this controller, or the vendor's
-    published values), with the URDF's provenance. Pure read."""
+    where the numbers come from. The chain is either built in and compared
+    with this controller at startup, or fitted to this controller's own
+    answers; `fit` says which, and what the comparison found. Pure read."""
     return _get("/api/v1/model")
 
 
