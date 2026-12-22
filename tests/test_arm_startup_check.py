@@ -560,7 +560,13 @@ class TestAControllerThatIsNotThereYet:
             calls.append(1)
             raise TransportError("no route to host")
         monkeypatch.setattr(app_mod.driver, "version", never)
-        app_mod._learn_arm()
+        monkeypatch.setattr(app_mod, "MODEL_RETRY_S", 0.01)
+        # On a thread, so that asking for ever fails here instead of
+        # hanging the run.
+        t = threading.Thread(target=app_mod._learn_arm, daemon=True)
+        t.start()
+        t.join(2)
+        assert not t.is_alive(), "still asking, with nothing to stop it"
         assert len(calls) == 1
 
     def test_its_questions_never_hold_the_connection_long(
