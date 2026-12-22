@@ -460,13 +460,38 @@ What is not in it yet:
 ## With a robot connected
 
 A URDF from this page is made from published numbers. A connected gateway
-does better: at startup it asks the controller's own forward kinematics for
-twelve joint sets (a calculation; the arm does not move), fits the link
-lengths to the answers and serves that chain at `GET /api/v1/model/urdf`.
-The FR5 and the FR20 skip the fit and use the chains this project measured,
-on hardware generation V6.0.
+does better: it asks the controller's own forward kinematics for twelve
+joint sets (a calculation; the arm does not move), fits the link lengths to
+the answers and serves that chain at `GET /api/v1/model/urdf`. A controller
+that is off or still booting when the gateway starts is asked again every
+15 seconds until it answers.
 
-The fit is then compared with the published row:
+The FR5 and the FR20 are asked too. Their chains are built in, measured on
+the two arms this project runs (hardware generation V6.0), and a controller
+with the same model name is not thereby the same arm. What the gateway
+found is in its log and under `fit`:
+
+```bash
+curl -s localhost:8000/api/v1/model | jq .fit
+```
+
+| `fit.built_in` | What the controller's answers showed | What the gateway uses |
+|---|---|---|
+| `agrees` | Every fitted length is within 0.5 mm of the built-in one. | The built-in chain. |
+| `replaced` | An FR chain with other lengths. `differs_in` names them. | The controller's own lengths. The [zone body](zones.md#the-body-and-how-far-to-trust-it) becomes an estimate. |
+| `refused` | No FR chain of any lengths reproduces them. | No model, as for any arm without one: `/model` answers 404, and the zone check refuses motion while zones exist. |
+| `simulator` | The gateway's own simulator, which moves a schematic arm. | The built-in chain, for drawing. Nothing was compared. |
+
+`fit` is `null` until the controller has answered. Until then the FR5 and
+the FR20 use their built-in chain unchecked.
+
+The fit cannot check the flange distance. `GetForwardKin` answers for the
+tool the controller has active, and a tool that points straight out of the
+flange looks the same as a longer flange. A replaced chain therefore keeps
+the built-in flange distance, and `fit.end_point_mm` shows the point the
+controller answered for: the flange plus the active tool.
+
+For every other model the fit is compared with the published row:
 
 ```bash
 curl -s localhost:8000/api/v1/arms/fr10 | jq .fit.published
@@ -491,8 +516,9 @@ published row becomes a measured one.
 
 !!! note "Not used for zone checks"
     A published chain is for drawing and planning without a robot. The zone
-    check only ever uses a chain measured on, or fitted to, the connected
-    controller, and refuses when it has none.
+    check uses a chain fitted to the connected controller, or a built-in
+    chain, which is compared with the controller as soon as it answers. It
+    refuses when it has neither.
 
 ## What FAIRINO's URDF files say differently
 
