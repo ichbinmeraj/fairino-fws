@@ -365,7 +365,7 @@
     "totals": {
      "links_kg": 12.95,
      "base_kg": 0.78393,
-     "with_base_kg": 13.734,
+     "with_base_kg": 13.73393,
      "catalogue_weight_kg": 15
     },
     "sources": [
@@ -658,7 +658,7 @@
     "totals": {
      "links_kg": 10.19,
      "base_kg": 0.60007,
-     "with_base_kg": 10.79,
+     "with_base_kg": 10.79007,
      "catalogue_weight_kg": null
     },
     "sources": [
@@ -1065,7 +1065,7 @@
     "totals": {
      "links_kg": 9.65,
      "base_kg": 1.5602,
-     "with_base_kg": 11.21,
+     "with_base_kg": 11.2102,
      "catalogue_weight_kg": 11.25
     },
     "sources": [
@@ -1418,7 +1418,7 @@
     "totals": {
      "links_kg": 9.79,
      "base_kg": 1.9336,
-     "with_base_kg": 11.724,
+     "with_base_kg": 11.7236,
      "catalogue_weight_kg": 10.5
     },
     "sources": [
@@ -1757,7 +1757,7 @@
     "totals": {
      "links_kg": 20.91,
      "base_kg": 1.6185,
-     "with_base_kg": 22.529,
+     "with_base_kg": 22.5285,
      "catalogue_weight_kg": 22
     },
     "sources": [
@@ -2059,7 +2059,7 @@
     "totals": {
      "links_kg": 10.76,
      "base_kg": 0.60007,
-     "with_base_kg": 11.36,
+     "with_base_kg": 11.36007,
      "catalogue_weight_kg": null
     },
     "sources": [
@@ -2430,7 +2430,7 @@
     "totals": {
      "links_kg": 41.08,
      "base_kg": 4.3824,
-     "with_base_kg": 45.462,
+     "with_base_kg": 45.4624,
      "catalogue_weight_kg": 45
     },
     "sources": [
@@ -2766,7 +2766,7 @@
     "totals": {
      "links_kg": 38.99,
      "base_kg": 0.73775,
-     "with_base_kg": 39.728,
+     "with_base_kg": 39.72775,
      "catalogue_weight_kg": 40
     },
     "sources": [
@@ -3102,7 +3102,7 @@
     "totals": {
      "links_kg": 37.1,
      "base_kg": 1.6231,
-     "with_base_kg": 38.723,
+     "with_base_kg": 38.7231,
      "catalogue_weight_kg": 40
     },
     "sources": [
@@ -3443,7 +3443,7 @@
     "totals": {
      "links_kg": 83.39,
      "base_kg": 9.2502,
-     "with_base_kg": 92.64,
+     "with_base_kg": 92.6402,
      "catalogue_weight_kg": 85
     },
     "sources": [
@@ -3784,7 +3784,7 @@
     "totals": {
      "links_kg": 75.3,
      "base_kg": 9.2502,
-     "with_base_kg": 84.55,
+     "with_base_kg": 84.5502,
      "catalogue_weight_kg": 85
     },
     "sources": [

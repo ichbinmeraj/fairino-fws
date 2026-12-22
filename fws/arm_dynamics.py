@@ -39,7 +39,9 @@ Stdlib only.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 from . import arm_reference as ref
@@ -472,13 +474,24 @@ def inertia_link(aid: str) -> list[Tensor]:
     return out
 
 
+def _exact_sum(values: Iterable[float]) -> float:
+    """The sum of numbers that were printed as decimals, exact to their
+    last digit.
+
+    Not sum() and round(): sum() adds floats one way up to Python 3.11 and
+    another way from 3.12, and the FR5's 22.5285 kg is a tie at three
+    decimals, so the same data gave 22.528 on one and 22.529 on the other.
+    """
+    return float(sum((Decimal(repr(v)) for v in values), Decimal(0)))
+
+
 def totals(aid: str) -> dict[str, Any]:
     d = DYNAMICS[aid]
-    links = sum(k.mass_kg for k in d.links)
+    masses = [k.mass_kg for k in d.links]
     spec = arms.SPECS.get(aid)
-    return {"links_kg": round(links, 3),
+    return {"links_kg": _exact_sum(masses),
             "base_kg": d.base.mass_kg,
-            "with_base_kg": round(links + d.base.mass_kg, 3),
+            "with_base_kg": _exact_sum([*masses, d.base.mass_kg]),
             "catalogue_weight_kg": spec.weight_kg if spec else None}
 
 

@@ -222,6 +222,21 @@ class TestTheWholeArm:
         assert t["catalogue_weight_kg"] == catalogue_kg
         assert abs(t["with_base_kg"] - catalogue_kg) / catalogue_kg < 0.10
 
+    def test_a_total_keeps_every_printed_digit(self):
+        """The FR5's links weigh 20.91 kg and its base 1.6185 kg, so the
+        arm weighs 22.5285 kg. Rounded to three decimals that is a tie, and
+        it came out as 22.528 on Python 3.11 and 22.529 on 3.12, whose
+        sum() adds floats another way. The data file was stale on one of
+        them."""
+        t = dyn.totals("fr5")
+        assert t["links_kg"] == 20.91
+        assert t["with_base_kg"] == 22.5285
+
+    def test_a_base_printed_to_five_decimals_is_not_cut_short(self):
+        """FR10: 11.97 + 19.59 + 3.7 + 1.69 + 1.69 + 0.35 = 38.99 kg of
+        links on a 0.73775 kg base."""
+        assert dyn.totals("fr10")["with_base_kg"] == 39.72775
+
 
 class TestAUrdfASimulatorCanUse:
     def test_without_asking_there_are_no_inertials(self):
