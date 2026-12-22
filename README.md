@@ -128,6 +128,11 @@ Also point it at
 [`docs/llms.txt`](docs/llms.txt) and [`AGENTS.md`](AGENTS.md), and read
 [FWS for AI assistants](docs/ai-assistants.md).
 
+To watch it read a simulated cell and be refused a move, run
+`python examples/05_mcp_demo.py` ([docs/mcp-demo.md](docs/mcp-demo.md)):
+
+![An assistant's MCP client reading a simulated Fairino cell](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/img/mcp-demo.gif)
+
 ## Requirements
 
 - Python 3.11+ (3.11 is the Raspberry Pi OS Bookworm system Python and the
@@ -247,8 +252,8 @@ really rejects.
 
 ## Examples
 
-`examples/` has four runnable programs — read state, jog under a lease, the
-full program loop, fault handling. They need no robot and no configuration:
+`examples/` has five runnable programs — read state, jog under a lease, the
+full program loop, fault handling, and the MCP demo. They need no robot and no configuration:
 
 ```bash
 python examples/01_read_state.py

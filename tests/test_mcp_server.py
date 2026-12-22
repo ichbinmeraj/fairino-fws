@@ -64,7 +64,7 @@ def test_no_tool_sends_a_command(monkeypatch):
     _run_all()
     writes = {p for meth, p in calls if meth != "GET"}
     assert writes <= ALLOWED_WRITES, writes - ALLOWED_WRITES
-    assert ("GET", "/api/v1/state") in calls
+    assert ("GET", "/api/v1/robot/state") in calls
 
 
 def test_tool_names_do_not_offer_motion():
@@ -105,3 +105,25 @@ def test_server_registers_tools_with_honest_annotations():
         assert a["destructiveHint"] is False
     uris = {str(r.uri) for r in asyncio.run(server.list_resources())}
     assert {"fws://rules", "fws://openapi"} <= uris
+
+
+def test_robot_state_says_what_the_arm_is_doing():
+    # "What is the arm doing?" needs the program and motion state with how
+    # far each is trusted, not only joint angles.
+    out = json.loads(m.fws_robot_state())
+    assert out["state"]["telemetry"]["age_s"] is not None
+    assert out["state"]["program"]["name"]
+    status = out["status"]
+    for key in ("mode", "moving", "program_state", "fault"):
+        assert "trust" in status[key], key
+    assert "state" in out["execution"]
+
+
+def test_arm_model_says_where_its_numbers_come_from():
+    out = json.loads(m.fws_arm_model())
+    assert out["model"] and out["reach_mm"] > 0
+    assert out["provenance"]
+    # The verdict on THIS controller, not only how the chain was measured:
+    # the simulator moves a schematic arm, so nothing was compared.
+    assert out["fit"]["built_in"] == "simulator"
+    assert "not compared" in out["fit"]["verdict"]

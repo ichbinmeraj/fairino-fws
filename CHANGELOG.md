@@ -51,6 +51,12 @@
   a wrench only when FWS trusts the force on this firmware. It publishes
   only and cannot command the arm. Tested on the simulator with ROS 2 Jazzy,
   not yet on a real arm (`docs/ros2.md`).
+- MCP demo: `examples/05_mcp_demo.py` and docs/mcp-demo.md. An MCP client
+  asks a read-only simulated cell eight questions and is refused a move, with
+  the real transcript and a recording.
+- MCP: `fws_arm_model` (link lengths and where they come from).
+  `fws_robot_state` now also reports mode, motion and program state with how
+  far each is trusted.
 
 ### Fixed
 

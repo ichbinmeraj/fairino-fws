@@ -72,6 +72,7 @@ nav:
       - Programs from a prompt: prompt.md
       - FWS for AI assistants: ai-assistants.md
       - The MCP server: mcp.md
+      - MCP demo: mcp-demo.md
       - ROS 2 bridge: ros2.md
       - Sanding: sanding.md
       - Testing your code: testing.md

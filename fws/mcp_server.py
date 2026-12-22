@@ -95,9 +95,17 @@ def fws_overview() -> str:
 
 
 def fws_robot_state() -> str:
-    """Live state: joints, TCP pose, force/torque, program and fault state,
-    each with its age. Stale values are unknown, not current."""
-    return _get("/api/v1/state")
+    """What the arm is doing now: joints, TCP pose, force/torque, program and
+    fault state, mode and whether it is moving, each with its age and how far
+    FWS trusts it. Stale values are unknown, not current."""
+    state = json.loads(_get("/api/v1/robot/state"))
+    if isinstance(state, dict) and state.get("ok") is False:
+        return json.dumps(state, default=str)  # unreachable or refused
+    out = {"state": state}
+    for key, path in (("status", "/api/v1/robot/status"),
+                      ("execution", "/api/v1/execution")):
+        out[key] = json.loads(_get(path))
+    return json.dumps(out, indent=1, default=str)
 
 
 def fws_firmware_support() -> str:
@@ -131,6 +139,14 @@ def fws_explain_error_code(code: int) -> str:
 def fws_alarm_history(limit: int = 20) -> str:
     """Recent latched faults, newest first, kept across gateway restarts."""
     return _get(f"/api/v1/alarms?limit={max(1, min(int(limit), 200))}")
+
+
+def fws_arm_model() -> str:
+    """This arm's kinematic model: link lengths, joint ranges, reach and
+    where the numbers come from. The chain is either built in and compared
+    with this controller at startup, or fitted to this controller's own
+    answers; `fit` says which, and what the comparison found. Pure read."""
+    return _get("/api/v1/model")
 
 
 def fws_frames_and_payload() -> str:
@@ -221,7 +237,7 @@ def fws_get(path: str) -> str:
 TOOLS = [
     fws_overview, fws_robot_state, fws_firmware_support, fws_capabilities,
     fws_current_faults, fws_explain_fault, fws_explain_error_code,
-    fws_alarm_history, fws_frames_and_payload, fws_list_poses, fws_io,
+    fws_alarm_history, fws_arm_model, fws_frames_and_payload, fws_list_poses, fws_io,
     fws_list_programs, fws_read_program, fws_validate_program, fws_lint_lua,
     fws_lua_function, fws_forward_kinematics, fws_draft_program,
     fws_list_drafts, fws_get,
