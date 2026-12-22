@@ -2,6 +2,49 @@
 
 ## [Unreleased]
 
+## [0.1.0a16] — 2026-12-22
+
+This release is about the arm itself. It answers two questions for any FR
+arm: what are its link lengths, masses and inertia, and where does each
+number come from; and does the model FWS holds agree with the controller it
+is connected to. The sections below this summary are the full record.
+
+### Highlights
+
+**Every FR arm, with its sources**
+- Link lengths for twelve models, and link masses, centres of mass and
+  inertia for eleven, each with its source and a trust level. This project
+  measured the FR5 and the FR20; the rest is FAIRINO's published data, and
+  where FAIRINO's own sources disagree both values are shown.
+- A URDF for every model with no robot and no config (`fws --urdf fr10`),
+  the same table over the API (`GET /api/v1/arms`) and as plain data
+  (`docs/data/fairino-arms.json`). `docs/arms.md` explains it.
+- `fws --check-urdf FILE --arm ARM` compares any URDF of an FR arm with the
+  reference: lengths, centres of mass and inertia.
+
+**The model is checked against the connected controller**
+- At startup the gateway asks the controller's own forward kinematics and
+  compares. The built-in chain is kept, replaced by the controller's own
+  lengths, or withdrawn, and `fit.verdict` says which in one sentence, in
+  the log and over the API.
+- The active tool is kept out of the flange, nothing is concluded while a
+  work frame is active, and a controller that was off, or a model that was
+  refused, is asked again without a restart.
+- The zone body of an arm with no shapes of its own sits on that arm's own
+  joints and is reported as an estimate.
+
+**ROS 2**
+- A read-only bridge, `ros2/fairino_fws_bridge`: joint states, tool pose,
+  TF, diagnostics and `robot_description` from a running gateway. It
+  publishes only. Tested on the simulator with ROS 2 Jazzy, not yet on a
+  real arm.
+
+**Firmware and operations**
+- The firmware table as plain data (`docs/data/fairino-firmware.json`),
+  what the FR20 showed on robot software 3.9.8, and field notes from real
+  controllers.
+- The audit trail names the API key behind every command.
+
 ### Added
 
 - Docs: "Field notes from real controllers", what an FR5 and an FR20 showed

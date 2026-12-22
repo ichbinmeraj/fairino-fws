@@ -3,7 +3,7 @@
 [![CI](https://github.com/ichbinmeraj/fairino-fws/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ichbinmeraj/fairino-fws/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/fairino-fws?include_prereleases)](https://pypi.org/project/fairino-fws/)
 [![Python](https://img.shields.io/pypi/pyversions/fairino-fws)](https://pypi.org/project/fairino-fws/)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/ichbinmeraj/fairino-fws/blob/master/LICENSE)
 
 A REST and WebSocket gateway for Fairino (FAIRINO) FR-series collaborative
 robots, and a tested record of which robot software release does what.
@@ -17,8 +17,12 @@ differences so your code does not have to:
 - **594 controller commands** catalogued with their wire shapes, browsable
   over the API.
 - **Measured on real arms**: an FR5 on 3.8.5.1 and an FR20 on 3.8.1.1 and
-  3.9.8. Close to 2,000 tests run against a simulator that reproduces what
+  3.9.8. More than 2,300 tests run against a simulator that reproduces what
   those controllers really do.
+- **Every FR arm as data**: link lengths, masses and inertia for twelve
+  models with their sources, a URDF for each without a robot, and a startup
+  check that says whether the model agrees with your controller
+  ([every Fairino arm](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/arms.md)).
 - **Safe first**: `--read-only` observes a cell and commands nothing.
   Motion needs a lease, limits and confirmations.
 
@@ -84,7 +88,7 @@ emergency stop is the physical button wired per ISO 13850. FWS carries no
 safety-rated function and is not certified to ISO 10218, ISO/TS 15066,
 IEC 61508 or ISO 13849. Its stop endpoints are software functional stops that
 depend on a network link, a host, a Python process and controller firmware —
-any of which can fail. Read [`SAFETY.md`](SAFETY.md) before connecting it to a
+any of which can fail. Read [`SAFETY.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/SAFETY.md) before connecting it to a
 robot.
 
 ---
@@ -119,14 +123,16 @@ Fairino's SDKs to call the controller directly from a script on the robot
 network, `frcobot_ros2` for MoveIt and ROS 2, RoboDK for offline programming.
 Use FWS when you want any language over HTTP, a browser or another host, an
 AI agent with leases and confirmations in the way, a simulator in CI, or
-firmware differences handled for you.
+firmware differences handled for you. If you already run ROS 2, a read-only
+bridge publishes what FWS knows as standard topics
+([docs/ros2.md](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/ros2.md)).
 
 **Building with an AI assistant?** `pip install --pre "fairino-fws[mcp]"`
 and run `fws-mcp`: an MCP server that reads the robot, explains faults, lints
-Lua and drafts programs, and cannot move the arm ([docs/mcp.md](docs/mcp.md)).
+Lua and drafts programs, and cannot move the arm ([docs/mcp.md](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/mcp.md)).
 Also point it at
-[`docs/llms.txt`](docs/llms.txt) and [`AGENTS.md`](AGENTS.md), and read
-[FWS for AI assistants](docs/ai-assistants.md).
+[`docs/llms.txt`](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/llms.txt) and [`AGENTS.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/AGENTS.md), and read
+[FWS for AI assistants](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/ai-assistants.md).
 
 ## Requirements
 
@@ -167,7 +173,7 @@ start on a non-loopback address without an API-key file.
 ## Configuration
 
 Configure by file, environment variable, or CLI flag. Copy
-[`fws.toml.example`](fws.toml.example) and edit it, or set `FWS_`-prefixed
+[`fws.toml.example`](https://github.com/ichbinmeraj/fairino-fws/blob/master/fws.toml.example) and edit it, or set `FWS_`-prefixed
 environment variables (e.g. `FWS_ROBOT__IP=192.168.58.2`). Every setting is
 documented inline in the example file.
 
@@ -262,11 +268,11 @@ first if you do.
 
 FWS is pre-1.0, but the API surface does not change silently. `openapi.json`
 is committed and CI fails if the app drifts from it, so every change is a
-reviewed commit; [`VERSIONING.md`](VERSIONING.md) states which changes are
+reviewed commit; [`VERSIONING.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/VERSIONING.md) states which changes are
 additive (any release) and which are breaking (changelog + CI classification).
 The WebSocket streams, which OpenAPI cannot describe, are documented in
-[`WEBSOCKETS.md`](WEBSOCKETS.md). Pin an exact alpha while pre-1.0:
-`fairino-fws==0.1.0a15`.
+[`WEBSOCKETS.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/WEBSOCKETS.md). Pin an exact alpha while pre-1.0:
+`fairino-fws==0.1.0a16`.
 
 ## Development
 
@@ -280,11 +286,11 @@ ruff check fws tests
 fws --simulator
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+See [`CONTRIBUTING.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/CONTRIBUTING.md).
 
 ## License
 
-FWS is licensed under the [Apache License 2.0](LICENSE) — see also [`NOTICE`](NOTICE).
+FWS is licensed under the [Apache License 2.0](https://github.com/ichbinmeraj/fairino-fws/blob/master/LICENSE) — see also [`NOTICE`](https://github.com/ichbinmeraj/fairino-fws/blob/master/NOTICE).
 Copyright © 2026 Meraj Safari.
 
 FWS is an independent project and is not affiliated with or endorsed by
