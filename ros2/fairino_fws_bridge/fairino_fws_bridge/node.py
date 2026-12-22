@@ -164,7 +164,7 @@ class FwsBridge(Node):
 
         Read again every URDF_REREAD_S: after its own start the gateway
         asks the controller and can replace a built-in chain or correct the
-        flange, or answer 409 while it fits one."""
+        flange, or answer 404 until it has fitted one."""
         wait_s = URDF_RETRY_S
         while not self._done.is_set():
             try:

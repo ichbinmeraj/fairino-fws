@@ -101,7 +101,7 @@ Against a simulated 3.9.8 controller this gave 120 Hz on `joint_states` and `/tf
 
 - **`fws_tcp` is not `flange_link`.** `fws_tcp` is the pose the controller reports for its active tool; `flange_link` comes from the URDF. Which frame the controller reports that pose in under a work frame other than 0 is an open question (see below), and the bridge publishes no pose then. On the 8083 source the bridge cannot see the work frame at all: keep work frame 0 active there, or do not rely on `tcp_pose`. With tool 0 and work frame 0 the two frames should coincide on a real arm when the model fits. On the simulator they do not: it moves a schematic arm of its own while FWS serves the FR5 model.
 - **The wrench frame is a parameter, not a fact.** The force in the status frame is the sensor reading in the frame set with `FT_SetRCS`, with the tool's weight in it. The bridge cannot read that setting back, so `wrench_frame` defaults to `fws_tcp` and must be set to match the cell.
-- **The model can change after the gateway starts.** FWS asks the controller after its own start and can replace a built-in chain, correct the flange, or answer 409 for a few seconds while it fits an arm it has no chain for. The bridge reads the URDF again every 30 s, uses its joint names, and republishes `robot_description` when it publishes that topic itself. A `robot_state_publisher` started by the launch file keeps the model it was started with: the bridge logs a warning when the model has changed, and the launch file must then be restarted. The launch file waits about 20 s on a 409 before it gives up.
+- **The model can change after the gateway starts.** FWS asks the controller after its own start and can replace a built-in chain, correct the flange, or answer 404 while it holds no checked chain for the connected arm (it fits one a few seconds after start, and asks again every 60 s after a refused fit). The bridge reads the URDF again every 30 s, uses its joint names, and republishes `robot_description` when it publishes that topic itself. A `robot_state_publisher` started by the launch file keeps the model it was started with: the bridge logs a warning when the model has changed, and the launch file must then be restarted. The launch file waits about 20 s on that 404 before it gives up, and then shows the gateway's own reason.
 - **MoveIt can read, not execute.** `joint_states` and `robot_description` are enough for RViz and for MoveIt's planning scene to follow the arm. There is no command topic, service or trajectory action, on purpose: motion goes through FWS's lease and confirmations.
 - **Nothing here is a safety function.** A ROS node that stops seeing the arm tells you the telemetry is stale. It does not stop anything.
 
@@ -115,7 +115,7 @@ Against a simulated 3.9.8 controller this gave 120 Hz on `joint_states` and `/tf
 
 ```bash
 pip install -e ".[dev]"
-pytest ros2/fairino_fws_bridge/test     # 72 tests, no ROS, against the simulator
+pytest ros2/fairino_fws_bridge/test     # 73 tests, no ROS, against the simulator
 ```
 
 The tests run a real gateway on the simulated controller, including one on robot software 3.9.8 with CNDE at 125 Hz (force not trusted: no wrench) and one on the 657-byte 8083 frame before FWS has confirmed it (joints not trusted: no joint states).

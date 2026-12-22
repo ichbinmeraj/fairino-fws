@@ -50,28 +50,42 @@ class ModelNotReady(RuntimeError):
     """FWS is up but has no model of this arm to serve yet."""
 
 
+def _detail_message(e: urllib.error.HTTPError) -> str:
+    """FWS's own words from a refusal: `detail.message`, or `detail`."""
+    try:
+        detail = json.loads(e.read().decode("utf-8")).get("detail")
+    except Exception:
+        return ""
+    if isinstance(detail, dict):
+        return str(detail.get("message") or "")
+    return str(detail or "")
+
+
 def fetch_urdf_when_ready(base_url: str, api_key: str | None = None,
                           visuals: str = "primitives", *,
                           wait_s: float = 20.0, step_s: float = 1.0,
                           fetch: Callable[..., str] = fetch_urdf,
                           sleep: Callable[[float], None] = time.sleep,
                           clock: Callable[[], float] = time.monotonic) -> str:
-    """The URDF, waiting while FWS answers 409: after its own start the
-    gateway fits a chain for an arm it has none for, and says 409 for the
-    few seconds that takes. Any other failure is raised at once."""
+    """The URDF, waiting while FWS answers 404: while the gateway holds no
+    chain it has checked against the connected arm it refuses with 404 and
+    a `detail.message` that says why (fws/model_api.py). It fits one after
+    its own start, which takes a few seconds. Any other failure is raised
+    at once."""
     end = clock() + wait_s
     while True:
         try:
             return fetch(base_url, api_key, visuals)
         except urllib.error.HTTPError as e:
-            if e.code != 409:
+            if e.code != 404:
                 raise
             if clock() >= end:
+                said = _detail_message(e)
                 raise ModelNotReady(
                     f"FWS at {base_url} has no model for this arm yet "
-                    f"(HTTP 409 for {wait_s:g} s): it is still fitting one "
-                    "from the controller, or could not. See GET "
-                    "/api/v1/model on the gateway.") from e
+                    f"(HTTP 404 for {wait_s:g} s)"
+                    + (f". FWS says: {said}" if said else "")
+                    + ". See GET /api/v1/model on the gateway.") from e
         sleep(step_s)
 
 
