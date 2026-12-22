@@ -12,6 +12,12 @@
   the process. In a long test run that reader could take the status stream
   or an upload of a later simulator, and an unrelated test failed. A
   deployment runs one gateway per process and behaves as before.
+- A fault's log fetch that is still waiting ends with its gateway. The
+  fetch comes a few seconds after the fault, and nothing ended that wait
+  when the gateway did. In a process that then built another gateway, the
+  fetch went to that one's controller: in a test run, a later test's
+  simulator was asked for its log. A gateway process that ends has always
+  taken the waiting fetch with it, and still does.
 
 ## [0.1.0a16] — 2026-12-22
 

@@ -177,6 +177,7 @@ async def _lifespan(_: FastAPI):
     # this one reading, and retrying its port every 2 s, for good.
     reader = telemetry
     reader.start()
+    evidence = fault_evidence
     control.start()
     # Probe capabilities once at startup; non-fatal, so an unreachable robot
     # still serves /health and /capabilities.
@@ -221,6 +222,7 @@ async def _lifespan(_: FastAPI):
         _stop_on_shutdown()
         control.close()
         reader.close()
+        evidence.drop_pending()
 
 
 app = FastAPI(
