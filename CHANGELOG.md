@@ -179,6 +179,12 @@ is connected to. The sections below this summary are the full record.
   FR20 no longer carries the FR5's console check: it says what was done on
   the FR20 (63 poses, and the reported flange pose within 0.01 mm). A
   fitted chain no longer says its flange distance is not part of the fit.
+- Three documentation pages (WEBSOCKETS.md, events and observability,
+  reference and deployment) still told WebSocket clients to put the API key
+  in the URL. They now say what the gateway expects: `X-API-Key` from a
+  program, the `fws.v1` and `fws.key.<base64url>` subprotocols from a
+  browser. `?key=` is still read so that an older console keeps working,
+  and a test keeps it out of the docs.
 
 ### Changed
 

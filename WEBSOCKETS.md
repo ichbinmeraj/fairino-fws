@@ -5,10 +5,17 @@ does not describe WebSockets — so they are documented here, and their shape is
 pinned by tests (`tests/test_ws_state.py`, `tests/test_eventbus.py`) so this
 file cannot quietly fall out of date.
 
-Both are under the same auth as the REST API: when `auth.api_keys_file` is
-configured, pass the key as a query parameter (`?key=...`), because a browser
-cannot set a header on a WebSocket. Stop and health stay open; live state does
-not.
+Both are under the same auth as the REST API. When `auth.api_keys_file` is
+configured, send the key in a header, never in the URL:
+
+- from a program, `X-API-Key`, as for HTTP;
+- from a browser, which cannot set a header on a WebSocket, offer two
+  subprotocols: `fws.v1` and `fws.key.<the key in base64url, no padding>`.
+  The gateway selects `fws.v1`.
+
+A URL is written to access logs, by the gateway and by any proxy in front of
+it. `?key=...` is still read so an older console keeps working; a new client
+must not use it. Stop and health stay open; live state does not.
 
 ---
 
