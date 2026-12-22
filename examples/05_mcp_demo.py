@@ -102,8 +102,9 @@ def _firmware(d: dict) -> None:
     _line("upgrade target", target)
     pl = this["facts"]["program_load"]
     _line("program loading", f"{pl['value']}, changes from {pl['from']}")
-    print(f"    what changes on the way to {target} (first note per release; "
-          "--raw shows all):")
+    heading = (f"what changes on the way to {target}"
+               if this["version"] != target else "what newer releases change")
+    print(f"    {heading} (first note per release; --raw shows all):")
     for rel in this.get("newer_releases", []):
         if rel["for_fws"]:
             print(_bullet(f"{rel['version']}: {rel['for_fws'][0]}"))

@@ -106,3 +106,6 @@ def test_the_mcp_demo_says_when_a_lua_count_was_probed_on_other_firmware():
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
     assert "this controller runs 3.9.8" in proc.stdout
     assert "not measured" in proc.stdout
+    # Already on the upgrade target: what follows is newer releases, not
+    # the way to a release this controller already runs.
+    assert "on the way to" not in proc.stdout
