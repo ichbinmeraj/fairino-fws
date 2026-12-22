@@ -43,6 +43,16 @@ def _read(sock, timeout=1.5) -> bytes:
     return out
 
 
+def _frame(sock, size=657) -> bytes:
+    """Exactly one frame of the 3.9.8 stream."""
+    out = b""
+    while len(out) < size:
+        chunk = sock.recv(size - len(out))
+        assert chunk, "the stream ended"
+        out += chunk
+    return out
+
+
 class TestTheFake:
     def test_a_half_closed_client_gets_nothing(self, fake398):
         s = socket.create_connection((fake398.host, fake398.stream_port))
@@ -79,6 +89,20 @@ class TestTheFake:
             data = _read(s, timeout=2.0)
             s.close()
         assert data[:2] == b"\x5a\x5a"
+
+    def test_only_the_first_look_waits(self, fake398, monkeypatch):
+        """The looks before the later frames do not wait. If they did, a
+        3.9.8 fake would stream at half its rate, five frames a second
+        instead of ten, and no other test would say so."""
+        monkeypatch.setattr(fake_controller, "HANG_UP_WAIT_S", 1.0)
+        s = socket.create_connection((fake398.host, fake398.stream_port))
+        s.settimeout(3.0)
+        _frame(s)                       # the first, after the wait
+        t0 = time.monotonic()
+        _frame(s)
+        gap = time.monotonic() - t0
+        s.close()
+        assert gap < 0.5, f"the second frame came {gap:.2f} s after the first"
 
     def test_a_receive_only_client_gets_657_byte_frames(self, fake398):
         s = socket.create_connection((fake398.host, fake398.stream_port))
