@@ -425,8 +425,10 @@ Point FWS at the file:
 api_keys_file = "/etc/fws/api-keys"
 ```
 
-Clients send the key in the `X-API-Key` header (WebSocket clients use `?key=…`,
-because browsers cannot set headers on a WebSocket handshake):
+Clients send the key in the `X-API-Key` header, on WebSockets too. A browser
+cannot set a header on a WebSocket handshake and sends the key as a
+subprotocol ([Events](events-and-observability.md#authentication)). The key
+never goes in the URL, which is written to access logs:
 
 ```bash
 curl -H "X-API-Key: 3f9c1b…longrandomkey" http://127.0.0.1:8000/api/v1/state
