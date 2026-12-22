@@ -103,6 +103,14 @@ class FaultEvidence:
             threading.Thread(target=self._run, args=(job, 1.0),
                              daemon=True, name="fault-evidence").start()
 
+    def drop_pending(self) -> None:
+        """The app is ending. A fetch still waiting, for its delay or for
+        the fault to clear, is dropped: it would run after the app and ask
+        whatever controller the process is on by then. One already running
+        finishes."""
+        with self._lock:
+            self._pending = None
+
     def fetch_now(self, reason: str) -> dict[str, Any]:
         """A person asked for the log now. Runs in the caller's thread."""
         job = {"main": None, "sub": None, "recording": None, "at": time.time(),

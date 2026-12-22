@@ -117,3 +117,28 @@ def test_the_gateway_fetches_the_log_after_a_fault(fake, tmp_path):
         r = c.get(f"{API}/errors/logs/{item['id']}/archive")
         assert r.status_code == 200 and r.content[:2] == b"\x1f\x8b"
         assert c.get(f"{API}/errors/logs/nope").status_code == 404
+
+
+def test_a_fetch_still_waiting_ends_with_its_app(fake, tmp_path):
+    """The fetch waits a few seconds after the fault. An app that ends
+    first asks the controller for nothing more. In one process the next
+    app is already on another controller, and the fetch went to that one:
+    a later test's simulator was asked for its log (CI runs of 22 Dec
+    2026)."""
+    settings = config_mod.load(**{
+        "robot.ip": fake.host,
+        "robot.rpc_port": fake.rpc_port,
+        "robot.telemetry_port": fake.stream_port,
+        "robot.upload_port": fake.upload_port,
+        "robot.download_port": fake.download_port,
+        "server.data_dir": str(tmp_path),
+        "fault_logs.delay_s": 2.0,
+    })
+    app_mod.create_app(settings)
+    with TestClient(app_mod.app):
+        assert _wait(lambda: app_mod.edges._faulted is False)
+        fake.latch_fault(1, 115)
+        assert _wait(lambda: app_mod.fault_evidence.state()["pending"])
+    assert not _wait(lambda: fake.rblog_fetches, timeout=3.0), (
+        "the controller was asked for its log after the app had ended")
+    assert app_mod.fault_evidence.list() == []
