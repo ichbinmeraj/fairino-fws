@@ -7,6 +7,12 @@
 - Docs: "Field notes from real controllers", what an FR5 and an FR20 showed
   that the manuals do not say: the calls that take a controller down, why a
   stop can wait, what the upgrade to 3.9.8 changed, and how programs load.
+- MCP demo: `examples/05_mcp_demo.py` and docs/mcp-demo.md. An MCP client
+  asks a read-only simulated cell eight questions and is refused a move, with
+  the real transcript and a recording.
+- MCP: `fws_arm_model` (link lengths and where they come from).
+  `fws_robot_state` now also reports mode, motion and program state with how
+  far each is trusted.
 
 ### Fixed
 
