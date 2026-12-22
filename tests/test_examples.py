@@ -109,3 +109,27 @@ def test_the_mcp_demo_says_when_a_lua_count_was_probed_on_other_firmware():
     # Already on the upgrade target: what follows is newer releases, not
     # the way to a release this controller already runs.
     assert "on the way to" not in proc.stdout
+
+
+@pytest.mark.parametrize("answer", [
+    {"state": {"joints_deg": [0, 0, 0, 0, 0, 0]}},      # a key is missing
+    {"state": None, "status": None, "execution": None},  # a part is null
+    ["not", "an", "object"],
+])
+def test_the_mcp_demo_prints_an_older_answer_in_full(answer, capsys):
+    """A gateway older than the script answers in an older shape. The demo
+    must say so and show the whole answer, not end in a traceback."""
+    import importlib.util
+    import json
+
+    spec = importlib.util.spec_from_file_location(
+        "mcp_demo", EXAMPLES / "05_mcp_demo.py")
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+
+    text = json.dumps(answer, indent=1)
+    demo._show("fws_robot_state", text)
+    out = capsys.readouterr().out
+    assert "no summary" in out and "the full answer follows" in out
+    for line in text.splitlines():
+        assert line in out

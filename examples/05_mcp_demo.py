@@ -170,6 +170,24 @@ SHOW = {"fws_robot_state": _state, "fws_current_faults": _faults,
         "fws_lua_function": _lua}
 
 
+def _show(tool: str, text: str, raw: bool = False) -> None:
+    """Print one tool answer: its summary, or the answer in full when it is
+    a refusal, when --raw asks for it, or when the summary does not fit."""
+    data = json.loads(text)
+    if raw or (isinstance(data, dict) and data.get("ok") is False):
+        print(textwrap.indent(text, "    "))
+        return
+    try:
+        SHOW[tool](data)
+    except (KeyError, TypeError, AttributeError) as e:
+        # An older gateway answers in an older shape. Show what it said
+        # instead of failing on the summary.
+        print(f"    (no summary: this gateway's answer is not in the shape "
+              f"this script expects [{type(e).__name__}: {e}]; the full "
+              f"answer follows)")
+        print(textwrap.indent(text, "    "))
+
+
 # -- the run ----------------------------------------------------------------
 
 async def run(url: str, raw: bool) -> int:
@@ -201,19 +219,7 @@ async def run(url: str, raw: bool) -> int:
             shown = ", ".join(f"{k}={v!r}" for k, v in args.items())
             print(f"    -> {tool}({shown})")
             result = await session.call_tool(tool, args)
-            text = result.content[0].text
-            data = json.loads(text)
-            if raw or (isinstance(data, dict) and data.get("ok") is False):
-                print(textwrap.indent(text, "    "))
-            else:
-                try:
-                    SHOW[tool](data)
-                except (KeyError, TypeError, AttributeError) as e:
-                    # An older gateway answers in an older shape. Show what
-                    # it said instead of failing on the summary.
-                    print(f"    (no summary: this gateway's answer has no "
-                          f"{e}; the full answer follows)")
-                    print(textwrap.indent(text, "    "))
+            _show(tool, result.content[0].text, raw)
 
         n = len(QUESTIONS) + 1
         print(f"\n[{n}] {MOVE_QUESTION}")
