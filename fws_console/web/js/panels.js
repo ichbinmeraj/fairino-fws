@@ -6,7 +6,7 @@
 // wish it returned.
 
 import { ApiError } from './api.js';
-import { controllerRows } from './controller.js';
+import { controllerRows, modelAnswer } from './controller.js';
 import { powerUpRows, updateRows } from './updates.js';
 import { currentFault, faultHtml } from './faultinfo.js';
 import { faultLogDetailHtml, faultLogsHtml } from './faultlogs.js';
@@ -958,19 +958,21 @@ async function controller(root, api, log) {
   const get = (path) => api.get(path).catch(() => null);
   const refresh = async (powerUpQuery = '') => {
     const [firmware, health, heartbeat, force, watchdog, powerUp, updates,
-      packages, install] = await Promise.all([
+      packages, install, model] = await Promise.all([
       get('/api/v1/system/firmware'), get('/api/v1/system/health'),
       get('/api/v1/safety/heartbeat'), get('/api/v1/force/control'),
       get('/api/v1/safety/controller-watchdog'),
       get(`/api/v1/robot/power-up${powerUpQuery}`),
       get('/api/v1/system/updates'), get('/api/v1/system/updates/packages'),
-      get('/api/v1/system/updates/install')]);
-    const rows = controllerRows({ firmware, health, heartbeat, force, watchdog })
+      get('/api/v1/system/updates/install'),
+      // A refused model is an answer too: the 404 says why (modelAnswer).
+      api.get('/api/v1/model').catch(modelAnswer)]);
+    const rows = controllerRows({ firmware, health, heartbeat, force, watchdog, model })
       .concat(powerUpRows(powerUp), updateRows(updates, packages, install));
     const groups = [...new Set(rows.map((r) => r.group))];
     const body = root.querySelector('#ctl-body');
     body.className = 'grid cols-3';
-    body.innerHTML = groups.map((g) => card(g, `<table class="cap-table"><tbody>${
+    body.innerHTML = groups.map((g) => card(g, `<table class="cap-table ctl-table"><tbody>${
       rows.filter((r) => r.group === g).map((r) => `<tr>
         <td style="text-align:left">${esc(r.label)}
           ${r.detail ? `<div class="small faint"${r.more ? ` title="${esc(r.more)}"` : ''}>${esc(r.detail)}</div>` : ''}</td>

@@ -995,6 +995,13 @@ kbd {
 .cap-table td:nth-child(2) { overflow-wrap: anywhere; }
 .cap-table td:last-child { width: 76px; text-align: right; white-space: nowrap; padding-right: 0; }
 
+/* The Controller tab has two cells a row: words on the left, a value on the
+   right. The value takes the room it needs and the words get the rest, so a
+   sentence from the gateway wraps over a few lines and not a dozen. */
+.cap-table.ctl-table { table-layout: auto; width: 100%; }
+.cap-table.ctl-table td:nth-child(1) { width: auto; }
+.cap-table.ctl-table td:last-child { width: 1%; }
+
 /* ------------------------------------------------------------- workbench */
 
 .wb {

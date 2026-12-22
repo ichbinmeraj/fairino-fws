@@ -12,10 +12,80 @@
 
 const NOT = 'not reported';
 
+/** What GET /api/v1/model answered, for controllerRows. Use it as the
+ * catch of that request: the gateway refuses with 404 when it holds no
+ * chain checked against this controller, and the refusal says why. Any
+ * other failure is no answer. */
+export function modelAnswer(err) {
+  const d = err && err.status === 404 && err.body && err.body.detail;
+  return d && typeof d === 'object' ? { no_model: true, ...d } : null;
+}
+
+/** The text with a full stop at its end. */
+const closed = (text) => {
+  const t = String(text || '').trim();
+  return t && !/[.!?]$/.test(t) ? `${t}.` : t;
+};
+
+/** The gateway's own words as a sentence: capital first, full stop last. */
+const sentence = (text) => {
+  const t = closed(text);
+  return t ? t[0].toUpperCase() + t.slice(1) : '';
+};
+
+const mm = (v) => `${Number(v)} mm`;
+
+/** The two "Arm model" rows: whether the link lengths in use were compared
+ * with this controller, and where the flange distance comes from. */
+function modelRows(model, add) {
+  const G = 'Arm model';
+  if (!model) { add(G, 'Link lengths', null); return; }
+  const fit = model.fit || null;
+  if (model.no_model) {
+    add(G, 'Link lengths', 'NO MODEL', 'bad',
+      sentence(model.message || (fit && fit.verdict)
+        || 'The gateway holds no chain checked against this controller'));
+    return;
+  }
+  if (!fit) {
+    add(G, 'Link lengths', 'not compared yet', 'warn',
+      'The gateway has not compared the chain with this controller. Until '
+      + 'it has, the built-in chain is used unchecked. Gateways before '
+      + '0.1.0a16 never compare a built-in chain.');
+    return;
+  }
+  const said = sentence(fit.verdict);
+  if (fit.built_in === 'agrees') {
+    add(G, 'Link lengths', 'agree with this controller', 'ok', said);
+  } else if (fit.built_in === 'replaced') {
+    add(G, 'Link lengths', "this controller's own", 'warn', said);
+  } else if (fit.built_in === 'simulator') {
+    add(G, 'Link lengths', 'simulator, not compared', '', said);
+  } else {
+    add(G, 'Link lengths', 'fitted to this controller',
+      fit.published && fit.published.agrees === false ? 'warn' : 'ok', said);
+  }
+  const fl = fit.flange;
+  if (!fl) return;
+  const tool = Array.isArray(fl.tool_offset_mm) ? fl.tool_offset_mm : [];
+  const from = {
+    controller: tool.some((v) => v)
+      ? `The controller's end point less the active tool (${tool.map(Number).join(', ')} mm).`
+      : "The controller's end point; no tool was active.",
+    built_in: `Built in, not compared: ${closed(fl.why)}`,
+    published: `The published distance for this model: ${closed(fl.why)}`,
+    end_point: 'The fitted end point, which includes any active tool: '
+      + closed(fl.why),
+  }[fl.from] || '';
+  add(G, 'Flange', mm(fl.mm), fl.from === 'controller' ? 'ok' : 'warn',
+    from + (fit.work_frame === 'not read'
+      ? ' The active work frame could not be read.' : ''));
+}
+
 /** Rows for the card. Pure, so it can be tested without a browser.
  * Each row: { group, label, value, tone: ok|warn|bad|'' , detail } */
 export function controllerRows({ firmware, health, heartbeat, force,
-  watchdog } = {}) {
+  watchdog, model } = {}) {
   const rows = [];
   const add = (group, label, value, tone = '', detail = '', more = '') =>
     rows.push({ group, label, value: value ?? NOT, tone: value == null ? 'warn' : tone,
@@ -43,6 +113,9 @@ export function controllerRows({ firmware, health, heartbeat, force,
   } else {
     add('Controller', 'Call shapes', null);
   }
+
+  // --- Arm model
+  modelRows(model, add);
 
   // --- Status frame
   const h = health || null;

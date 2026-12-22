@@ -1213,6 +1213,206 @@ class TestControllerCard:
     def test_the_tab_is_wired(self):
         assert 'data-tab="controller"' in (WEB / "index.html").read_text()
         assert "['controller', 'Controller'" in (self.js / "main.js").read_text()
+
+    # --- Arm model: what the gateway found when it compared the chain it
+    # serves with the connected controller (fairino-fws, GET /api/v1/model,
+    # `fit`). The 3D view and the zone check rest on that chain.
+
+    FR20_SAYS = ("the built-in chain agrees with this controller (12 "
+                 "GetForwardKin answers, 0.00024 mm RMS; largest difference "
+                 "in a length 0.0 mm; flange 120.0 mm, the active tool "
+                 "taken off)")
+
+    def _call(self, tmp_path, expression):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        shutil.copy(self.js / "controller.js", tmp_path / "controller.js")
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        (tmp_path / "run.js").write_text(
+            "const m = await import('./controller.js');\n"
+            f"console.log(JSON.stringify({expression} ?? null));\n")
+        return json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+
+    def test_no_answer_about_the_model_is_not_shown_as_fine(self, tmp_path):
+        rows = self._rows(tmp_path, {})
+        assert rows["Link lengths"]["group"] == "Arm model"
+        assert rows["Link lengths"]["value"] == "not reported"
+        assert rows["Link lengths"]["tone"] == "warn"
+        assert "Flange" not in rows
+
+    def test_a_chain_that_agrees_is_fine_and_says_it_in_the_gateways_words(
+            self, tmp_path):
+        rows = self._rows(tmp_path, {"model": {"model": "fr20", "fit": {
+            "accepted": True, "built_in": "agrees",
+            "verdict": self.FR20_SAYS, "work_frame": "none",
+            "flange": {"mm": 120.0, "from": "controller",
+                       "tool_offset_mm": [0.0, 0.0, 128.0]}}}})
+        row = rows["Link lengths"]
+        assert row["value"] == "agree with this controller"
+        assert row["tone"] == "ok"
+        assert row["detail"] == "T" + self.FR20_SAYS[1:] + "."
+        flange = rows["Flange"]
+        assert flange["value"] == "120 mm" and flange["tone"] == "ok"
+        assert flange["detail"] == (
+            "The controller's end point less the active tool "
+            "(0, 0, 128 mm).")
+
+    def test_a_chain_not_compared_yet_is_a_warning(self, tmp_path):
+        rows = self._rows(tmp_path, {"model": {"model": "fr5", "fit": None}})
+        row = rows["Link lengths"]
+        assert row["value"] == "not compared yet" and row["tone"] == "warn"
+        assert "unchecked" in row["detail"]
+        assert "Flange" not in rows
+
+    def test_other_lengths_than_the_built_in_ones_are_a_warning(
+            self, tmp_path):
+        said = ("this controller's link lengths DIFFER from the built-in "
+                "chain in d1, d4 by up to 28.0 mm -- its own lengths are "
+                "used (12 GetForwardKin answers, 0.0 mm RMS; flange 100.0 "
+                "mm, no tool active); the zone body is now an estimate")
+        rows = self._rows(tmp_path, {"model": {"model": "fr5", "fit": {
+            "accepted": True, "built_in": "replaced", "verdict": said,
+            "work_frame": "none",
+            "flange": {"mm": 100.0, "from": "controller",
+                       "tool_offset_mm": [0.0, 0.0, 0.0]}}}})
+        row = rows["Link lengths"]
+        assert row["value"] == "this controller's own"
+        assert row["tone"] == "warn"
+        assert "DIFFER" in row["detail"]
+        assert rows["Flange"]["detail"] == (
+            "The controller's end point; no tool was active.")
+
+    def test_the_simulator_is_named_and_is_neither_fine_nor_bad(
+            self, tmp_path):
+        rows = self._rows(tmp_path, {"model": {"model": "fr5", "fit": {
+            "accepted": True, "built_in": "simulator", "samples": 12,
+            "verdict": "this is the gateway's own simulator; the built-in "
+                       "chain is served for drawing and was not compared"}}})
+        row = rows["Link lengths"]
+        assert row["value"] == "simulator, not compared"
+        assert row["tone"] == ""
+        assert "Flange" not in rows
+
+    def test_a_fitted_arm_is_fine_when_it_matches_the_published_lengths(
+            self, tmp_path):
+        fit = {"accepted": True, "work_frame": "none",
+               "verdict": "fitted from 12 GetForwardKin answers, 0.0 mm "
+                          "RMS; flange 106.0 mm, the active tool taken off; "
+                          "agrees with the published lengths",
+               "published": {"agrees": True, "differs_in": []},
+               "flange": {"mm": 106.0, "from": "controller",
+                          "tool_offset_mm": [0.0, 0.0, 128.0]}}
+        rows = self._rows(tmp_path, {"model": {"model": "fr10", "fit": fit}})
+        assert rows["Link lengths"]["value"] == "fitted to this controller"
+        assert rows["Link lengths"]["tone"] == "ok"
+        differs = {**fit, "published": {"agrees": False,
+                                        "differs_in": ["d1"]}}
+        rows = self._rows(tmp_path, {"model": {"model": "fr10",
+                                               "fit": differs}})
+        assert rows["Link lengths"]["value"] == "fitted to this controller"
+        assert rows["Link lengths"]["tone"] == "warn"
+
+    @pytest.mark.parametrize("flange,value,detail", [
+        ({"mm": 100.0, "from": "built_in",
+          "why": "the active tool's offset could not be read from this "
+                 "controller"},
+         "100 mm",
+         "Built in, not compared: the active tool's offset could not be "
+         "read from this controller."),
+        ({"mm": 106.0, "from": "published", "why": "it could not be read"},
+         "106 mm",
+         "The published distance for this model: it could not be read."),
+        ({"mm": 234.5, "from": "end_point", "why": "nothing is published"},
+         "234.5 mm",
+         "The fitted end point, which includes any active tool: nothing is "
+         "published."),
+    ])
+    def test_a_flange_that_is_not_the_controllers_own_is_a_warning(
+            self, tmp_path, flange, value, detail):
+        rows = self._rows(tmp_path, {"model": {"model": "fr5", "fit": {
+            "accepted": True, "built_in": "agrees", "verdict": "x",
+            "work_frame": "none", "flange": flange}}})
+        assert rows["Flange"]["value"] == value
+        assert rows["Flange"]["tone"] == "warn"
+        assert rows["Flange"]["detail"] == detail
+
+    def test_a_work_frame_that_could_not_be_read_is_said(self, tmp_path):
+        rows = self._rows(tmp_path, {"model": {"model": "fr5", "fit": {
+            "accepted": True, "built_in": "agrees", "verdict": "x",
+            "work_frame": "not read",
+            "flange": {"mm": 100.0, "from": "controller",
+                       "tool_offset_mm": [0.0, 0.0, 0.0]}}}})
+        assert rows["Flange"]["detail"].endswith(
+            " The active work frame could not be read.")
+
+    def test_a_refused_model_is_bad_and_says_why(self, tmp_path):
+        rows = self._rows(tmp_path, {"model": {
+            "no_model": True,
+            "message": "no kinematic model for FR5: no FR chain of any "
+                       "lengths reproduces this controller's kinematics.",
+            "fit": {"accepted": False, "built_in": "refused",
+                    "verdict": "NO MODEL -- no FR chain of any lengths "
+                               "reproduces this controller's kinematics"}}})
+        row = rows["Link lengths"]
+        assert row["value"] == "NO MODEL" and row["tone"] == "bad"
+        assert row["detail"].startswith("No kinematic model for FR5")
+        assert "Flange" not in rows
+
+    def test_a_model_not_fitted_yet_is_bad_and_says_so(self, tmp_path):
+        rows = self._rows(tmp_path, {"model": {
+            "no_model": True, "fit": None,
+            "message": "no kinematic model for FR10 yet. The gateway fits "
+                       "one from the controller's own GetForwardKin at "
+                       "startup."}})
+        row = rows["Link lengths"]
+        assert row["value"] == "NO MODEL" and row["tone"] == "bad"
+        assert "FR10 yet" in row["detail"]
+
+    def test_an_older_gateway_without_the_sentence_still_shows_the_finding(
+            self, tmp_path):
+        rows = self._rows(tmp_path, {"model": {"model": "fr5", "fit": {
+            "accepted": True, "built_in": "agrees"}}})
+        assert rows["Link lengths"]["value"] == "agree with this controller"
+        assert rows["Link lengths"]["detail"] == ""
+
+    def test_the_gateways_404_becomes_what_the_card_shows(self, tmp_path):
+        got = self._call(tmp_path, """m.modelAnswer({status: 404, body: {
+            detail: {message: 'no kinematic model for FR10 yet.',
+                     fit: null, arm: {}}}})""")
+        assert got == {"no_model": True, "fit": None, "arm": {},
+                       "message": "no kinematic model for FR10 yet."}
+
+    def test_any_other_failure_is_no_answer(self, tmp_path):
+        assert self._call(tmp_path, "m.modelAnswer({status: 500, "
+                                    "body: {detail: 'boom'}})") is None
+        assert self._call(tmp_path, "m.modelAnswer(new Error('offline'))"
+                          ) is None
+        assert self._call(tmp_path, "m.modelAnswer({status: 404, "
+                                    "body: {detail: 'Not Found'}})") is None
+
+    def test_a_sentence_gets_the_width_the_value_does_not_need(self):
+        """The capabilities table gives its first column 38 %, for long
+        method names. The Controller tab's rows are words and one value: at
+        38 % a sentence from the gateway wrapped over a dozen lines."""
+        panels = (self.js / "panels.js").read_text()
+        assert 'card(g, `<table class="cap-table ctl-table">' in panels
+        css = " ".join((WEB / "css" / "app.css").read_text().split())
+        assert ".cap-table.ctl-table { table-layout: auto; width: 100%; }" in css
+        assert ".cap-table.ctl-table td:nth-child(1) { width: auto; }" in css
+        assert ".cap-table.ctl-table td:last-child { width: 1%; }" in css
+
+    def test_the_card_asks_the_gateway_for_the_model(self):
+        panels = (self.js / "panels.js").read_text()
+        assert "api.get('/api/v1/model').catch(modelAnswer)" in panels
+        assert ("controllerRows({ firmware, health, heartbeat, force, "
+                "watchdog, model })") in panels
         assert "controller," in (self.js / "panels.js").read_text()
 
 
