@@ -25,15 +25,51 @@ curl -s localhost:8000/api/v1/system/profile | jq .support   # the short form
 
 | Robot software | Arm | Status | Controller comms-loss stop |
 |---|---|---|---|
-| 3.8.1.1 | FR20 (sanding) | verified | no |
 | 3.8.5.1 | FR5 (painting) | verified | no |
-| 3.9.8 | — | upgrade target | yes |
+| 3.8.1.1 | FR20 (sanding), until 17 Dec 2026 | verified | no |
+| 3.9.8 | FR20 (sanding), since 17 Dec 2026 | upgrade target, measured in part (see its row below) | yes |
 | 3.7.6 – 4.0.2 (others) | — | documented | from 3.9.4 |
 
-Each release's entry lists only what it changes for FWS, the console or
-generated programs. Fairino's
+## Every release
+
+Newest first. Each row lists only what the release changes for FWS, the
+console or generated programs. Fairino's
 [change log](https://fairino-doc-en.readthedocs.io/latest/CobotsManual/version_intro.html)
-has the rest.
+has the rest. "Shape" means the XML-RPC argument list FWS sends. Where a row
+says "measured", it was seen on one of the two arms; everything else comes
+from Fairino's SDKs and change log.
+
+<!-- firmware-table:begin (tools/gen_firmware_table.py) -->
+| Robot software | Released | Status | Comms-loss stop | What it changes for FWS |
+|---|---|---|---|---|
+| 4.0.2 | 2026-11-27 | documented | yes | Factory reset needs the safety password; backup import can skip safety parameters.<br>WeaveSetPara 16 and DataPackageUpgrade 2 arguments. |
+| 4.0.1 | 2026-10-27 | documented | yes | Configurable safety-stop pause/resume; backup upload and factory restore over port 8082. |
+| 4.0.0 | 2026-09-23 | documented | yes | WebApp moves to HTTPS; the command protocol gets a certificate; integrity check at start-up.<br>Encryption covers 8080 (mutual TLS) and UDP 20007 (DTLS); the vendor's 4.0.2 SDK still uses plain XML-RPC on 20003 and CNDE on 20005 (SDK source, Robot.py RPC.__init__). FWS reports the state: GET /system/firmware command_encryption. |
+| 3.9.9 | 2026-09-01 | documented | yes | Safety configuration needs a password and produces a PDF report.<br>FT_FindSurface 8, FT_SpiralSearch 6, FT_LinInsertion 7 arguments. |
+| 3.9.8 | 2026-07-27 | upgrade target | yes | Tool/work frame and payload set and get over the SDK and 8080.<br>Lua files over 50 MB can be uploaded.<br>GetLuaList dropped; GetLuaListPrepare / GetLuaNameWithID appear (all stay refused: they wedged the RPC channel).<br>Upgrade target: newest 3.9 build on the distributor's download list.<br>Closes the 8083 status stream when the client half-closes its send side (measured on the FR20, 17 Dec 2026); FWS no longer half-closes.<br>657-byte status frame measured on the FR20 (data length 650).<br>The upgrade reset the tool table: slots read zero by number while the active tool kept its offset, and inverse kinematics used the slot (FR20, 17 Dec 2026). FWS refuses sanding generation while they disagree: GET /frames/tool-table.<br>F/T settings moved to /root/robot/dynamic.config, reinstalled with defaults: the sensor comes back inactive and reads exactly 0. FWS reports that as 'off', not as no contact.<br>Neither user.config's tool table nor dynamic.config is in the vendor backup archive: record tool slots and the F/T zero before an upgrade.<br>CNDE (TCP 20005) measured on the FR20, 17 Dec 2026: all 33 FWS fields accepted; joints within 0.0007 deg and TCP within 0.01 mm of the 8083 frame; program state present. Set robot.telemetry_source auto on this release. |
+| 3.9.7 | 2026-06-25 | documented | yes | Lua file input takes a name only, not a path: FWS loads by name from here (documented, to be confirmed on the first arm).<br>MoveL is sent only as a flat list of 31, 33 or 34 values; MoveC only as [58].<br>Lua print(); gripper drop detection stops motion. |
+| 3.9.6 | 2026-05-26 | documented | yes | DI deceleration reworked. |
+| 3.9.5 | 2026-04-24 | documented | yes | Controller 'safety stop' function; DO/AO read-back instructions.<br>CNDE status channel on TCP 20005 (C++ SDK V3.9.5 changelog): fields asked for and answered by name; see docs/cnde.md. |
+| 3.9.4 | 2026-04-08 | documented | yes | Controller comms-loss stop: SetRobotStopOnComDisc / GetRobotStopOnComDisc.<br>Overspeed now stops with an error and disables the arm. |
+| 3.9.3 | 2026-02-11 | documented | no | SetOutputResetCtlBoxDO / AO take 2 arguments (reload flag).<br>ServoCart shape becomes 9. |
+| 3.9.2 | 2026-01-26 | documented | no | The fault table FWS decodes with (Appendix 1) is this release's.<br>Imports backup packages only from 3.8.7 onward: a 3.8.1.1 or 3.8.5.1 backup cannot be restored into it.<br>FT_RotInsertion shape becomes 8. |
+| 3.9.1 | 2025-12-30 | documented | no | Nothing FWS depends on. |
+| 3.9.0 | 2025-11-27 | documented | no | Status frame grows to 657 bytes (8083 manual V3.9.0); layout documented only.<br>WebApp 2.0; user configuration backup and rollback. |
+| 3.8.7.1 | not dated | documented | no | Nothing FWS depends on. |
+| 3.8.7 | 2025-10-21 | documented | no | FT_Control shape becomes 14.<br>Backups from here on can be imported by 3.9.2 and later. |
+| 3.8.6 | 2025-09-19 | documented | no | Per-slot reads GetToolCoordWithID / GetWObjCoordWithID / GetTargetPayloadWithID appear; SetLoadCoord shape becomes 4. |
+| 3.8.5 | 2025-08-19 | **verified** (FR5, build 3.8.5.1) | no | The FR5 runs build 3.8.5.1: 433-byte status frame.<br>MoveL and MoveC may be sent as one flat list ([33], [58]).<br>3.8.4.1 notes allow a downgrade only to 3.7.6-3.8.4. |
+| 3.8.4 | 2025-07-18 | documented | no | MoveL shape becomes 13. |
+| 3.8.3 | 2025-06-27 | documented | no | ServoJ shape becomes 8. |
+| 3.8.2 | 2025-05-29 | documented | no | MoveL shape becomes 12 or 13. |
+| 3.8.1 | 2025-04-14 | **verified** (FR20, build 3.8.1.1) | no | The FR20 ran build 3.8.1.1 (429-byte status frame) until 17 Dec 2026, then went to 3.9.8 through 3.8.2.1.<br>Upgrade first to 3.8.2 at most (Fairino, 'How to update Fairino Robot Software'); the FR20 did 3.8.1.1 -> 3.8.2.1 -> 3.9.8.<br>SDK can download logs and the all-data-source backup. |
+| 3.8.0 | not dated | documented | no | Nothing FWS depends on. |
+| 3.7.8 | not dated | documented | no | Upgrade first to 3.8.2 at most, then on: Fairino allows no direct jump from 3.7.8-3.8.1 past 3.8.2. |
+| 3.7.6 | not dated | documented | no | Oldest release in the call table. |
+<!-- firmware-table:end -->
+
+The table is generated from `fws/support_matrix.py` with
+`python tools/gen_firmware_table.py`, and a test fails when it is stale.
 
 ## Per-firmware facts other code switches on
 

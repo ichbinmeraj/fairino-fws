@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "fairino-fws"
 version = "0.1.0a15"
-description = "REST + WebSocket gateway for Fairino collaborative robots"
+description = "REST + WebSocket gateway for Fairino (FAIRINO) FR-series cobots, with a tested map of what each robot software release does"
 authors = [{ name = "Meraj Safari" }]
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-keywords = ["fairino", "robot", "cobot", "robotics", "rest", "websocket", "gateway"]
+keywords = ["fairino", "frcobot", "fr5", "fr20", "robot", "cobot", "robotics", "firmware", "rest", "websocket", "gateway", "mcp"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Manufacturing",
@@ -36,8 +36,9 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/ichbinmeraj/fairino-fws"
 Repository = "https://github.com/ichbinmeraj/fairino-fws"
-Issues = "https://github.com/ichbinmeraj/fairino-fws/issues"
 Changelog = "https://github.com/ichbinmeraj/fairino-fws/blob/master/CHANGELOG.md"
+"Firmware support" = "https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/firmware-support.md"
+Issues = "https://github.com/ichbinmeraj/fairino-fws/issues"
 
 [project.optional-dependencies]
 # The MCP server (fws-mcp). Optional: the gateway itself does not need it.
