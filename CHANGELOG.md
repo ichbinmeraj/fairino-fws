@@ -61,6 +61,14 @@
 - On a replaced chain the zone body is no longer the shell fitted to the
   measured FR5 with no padding. Each shape is moved to the joint it sits
   at, and the body is reported as `estimated` and padded by 30 mm.
+- The zone body of an arm fitted from its controller (FR3, FR10, FR16,
+  FR30 and variants) sits on that arm's joints. It was the FR20's shapes
+  where the FR20 has them: on an FR10 the upper-arm tube ran 300 mm past
+  the elbow, and the elbow housing sat out there with it. The shapes are
+  now moved to the arm's own joints, and an arm with wrist offsets no
+  larger than the FR5's borrows the FR5's shapes, not the FR20's. An arm
+  more than 5 % larger than the FR20 gets no body, and so no zone check,
+  rather than shapes that are too small.
 - A controller that was off or still booting when the gateway started is
   asked again every 15 seconds. Before, it was asked once: a model with no
   built-in chain then had no 3D view, URDF or zone check until the gateway
