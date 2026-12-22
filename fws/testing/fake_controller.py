@@ -20,6 +20,13 @@ machine (controller software v3.8.5.1) without owning one. Reproduced quirks:
 It is stricter than the real controller in validating argument counts, and
 weaker in that its Lua compiler only recognises a call that is a whole
 statement on its own line.
+
+A fake of 3.9.8 or later waits up to 0.1 s for a half-close before the first
+frame of a connection, so that a client which hangs up at once gets no frame
+whatever the machine is doing. Measured on the FR20 on 17 Dec 2026: a client
+that half-closed right after connect read 0 bytes, and a receive-only client
+got frames at once. How soon the controller sends its first frame was not
+measured, so the 0.1 s is the fake's own.
 """
 from __future__ import annotations
 
@@ -46,6 +53,12 @@ from . import kinematics
 # takes and how long a stopped fake keeps its ports.
 _RPC_POLL_S = 0.02
 _ACCEPT_POLL_S = 0.05
+
+# How long a fake that closes on a half-close (3.9.8) waits for one before
+# the first frame of a connection. The fake's own choice: when the controller
+# sends its first frame was not measured, only that a client which hangs up
+# at once gets none.
+HANG_UP_WAIT_S = 0.1
 
 # Frame layout for the v3.8.5.1 telemetry frame.
 FRAME_LEN = 433
@@ -1606,16 +1619,17 @@ class FakeController:
             threading.Thread(target=self._push_frames, args=(conn,),
                              daemon=True).start()
 
-    def _peer_half_closed(self, conn: socket.socket) -> bool:
+    def _peer_half_closed(self, conn: socket.socket,
+                          wait_s: float = 0.0) -> bool:
         """True when the client has shut down its send side (a FIN with
-        the connection still open for reading)."""
-        # A non-blocking peek, not select(): select() refuses descriptors
-        # above 1023, which a long test run reaches (CI, 17 Dec 2026).
+        the connection still open for reading). Waits up to wait_s for it."""
+        # A peek, not select(): select() refuses descriptors above 1023,
+        # which a long test run reaches (CI, 17 Dec 2026).
         timeout = conn.gettimeout()
-        conn.setblocking(False)
+        conn.settimeout(wait_s)           # 0 is a look without waiting
         try:
             return conn.recv(1, socket.MSG_PEEK) == b""
-        except BlockingIOError:
+        except (BlockingIOError, TimeoutError):
             return False                  # nothing to read: still open
         except OSError:
             return True
@@ -1625,12 +1639,16 @@ class FakeController:
     def _push_frames(self, conn: socket.socket) -> None:
         try:
             with contextlib.suppress(OSError):
+                # A client that hangs up at once is still a moment behind
+                # its own connection, so the first look waits for it.
+                wait_s = HANG_UP_WAIT_S
                 while not self._stop.is_set():
                     if (self.closes_on_half_close
-                            and self._peer_half_closed(conn)):
+                            and self._peer_half_closed(conn, wait_s)):
                         # 3.9.8, measured on the FR20: a client that
                         # half-closes gets no frame, then the stream closes.
                         return
+                    wait_s = 0.0
                     conn.sendall(self.build_frame())
                     time.sleep(self.stream_period)
         finally:

@@ -25,6 +25,14 @@
   the XML-RPC server's half-second poll. One stop now takes 0.02 s instead
   of 0.48 s. This project's suite starts about 1,200 simulators, and a
   full run took 10 minutes instead of 17 on the same machine.
+- A simulator of robot software 3.9.8 or later waits up to 0.1 s for a
+  half-close before the first frame of a status connection. Its first look
+  came without waiting, so a client that hung up right after connecting
+  got a frame whenever the simulator looked first. The controller sent
+  such a client nothing (FR20, 17 Dec 2026). A test of this could fail on
+  a busy machine, and a reader that half-closes by mistake could pass one.
+  A receive-only client of such a simulator gets its first frame 0.1 s
+  later than before. The default simulator, on 3.8.5.1, does not wait.
 
 ## [0.1.0a16] — 2026-12-22
 

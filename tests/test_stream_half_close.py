@@ -13,7 +13,7 @@ import time
 import pytest
 
 from fws.telemetry import Telemetry
-from fws.testing import FakeController
+from fws.testing import FakeController, fake_controller
 
 TELEMETRY_SRC = (pathlib.Path(__file__).parent.parent / "fws"
                  / "telemetry.py").read_text()
@@ -49,6 +49,36 @@ class TestTheFake:
         s.shutdown(socket.SHUT_WR)
         assert _read(s) == b""
         s.close()
+
+    def test_the_hang_up_may_come_a_moment_after_the_connection(
+            self, fake398, monkeypatch):
+        """A client that hangs up at once is still a moment behind its own
+        connection, by as much as the machine is busy. The fake's first
+        look came without waiting, and it sent a frame when it looked
+        first: the test above failed 6 runs in 60 with one busy thread in
+        the process (22 Dec 2026). Its first look now waits for the
+        hang-up. Here it waits long, so that the waiting is tested and not
+        the machine."""
+        monkeypatch.setattr(fake_controller, "HANG_UP_WAIT_S", 5.0)
+        s = socket.create_connection((fake398.host, fake398.stream_port))
+        time.sleep(0.05)
+        s.shutdown(socket.SHUT_WR)
+        s.settimeout(3.0)
+        assert s.recv(4096) == b""      # ended: neither a frame nor silence
+        s.close()
+
+    def test_a_fake_that_tolerates_a_half_close_does_not_wait(
+            self, monkeypatch):
+        """Only a fake that closes on a half-close waits for one. The
+        default fake, on 3.8.5.1, starts its stream as fast as before:
+        the wait is long here and its first frame comes all the same."""
+        monkeypatch.setattr(fake_controller, "HANG_UP_WAIT_S", 5.0)
+        with FakeController() as controller:
+            s = socket.create_connection((controller.host,
+                                          controller.stream_port))
+            data = _read(s, timeout=2.0)
+            s.close()
+        assert data[:2] == b"\x5a\x5a"
 
     def test_a_receive_only_client_gets_657_byte_frames(self, fake398):
         s = socket.create_connection((fake398.host, fake398.stream_port))
