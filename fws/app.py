@@ -171,7 +171,12 @@ async def _lifespan(_: FastAPI):
     if problems:
         raise RuntimeError(
             "FWS refuses to start:\n  - " + "\n  - ".join(problems))
-    telemetry.start()
+    # This run's reader, by its own name: create_app() can rebind the global
+    # while this run is still up (a gateway built inside another, an app
+    # rebuilt in a test), and closing whatever the global then names left
+    # this one reading, and retrying its port every 2 s, for good.
+    reader = telemetry
+    reader.start()
     control.start()
     # Probe capabilities once at startup; non-fatal, so an unreachable robot
     # still serves /health and /capabilities.
@@ -215,7 +220,7 @@ async def _lifespan(_: FastAPI):
         _heartbeat["ticker"] = None
         _stop_on_shutdown()
         control.close()
-        telemetry.close()
+        reader.close()
 
 
 app = FastAPI(
