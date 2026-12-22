@@ -9,11 +9,29 @@ it exists to solve.
 """
 from __future__ import annotations
 
+import contextlib
+import socket
 import time
 
 import pytest
 
 from fws.testing import FakeController, gateway
+
+
+def _a_new_client_gets_a_frame(controller, within: float = 5.0) -> bool:
+    """Whether the controller's status stream serves a newcomer. It takes one
+    client at a time and notices a departed one a frame or two later, so the
+    question is asked again until `within` is up."""
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        with socket.create_connection(
+                (controller.host, controller.stream_port), timeout=1.0) as s:
+            s.settimeout(0.5)
+            with contextlib.suppress(TimeoutError):
+                if s.recv(16):
+                    return True
+        time.sleep(0.1)
+    return False
 
 
 class TestItRunsTheWholeStack:
@@ -145,6 +163,40 @@ class TestBringYourOwnController:
             # Still alive after the gateway went away.
             with gateway(controller=c) as g2:
                 assert g2.get("/api/v1/state").status_code == 200
+        finally:
+            c.stop()
+
+    def test_a_gateway_that_ends_gives_the_stream_back(self):
+        """A controller serves one status reader. A gateway that has ended
+        has closed its own, so the next client is served."""
+        c = FakeController(jog_start_latency_s=0.05,
+                           transfer_port_delay_s=0.05)
+        c.start()
+        try:
+            with gateway(controller=c):
+                pass
+            assert _a_new_client_gets_a_frame(c), (
+                "a gateway that has ended still holds the status stream")
+        finally:
+            c.stop()
+
+    def test_so_does_a_gateway_that_had_another_started_inside_it(self):
+        """Each gateway closes the reader it started. Building a second
+        gateway while the first ran used to leave the first one's reader
+        running: it kept the stream of a controller that outlived it, and
+        once that controller was gone it retried the port every 2 s for the
+        life of the process, where a later simulator handed the same port
+        number lost its stream, or an upload, to it (CI, 16 and 22 Dec
+        2026)."""
+        c = FakeController(jog_start_latency_s=0.05,
+                           transfer_port_delay_s=0.05)
+        c.start()
+        try:
+            with gateway(controller=c), gateway():
+                pass
+            assert _a_new_client_gets_a_frame(c), (
+                "the outer gateway has ended and still holds the status "
+                "stream")
         finally:
             c.stop()
 
