@@ -199,7 +199,10 @@ def fws_lint_lua(source: str, check_known_functions: bool = True) -> str:
 
 
 def fws_lua_function(name: str) -> str:
-    """How a Fairino Lua function is called on this controller's firmware."""
+    """How a Fairino Lua function is called: its arguments, and the firmware
+    FWS probed that on (`measured.firmware`). When this controller runs
+    another release (fws_firmware_support), the count is documented for it,
+    not measured."""
     return _get(f"/api/v1/lua/functions/{_q(name)}")
 
 

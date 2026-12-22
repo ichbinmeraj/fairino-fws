@@ -55,7 +55,7 @@ claude mcp add fws --env FWS_URL=http://127.0.0.1:8000 -- fws-mcp
 | `fws_arm_model` | This arm's link lengths, joint ranges and reach, and where the numbers come from. |
 | `fws_frames_and_payload`, `fws_list_poses`, `fws_io` | Tool and work frames, payload, limits, named poses, named I/O. |
 | `fws_list_programs`, `fws_read_program` | Programs on the controller. |
-| `fws_lint_lua`, `fws_lua_function` | Check Lua against this firmware; how a Lua function is called here. |
+| `fws_lint_lua`, `fws_lua_function` | Check Lua against this firmware; how a Lua function is called, and on which firmware that was probed. |
 | `fws_validate_program` | Check a program's motion targets against kinematics and soft limits, without running it. |
 | `fws_forward_kinematics` | TCP pose for given joints. Pure computation. |
 | `fws_draft_program`, `fws_list_drafts` | Draft a program from plain words ([Programs from a prompt](prompt.md)). A person reviews and deploys it in FWS. |

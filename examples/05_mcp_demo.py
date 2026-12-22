@@ -94,6 +94,7 @@ def _faults(d: dict) -> None:
 def _firmware(d: dict) -> None:
     this = d["this_controller"]
     target = d["upgrade_target"]
+    SEEN["version"] = this["version"]
     _line("this controller", f"{this['version']} ({this['status']}, "
                              f"arm on site: {this.get('arm_on_site')})")
     _line("comms-loss stop", f"{this['comms_loss_stop']} "
@@ -101,8 +102,9 @@ def _firmware(d: dict) -> None:
     _line("upgrade target", target)
     pl = this["facts"]["program_load"]
     _line("program loading", f"{pl['value']}, changes from {pl['from']}")
-    print(f"    what changes on the way to {target} (first note per release; "
-          "--raw shows all):")
+    heading = (f"what changes on the way to {target}"
+               if this["version"] != target else "what newer releases change")
+    print(f"    {heading} (first note per release; --raw shows all):")
     for rel in this.get("newer_releases", []):
         if rel["for_fws"]:
             print(_bullet(f"{rel['version']}: {rel['for_fws'][0]}"))
@@ -152,12 +154,38 @@ def _lua(d: dict) -> None:
     _line("same call over RPC", f"{d['rpc']['arity']} arguments "
                                 f"(danger: {d['rpc']['danger']})")
     print(_wrap("note: " + d["arity_differs"]["note"]))
+    here = SEEN.get("version")
+    if here and here not in m["firmware"]:
+        print(_wrap(f"this controller runs {here}: the count above was "
+                    f"probed on {m['firmware']}, not here, so treat it as "
+                    f"documented for this controller, not measured"))
 
+
+#: What an earlier answer said, for a later answer to be read against.
+SEEN: dict = {}
 
 SHOW = {"fws_robot_state": _state, "fws_current_faults": _faults,
         "fws_firmware_support": _firmware, "fws_arm_model": _model,
         "fws_overview": _overview, "fws_explain_fault": _fault,
         "fws_lua_function": _lua}
+
+
+def _show(tool: str, text: str, raw: bool = False) -> None:
+    """Print one tool answer: its summary, or the answer in full when it is
+    a refusal, when --raw asks for it, or when the summary does not fit."""
+    data = json.loads(text)
+    if raw or (isinstance(data, dict) and data.get("ok") is False):
+        print(textwrap.indent(text, "    "))
+        return
+    try:
+        SHOW[tool](data)
+    except (KeyError, TypeError, AttributeError) as e:
+        # An older gateway answers in an older shape. Show what it said
+        # instead of failing on the summary.
+        print(f"    (no summary: this gateway's answer is not in the shape "
+              f"this script expects [{type(e).__name__}: {e}]; the full "
+              f"answer follows)")
+        print(textwrap.indent(text, "    "))
 
 
 # -- the run ----------------------------------------------------------------
@@ -191,12 +219,7 @@ async def run(url: str, raw: bool) -> int:
             shown = ", ".join(f"{k}={v!r}" for k, v in args.items())
             print(f"    -> {tool}({shown})")
             result = await session.call_tool(tool, args)
-            text = result.content[0].text
-            data = json.loads(text)
-            if raw or (isinstance(data, dict) and data.get("ok") is False):
-                print(textwrap.indent(text, "    "))
-            else:
-                SHOW[tool](data)
+            _show(tool, result.content[0].text, raw)
 
         n = len(QUESTIONS) + 1
         print(f"\n[{n}] {MOVE_QUESTION}")
@@ -204,12 +227,24 @@ async def run(url: str, raw: bool) -> int:
                         if any(w in t.name for w in ("jog", "move", "run",
                                                      "enable", "stop")))
         _line("MCP tools that move", motion or "none")
-        with urllib.request.urlopen(url + "/", timeout=5) as r:
-            if not json.loads(r.read()).get("read_only"):
-                print("    this gateway is not read-only, so the demo stops "
-                      "here and sends nothing.\n    Start it with "
-                      "--read-only to see the refusal.")
-                return 2
+        # The key, when there is one, goes on this read only. The request
+        # below is sent without it, so a gateway that asks for a key could
+        # never act on it.
+        key = os.environ.get("FWS_API_KEY")
+        root = urllib.request.Request(
+            url + "/", headers={"X-API-Key": key} if key else {})
+        try:
+            with urllib.request.urlopen(root, timeout=5) as r:
+                read_only = json.loads(r.read()).get("read_only") is True
+        except (urllib.error.URLError, ValueError) as e:
+            print(f"    could not confirm that this gateway is read-only "
+                  f"({e}), so the demo stops\n    here and sends nothing.")
+            return 2
+        if not read_only:
+            print("    this gateway is not read-only, so the demo stops "
+                  "here and sends nothing.\n    Start it with "
+                  "--read-only to see the refusal.")
+            return 2
         print("    -> the same request straight to the gateway: "
               "POST /api/v1/motion/jog")
         body = json.dumps({"joint": 1, "direction": 1, "step": 5}).encode()
