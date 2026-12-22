@@ -63,11 +63,13 @@ def build(get_driver) -> APIRouter:
         """The controller names an FR arm and FWS holds no chain it has
         checked against that controller. Refuse rather than answer with
         another model's lengths, and say where the published ones are."""
+        fit = model_mod.LEARNED.get(aid)
+        why = (f": {fit['note']}." if fit and not fit["accepted"]
+               else " yet. The gateway fits one from the controller's own "
+                    "GetForwardKin at startup.")
         detail: dict = {
-            "message": (f"no kinematic model for {aid.upper()} yet. "
-                        "The gateway fits one from the controller's "
-                        "own GetForwardKin at startup."),
-            "fit": model_mod.LEARNED.get(aid),
+            "message": f"no kinematic model for {aid.upper()}{why}",
+            "fit": fit,
             "arm": arms_mod.describe(hw)}
         if aid in ref_mod.REFERENCE:
             detail["published"] = f"{PREFIX}/arms/{aid}/urdf"
@@ -82,23 +84,35 @@ def build(get_driver) -> APIRouter:
         if arm is None:
             if hw is not None and aid is not None:
                 raise _no_model(hw, aid)
-            arm = model_mod.ARMS["fr5"]
+            arm = model_mod.BUILT_IN["fr5"]
             info["note"] = ("The controller could not be asked which arm "
                             "this is; this is the FR5's model.")
+        # What this controller itself said when the gateway asked it
+        # (model.learn_arm): None until it has been asked.
+        fit = model_mod.LEARNED.get(aid) if aid else None
         info.update({"model": arm.name, "provenance": "measured",
                      "measured_how": arm.provenance,
                      "samples": arm.samples, "rms_mm": arm.rms_mm,
                      "reach_mm": arm.reach_mm,
-                     "hardware": hw, "catalogue": arms_mod.describe(hw)})
-        if arm.name != "fr5":
-            # MODEL_INFO describes the FR5's fit; say this arm's own.
-            fit = model_mod.LEARNED.get(arm.name, {})
-            info["worst_case_mm"] = (0.00008 if arm.name == "fr20"
-                                     else fit.get("worst_mm"))
+                     "hardware": hw, "catalogue": arms_mod.describe(hw),
+                     "fit": fit})
+        if arm is not model_mod.BUILT_IN["fr5"]:
+            # MODEL_INFO describes the fit of the FR5 this project runs;
+            # say this arm's own.
+            measured_here = arm is model_mod.BUILT_IN.get(arm.name)
+            info["worst_case_mm"] = (0.00008 if measured_here
+                                     else (fit or {}).get("worst_mm"))
             info["note"] = ("Same chain structure as every FR arm; the "
                             "lengths are this model's own, fitted to its "
                             "controller's GetForwardKin. Visual geometry in "
                             "the URDF is a primitive stand-in.")
+            if not measured_here:
+                info["verification"] = (
+                    "This chain was fitted at startup to this controller's "
+                    "own GetForwardKin answers, and compared with nothing "
+                    "else: not with the position the arm reports while it "
+                    "moves, and not in a URDF consumer against the live "
+                    "arm. The flange distance is not part of the fit.")
         return {
             **info,
             "chain": [
@@ -183,7 +197,7 @@ def build(get_driver) -> APIRouter:
             aid = arms_mod.arm_id(hw)
             if hw is not None and aid is not None:
                 raise _no_model(hw, aid)
-            arm = model_mod.ARMS["fr5"]
+            arm = model_mod.BUILT_IN["fr5"]
         limits = _soft_limits()
         # The catalogue row of the arm being served, never of another one.
         spec = arms_mod.SPECS.get(arm.name)

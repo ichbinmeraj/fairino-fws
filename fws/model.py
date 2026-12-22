@@ -97,8 +97,10 @@ BUILT_IN: dict[str, Arm] = {
                 rms_mm=0.00003),
 }
 
-#: What the zone check and the served model use: the built-in chains, plus
-#: any chain fitted to the connected controller at startup (learn_arm).
+#: What the zone check and the served model use. The built-in chains until
+#: the connected controller has been asked; after that, per arm, the chain
+#: that reproduces that controller's own GetForwardKin: the built-in one, one
+#: fitted to it, or none (learn_arm).
 ARMS: dict[str, Arm] = dict(BUILT_IN)
 
 
@@ -257,7 +259,7 @@ def urdf(*, name: str = "fr5", visuals: str = "primitives",
     """
     if visuals not in ("primitives", "none"):
         raise ValueError("visuals must be 'primitives' or 'none'")
-    arm = arm or ARMS["fr5"]
+    arm = arm or BUILT_IN["fr5"]
     chain, flange = arm.chain, arm.flange_mm
 
     if arm.measured:
@@ -462,6 +464,18 @@ def fit_arm(name: str, samples: list[tuple[list[float], list[float]]],
                  "samples": len(samples)}
 
 
+#: The five lengths of an FR chain, in the order chain_from_lengths takes.
+LENGTH_NAMES = ("d1", "a2", "a3", "d4", "d5")
+
+
+def lengths_of(arm: Arm) -> tuple[float, float, float, float, float]:
+    """d1, a2, a3, d4, d5 of an FR chain in millimetres: what
+    chain_from_lengths was given to build it."""
+    c = arm.chain
+    return (c[1].xyz_mm[2], -c[2].xyz_mm[0], -c[3].xyz_mm[0],
+            c[4].xyz_mm[2], c[5].xyz_mm[2])
+
+
 def _against_published(aid: str, arm: Arm) -> dict[str, Any] | None:
     """How a fitted chain compares with the vendor's published lengths for
     the same model, or None when nothing is published for it.
@@ -474,10 +488,8 @@ def _against_published(aid: str, arm: Arm) -> dict[str, Any] | None:
     r = ref.REFERENCE.get(aid)
     if r is None:
         return None
-    names = ("d1", "a2", "a3", "d4", "d5")
-    fitted = (arm.chain[1].xyz_mm[2], -arm.chain[2].xyz_mm[0],
-              -arm.chain[3].xyz_mm[0], arm.chain[4].xyz_mm[2],
-              arm.chain[5].xyz_mm[2])
+    names = LENGTH_NAMES
+    fitted = lengths_of(arm)
     diffs = {n: round(f - p, 3)
              for n, f, p in zip(names, fitted, r.lengths_mm, strict=False)}
     worst = max(abs(v) for v in diffs.values())
@@ -496,27 +508,135 @@ FIT_TOLERANCE_MM = 0.5
 LEARNED: dict[str, dict[str, Any]] = {}
 
 
+class Unsteady(RuntimeError):
+    """The controller's answers changed while it was being asked."""
+
+
+def _sample(forward_kin) -> list[tuple[list[float], list[float]]]:
+    """(joints, reported xyz) for every pose in FIT_POSES.
+
+    The first pose is asked once more at the end. GetForwardKin answers
+    for the active tool, so a program that switches tools between two of
+    the questions moves the later answers, and the mix fits no arm. Two
+    answers to one question raise Unsteady: nothing was learned, ask again.
+    """
+    samples = []
+    for joints in FIT_POSES:
+        pose = forward_kin(list(joints))
+        samples.append((list(joints), list(pose[:3])))
+    again = forward_kin(list(FIT_POSES[0]))[:3]
+    moved = max(abs(a - b) for a, b in zip(again, samples[0][1], strict=True))
+    if moved > FIT_TOLERANCE_MM:
+        raise Unsteady(
+            f"the controller's answers changed while it was being asked: "
+            f"the same joint set came out {moved:.1f} mm apart, as when the "
+            f"active tool or frame is switched")
+    return samples
+
+
+def _is_the_simulator(samples) -> bool:
+    """True when these answers are the gateway's own simulator's: it
+    reports an FR5 model string and moves a schematic arm
+    (fws/testing/kinematics.py), which no FR chain reproduces."""
+    from .testing import kinematics as sim
+    return all(
+        abs(a - b) <= FIT_TOLERANCE_MM
+        for joints, xyz in samples
+        for a, b in zip(sim.forward(joints)[:3], xyz, strict=True))
+
+
+def _check_built_in(aid: str, built_in: Arm, forward_kin,
+                    reach_mm: float) -> Arm | None:
+    """Compare a built-in chain with the connected controller's own
+    GetForwardKin, and settle which chain this process uses for that arm.
+
+    Built in means measured on the arms this project runs. A controller
+    with the same model name can be another hardware generation with other
+    lengths, so the name alone decides nothing:
+
+    - the fitted lengths are the built-in ones (within FIT_TOLERANCE_MM
+      each): the built-in chain is used, and LEARNED says "agrees";
+    - an FR chain with other lengths reproduces the controller: that chain
+      is used, and LEARNED says "replaced" and in which lengths;
+    - no FR chain reproduces it: no model is served ("refused"), as for a
+      model with nothing built in. The gateway's own simulator is the one
+      known case of this and keeps the model it is drawn with
+      ("simulator").
+
+    The flange distance is not compared and not replaced. GetForwardKin
+    answers for the active tool, and a tool that points straight out
+    cannot be told from a longer flange.
+
+    An error from `forward_kin` is not caught: could not ask is not
+    evidence, nothing is changed, and the caller decides when to ask
+    again."""
+    import dataclasses
+    samples = _sample(forward_kin)
+    fitted, evidence = fit_arm(aid, samples, reach_mm or built_in.reach_mm)
+    if evidence["rms_mm"] > FIT_TOLERANCE_MM:
+        if _is_the_simulator(samples):
+            ARMS[aid] = built_in
+            LEARNED[aid] = {
+                "accepted": True, "built_in": "simulator",
+                "samples": evidence["samples"],
+                "note": ("this is the gateway's own simulator, which moves "
+                         "a schematic arm and not this model; the built-in "
+                         "chain is served for drawing and was not compared")}
+            return built_in
+        ARMS.pop(aid, None)
+        LEARNED[aid] = {
+            "accepted": False, "built_in": "refused", **evidence,
+            "note": ("no FR chain of any lengths reproduces this "
+                     "controller's kinematics, so the built-in chain cannot "
+                     "be confirmed for it; no model is served for it")}
+        return None
+    was, now = lengths_of(built_in), lengths_of(fitted)
+    diffs = {n: round(f - b, 3)
+             for n, f, b in zip(LENGTH_NAMES, now, was, strict=True)}
+    differs_in = [n for n, v in diffs.items() if abs(v) > FIT_TOLERANCE_MM]
+    record = {
+        "accepted": True, **evidence,
+        "built_in_mm": dict(zip(LENGTH_NAMES, was, strict=True)),
+        "fitted_mm": dict(zip(LENGTH_NAMES, now, strict=True)),
+        "max_difference_mm": round(max(abs(v) for v in diffs.values()), 3),
+        "differs_in": differs_in,
+        # The flange plus whatever tool frame was active; see above.
+        "end_point_mm": list(fitted.flange_mm),
+        "published": _against_published(aid, fitted)}
+    if not differs_in:
+        ARMS[aid] = built_in
+        LEARNED[aid] = {**record, "built_in": "agrees"}
+        return built_in
+    arm = dataclasses.replace(
+        fitted, flange_mm=built_in.flange_mm,
+        provenance=("measured at startup from this controller's own "
+                    "GetForwardKin; the flange distance is the built-in "
+                    "model's, which GetForwardKin cannot tell from the "
+                    "active tool"))
+    ARMS[aid] = arm
+    LEARNED[aid] = {**record, "built_in": "replaced"}
+    return arm
+
+
 def learn_arm(model_string: str | None, forward_kin,
               reach_mm: float = 0.0) -> Arm | None:
-    """The arm for this controller: built in, or fitted now from its own
-    GetForwardKin and remembered for this process.
+    """The arm for this controller: built in and compared with it now, or
+    fitted now from its own GetForwardKin; remembered for this process.
 
     `forward_kin(joints) -> [x, y, z, rx, ry, rz]` is the driver's. A fit
     that does not reproduce the controller within FIT_TOLERANCE_MM is
     refused, recorded, and None is returned: no geometry beats wrong
     geometry for a zone check."""
     from .arms import arm_id
+    aid = arm_id(model_string)
+    if aid in BUILT_IN:
+        return _check_built_in(aid, BUILT_IN[aid], forward_kin, reach_mm)
     known = arm_for(model_string)
     if known is not None:
         return known
-    aid = arm_id(model_string)
     if aid is None:
         return None
-    samples = []
-    for joints in FIT_POSES:
-        pose = forward_kin(list(joints))
-        samples.append((list(joints), list(pose[:3])))
-    arm, evidence = fit_arm(aid, samples, reach_mm)
+    arm, evidence = fit_arm(aid, _sample(forward_kin), reach_mm)
     if evidence["rms_mm"] > FIT_TOLERANCE_MM:
         LEARNED[aid] = {"accepted": False, **evidence,
                         "note": ("the FR chain structure does not reproduce "
