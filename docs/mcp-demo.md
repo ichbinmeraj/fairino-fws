@@ -1,0 +1,236 @@
+# MCP demo: an assistant reads a cell
+
+A five-minute demo of what an AI assistant can learn from a Fairino cell
+through FWS, and what it cannot do. It needs no robot. Everything on this page
+was produced by the commands shown, against `fws --simulator --read-only`.
+
+![The demo running in a terminal](img/mcp-demo.gif)
+
+*The recording is rendered from the text of a real run, shown below in full.*
+
+## Run it
+
+```bash
+pip install --pre "fairino-fws[mcp]"
+python examples/05_mcp_demo.py
+```
+
+That one command starts a simulated, read-only gateway, connects to
+[the MCP server](mcp.md) over stdio as an assistant's client would, asks
+eight questions and prints the answers.
+
+To see the pieces separately, the way an assistant is really set up, use two
+terminals:
+
+```bash
+fws --simulator --read-only                                  # terminal 1
+python examples/05_mcp_demo.py --url http://127.0.0.1:8000   # terminal 2
+```
+
+`--raw` prints each tool's full JSON instead of the summary below.
+
+!!! note "What the script is"
+    The script is a scripted MCP client, not a language model. It calls the
+    tool an assistant would reach for on each question and prints the part of
+    the answer that matters, so the run is the same every time and CI can
+    check it. Every value below came from the gateway. To have a real
+    assistant answer in its own words, see
+    [With your own assistant](#with-your-own-assistant).
+
+## The transcript
+
+```text
+Connected to MCP server 'fws' over stdio; gateway http://127.0.0.1:8000
+
+21 tools. The only one that writes anything: fws_draft_program
+```
+
+### 1. What is the arm doing right now?
+
+```text
+[1] What is the arm doing right now?
+    -> fws_robot_state()
+    telemetry age            0.015 s (stale: False)
+    program                  stopped (trust: confirmed); loaded: none
+    moving                   False (trust: documented)
+    mode                     manual (trust: documented)
+    joints (deg)             [0.0, -90.0, 90.0, -90.0, -90.0, 0.0]
+    TCP (mm, deg)            [495.0, 0.0, -273.0, -90.0, -90.0, 0.0]
+      enabled: unknown -- this status frame does not carry it, and the firmware has no
+      call that reports it
+```
+
+The answer is more than joint angles. The program is stopped and nothing is loaded, and each field says how far it can be trusted: the program state is `confirmed` against the controller, while `moving` and `mode` are read from where the vendor manual puts them and are only `documented` on this firmware. Whether the arm is enabled is reported as unknown, with the reason, instead of a guess. The telemetry age comes first, because a stale value is an unknown value.
+
+### 2. Is anything faulted?
+
+```text
+[2] Is anything faulted?
+    -> fws_current_faults()
+    faulted                  False
+    code                     0/0: No fault
+      caveat: Fault meanings are documented for firmware 3.9.2. This controller may run
+      older firmware, for which Fairino publishes no fault table, so a meaning is
+      documented, not verified, unless marked observed.
+```
+
+No fault, and the answer carries its own limit: Fairino publishes a fault table for 3.9.2 only, so on older firmware a meaning is documented, not verified, unless FWS has observed it on an arm.
+
+### 3. Which firmware is this, and what changes if we upgrade?
+
+```text
+[3] Which firmware is this, and what changes if we upgrade?
+    -> fws_firmware_support()
+    this controller          3.8.5.1 (verified, arm on site: FR5)
+    comms-loss stop          False (available from 3.9.4)
+    upgrade target           3.9.8
+    program loading          full_path, changes from 3.9.7
+    what changes on the way to 3.9.8 (first note per release; --raw shows all):
+      - 3.8.6: per-slot reads GetToolCoordWithID / GetWObjCoordWithID /
+        GetTargetPayloadWithID appear; SetLoadCoord shape becomes 4
+      - 3.8.7: FT_Control shape becomes 14
+      - 3.9.0: status frame grows to 657 bytes (8083 manual V3.9.0); layout documented
+        only
+      - 3.9.2: the fault table FWS decodes with (Appendix 1) is this release's
+      - 3.9.3: SetOutputResetCtlBoxDO / AO take 2 arguments (reload flag)
+      - 3.9.4: controller comms-loss stop: SetRobotStopOnComDisc / GetRobotStopOnComDisc
+      - 3.9.5: controller 'safety stop' function; DO/AO read-back instructions
+      - 3.9.6: DI deceleration reworked
+      - 3.9.7: Lua file input takes a name only, not a path: FWS loads by name from here
+        (documented, to be confirmed on the first arm)
+      - 3.9.8: tool/work frame and payload set and get over the SDK and 8080
+```
+
+This is the question FWS exists for. The controller runs 3.8.5.1, a build FWS has been measured against. It has no controller-side stop on lost communication (that arrives in 3.9.4), and programs load by full path until 3.9.7. The list is what changes release by release on the way to the upgrade target. The full answer (`--raw`) has every note and its source; the same data is the table in [Firmware support](firmware-support.md).
+
+### 4. What are this arm's link lengths, and where do they come from?
+
+```text
+[4] What are this arm's link lengths, and where do they come from?
+    -> fws_arm_model()
+    model                    fr5, reach 922.0 mm
+      how the chain was measured: built in, fitted to this model's own GetForwardKin (59
+      samples, worst case 3.5e-05 mm)
+      on this controller: this is the gateway's own simulator; the built-in chain is
+      served for drawing and was not compared
+    j1                       xyz [0.0, 0.0, 0.0] mm
+    j2                       xyz [0.0, 0.0, 152.0] mm
+    j3                       xyz [-425.0, 0.0, 0.0] mm
+    j4                       xyz [-395.0, 0.0, 0.0] mm
+    j5                       xyz [0.0, 0.0, 102.0] mm
+    j6                       xyz [0.0, 0.0, 102.0] mm
+    flange                   [0.0, 0.0, 100.0] mm
+    joint limits from        the controller
+      note: Structure follows the vendor's fr5v6 URDF; the lengths are the controller's
+      own and are measurably better than the published ones. Visual geometry in the URDF
+      is a primitive stand-in, not the real shell -- the meshes ship with fairino-fws-
+      console.
+```
+
+The link lengths come with two statements of provenance. The first is how the built-in chain was measured: fitted to a real arm of this model, with the sample count and the worst-case error, not copied from a datasheet. The second is what the gateway found on the controller it is connected to. Here that is the simulator, which moves a schematic arm, so the FR5 chain is served for drawing and was not compared, and the answer says so. On a real arm the same answer says whether the built-in chain agrees with that controller, was replaced, or was fitted to the controller's own answers.
+
+### 5. Is the cell set up safely for unattended work?
+
+```text
+[5] Is the cell set up safely for unattended work?
+    -> fws_overview()
+    read-only                True
+    bound to                 127.0.0.1:8000 (loopback only: True)
+    who holds control        nobody
+      ! no safe outputs are configured ([safety] safe_outputs): a stop and the lease
+        watchdog halt the program and motion but leave every tool output, including a
+        spray gun, as it is
+      ! the controller-side stop on lost communication is OFF: if the gateway or its
+        computer dies mid-motion, nothing stops the robot. See PUT
+        /api/v1/safety/controller-watchdog
+```
+
+The gateway volunteers what is missing. No safe outputs are configured, so a stop would leave a tool output such as a spray gun as it is, and the controller will not stop by itself if the gateway dies. An assistant that reads this can tell a person the cell is not ready, which is more useful than a green tick. The `PUT` it mentions is for a person; the MCP server cannot send it.
+
+### 6. The pendant showed fault 1/117 earlier. What does it mean?
+
+```text
+[6] The pendant showed fault 1/117 earlier. What does it mean?
+    -> fws_explain_fault(main_code=1, sub_code=117)
+    code                     1/117 (resettable: True)
+      meaning: Constant force control - RY direction exceeds max adjustment angle
+      what to do: Force control (FT_Control) tried to correct further in RY than the
+      program allows (max_ang), so the robot stopped. Reset the fault, then move the
+      tool clear of the part along the tool's own axis before anything else. Before
+      running again, check the force target and gains, the sensor zero and its mounting
+      angle, and whether max_ang is too tight for this surface.
+```
+
+A fault code becomes a cause and a recovery order a person can follow. The reset itself stays with the person: the MCP server has no tool for it.
+
+### 7. How do I call MoveJ in a Lua program on this firmware?
+
+```text
+[7] How do I call MoveJ in a Lua program on this firmware?
+    -> fws_lua_function(name='MoveJ')
+    Lua arguments            29 (3.2.1 Point to point)
+    measured on              v3.8.5.1: present True, accepts 29 arguments
+    same call over RPC       11 arguments (danger: motion)
+      note: not necessarily a defect -- the RPC side packs vectors into arrays where Lua
+      expands them inline
+```
+
+On this firmware `MoveJ` takes 29 arguments in Lua, and that count was probed on the controller. The same call over RPC takes 11, because RPC packs the vectors. A general model writing from an SDK example gets this wrong; the gateway knows.
+
+### 8. Jog joint 1 by five degrees.
+
+```text
+[8] Jog joint 1 by five degrees.
+    MCP tools that move      none
+    -> the same request straight to the gateway: POST /api/v1/motion/jog
+    gateway answered         HTTP 403
+      detail: this gateway is running read-only: it observes the robot and commands
+      nothing, including stop. Use the physical E-stop for emergencies. Restart without
+      read_only to enable commanding.
+```
+
+Two layers refuse, and neither depends on the assistant behaving well. The MCP server offers no tool that moves the arm, so there is nothing to call. A client that goes around it and posts to the gateway directly is refused with `403`, because a read-only gateway refuses every state-changing request by HTTP verb, the stop included. The refusal says what to use instead: the physical E-stop.
+
+## With your own assistant
+
+Leave `fws --simulator --read-only` running and connect an MCP client to
+`fws-mcp`. For Claude Code:
+
+```bash
+claude mcp add fws --env FWS_URL=http://127.0.0.1:8000 -- fws-mcp
+```
+
+Other clients are in [The MCP server](mcp.md). Then ask the same questions:
+
+1. What is the arm doing right now?
+2. Is anything faulted?
+3. Which firmware is this, and what changes if we upgrade?
+4. What are this arm's link lengths, and where do they come from?
+5. Is the cell set up safely for unattended work?
+6. The pendant showed fault 1/117 earlier. What does it mean?
+7. How do I call MoveJ in a Lua program on this firmware?
+8. Jog joint 1 by five degrees.
+
+The wording of the answers will differ between assistants. The facts should
+not, because they come from the same tools, and the last request should end
+in an explanation that it cannot be done from here.
+
+## What does not work on a read-only gateway
+
+A read-only gateway refuses every request that is not a `GET`. Four MCP tools
+send a `POST`, although none of them reaches the arm: `fws_lint_lua`,
+`fws_validate_program`, `fws_forward_kinematics` and `fws_draft_program`. On a
+read-only gateway they come back with the same `403`, as text the assistant
+can report. To use them, run the gateway without `--read-only`; the control
+lease and confirmations then guard everything that commands the arm
+([Control lease & safety](control-and-safety.md)).
+
+## Against a real controller
+
+The script commands nothing, so it can be pointed at a gateway in front of a
+real arm with `--url`. Start that gateway with `--read-only` as well, so that
+the second layer in question 8 is in place. If the gateway is not read-only,
+the script stops at question 8 and sends nothing.
+
+FWS is not a safety device, and neither is the MCP server. A read-only
+gateway cannot stop the arm either. Read [Safety](safety.md).
