@@ -464,7 +464,9 @@ does better: it asks the controller's own forward kinematics for twelve
 joint sets (a calculation; the arm does not move), fits the link lengths to
 the answers and serves that chain at `GET /api/v1/model/urdf`. A controller
 that is off or still booting when the gateway starts is asked again every
-15 seconds until it answers.
+15 seconds until it answers. So is one whose answers changed while it was
+being asked, as when a program switches the active tool: the first joint
+set is asked twice, and two answers to it settle nothing.
 
 The FR5 and the FR20 are asked too. Their chains are built in, measured on
 the two arms this project runs (hardware generation V6.0), and a controller

@@ -267,6 +267,72 @@ class TestAControllerThatCannotBeAsked:
         assert "fr5" not in model_mod.LEARNED
 
 
+class TestAnswersThatChangeWhileAsking:
+    """The twelve questions take a moment. A program that switches the
+    active tool in that moment moves the later answers, and the mix of the
+    two looks like no FR arm at all: the model would be withdrawn for a
+    reason that has nothing to do with the arm."""
+
+    @staticmethod
+    def switching(after: int):
+        """An FR5 whose tool changes from none to 150 mm after `after`
+        questions."""
+        bare = controller(152, 425, 395, 102, 102)
+        tool = controller(152, 425, 395, 102, 102, end=(0.0, 0.0, 250.0))
+        asked = []
+
+        def forward_kin(joints):
+            asked.append(1)
+            return (bare if len(asked) <= after else tool)(joints)
+        return forward_kin
+
+    def test_nothing_is_settled_and_the_caller_is_told(self):
+        with pytest.raises(model_mod.Unsteady):
+            model_mod.learn_arm(FR5, self.switching(after=6))
+        assert model_mod.ARMS["fr5"] is model_mod.BUILT_IN["fr5"]
+        assert "fr5" not in model_mod.LEARNED
+
+    def test_a_change_just_before_the_last_question_is_seen_too(self):
+        with pytest.raises(model_mod.Unsteady):
+            model_mod.learn_arm(FR5, self.switching(after=11))
+
+    def test_an_arm_with_nothing_built_in_is_not_fitted_to_the_mix(self):
+        fr10 = controller(180, 700, 586, 159, 114, end=(0.0, 0.0, 107.0))
+        tool = controller(180, 700, 586, 159, 114, end=(0.0, 0.0, 257.0))
+        asked = []
+
+        def forward_kin(joints):
+            asked.append(1)
+            return (fr10 if len(asked) <= 6 else tool)(joints)
+        with pytest.raises(model_mod.Unsteady):
+            model_mod.learn_arm("FR10-V1-001(V6.0)", forward_kin)
+        assert "fr10" not in model_mod.ARMS
+        assert "fr10" not in model_mod.LEARNED
+
+    def test_the_gateway_asks_again(self, fake, monkeypatch, capsys):
+        gateway(fake)
+        steady = controller(152, 425, 395, 102, 102)
+        attempts = iter([self.switching(after=6), steady])
+        current = {"fk": next(attempts), "asked": 0}
+
+        def forward_kin(joints):
+            return current["fk"](joints)
+
+        def version(*a, _real=app_mod.driver.version, **k):
+            # Each attempt starts by asking which arm this is.
+            current["asked"] += 1
+            if current["asked"] == 2:
+                current["fk"] = next(attempts)
+            return _real(*a, **k)
+        monkeypatch.setattr(app_mod.driver, "forward_kin", forward_kin)
+        monkeypatch.setattr(app_mod.driver, "version", version)
+        monkeypatch.setattr(app_mod, "MODEL_RETRY_S", 0.01)
+        app_mod._learn_arm(threading.Event())
+        assert current["asked"] == 2
+        assert model_mod.LEARNED["fr5"]["built_in"] == "agrees"
+        assert "changed while" in capsys.readouterr().out
+
+
 class TestWhatTheComparisonRestsOn:
     @pytest.mark.parametrize("aid", sorted(model_mod.BUILT_IN))
     def test_every_built_in_chain_is_five_lengths_on_the_fr_structure(
@@ -583,7 +649,7 @@ class TestAControllerThatIsNotThereYet:
             return real(joints)
         monkeypatch.setattr(app_mod.driver, "forward_kin", spy)
         app_mod._learn_arm()
-        assert len(seen) == 12
+        assert len(seen) == 13          # twelve joint sets, the first twice
         assert set(seen) == {driver_mod.BACKGROUND_TIMEOUT_S}
 
 

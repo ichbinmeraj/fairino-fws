@@ -61,6 +61,11 @@
   asked again every 15 seconds. Before, it was asked once: a model with no
   built-in chain then had no 3D view, URDF or zone check until the gateway
   was restarted.
+- A chain is no longer fitted to answers that changed while the controller
+  was being asked. `GetForwardKin` answers for the active tool, so a
+  program switching tools between two of the twelve questions produced a
+  mix that fits no arm. The first joint set is now asked again at the end,
+  and two answers to it mean the controller is asked again later.
 - `GET /model` no longer describes a chain fitted at startup with the
   sample count and the verification of the FR5 this project measured.
 - With the controller silent, `GET /model` and `GET /model/urdf` fall back

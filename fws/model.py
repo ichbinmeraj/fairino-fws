@@ -508,12 +508,29 @@ FIT_TOLERANCE_MM = 0.5
 LEARNED: dict[str, dict[str, Any]] = {}
 
 
+class Unsteady(RuntimeError):
+    """The controller's answers changed while it was being asked."""
+
+
 def _sample(forward_kin) -> list[tuple[list[float], list[float]]]:
-    """(joints, reported xyz) for every pose in FIT_POSES."""
+    """(joints, reported xyz) for every pose in FIT_POSES.
+
+    The first pose is asked once more at the end. GetForwardKin answers
+    for the active tool, so a program that switches tools between two of
+    the questions moves the later answers, and the mix fits no arm. Two
+    answers to one question raise Unsteady: nothing was learned, ask again.
+    """
     samples = []
     for joints in FIT_POSES:
         pose = forward_kin(list(joints))
         samples.append((list(joints), list(pose[:3])))
+    again = forward_kin(list(FIT_POSES[0]))[:3]
+    moved = max(abs(a - b) for a, b in zip(again, samples[0][1], strict=True))
+    if moved > FIT_TOLERANCE_MM:
+        raise Unsteady(
+            f"the controller's answers changed while it was being asked: "
+            f"the same joint set came out {moved:.1f} mm apart, as when the "
+            f"active tool or frame is switched")
     return samples
 
 
