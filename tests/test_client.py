@@ -56,6 +56,20 @@ class TestReading:
             listed = {a["arm"] for a in fws.arms()["kinematics"]}
             assert {"fr3", "fr5-wml", "fr30"} <= listed
 
+    def test_a_urdf_can_carry_inertials_for_a_simulator(self):
+        """The FR10's upper arm weighs 19.59 kg in FAIRINO's manual."""
+        with gateway() as g, FwsClient(g.url) as fws:
+            body = fws.arm_urdf("fr10", visuals="none", dynamics="published")
+            assert '<mass value="19.59"/>' in body
+            assert "<inertial>" not in fws.arm_urdf("fr10", visuals="none")
+
+    def test_a_model_whose_sources_disagree_is_refused_with_the_reason(self):
+        with gateway() as g, FwsClient(g.url) as fws:
+            with pytest.raises(Refused) as e:
+                fws.arm_urdf("fr5-c", dynamics="published")
+            assert e.value.status == 422
+            assert "disagree" in str(e.value.detail)
+
     def test_an_unknown_arm_is_refused_with_the_known_ones(self):
         with gateway() as g, FwsClient(g.url) as fws:
             for ask in (fws.arm, fws.arm_urdf):

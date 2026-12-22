@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Geometry of FAIRINO FR collaborative robots as known to fairino-fws: the six Denavit-Hartenberg lengths per model, the catalogue numbers, where each comes from and how far to trust it. Evidence, not a specification: check it on your own arm.",
+ "about": "Geometry and dynamics of FAIRINO FR collaborative robots as known to fairino-fws: the six Denavit-Hartenberg lengths per model, each link's mass, centre of mass and inertia tensor, the catalogue numbers, where each comes from and how far to trust it. Evidence, not a specification: check it on your own arm.",
  "source": "https://github.com/ichbinmeraj/fairino-fws",
  "licence": "Apache-2.0",
  "reviewed": "2026-12-22",
@@ -9,7 +9,11 @@
   "alpha": "rad",
   "joint_range": "deg",
   "joint_speed": "deg/s",
-  "payload": "kg"
+  "payload": "kg",
+  "mass": "kg",
+  "centre_of_mass": "mm",
+  "inertia": "kg m^2",
+  "effort": "N m"
  },
  "convention": {
   "dh": "standard (distal) Denavit-Hartenberg: one transform per joint, Rz(theta) Tz(d) Tx(a) Rx(alpha)",
@@ -23,7 +27,9 @@
    1.5707963267948966,
    -1.5707963267948966,
    0.0
-  ]
+  ],
+  "dynamics": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+  "inertia_order": "ixx, ixy, ixz, iyy, iyz, izz, about the link's centre of mass"
  },
  "trust_levels": {
   "measured": "Fitted to the controller of an arm this project runs, from its own GetForwardKin answers, and equal to FAIRINO's manual.",
@@ -144,7 +150,233 @@
      "agrees": true
     }
    },
-   "urdf": "fws --urdf fr3"
+   "urdf": "fws --urdf fr3",
+   "dynamics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package give the same masses and, to a few millimetres, the same centres of mass. Not measured by this project.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 2.24,
+      "com_dh_mm": [
+       -0.05,
+       -15.92,
+       2.26
+      ],
+      "com_link_mm": [
+       -0.05,
+       -2.26,
+       124.08
+      ],
+      "inertia_dh": [
+       0.00303904,
+       -3.46e-06,
+       -1.029e-05,
+       0.00223536,
+       8.62e-05,
+       0.00296223
+      ],
+      "inertia_link": [
+       0.00303904,
+       1.029e-05,
+       -3.4600000000000003e-06,
+       0.00296223,
+       -8.620000000000004e-05,
+       0.00223536
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 4.94,
+      "com_dh_mm": [
+       139.49,
+       0.0,
+       99.54
+      ],
+      "com_link_mm": [
+       -140.51,
+       0.0,
+       99.54
+      ],
+      "inertia_dh": [
+       0.0068126,
+       6.06e-06,
+       -3.661e-05,
+       0.09321437,
+       2.4e-07,
+       0.09150689
+      ],
+      "inertia_link": [
+       0.0068126,
+       6.06e-06,
+       -3.661e-05,
+       0.09321437,
+       2.4e-07,
+       0.09150689
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 2.29,
+      "com_dh_mm": [
+       58.99,
+       0.08,
+       12.99
+      ],
+      "com_link_mm": [
+       -181.01,
+       0.08,
+       12.99
+      ],
+      "inertia_dh": [
+       0.00263873,
+       2.077e-05,
+       -0.00014132,
+       0.02074603,
+       -1.86e-06,
+       0.02039086
+      ],
+      "inertia_link": [
+       0.00263873,
+       2.077e-05,
+       -0.00014132,
+       0.02074603,
+       -1.86e-06,
+       0.02039086
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 1.56,
+      "com_dh_mm": [
+       0.05,
+       -2.33,
+       14.67
+      ],
+      "com_link_mm": [
+       0.05,
+       -14.67,
+       99.67
+      ],
+      "inertia_dh": [
+       0.00162646,
+       -2.85e-06,
+       -3.48e-06,
+       0.00158068,
+       6.122e-05,
+       0.00125531
+      ],
+      "inertia_link": [
+       0.00162646,
+       3.48e-06,
+       -2.8500000000000002e-06,
+       0.00125531,
+       -6.121999999999999e-05,
+       0.00158068
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 1.56,
+      "com_dh_mm": [
+       -0.05,
+       2.33,
+       14.67
+      ],
+      "com_link_mm": [
+       -0.05,
+       14.67,
+       99.67
+      ],
+      "inertia_dh": [
+       0.00162646,
+       -2.85e-06,
+       3.48e-06,
+       0.00158068,
+       -6.122e-05,
+       0.00125531
+      ],
+      "inertia_link": [
+       0.00162646,
+       3.48e-06,
+       2.8500000000000002e-06,
+       0.00125531,
+       6.121999999999999e-05,
+       0.00158068
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.36,
+      "com_dh_mm": [
+       -0.55,
+       -1.11,
+       -20.05
+      ],
+      "com_link_mm": [
+       -0.55,
+       -1.11,
+       79.95
+      ],
+      "inertia_dh": [
+       0.00023024,
+       2.3e-07,
+       -5.8e-07,
+       0.00023033,
+       -1.16e-06,
+       0.0003593
+      ],
+      "inertia_link": [
+       0.00023024,
+       2.3e-07,
+       -5.8e-07,
+       0.00023033,
+       -1.16e-06,
+       0.0003593
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 0.78393,
+     "com_mm": [
+      -0.4903,
+      -0.4509,
+      32.527
+     ],
+     "inertia": [
+      0.0013854,
+      1.1455e-05,
+      -1.0642e-05,
+      0.0013849,
+      -9.7435e-06,
+      0.001977
+     ]
+    },
+    "effort_nm": [
+     110.0,
+     110.0,
+     110.0,
+     63.0,
+     63.0,
+     63.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 12.95,
+     "base_kg": 0.78393,
+     "with_base_kg": 13.73393,
+     "catalogue_weight_kg": 15
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-1 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr3v6_ros2_control/urdf/fr3v6.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [
+     "Link 2's centre of mass: the manual prints 139.49 mm along x, the Gazebo URDF 139.39. The manual's is used."
+    ],
+    "conflicts": []
+   }
   },
   {
    "arm": "fr3-c",
@@ -211,7 +443,233 @@
     "conflicts": [],
     "reach_check": null
    },
-   "urdf": "fws --urdf fr3-c"
+   "urdf": "fws --urdf fr3-c",
+   "dynamics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package give the same masses and, to a few millimetres, the same centres of mass. Not measured by this project.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 1.69,
+      "com_dh_mm": [
+       -0.16,
+       -13.99,
+       1.53
+      ],
+      "com_link_mm": [
+       -0.16,
+       -1.53,
+       126.01
+      ],
+      "inertia_dh": [
+       0.00230233,
+       7.96e-06,
+       9.88e-06,
+       0.00172232,
+       3.216e-05,
+       0.00230714
+      ],
+      "inertia_link": [
+       0.00230233,
+       -9.88e-06,
+       7.96e-06,
+       0.00230714,
+       -3.216000000000003e-05,
+       0.00172232
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 3.73,
+      "com_dh_mm": [
+       140.0,
+       0.0,
+       101.34
+      ],
+      "com_link_mm": [
+       -140.0,
+       0.0,
+       101.34
+      ],
+      "inertia_dh": [
+       0.00529686,
+       5.608e-05,
+       1.3e-07,
+       0.07120429,
+       5e-08,
+       0.06998187
+      ],
+      "inertia_link": [
+       0.00529686,
+       5.608e-05,
+       1.3e-07,
+       0.07120429,
+       5e-08,
+       0.06998187
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 1.84,
+      "com_dh_mm": [
+       63.24,
+       0.08,
+       11.04
+      ],
+      "com_link_mm": [
+       -176.76,
+       0.08,
+       11.04
+      ],
+      "inertia_dh": [
+       0.00224646,
+       2.55e-06,
+       7.65e-06,
+       0.01764629,
+       7.5e-07,
+       0.01732032
+      ],
+      "inertia_link": [
+       0.00224646,
+       2.55e-06,
+       7.65e-06,
+       0.01764629,
+       7.5e-07,
+       0.01732032
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 1.2,
+      "com_dh_mm": [
+       0.1,
+       -2.03,
+       12.55
+      ],
+      "com_link_mm": [
+       0.1,
+       -12.55,
+       99.97
+      ],
+      "inertia_dh": [
+       0.00131806,
+       -2.58e-06,
+       -2.47e-06,
+       0.00130342,
+       -2.666e-05,
+       0.0009916
+      ],
+      "inertia_link": [
+       0.00131806,
+       2.47e-06,
+       -2.58e-06,
+       0.0009916,
+       2.666000000000002e-05,
+       0.00130342
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 1.2,
+      "com_dh_mm": [
+       -0.1,
+       2.03,
+       12.55
+      ],
+      "com_link_mm": [
+       -0.1,
+       12.55,
+       99.97
+      ],
+      "inertia_dh": [
+       0.00131806,
+       -2.58e-06,
+       2.47e-06,
+       0.00130342,
+       2.666e-05,
+       0.0009916
+      ],
+      "inertia_link": [
+       0.00131806,
+       2.47e-06,
+       2.58e-06,
+       0.0009916,
+       -2.666000000000002e-05,
+       0.00130342
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.53,
+      "com_dh_mm": [
+       1.48,
+       1.54,
+       -17.9
+      ],
+      "com_link_mm": [
+       1.48,
+       1.54,
+       82.1
+      ],
+      "inertia_dh": [
+       0.00033622,
+       1.16e-06,
+       5.1e-07,
+       0.00033508,
+       8.9e-07,
+       0.00053494
+      ],
+      "inertia_link": [
+       0.00033622,
+       1.16e-06,
+       5.1e-07,
+       0.00033508,
+       8.9e-07,
+       0.00053494
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 0.60007,
+     "com_mm": [
+      -0.0154,
+      5.0006,
+      35.726
+     ],
+     "inertia": [
+      0.00077666,
+      5.901e-07,
+      4.3886e-07,
+      0.00066312,
+      -1.924e-05,
+      0.00080686
+     ]
+    },
+    "effort_nm": [
+     110.0,
+     110.0,
+     110.0,
+     63.0,
+     63.0,
+     63.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 10.19,
+     "base_kg": 0.60007,
+     "with_base_kg": 10.79007,
+     "catalogue_weight_kg": null
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-4 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr3c_ros2_control/urdf/fr3c.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [
+     "Link 6's centre of mass: the manual prints (1.48, 1.54) mm in x and y, the Gazebo URDF (-1.48, -1.54). The manual's is used."
+    ],
+    "conflicts": []
+   }
   },
   {
    "arm": "fr3-mt",
@@ -276,7 +734,8 @@
     "conflicts": [],
     "reach_check": null
    },
-   "urdf": "fws --urdf fr3-mt"
+   "urdf": "fws --urdf fr3-mt",
+   "dynamics": null
   },
   {
    "arm": "fr3-wml",
@@ -391,7 +850,245 @@
      "agrees": true
     }
    },
-   "urdf": "fws --urdf fr3-wml"
+   "urdf": "fws --urdf fr3-wml",
+   "dynamics": {
+    "trust": "conflict",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package disagree. Both are shown and no inertials are written for this model.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 1.54,
+      "com_dh_mm": [
+       -0.01,
+       -14.27,
+       1.37
+      ],
+      "com_link_mm": [
+       -0.01,
+       -1.37,
+       125.73
+      ],
+      "inertia_dh": [
+       0.00168404,
+       -6.26e-06,
+       -3.817e-05,
+       0.00230485,
+       -5.5e-06,
+       0.00229517
+      ],
+      "inertia_link": [
+       0.00168404,
+       3.817e-05,
+       -6.260000000000003e-06,
+       0.00229517,
+       5.500000000000001e-06,
+       0.00230485
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 3.49,
+      "com_dh_mm": [
+       212.5,
+       0.0,
+       101.43
+      ],
+      "com_link_mm": [
+       -212.5,
+       0.0,
+       101.43
+      ],
+      "inertia_dh": [
+       0.00540212,
+       2.992e-05,
+       0.0,
+       0.1591512,
+       0.0,
+       0.1578415
+      ],
+      "inertia_link": [
+       0.00540212,
+       2.992e-05,
+       0.0,
+       0.1591512,
+       0.0,
+       0.1578415
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 2.0,
+      "com_dh_mm": [
+       114.17,
+       0.08,
+       9.92
+      ],
+      "com_link_mm": [
+       -280.83,
+       0.08,
+       9.92
+      ],
+      "inertia_dh": [
+       0.00252748,
+       2.078e-05,
+       -0.00020886,
+       0.05042229,
+       -1.34e-06,
+       0.05006986
+      ],
+      "inertia_link": [
+       0.00252748,
+       2.078e-05,
+       -0.00020886,
+       0.05042229,
+       -1.34e-06,
+       0.05006986
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 1.17,
+      "com_dh_mm": [
+       0.07,
+       -2.18,
+       12.48
+      ],
+      "com_link_mm": [
+       0.07,
+       -12.48,
+       99.82
+      ],
+      "inertia_dh": [
+       0.00130367,
+       -5.91e-06,
+       -3.75e-06,
+       0.00127834,
+       2.266e-05,
+       0.00096817
+      ],
+      "inertia_link": [
+       0.00130367,
+       3.7499999999999997e-06,
+       -5.91e-06,
+       0.00096817,
+       -2.265999999999998e-05,
+       0.00127834
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 1.17,
+      "com_dh_mm": [
+       -0.07,
+       2.18,
+       12.48
+      ],
+      "com_link_mm": [
+       -0.07,
+       12.48,
+       99.82
+      ],
+      "inertia_dh": [
+       0.00130367,
+       -5.91e-06,
+       3.75e-06,
+       0.00127834,
+       -2.266e-05,
+       0.00096817
+      ],
+      "inertia_link": [
+       0.00130367,
+       3.7499999999999997e-06,
+       5.91e-06,
+       0.00096817,
+       2.265999999999998e-05,
+       0.00127834
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.28,
+      "com_dh_mm": [
+       1.9,
+       1.6,
+       -20.08
+      ],
+      "com_link_mm": [
+       1.9,
+       1.6,
+       79.92
+      ],
+      "inertia_dh": [
+       0.00018275,
+       -6e-08,
+       -7.3e-07,
+       0.00018174,
+       -1.24e-06,
+       0.00028661
+      ],
+      "inertia_link": [
+       0.00018275,
+       -6e-08,
+       -7.3e-07,
+       0.00018174,
+       -1.24e-06,
+       0.00028661
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 1.5602,
+     "com_mm": [
+      -0.0354,
+      1.8522,
+      36.159
+     ],
+     "inertia": [
+      0.0019224,
+      9.1835e-06,
+      4.1178e-07,
+      0.0017389,
+      -5.5244e-05,
+      0.0020474
+     ]
+    },
+    "effort_nm": [
+     110.0,
+     110.0,
+     110.0,
+     63.0,
+     63.0,
+     63.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 9.65,
+     "base_kg": 1.5602,
+     "with_base_kg": 11.2102,
+     "catalogue_weight_kg": 11.25
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-3 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr3wml_ros2_control/urdf/FR3WML.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [],
+    "conflicts": [
+     {
+      "what": "mass of links 1 and 2, kg",
+      "taken": [
+       1.54,
+       3.49
+      ],
+      "other": [
+       1.66,
+       3.74
+      ],
+      "other_source": "FAIRINO's Gazebo package, fr3wml_ros2_control/urdf/FR3WML.urdf",
+      "why": "The Gazebo URDF gives link 1 the FR3-WMS's mass and a centre of mass of (13.58, -0.06, 1.68) mm where the manual prints (-0.01, -14.27, 1.37). Four more centres of mass differ by a digit or a sign. With the manual's masses the arm adds up to 11.2 kg, and the catalogue says 11.25 kg, so the manual's are shown. The tensors below are the Gazebo URDF's and belong to its masses."
+     }
+    ]
+   }
   },
   {
    "arm": "fr3-wms",
@@ -506,7 +1203,231 @@
      "agrees": true
     }
    },
-   "urdf": "fws --urdf fr3-wms"
+   "urdf": "fws --urdf fr3-wms",
+   "dynamics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package give the same masses and, to a few millimetres, the same centres of mass. Not measured by this project.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 1.66,
+      "com_dh_mm": [
+       -0.06,
+       -13.58,
+       1.68
+      ],
+      "com_link_mm": [
+       -0.06,
+       -1.68,
+       126.42
+      ],
+      "inertia_dh": [
+       0.00230485,
+       6.26e-06,
+       -5.5e-06,
+       0.00168404,
+       3.817e-05,
+       0.00229517
+      ],
+      "inertia_link": [
+       0.00230485,
+       5.5e-06,
+       6.26e-06,
+       0.00229517,
+       -3.817000000000004e-05,
+       0.00168404
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 3.68,
+      "com_dh_mm": [
+       140.11,
+       0.0,
+       101.71
+      ],
+      "com_link_mm": [
+       -139.89,
+       0.0,
+       101.71
+      ],
+      "inertia_dh": [
+       0.0052653,
+       1.585e-05,
+       5.1e-06,
+       0.07015542,
+       0.0,
+       0.06885537
+      ],
+      "inertia_link": [
+       0.0052653,
+       1.585e-05,
+       5.1e-06,
+       0.07015542,
+       0.0,
+       0.06885537
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 1.81,
+      "com_dh_mm": [
+       63.49,
+       0.1,
+       10.94
+      ],
+      "com_link_mm": [
+       -176.51,
+       0.1,
+       10.94
+      ],
+      "inertia_dh": [
+       0.00221986,
+       1.642e-05,
+       -4.24e-06,
+       0.01731964,
+       -1.44e-06,
+       0.01698749
+      ],
+      "inertia_link": [
+       0.00221986,
+       1.642e-05,
+       -4.24e-06,
+       0.01731964,
+       -1.44e-06,
+       0.01698749
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 1.18,
+      "com_dh_mm": [
+       0.07,
+       -2.18,
+       12.48
+      ],
+      "com_link_mm": [
+       0.07,
+       -12.48,
+       99.82
+      ],
+      "inertia_dh": [
+       0.00130393,
+       -5.91e-06,
+       -3.74e-06,
+       0.0012786,
+       2.265e-05,
+       0.00096854
+      ],
+      "inertia_link": [
+       0.00130393,
+       3.7399999999999998e-06,
+       -5.91e-06,
+       0.00096854,
+       -2.2649999999999985e-05,
+       0.0012786
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 1.18,
+      "com_dh_mm": [
+       -0.07,
+       2.18,
+       12.48
+      ],
+      "com_link_mm": [
+       -0.07,
+       12.48,
+       99.82
+      ],
+      "inertia_dh": [
+       0.00130393,
+       -5.91e-06,
+       3.74e-06,
+       0.0012786,
+       -2.265e-05,
+       0.00096854
+      ],
+      "inertia_link": [
+       0.00130393,
+       3.7399999999999998e-06,
+       5.91e-06,
+       0.00096854,
+       2.2649999999999985e-05,
+       0.0012786
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.28,
+      "com_dh_mm": [
+       1.81,
+       1.33,
+       -20.41
+      ],
+      "com_link_mm": [
+       1.81,
+       1.33,
+       79.59
+      ],
+      "inertia_dh": [
+       0.00018275,
+       -6e-08,
+       7.3e-07,
+       0.00018174,
+       1.24e-06,
+       0.00028661
+      ],
+      "inertia_link": [
+       0.00018275,
+       -6e-08,
+       7.3e-07,
+       0.00018174,
+       1.24e-06,
+       0.00028661
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 1.9336,
+     "com_mm": [
+      0.4922,
+      0.4093,
+      32.944
+     ],
+     "inertia": [
+      0.002444,
+      9.4101e-06,
+      -8.0414e-06,
+      0.0024444,
+      -7.414e-06,
+      0.0030906
+     ]
+    },
+    "effort_nm": [
+     110.0,
+     110.0,
+     110.0,
+     63.0,
+     63.0,
+     63.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 9.79,
+     "base_kg": 1.9336,
+     "with_base_kg": 11.7236,
+     "catalogue_weight_kg": 10.5
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-2 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr3wms_ros2_control/urdf/FR3WMS.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [],
+    "conflicts": []
+   }
   },
   {
    "arm": "fr5",
@@ -621,7 +1542,231 @@
      "agrees": true
     }
    },
-   "urdf": "fws --urdf fr5"
+   "urdf": "fws --urdf fr5",
+   "dynamics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package give the same masses and, to a few millimetres, the same centres of mass. Not measured by this project.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 4.64,
+      "com_dh_mm": [
+       -0.19,
+       -18.28,
+       2.26
+      ],
+      "com_link_mm": [
+       -0.19,
+       -2.26,
+       133.72
+      ],
+      "inertia_dh": [
+       0.00938391,
+       -5.883e-05,
+       -3.305e-05,
+       0.0077422,
+       0.00022287,
+       0.00932449
+      ],
+      "inertia_link": [
+       0.00938391,
+       3.304999999999999e-05,
+       -5.883e-05,
+       0.00932449,
+       -0.00022287000000000012,
+       0.0077422
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 10.08,
+      "com_dh_mm": [
+       212.47,
+       0.0,
+       121.2
+      ],
+      "com_link_mm": [
+       -212.53,
+       0.0,
+       121.2
+      ],
+      "inertia_dh": [
+       0.02060496,
+       0.00028019,
+       2.62e-06,
+       0.43899432,
+       -2.68e-06,
+       0.435456
+      ],
+      "inertia_link": [
+       0.02060496,
+       0.00028019,
+       2.62e-06,
+       0.43899432,
+       -2.68e-06,
+       0.435456
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 2.71,
+      "com_dh_mm": [
+       122.62,
+       0.17,
+       12.59
+      ],
+      "com_link_mm": [
+       -272.38,
+       0.17,
+       12.59
+      ],
+      "inertia_dh": [
+       0.00357541,
+       9.57e-05,
+       0.00022485,
+       0.07148285,
+       3.43e-06,
+       0.07111915
+      ],
+      "inertia_link": [
+       0.00357541,
+       9.57e-05,
+       0.00022485,
+       0.07148285,
+       3.43e-06,
+       0.07111915
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 1.56,
+      "com_dh_mm": [
+       0.05,
+       -2.33,
+       14.68
+      ],
+      "com_link_mm": [
+       0.05,
+       -14.68,
+       99.67
+      ],
+      "inertia_dh": [
+       0.00162595,
+       -2.85e-06,
+       -3.47e-06,
+       0.0015802,
+       6.131e-05,
+       0.00125526
+      ],
+      "inertia_link": [
+       0.00162595,
+       3.47e-06,
+       -2.8500000000000002e-06,
+       0.00125526,
+       -6.130999999999998e-05,
+       0.0015802
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 1.56,
+      "com_dh_mm": [
+       -0.05,
+       2.33,
+       14.68
+      ],
+      "com_link_mm": [
+       -0.05,
+       14.68,
+       99.67
+      ],
+      "inertia_dh": [
+       0.00162595,
+       -2.85e-06,
+       3.47e-06,
+       0.0015802,
+       -6.131e-05,
+       0.00125526
+      ],
+      "inertia_link": [
+       0.00162595,
+       3.47e-06,
+       2.8500000000000002e-06,
+       0.00125526,
+       6.130999999999998e-05,
+       0.0015802
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.36,
+      "com_dh_mm": [
+       0.93,
+       0.81,
+       -20.05
+      ],
+      "com_link_mm": [
+       0.93,
+       0.81,
+       79.95
+      ],
+      "inertia_dh": [
+       0.00023009,
+       1.3e-07,
+       9.8e-07,
+       0.00023049,
+       8.5e-07,
+       0.0003593
+      ],
+      "inertia_link": [
+       0.00023009,
+       1.3e-07,
+       9.8e-07,
+       0.00023049,
+       8.5e-07,
+       0.0003593
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 1.6185,
+     "com_mm": [
+      -0.319,
+      -0.2967,
+      42.463
+     ],
+     "inertia": [
+      0.0030836,
+      1.5354e-05,
+      -1.9315e-05,
+      0.0030825,
+      -1.7918e-05,
+      0.0045209
+     ]
+    },
+    "effort_nm": [
+     332.0,
+     332.0,
+     332.0,
+     63.0,
+     63.0,
+     63.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 20.91,
+     "base_kg": 1.6185,
+     "with_base_kg": 22.5285,
+     "catalogue_weight_kg": 22
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-5 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr5v6_ros2_control/urdf/fr5v6.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [],
+    "conflicts": []
+   }
   },
   {
    "arm": "fr5-c",
@@ -699,7 +1844,251 @@
     ],
     "reach_check": null
    },
-   "urdf": "fws --urdf fr5-c"
+   "urdf": "fws --urdf fr5-c",
+   "dynamics": {
+    "trust": "conflict",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package disagree. Both are shown and no inertials are written for this model.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 1.76,
+      "com_dh_mm": [
+       -0.09,
+       -15.66,
+       1.53
+      ],
+      "com_link_mm": [
+       -0.09,
+       -1.53,
+       124.34
+      ],
+      "inertia_dh": [
+       0.00294352,
+       -8.875e-06,
+       -9.853e-06,
+       0.002215866,
+       8.9447e-05,
+       0.00286359
+      ],
+      "inertia_link": [
+       0.00294352,
+       9.853e-06,
+       -8.875e-06,
+       0.00286359,
+       -8.944700000000004e-05,
+       0.002215866
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 3.98,
+      "com_dh_mm": [
+       211.32,
+       0.0,
+       101.13
+      ],
+      "com_link_mm": [
+       -213.68,
+       0.0,
+       101.13
+      ],
+      "inertia_dh": [
+       0.006911284,
+       -4.1404e-05,
+       0.000111781,
+       0.208120899,
+       -1.3566e-05,
+       0.206546032
+      ],
+      "inertia_link": [
+       0.006911284,
+       -4.1404e-05,
+       0.000111781,
+       0.208120899,
+       -1.3566e-05,
+       0.206546032
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 2.08,
+      "com_dh_mm": [
+       102.62,
+       0.12,
+       11.26
+      ],
+      "com_link_mm": [
+       -292.38,
+       0.12,
+       11.26
+      ],
+      "inertia_dh": [
+       0.002743383,
+       2.0033e-05,
+       -0.000534788,
+       0.052363139,
+       -1.27e-06,
+       0.051970681
+      ],
+      "inertia_link": [
+       0.002743383,
+       2.0033e-05,
+       -0.000534788,
+       0.052363139,
+       -1.27e-06,
+       0.051970681
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 1.33,
+      "com_dh_mm": [
+       0.09,
+       -1.86,
+       13.76
+      ],
+      "com_link_mm": [
+       0.09,
+       -13.76,
+       100.14
+      ],
+      "inertia_dh": [
+       0.001616969,
+       -3.589e-06,
+       -3.911e-06,
+       0.001573425,
+       5.7278e-05,
+       0.001249457
+      ],
+      "inertia_link": [
+       0.001616969,
+       3.911e-06,
+       -3.5890000000000003e-06,
+       0.001249457,
+       -5.727799999999998e-05,
+       0.001573425
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 1.33,
+      "com_dh_mm": [
+       -0.09,
+       1.86,
+       13.76
+      ],
+      "com_link_mm": [
+       -0.09,
+       13.76,
+       100.14
+      ],
+      "inertia_dh": [
+       0.001616969,
+       -3.589e-06,
+       3.911e-06,
+       0.001573425,
+       -5.7278e-05,
+       0.001249457
+      ],
+      "inertia_link": [
+       0.001616969,
+       3.911e-06,
+       3.5890000000000003e-06,
+       0.001249457,
+       5.727799999999998e-05,
+       0.001573425
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.28,
+      "com_dh_mm": [
+       -0.26,
+       1.75,
+       -20.5
+      ],
+      "com_link_mm": [
+       -0.26,
+       1.75,
+       79.5
+      ],
+      "inertia_dh": [
+       0.000201687,
+       6.02e-07,
+       9.49e-07,
+       0.000202819,
+       -1.5e-08,
+       0.000306138
+      ],
+      "inertia_link": [
+       0.000201687,
+       6.02e-07,
+       9.49e-07,
+       0.000202819,
+       -1.5e-08,
+       0.000306138
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 0.60007,
+     "com_mm": [
+      -0.0148,
+      5.0006,
+      35.726
+     ],
+     "inertia": [
+      0.00077666,
+      5.7733e-07,
+      4.3669e-07,
+      0.00066312,
+      -1.924e-05,
+      0.00080686
+     ]
+    },
+    "effort_nm": [
+     110.0,
+     110.0,
+     110.0,
+     63.0,
+     63.0,
+     63.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 10.76,
+     "base_kg": 0.60007,
+     "with_base_kg": 11.36007,
+     "catalogue_weight_kg": null
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-6 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr5c_ros2_control/urdf/fr5c.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [],
+    "conflicts": [
+     {
+      "what": "mass of links 1 to 5, kg",
+      "taken": [
+       1.76,
+       3.98,
+       2.08,
+       1.33,
+       1.33
+      ],
+      "other": [
+       2.19,
+       5.05,
+       2.29,
+       1.53,
+       1.53
+      ],
+      "other_source": "FAIRINO's Gazebo package, fr5c_ros2_control/urdf/fr5c.urdf",
+      "why": "The two sources describe arms of 11.4 kg and 13.5 kg. Every centre of mass differs too. Nothing here says which is the FR5-C as built; the manual's are shown. The tensors below are the Gazebo URDF's and belong to its masses."
+     }
+    ]
+   }
   },
   {
    "arm": "fr5-wml",
@@ -826,7 +2215,231 @@
      "agrees": true
     }
    },
-   "urdf": "fws --urdf fr5-wml"
+   "urdf": "fws --urdf fr5-wml",
+   "dynamics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package give the same masses and, to a few millimetres, the same centres of mass. Not measured by this project.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 11.49,
+      "com_dh_mm": [
+       -0.16,
+       -28.51,
+       4.16
+      ],
+      "com_link_mm": [
+       -0.16,
+       -4.16,
+       151.49
+      ],
+      "inertia_dh": [
+       0.04363659,
+       -8.398e-05,
+       -0.00010772,
+       0.03443223,
+       0.00135296,
+       0.0422736
+      ],
+      "inertia_link": [
+       0.04363659,
+       0.00010772,
+       -8.398e-05,
+       0.0422736,
+       -0.0013529600000000005,
+       0.03443223
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 21.3,
+      "com_dh_mm": [
+       642.59,
+       0.04,
+       165.62
+      ],
+      "com_link_mm": [
+       -327.41,
+       0.04,
+       165.62
+      ],
+      "inertia_dh": [
+       0.06998418,
+       0.00107245,
+       -0.05317001,
+       3.59685655,
+       1.22e-05,
+       3.58314098
+      ],
+      "inertia_link": [
+       0.06998418,
+       0.00107245,
+       -0.05317001,
+       3.59685655,
+       1.22e-05,
+       3.58314098
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 4.61,
+      "com_dh_mm": [
+       321.39,
+       0.16,
+       52.76
+      ],
+      "com_link_mm": [
+       -494.61,
+       0.16,
+       52.76
+      ],
+      "inertia_dh": [
+       0.00791545,
+       9.431e-05,
+       -2.323e-05,
+       0.45358577,
+       6.81e-06,
+       0.45292129
+      ],
+      "inertia_link": [
+       0.00791545,
+       9.431e-05,
+       -2.323e-05,
+       0.45358577,
+       6.81e-06,
+       0.45292129
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 1.66,
+      "com_dh_mm": [
+       0.21,
+       -3.06,
+       13.07
+      ],
+      "com_link_mm": [
+       0.21,
+       -13.07,
+       155.94
+      ],
+      "inertia_dh": [
+       0.0023974,
+       -1.136e-05,
+       -9.25e-06,
+       0.00231599,
+       7.71e-05,
+       0.00179732
+      ],
+      "inertia_link": [
+       0.0023974,
+       9.25e-06,
+       -1.136e-05,
+       0.00179732,
+       -7.709999999999998e-05,
+       0.00231599
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 1.66,
+      "com_dh_mm": [
+       -0.21,
+       3.06,
+       13.07
+      ],
+      "com_link_mm": [
+       -0.21,
+       13.07,
+       110.94
+      ],
+      "inertia_dh": [
+       0.0023974,
+       -1.136e-05,
+       9.25e-06,
+       0.00231599,
+       -7.71e-05,
+       0.00179732
+      ],
+      "inertia_link": [
+       0.0023974,
+       9.25e-06,
+       1.136e-05,
+       0.00179732,
+       7.709999999999998e-05,
+       0.00231599
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.36,
+      "com_dh_mm": [
+       1.45,
+       1.09,
+       -19.98
+      ],
+      "com_link_mm": [
+       1.45,
+       1.09,
+       86.02
+      ],
+      "inertia_dh": [
+       0.00023004,
+       1.09e-06,
+       -7e-08,
+       0.0002307,
+       1.8e-07,
+       0.00036173
+      ],
+      "inertia_link": [
+       0.00023004,
+       1.09e-06,
+       -7e-08,
+       0.0002307,
+       1.8e-07,
+       0.00036173
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 4.3824,
+     "com_mm": [
+      -0.1717,
+      -0.1608,
+      41.272
+     ],
+     "inertia": [
+      0.010669,
+      2.9786e-05,
+      -2.7211e-05,
+      0.010667,
+      -2.5402e-05,
+      0.017207
+     ]
+    },
+    "effort_nm": [
+     635.0,
+     635.0,
+     635.0,
+     110.0,
+     110.0,
+     110.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 41.08,
+     "base_kg": 4.3824,
+     "with_base_kg": 45.4624,
+     "catalogue_weight_kg": 45
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-7 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr5l_ros2_control/urdf/fr5l.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [],
+    "conflicts": []
+   }
   },
   {
    "arm": "fr10",
@@ -938,7 +2551,231 @@
      "agrees": true
     }
    },
-   "urdf": "fws --urdf fr10"
+   "urdf": "fws --urdf fr10",
+   "dynamics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package give the same masses and, to a few millimetres, the same centres of mass. Not measured by this project.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 11.97,
+      "com_dh_mm": [
+       -0.1,
+       -26.12,
+       4.04
+      ],
+      "com_link_mm": [
+       -0.1,
+       -4.04,
+       153.88
+      ],
+      "inertia_dh": [
+       0.04607471,
+       -1.041e-05,
+       -9.371e-05,
+       0.03493881,
+       0.00133107,
+       0.04467851
+      ],
+      "inertia_link": [
+       0.04607471,
+       9.371e-05,
+       -1.0410000000000005e-05,
+       0.04467851,
+       -0.0013310700000000006,
+       0.03493881
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 19.59,
+      "com_dh_mm": [
+       480.27,
+       0.01,
+       164.68
+      ],
+      "com_link_mm": [
+       -219.73,
+       0.01,
+       164.68
+      ],
+      "inertia_dh": [
+       0.0649166,
+       0.00054242,
+       -0.02821532,
+       1.81964752,
+       -5.779e-05,
+       1.80524518
+      ],
+      "inertia_link": [
+       0.0649166,
+       0.00054242,
+       -0.02821532,
+       1.81964752,
+       -5.779e-05,
+       1.80524518
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 3.7,
+      "com_dh_mm": [
+       211.22,
+       0.11,
+       54.21
+      ],
+      "com_link_mm": [
+       -374.78,
+       0.11,
+       54.21
+      ],
+      "inertia_dh": [
+       0.00642901,
+       4.731e-05,
+       0.00070041,
+       0.20273064,
+       7.74e-06,
+       0.20206759
+      ],
+      "inertia_link": [
+       0.00642901,
+       4.731e-05,
+       0.00070041,
+       0.20273064,
+       7.74e-06,
+       0.20206759
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 1.69,
+      "com_dh_mm": [
+       0.12,
+       -3.0,
+       12.18
+      ],
+      "com_link_mm": [
+       0.12,
+       -12.18,
+       156.0
+      ],
+      "inertia_dh": [
+       0.00248058,
+       1.495e-05,
+       2.165e-05,
+       0.00239729,
+       -7.228e-05,
+       0.00180628
+      ],
+      "inertia_link": [
+       0.00248058,
+       -2.165e-05,
+       1.4950000000000001e-05,
+       0.00180628,
+       7.228000000000005e-05,
+       0.00239729
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 1.69,
+      "com_dh_mm": [
+       -0.12,
+       3.0,
+       12.18
+      ],
+      "com_link_mm": [
+       -0.12,
+       12.18,
+       111.0
+      ],
+      "inertia_dh": [
+       0.00248058,
+       1.495e-05,
+       -2.165e-05,
+       0.00239729,
+       7.228e-05,
+       0.00180628
+      ],
+      "inertia_link": [
+       0.00248058,
+       -2.165e-05,
+       -1.4950000000000001e-05,
+       0.00180628,
+       -7.228000000000005e-05,
+       0.00239729
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.35,
+      "com_dh_mm": [
+       1.24,
+       0.85,
+       -20.34
+      ],
+      "com_link_mm": [
+       1.24,
+       0.85,
+       85.66
+      ],
+      "inertia_dh": [
+       0.00023661,
+       -8.5e-07,
+       9.2e-07,
+       0.00023501,
+       -1.54e-06,
+       0.00036972
+      ],
+      "inertia_link": [
+       0.00023661,
+       -8.5e-07,
+       9.2e-07,
+       0.00023501,
+       -1.54e-06,
+       0.00036972
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 0.73775,
+     "com_mm": [
+      -0.3778,
+      -0.3537,
+      35.825
+     ],
+     "inertia": [
+      0.0026263,
+      1.1085e-05,
+      -8.5601e-06,
+      0.0026258,
+      -7.9868e-06,
+      0.0044466
+     ]
+    },
+    "effort_nm": [
+     635.0,
+     635.0,
+     332.0,
+     110.0,
+     110.0,
+     110.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 38.99,
+     "base_kg": 0.73775,
+     "with_base_kg": 39.72775,
+     "catalogue_weight_kg": 40
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-8 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr10v6_ros2_control/urdf/fr10v6.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [],
+    "conflicts": []
+   }
   },
   {
    "arm": "fr16",
@@ -1050,7 +2887,233 @@
      "agrees": true
     }
    },
-   "urdf": "fws --urdf fr16"
+   "urdf": "fws --urdf fr16",
+   "dynamics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package give the same masses and, to a few millimetres, the same centres of mass. Not measured by this project.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 11.97,
+      "com_dh_mm": [
+       -0.1,
+       -26.12,
+       4.04
+      ],
+      "com_link_mm": [
+       -0.1,
+       -4.04,
+       153.88
+      ],
+      "inertia_dh": [
+       0.04607471,
+       -1.041e-05,
+       -9.371e-05,
+       0.03493881,
+       0.00133107,
+       0.04467851
+      ],
+      "inertia_link": [
+       0.04607471,
+       9.371e-05,
+       -1.0410000000000005e-05,
+       0.04467851,
+       -0.0013310700000000006,
+       0.03493881
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 18.18,
+      "com_dh_mm": [
+       364.4,
+       0.01,
+       163.09
+      ],
+      "com_link_mm": [
+       -155.6,
+       0.01,
+       163.09
+      ],
+      "inertia_dh": [
+       0.06025003,
+       0.00036953,
+       -0.01793051,
+       0.97964166,
+       -5.647e-05,
+       0.96595344
+      ],
+      "inertia_link": [
+       0.06025003,
+       0.00036953,
+       -0.01793051,
+       0.97964166,
+       -5.647e-05,
+       0.96595344
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 3.22,
+      "com_dh_mm": [
+       135.03,
+       0.12,
+       55.58
+      ],
+      "com_link_mm": [
+       -264.97,
+       0.12,
+       55.58
+      ],
+      "inertia_dh": [
+       0.00548752,
+       4.221e-05,
+       0.00077648,
+       0.08650512,
+       7.2e-06,
+       0.08588861
+      ],
+      "inertia_link": [
+       0.00548752,
+       4.221e-05,
+       0.00077648,
+       0.08650512,
+       7.2e-06,
+       0.08588861
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 1.69,
+      "com_dh_mm": [
+       0.12,
+       -3.0,
+       12.18
+      ],
+      "com_link_mm": [
+       0.12,
+       -12.18,
+       156.0
+      ],
+      "inertia_dh": [
+       0.00248058,
+       1.495e-05,
+       2.165e-05,
+       0.00239729,
+       -7.228e-05,
+       0.00180628
+      ],
+      "inertia_link": [
+       0.00248058,
+       -2.165e-05,
+       1.4950000000000001e-05,
+       0.00180628,
+       7.228000000000005e-05,
+       0.00239729
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 1.69,
+      "com_dh_mm": [
+       -0.12,
+       3.0,
+       12.18
+      ],
+      "com_link_mm": [
+       -0.12,
+       12.18,
+       111.0
+      ],
+      "inertia_dh": [
+       0.00248058,
+       1.495e-05,
+       -2.165e-05,
+       0.00239729,
+       7.228e-05,
+       0.00180628
+      ],
+      "inertia_link": [
+       0.00248058,
+       -2.165e-05,
+       -1.4950000000000001e-05,
+       0.00180628,
+       -7.228000000000005e-05,
+       0.00239729
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.35,
+      "com_dh_mm": [
+       1.24,
+       0.85,
+       -20.34
+      ],
+      "com_link_mm": [
+       1.24,
+       0.85,
+       85.66
+      ],
+      "inertia_dh": [
+       0.00023661,
+       -8.5e-07,
+       9.2e-07,
+       0.00023501,
+       -1.54e-06,
+       0.00036972
+      ],
+      "inertia_link": [
+       0.00023661,
+       -8.5e-07,
+       9.2e-07,
+       0.00023501,
+       -1.54e-06,
+       0.00036972
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 1.6231,
+     "com_mm": [
+      -0.1717,
+      -0.1608,
+      41.272
+     ],
+     "inertia": [
+      0.0039513,
+      1.1032e-05,
+      -1.0078e-05,
+      0.0039509,
+      -9.408e-06,
+      0.0063729
+     ]
+    },
+    "effort_nm": [
+     635.0,
+     635.0,
+     332.0,
+     110.0,
+     110.0,
+     110.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 37.1,
+     "base_kg": 1.6231,
+     "with_base_kg": 38.7231,
+     "catalogue_weight_kg": 40
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-9 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr16v6_ros2_control/urdf/fr16v6.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [
+     "Link 2's centre of mass: the manual prints 364.4 mm along x, the Gazebo URDF 360.4. The manual's is used."
+    ],
+    "conflicts": []
+   }
   },
   {
    "arm": "fr20",
@@ -1165,7 +3228,233 @@
      "agrees": true
     }
    },
-   "urdf": "fws --urdf fr20"
+   "urdf": "fws --urdf fr20",
+   "dynamics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package give the same masses and, to a few millimetres, the same centres of mass. Not measured by this project.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 20.79,
+      "com_dh_mm": [
+       -0.19,
+       -36.57,
+       5.68
+      ],
+      "com_link_mm": [
+       -0.19,
+       -5.68,
+       178.43
+      ],
+      "inertia_dh": [
+       0.11681303,
+       1.0684e-05,
+       0.00015198,
+       0.09147711,
+       0.00458985,
+       0.11321598
+      ],
+      "inertia_link": [
+       0.11681303,
+       -0.00015198,
+       1.0684000000000008e-05,
+       0.11321598,
+       -0.004589850000000002,
+       0.09147711
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 42.84,
+      "com_dh_mm": [
+       605.25,
+       0.06,
+       202.94
+      ],
+      "com_link_mm": [
+       -394.75,
+       0.06,
+       202.94
+      ],
+      "inertia_dh": [
+       0.21509702,
+       0.00193218,
+       0.11070934,
+       8.34192406,
+       5.317e-05,
+       8.29611691
+      ],
+      "inertia_link": [
+       0.21509702,
+       0.00193218,
+       0.11070934,
+       8.34192406,
+       5.317e-05,
+       8.29611691
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 9.88,
+      "com_dh_mm": [
+       262.84,
+       0.22,
+       43.08
+      ],
+      "com_link_mm": [
+       -453.16,
+       0.22,
+       43.08
+      ],
+      "inertia_dh": [
+       0.03036772,
+       0.00023857,
+       0.00627398,
+       0.86016899,
+       7.77e-06,
+       0.85782697
+      ],
+      "inertia_link": [
+       0.03036772,
+       0.00023857,
+       0.00627398,
+       0.86016899,
+       7.77e-06,
+       0.85782697
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 4.64,
+      "com_dh_mm": [
+       0.23,
+       -2.28,
+       18.42
+      ],
+      "com_link_mm": [
+       0.23,
+       -18.42,
+       163.72
+      ],
+      "inertia_dh": [
+       0.00933772,
+       3.325e-05,
+       5.007e-05,
+       0.00926897,
+       0.00021949,
+       0.00774545
+      ],
+      "inertia_link": [
+       0.00933772,
+       -5.007e-05,
+       3.325e-05,
+       0.00774545,
+       -0.0002194899999999999,
+       0.00926897
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 4.64,
+      "com_dh_mm": [
+       -0.23,
+       2.28,
+       18.42
+      ],
+      "com_link_mm": [
+       -0.23,
+       18.42,
+       135.72
+      ],
+      "inertia_dh": [
+       0.00933772,
+       3.325e-05,
+       -5.007e-05,
+       0.00926897,
+       -0.00021949,
+       0.00774545
+      ],
+      "inertia_link": [
+       0.00933772,
+       -5.007e-05,
+       -3.325e-05,
+       0.00774545,
+       0.0002194899999999999,
+       0.00926897
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.6,
+      "com_dh_mm": [
+       -2.11,
+       -1.96,
+       -20.38
+      ],
+      "com_link_mm": [
+       -2.11,
+       -1.96,
+       99.62
+      ],
+      "inertia_dh": [
+       0.00071709,
+       1.75e-06,
+       5.55e-06,
+       0.00071408,
+       5.31e-06,
+       0.00127558
+      ],
+      "inertia_link": [
+       0.00071709,
+       1.75e-06,
+       5.55e-06,
+       0.00071408,
+       5.31e-06,
+       0.00127558
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 9.2502,
+     "com_mm": [
+      -0.0217,
+      -0.0606,
+      43.457
+     ],
+     "inertia": [
+      0.034499,
+      1.6641e-05,
+      -7.478e-06,
+      0.034518,
+      -2.0849e-05,
+      0.05496
+     ]
+    },
+    "effort_nm": [
+     1400.0,
+     1400.0,
+     635.0,
+     332.0,
+     332.0,
+     332.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 83.39,
+     "base_kg": 9.2502,
+     "with_base_kg": 92.6402,
+     "catalogue_weight_kg": 85
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-10 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr20v6_ros2_control/urdf/fr20v6.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [
+     "The links and base add up to 92.6 kg; the catalogue says 85 kg."
+    ],
+    "conflicts": []
+   }
   },
   {
    "arm": "fr30",
@@ -1280,7 +3569,231 @@
      "agrees": false
     }
    },
-   "urdf": "fws --urdf fr30"
+   "urdf": "fws --urdf fr30",
+   "dynamics": {
+    "trust": "published",
+    "trust_meaning": "FAIRINO's manual and FAIRINO's Gazebo package give the same masses and, to a few millimetres, the same centres of mass. Not measured by this project.",
+    "frame": "com_dh_mm and inertia_dh are as FAIRINO prints them. FAIRINO does not name their frame; they are read here in the link's DH frame, at the far end of the link, the one reading that puts each centre of mass inside its own link. com_link_mm and inertia_link are the same quantities in the URDF link frame at the near end: p_link = (a, 0, d) + Rx(alpha) p_dh and I_link = Rx(alpha) I_dh Rx(alpha)^T.",
+    "links": [
+     {
+      "link": 1,
+      "mass_kg": 20.64,
+      "com_dh_mm": [
+       -0.22,
+       -37.39,
+       5.59
+      ],
+      "com_link_mm": [
+       -0.22,
+       -5.59,
+       177.61
+      ],
+      "inertia_dh": [
+       0.11481499,
+       -0.00018622,
+       -0.00016442,
+       0.09113206,
+       0.00434134,
+       0.1110047
+      ],
+      "inertia_link": [
+       0.11481499,
+       0.00016442,
+       -0.00018622,
+       0.1110047,
+       -0.004341340000000002,
+       0.09113206
+      ]
+     },
+     {
+      "link": 2,
+      "mass_kg": 36.37,
+      "com_dh_mm": [
+       440.73,
+       0.05,
+       198.7
+      ],
+      "com_link_mm": [
+       -259.27,
+       0.05,
+       198.7
+      ],
+      "inertia_dh": [
+       0.18277474,
+       0.00190545,
+       -0.0706475,
+       3.78519224,
+       8.997e-05,
+       3.74631603
+      ],
+      "inertia_link": [
+       0.18277474,
+       0.00190545,
+       -0.0706475,
+       3.78519224,
+       8.997e-05,
+       3.74631603
+      ]
+     },
+     {
+      "link": 3,
+      "mass_kg": 8.41,
+      "com_dh_mm": [
+       185.64,
+       0.25,
+       45.82
+      ],
+      "com_link_mm": [
+       -350.36,
+       0.25,
+       45.82
+      ],
+      "inertia_dh": [
+       0.02573737,
+       0.00019482,
+       0.00617393,
+       0.44349764,
+       1.18e-06,
+       0.4416692
+      ],
+      "inertia_link": [
+       0.02573737,
+       0.00019482,
+       0.00617393,
+       0.44349764,
+       1.18e-06,
+       0.4416692
+      ]
+     },
+     {
+      "link": 4,
+      "mass_kg": 4.64,
+      "com_dh_mm": [
+       0.23,
+       -2.29,
+       18.6
+      ],
+      "com_link_mm": [
+       0.23,
+       -18.6,
+       163.71
+      ],
+      "inertia_dh": [
+       0.00931779,
+       -3.338e-05,
+       -5.091e-05,
+       0.00924867,
+       0.00022263,
+       0.00776467
+      ],
+      "inertia_link": [
+       0.00931779,
+       5.091e-05,
+       -3.338e-05,
+       0.00776467,
+       -0.00022262999999999992,
+       0.00924867
+      ]
+     },
+     {
+      "link": 5,
+      "mass_kg": 4.64,
+      "com_dh_mm": [
+       -0.23,
+       2.29,
+       18.6
+      ],
+      "com_link_mm": [
+       -0.23,
+       18.6,
+       135.71
+      ],
+      "inertia_dh": [
+       0.00931779,
+       -3.338e-05,
+       5.091e-05,
+       0.00924867,
+       -0.00022263,
+       0.00776467
+      ],
+      "inertia_link": [
+       0.00931779,
+       5.091e-05,
+       3.338e-05,
+       0.00776467,
+       0.00022262999999999992,
+       0.00924867
+      ]
+     },
+     {
+      "link": 6,
+      "mass_kg": 0.6,
+      "com_dh_mm": [
+       -2.11,
+       -1.96,
+       -20.38
+      ],
+      "com_link_mm": [
+       -2.11,
+       -1.96,
+       99.62
+      ],
+      "inertia_dh": [
+       0.00071709,
+       -1.75e-06,
+       5.55e-06,
+       0.00071408,
+       5.31e-06,
+       0.00127558
+      ],
+      "inertia_link": [
+       0.00071709,
+       -1.75e-06,
+       5.55e-06,
+       0.00071408,
+       5.31e-06,
+       0.00127558
+      ]
+     }
+    ],
+    "base": {
+     "mass_kg": 9.2502,
+     "com_mm": [
+      -0.0216,
+      -0.0605,
+      43.457
+     ],
+     "inertia": [
+      0.034499,
+      1.668e-05,
+      -7.4694e-06,
+      0.034518,
+      -2.0864e-05,
+      0.05496
+     ]
+    },
+    "effort_nm": [
+     1400.0,
+     1400.0,
+     635.0,
+     332.0,
+     332.0,
+     332.0
+    ],
+    "effort_note": "From the joint limits in FAIRINO's Gazebo URDF. The package does not say what the figure stands for. It is not a rated torque.",
+    "totals": {
+     "links_kg": 75.3,
+     "base_kg": 9.2502,
+     "with_base_kg": 84.5502,
+     "catalogue_weight_kg": 85
+    },
+    "sources": [
+     "FAIRINO Collaborative Robot User Manual 4.0.2, 'Robot brief introduction', table 2.4-11 (https://manual.fairino.support/latest/CobotsManual/robot_brief_introduction.html, read 2026-12-21): link masses and centres of mass",
+     "FAIRINO's Gazebo package, fr30v6_ros2_control/urdf/fr30v6.urdf (https://github.com/FAIR-INNOVATION/fairino_gazebo at commit 4dd54d3 of 2026-08-25): inertia tensors, base link and effort limits"
+    ],
+    "notes": [],
+    "conflicts": []
+   }
   }
  ]
 }

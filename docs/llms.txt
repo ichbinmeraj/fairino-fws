@@ -50,7 +50,7 @@ FWS is independent and not affiliated with Fairino / FAIR Innovation.
 - [Reference & deployment](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/reference-and-deployment.md): Two halves.
 - [Versioning & contract](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/VERSIONING.md): FWS is pre-1.0.
 - [Firmware support](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/firmware-support.md): FWS talks to the controller in raw XML-RPC, and Fairino changes call shapes, the status frame and Lua between robot software releases.
-- [Every Fairino arm](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/arms.md): Catalogue numbers, link lengths and a URDF for every Fairino FR arm, with the source of each number and how far to trust it.
+- [Every Fairino arm](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/arms.md): Catalogue numbers, link lengths, link masses and a URDF for every Fairino FR arm, with the source of each number and how far to trust it.
 - [Updates](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/updates.md): FWS reads every version the controller reports, plans the path to a new release, and can install a robot software package.
 - [CNDE status channel](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/cnde.md): FWS can read the robot's live status in two ways:
 - [WebSocket streams](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/WEBSOCKETS.md): FWS has two WebSocket endpoints.

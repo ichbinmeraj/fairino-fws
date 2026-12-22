@@ -195,9 +195,13 @@ published chain and a URDF too, and they need no robot:
 - `GET /api/v1/arms` — every model: catalogue numbers, link lengths and how
   far to trust them.
 - `GET /api/v1/arms/{arm}` — one model (`fr10`, `fr5-wml`, ...) with the
-  source of every number.
+  source of every number. `dynamics` holds each link's mass, centre of mass
+  and inertia tensor where FAIRINO publishes them, and is null where it does
+  not.
 - `GET /api/v1/arms/{arm}/urdf` — its URDF, with the same `visuals` and `name`
-  parameters.
+  parameters. `dynamics=published` adds a mass, a centre of mass and an
+  inertia tensor per link and an effort limit per joint, for a simulator. It
+  answers 422 with the reason for a model that has none to give.
 
 [Every Fairino arm](arms.md) has the table and says what each row rests on.
 
@@ -360,14 +364,21 @@ fws --check         # validate config and the startup safety gate, then exit
 fws --print-config  # print the fully-resolved config and exit (passwords redacted)
 ```
 
-Two more print reference data and exit. They read no config and need no
+Three more work on reference data and exit. They read no config and need no
 robot:
 
 ```bash
 fws --arms                        # every FR arm: link lengths and trust
 fws --urdf fr10 > fr10.urdf       # a URDF for any FR arm
 fws --urdf fr10 --visuals none    # the same, without stand-in cylinders
+fws --urdf fr10 --dynamics published      # with inertials, for a simulator
+fws --check-urdf my_fr10.urdf --arm fr10  # someone else's URDF against the reference
 ```
+
+`--check-urdf` exits 0 when the file's link lengths, centres of mass and
+inertia tensors agree with the reference, 1 when they do not, and 2 when it
+could not read the file. [Every Fairino arm](arms.md#check-a-file-yourself)
+shows what it prints.
 
 !!! note "Optional features are off by default"
     Feature flags such as `enable_movel`, `enable_command_passthrough`, and the

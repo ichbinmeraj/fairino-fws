@@ -187,7 +187,7 @@ async def _lifespan(_: FastAPI):
             settings.heartbeat.period_s)
         ticker.start()
     _heartbeat["ticker"] = ticker
-    threading.Thread(target=_safe_probe, daemon=True).start()
+    threading.Thread(target=_safe_probe, args=(done,), daemon=True).start()
     # Loops nobody waits on make short controller calls (fws/driver.py,
     # background_calls). The backup scheduler is left out: its own driver
     # needs minutes for a controller backup.
@@ -589,7 +589,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     return app
 
 
-def _safe_probe() -> None:
+def _safe_probe(done: threading.Event | None = None) -> None:
     try:
         found = capabilities.probe()
         n = sum(1 for c in found.values() if c.state == caps_mod.AVAILABLE)
@@ -602,38 +602,108 @@ def _safe_probe() -> None:
               f"this controller{extra}", flush=True)
     except Exception as e:
         print(f"[capabilities] probe failed: {e}", flush=True)
-    _learn_arm()
+    _learn_arm(done)
 
 
-def _learn_arm() -> None:
-    """Give an arm with no built-in geometry (FR3, FR10, FR16, FR30, ...) a
-    model fitted to its own GetForwardKin, so the 3D view, the URDF and the
-    zone check work on it. A calculation on the controller; nothing moves."""
+#: How long to wait before asking a controller again that could not be
+#: asked which arm it is (off, still booting, or not answering mid-run).
+MODEL_RETRY_S = 15.0
+
+
+def _learn_arm(done: threading.Event | None = None) -> None:
+    """Settle which kinematic chain this controller gets, from its own
+    GetForwardKin (a calculation on the controller; nothing moves).
+
+    The FR5 and the FR20 have a chain built in, measured on the arms this
+    project runs; it is compared with the controller and kept, replaced by
+    the controller's own lengths, or withdrawn (model.learn_arm). Any other
+    FR arm gets a chain fitted to its controller, so the 3D view, the URDF
+    and the zone check work on it.
+
+    A controller that cannot be asked is asked again every MODEL_RETRY_S
+    until it answers or `done` is set: the gateway on a cell's computer is
+    usually up before the controller has booted. With no `done` it is asked
+    once. Every call carries the short background timeout, because nobody
+    waits on this thread."""
+    told = False
+    while not (done is not None and done.is_set()):
+        try:
+            with background_calls():
+                line = _ask_which_arm(done)
+        except Exception as e:
+            if not told:
+                again = (f"; asking again every {MODEL_RETRY_S:.0f} s"
+                         if done is not None else "")
+                print(f"[model] could not ask the controller which arm "
+                      f"this is ({e}). Until it answers, a built-in chain "
+                      f"is unchecked and any other arm has no model{again}",
+                      flush=True)
+                told = True
+            if done is None or done.wait(MODEL_RETRY_S):
+                return
+            continue
+        if line:
+            print(line, flush=True)
+        return
+
+
+def _ask_which_arm(done: threading.Event | None) -> str | None:
+    """One attempt. The log line for what was found; None when the gateway
+    stopped while asking. Raises when the controller could not be asked."""
+    from . import arms as arms_mod
+    from . import model as model_mod
+    drv = driver
+
+    def forward_kin(joints: list[float]) -> list[float]:
+        # A comparison still running when the gateway stops must not
+        # finish against, or write into, whatever gateway comes next.
+        if done is not None and done.is_set():
+            raise _Stopped
+        return drv.forward_kin(joints)
+
+    hw = drv.version().hardware
+    aid = arms_mod.arm_id(hw)
+    if aid not in model_mod.BUILT_IN and model_mod.arm_for(hw) is not None:
+        return None                      # fitted earlier in this process
+    spec = arms_mod.spec_for(hw)
     try:
-        from . import arms as arms_mod
-        from . import model as model_mod
-        hw = driver.version().hardware
-        if model_mod.arm_for(hw) is not None:
-            return
-        spec = arms_mod.spec_for(hw)
-        arm = model_mod.learn_arm(
-            hw, driver.forward_kin,
-            reach_mm=spec.reach_mm if spec else 0.0)
-        aid = arms_mod.arm_id(hw)
-        ev = model_mod.LEARNED.get(aid or "", {})
-        pub = ev.get("published")
-        versus = ("" if not arm or pub is None else
-                  "; agrees with the published lengths" if pub["agrees"] else
-                  f"; DIFFERS from the published lengths in "
-                  f"{', '.join(pub['differs_in'])} by up to "
-                  f"{pub['max_difference_mm']} mm -- this controller's own "
-                  f"lengths are used")
-        print(f"[model] {aid or hw}: "
-              + (f"fitted from {ev.get('samples')} GetForwardKin answers, "
-                 f"{ev.get('rms_mm')} mm RMS{versus}" if arm else
-                 f"no model ({ev.get('note', 'not an FR arm')})"), flush=True)
-    except Exception as e:
-        print(f"[model] could not fit the arm: {e}", flush=True)
+        arm = model_mod.learn_arm(hw, forward_kin,
+                                  reach_mm=spec.reach_mm if spec else 0.0)
+    except _Stopped:
+        return None
+    ev = model_mod.LEARNED.get(aid or "", {})
+    name = aid or hw
+    fitted = (f"{ev.get('samples')} GetForwardKin answers, "
+              f"{ev.get('rms_mm')} mm RMS")
+    built_in = ev.get("built_in")
+    if built_in == "agrees":
+        return (f"[model] {name}: the built-in chain agrees with this "
+                f"controller ({fitted}; largest difference in a length "
+                f"{ev['max_difference_mm']} mm)")
+    if built_in == "replaced":
+        return (f"[model] {name}: this controller's link lengths DIFFER "
+                f"from the built-in chain in {', '.join(ev['differs_in'])} "
+                f"by up to {ev['max_difference_mm']} mm -- its own lengths "
+                f"are used ({fitted}); the zone body is now an estimate")
+    if built_in == "simulator":
+        return (f"[model] {name}: this is the gateway's own simulator; the "
+                f"built-in chain is served for drawing and was not "
+                f"compared")
+    if arm is None:
+        return (f"[model] {name}: NO MODEL -- "
+                f"{ev.get('note', 'not an FR arm')}")
+    pub = ev.get("published")
+    versus = ("" if pub is None else
+              "; agrees with the published lengths" if pub["agrees"] else
+              f"; DIFFERS from the published lengths in "
+              f"{', '.join(pub['differs_in'])} by up to "
+              f"{pub['max_difference_mm']} mm -- this controller's own "
+              f"lengths are used")
+    return f"[model] {name}: fitted from {fitted}{versus}"
+
+
+class _Stopped(Exception):
+    """The gateway stopped while the controller was being asked."""
 
 
 def _recorder_sampler(done: threading.Event):

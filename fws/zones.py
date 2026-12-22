@@ -362,6 +362,9 @@ _FR20_BODY: tuple[LinkCapsule, ...] = (
     LinkCapsule(6, (0, 0, 62), (0, 0, 120), 54),
 )
 
+#: The shapes made for each arm in model.BUILT_IN.
+_BUILT_IN_BODY = {"fr5": _FR5_BODY, "fr20": _FR20_BODY}
+
 _FRAME_LINK = {1: "shoulder", 2: "upper_arm", 3: "forearm", 4: "wrist1",
                5: "wrist2", 6: "wrist3"}
 
@@ -452,6 +455,37 @@ def _sim_capsules(joints: list[float], pad: float) -> list[Capsule]:
             Capsule("tool", wrist, tcp, 40.0 + pad)]
 
 
+def reseated(links: tuple[LinkCapsule, ...], was: model_mod.Arm,
+             now: model_mod.Arm) -> tuple[LinkCapsule, ...]:
+    """The same capsules on a chain with other lengths.
+
+    A capsule is drawn in a link frame, between that link's joint and the
+    next one. When the next joint is somewhere else on `now` than on `was`,
+    each end of the capsule keeps its place between the two joints: an end
+    at the far joint moves with it, an end at the near joint stays, a tube
+    in between stretches. Radii and sideways offsets are kept; they belong
+    to the shell, which nothing here measures.
+    """
+    def to_next(arm: model_mod.Arm, frame: int) -> Vec3:
+        return arm.chain[frame].xyz_mm if frame < 6 else arm.flange_mm
+
+    def move(p: Vec3, old: Vec3, new: Vec3) -> Vec3:
+        span = sum(c * c for c in old)
+        if span == 0.0 or old == new:
+            return p
+        along = sum(a * b for a, b in zip(p, old, strict=True)) / span
+        t = min(1.0, max(0.0, along))
+        return tuple(a + t * (n - o)
+                     for a, o, n in zip(p, old, new, strict=True))
+
+    return tuple(
+        LinkCapsule(c.frame,
+                    move(c.a, to_next(was, c.frame), to_next(now, c.frame)),
+                    move(c.b, to_next(was, c.frame), to_next(now, c.frame)),
+                    c.r)
+        for c in links)
+
+
 def body_for(model_string: str | None, *, simulator: bool = False,
              padding_mm: float | None = None,
              tool_radius_mm: float = 60.0) -> Body | None:
@@ -465,11 +499,27 @@ def body_for(model_string: str | None, *, simulator: bool = False,
     arm = model_mod.arm_for(model_string)
     if arm is None:
         return None
-    if arm.name == "fr5":
+    built_in = model_mod.BUILT_IN.get(arm.name)
+    if arm.name == "fr5" and arm is built_in:
         return Body("fr5", "fitted",
                     "Capsules fitted around the vendor's collision meshes.",
                     arm, _FR5_BODY,
                     padding_mm=0.0 if padding_mm is None else padding_mm,
+                    tool_radius_mm=tool_radius_mm)
+    if built_in is not None and arm is not built_in:
+        # The startup check found other link lengths on this controller
+        # than on the arm the shapes were made for (model.learn_arm).
+        return Body(arm.name, "estimated",
+                    "ESTIMATED body: this controller's link lengths differ "
+                    "from the arm these shapes were made for. The joints "
+                    "and lengths are this controller's own; each shape was "
+                    "moved to the joint it sits at, and its radius and "
+                    "sideways offset are the other arm's. Padded by "
+                    "default; compare with the real arm before relying on "
+                    "it near an obstacle.",
+                    arm, reseated(_BUILT_IN_BODY[arm.name], built_in, arm),
+                    padding_mm=(ESTIMATED_PADDING_MM if padding_mm is None
+                                else padding_mm),
                     tool_radius_mm=tool_radius_mm)
     return Body(arm.name, "estimated",
                 "ESTIMATED body: joint positions and link lengths are "

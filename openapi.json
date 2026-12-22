@@ -4019,6 +4019,18 @@
               ],
               "title": "Name"
             }
+          },
+          {
+            "description": "'published' adds a mass, centre of mass and inertia tensor per link and an effort limit per joint, from FAIRINO's manual and Gazebo package; 'none' leaves them out",
+            "in": "query",
+            "name": "dynamics",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "description": "'published' adds a mass, centre of mass and inertia tensor per link and an effort limit per joint, from FAIRINO's manual and Gazebo package; 'none' leaves them out",
+              "title": "Dynamics",
+              "type": "string"
+            }
           }
         ],
         "responses": {
