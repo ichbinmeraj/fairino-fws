@@ -50,7 +50,7 @@ Connected to MCP server 'fws' over stdio; gateway http://127.0.0.1:8000
 ```text
 [1] What is the arm doing right now?
     -> fws_robot_state()
-    telemetry age            0.048 s (stale: False)
+    telemetry age            0.015 s (stale: False)
     program                  stopped (trust: confirmed); loaded: none
     moving                   False (trust: documented)
     mode                     manual (trust: documented)
@@ -111,9 +111,8 @@ This is the question FWS exists for. The controller runs 3.8.5.1, a build FWS ha
     model                    fr5, reach 922.0 mm
       how the chain was measured: built in, fitted to this model's own GetForwardKin (59
       samples, worst case 3.5e-05 mm)
-      on this controller: simulator -- this is the gateway's own simulator, which moves
-      a schematic arm and not this model; the built-in chain is served for drawing and
-      was not compared
+      on this controller: this is the gateway's own simulator; the built-in chain is
+      served for drawing and was not compared
     j1                       xyz [0.0, 0.0, 0.0] mm
     j2                       xyz [0.0, 0.0, 152.0] mm
     j3                       xyz [-425.0, 0.0, 0.0] mm
