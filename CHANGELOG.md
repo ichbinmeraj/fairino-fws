@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `fws --version` prints the installed version.
+
 ### Changed
 
 - Firmware table: what the FR20 showed on robot software 3.9.8 between 17 and
