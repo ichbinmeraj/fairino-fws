@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import socket
+import threading
 import time
 import xmlrpc.client
 
@@ -265,4 +266,59 @@ class TestAStoppedController:
             c.stop()
             took += time.monotonic() - t0
         assert took < 2.0, f"ten stops took {took:.1f} s"
+
+    def test_one_that_was_never_started_stops_too(self):
+        """stop() asked the XML-RPC server to leave a loop it had never
+        entered, and waited for that for good."""
+        c = FakeController()
+        stopping = threading.Thread(target=c.stop, daemon=True)
+        stopping.start()
+        stopping.join(timeout=2.0)
+        assert not stopping.is_alive(), "stop() is still waiting"
+        assert _ports_still_bound(c) == []
+
+    def test_one_that_was_stopped_can_be_stopped_again(self):
+        """A fixture's clean-up after a test that had stopped its
+        controller already: the second stop() has nothing left to do, and
+        must not wait for anything either."""
+        c = FakeController()
+        c.start()
+        c.stop()
+        stopping = threading.Thread(target=c.stop, daemon=True)
+        stopping.start()
+        stopping.join(timeout=2.0)
+        assert not stopping.is_alive(), "the second stop() is still waiting"
+        assert _ports_still_bound(c) == []
+
+
+class TestAControllerThatStaysUp:
+    def test_it_keeps_no_thread_of_a_transfer_that_is_over(self):
+        """stop() waits for the transfers still at work, so the controller
+        keeps their threads. It kept every one it had ever started: one
+        finished thread per transfer, for as long as it ran."""
+        with FakeController() as c:
+            c.files["a.lua"] = b"-- nothing"
+            with xmlrpc.client.ServerProxy(
+                    f"http://{c.host}:{c.rpc_port}") as rpc:
+                for _ in range(5):
+                    assert rpc.FileDownload(0, "a.lua") == 0
+                    with socket.create_connection(
+                            (c.host, c.download_port), timeout=2.0) as s:
+                        while s.recv(65536):
+                            pass                    # the file, to its end
+                    for t in c._transfer_threads:
+                        t.join(timeout=2.0)         # served, and over
+            assert len(c._transfer_threads) <= 1
+
+    def test_it_keeps_the_ones_still_waiting(self):
+        """Two transfers announced and neither made: stop() has both to
+        wait for, so dropping the finished ones must not drop these."""
+        with FakeController() as c:
+            c.files["a.lua"] = b"-- nothing"
+            with xmlrpc.client.ServerProxy(
+                    f"http://{c.host}:{c.rpc_port}") as rpc:
+                assert rpc.FileUpload(0, "never_sent.lua") == 0
+                assert rpc.FileDownload(0, "a.lua") == 0
+            assert sum(t.is_alive() for t in c._transfer_threads) == 2
+        assert _ports_still_bound(c) == []
 
