@@ -53,3 +53,33 @@ def test_every_example_is_listed_in_the_readme():
     readme = (EXAMPLES / "README.md").read_text()
     for script in SCRIPTS:
         assert script in readme, f"{script} is missing from examples/README.md"
+
+
+@pytest.mark.parametrize("with_key", [True, False])
+def test_the_mcp_demo_sends_nothing_to_a_gateway_that_is_not_read_only(
+        tmp_path, with_key):
+    """Pointed at a commanding gateway behind a key, the demo must stop at
+    its last question with a sentence, not a traceback, and never send the
+    jog request -- whether or not it was given the key."""
+    from fws.testing import gateway
+
+    keys = tmp_path / "keys"
+    keys.write_text("demo-key  demo\n")
+    repo = EXAMPLES.parent
+    env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(repo),
+           "HOME": str(repo)}
+    if with_key:
+        env["FWS_API_KEY"] = "demo-key"
+    with gateway(**{"auth.api_keys_file": str(keys)}) as g:
+        proc = subprocess.run(
+            [sys.executable, str(EXAMPLES / "05_mcp_demo.py"),
+             "--url", g.url],
+            cwd=EXAMPLES, capture_output=True, text=True, timeout=180,
+            env=env)
+    assert proc.returncode == 2, proc.stdout[-2000:] + proc.stderr[-2000:]
+    assert "Traceback" not in proc.stderr, proc.stderr[-3000:]
+    assert "sends nothing" in proc.stdout
+    assert "POST /api/v1/motion/jog" not in proc.stdout
+    if with_key:
+        assert "is not read-only" in proc.stdout
+        assert "telemetry age" in proc.stdout      # the reads were answered

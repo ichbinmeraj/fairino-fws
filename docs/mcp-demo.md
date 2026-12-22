@@ -230,7 +230,11 @@ lease and confirmations then guard everything that commands the arm
 The script commands nothing, so it can be pointed at a gateway in front of a
 real arm with `--url`. Start that gateway with `--read-only` as well, so that
 the second layer in question 8 is in place. If the gateway is not read-only,
-the script stops at question 8 and sends nothing.
+the script stops at question 8 and sends nothing. If the gateway asks for a
+key, set `FWS_API_KEY`; the script uses it for reads only and never puts it on
+the request in question 8. A gateway older than this script may answer in an
+older shape, and the script then prints that answer in full instead of a
+summary.
 
 FWS is not a safety device, and neither is the MCP server. A read-only
 gateway cannot stop the arm either. Read [Safety](safety.md).

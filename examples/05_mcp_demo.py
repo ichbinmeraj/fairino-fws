@@ -196,7 +196,14 @@ async def run(url: str, raw: bool) -> int:
             if raw or (isinstance(data, dict) and data.get("ok") is False):
                 print(textwrap.indent(text, "    "))
             else:
-                SHOW[tool](data)
+                try:
+                    SHOW[tool](data)
+                except (KeyError, TypeError, AttributeError) as e:
+                    # An older gateway answers in an older shape. Show what
+                    # it said instead of failing on the summary.
+                    print(f"    (no summary: this gateway's answer has no "
+                          f"{e}; the full answer follows)")
+                    print(textwrap.indent(text, "    "))
 
         n = len(QUESTIONS) + 1
         print(f"\n[{n}] {MOVE_QUESTION}")
@@ -204,12 +211,24 @@ async def run(url: str, raw: bool) -> int:
                         if any(w in t.name for w in ("jog", "move", "run",
                                                      "enable", "stop")))
         _line("MCP tools that move", motion or "none")
-        with urllib.request.urlopen(url + "/", timeout=5) as r:
-            if not json.loads(r.read()).get("read_only"):
-                print("    this gateway is not read-only, so the demo stops "
-                      "here and sends nothing.\n    Start it with "
-                      "--read-only to see the refusal.")
-                return 2
+        # The key, when there is one, goes on this read only. The request
+        # below is sent without it, so a gateway that asks for a key could
+        # never act on it.
+        key = os.environ.get("FWS_API_KEY")
+        root = urllib.request.Request(
+            url + "/", headers={"X-API-Key": key} if key else {})
+        try:
+            with urllib.request.urlopen(root, timeout=5) as r:
+                read_only = json.loads(r.read()).get("read_only") is True
+        except (urllib.error.URLError, ValueError) as e:
+            print(f"    could not confirm that this gateway is read-only "
+                  f"({e}), so the demo stops\n    here and sends nothing.")
+            return 2
+        if not read_only:
+            print("    this gateway is not read-only, so the demo stops "
+                  "here and sends nothing.\n    Start it with "
+                  "--read-only to see the refusal.")
+            return 2
         print("    -> the same request straight to the gateway: "
               "POST /api/v1/motion/jog")
         body = json.dumps({"joint": 1, "direction": 1, "step": 5}).encode()
