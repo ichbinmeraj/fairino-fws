@@ -309,7 +309,10 @@ the file's joint frames and this page by the manual's DH table, so the
 upper arm's and the forearm's centres of mass come out 45 mm apart along
 the joint axis. Along that axis the forearm's own mesh, taken as a uniform
 solid, is centred 2 mm from the link frame. This page puts the centre of
-mass at 8 mm and the fork at 53 mm. That is a reading of the mesh, not a
+mass at 8 mm and the fork at 53 mm. The manual's own numbers point the same
+way: its 52.76 mm for this forearm is close to the 54.21 and 55.58 it prints
+for the FR10 and the FR16, which have the same d4 and d5 and whose files do
+not split d4. That is a reading of the mesh and the manual, not a
 measurement of the arm.
 
 ### Check a file yourself
