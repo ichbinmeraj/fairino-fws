@@ -176,7 +176,22 @@ _RELEASES: tuple[Release, ...] = (
         "CNDE (TCP 20005) measured on the FR20, 17 Dec 2026: all 33 FWS "
         "fields accepted; joints within 0.0007 deg and TCP within 0.01 mm "
         "of the 8083 frame; program state present. Set "
-        "robot.telemetry_source auto on this release",)),
+        "robot.telemetry_source auto on this release",
+        "the upload check runs the script against stub functions: a "
+        "script that uses a return value can be rejected although it is "
+        "valid (in the check GetActualTCPPose returns a single 1). "
+        "Measured on the FR20, 17 Dec 2026",
+        "Lua argument counts that compile and ran on the FR20: MoveL 30, "
+        "MoveJ 29, FT_Control 24, FT_Guard 26, FT_FindSurface 7 (8 is "
+        "refused as a wrong argument count)",
+        "the status frame cuts the loaded program's name at 20 "
+        "characters: FWS reports it as loaded_program_truncated",
+        "run on the FR20, 17 to 22 Dec 2026: 48 program starts through "
+        "FWS, one of them a program FWS generated (a go-to that ended "
+        "within 0.02 mm). One stop of a moving program was timed (program "
+        "stopped after 0.07 s, standstill after 0.27 s, from a 10 Hz log, "
+        "before the CNDE source); a repeat at full rate is still owed, so "
+        "this release is not marked verified",)),
     Release("3.9.9", "2026-09-01", (
         "safety configuration needs a password and produces a PDF report",
         "FT_FindSurface 8, FT_SpiralSearch 6, FT_LinInsertion 7 "
@@ -194,7 +209,12 @@ _RELEASES: tuple[Release, ...] = (
     Release("4.0.2", "2026-11-27", (
         "factory reset needs the safety password; backup import can skip "
         "safety parameters",
-        "WeaveSetPara 16 and DataPackageUpgrade 2 arguments",)),
+        "WeaveSetPara 16 and DataPackageUpgrade 2 arguments",
+        "reported by another site, not measured here: the ROS driver's "
+        "state stream on 8081 changed layout and a 3.8.4-era reader got "
+        "wrong joint values with no error; SetLoadCoord takes a fourth "
+        "value (github.com/TechMagicKK/frcobot_ros2/pull/13). FWS "
+        "does not parse a status frame whose length has no known layout",)),
 )
 
 MATRIX: dict[str, Release] = {r.version: r for r in _RELEASES}
