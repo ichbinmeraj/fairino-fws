@@ -89,10 +89,10 @@ export const MODELS = {
     reach: 922,
     meshUrl: 'models/fr5.json',
     // Link names in fr5.json, in frame order (base + one per joint). The
-    // meshes come from FAIR-INNOVATION's frcobot_description (Apache 2.0),
-    // modelled directly in these link frames.
+    // meshes are FAIRINO's visual ones (fairino_gazebo, see NOTICE), moved
+    // into these link frames by tools/make_arm_meshes.py.
     meshLinks: ['base_link', 'j1_Link', 'j2_Link', 'j3_Link',
-                'j4_Link', 'j5_Link', 'j6_Link'],
+                'j4_Link', 'j5_Link', 'j6_Link'],   // = MESH_LINKS
 
     // One chain drives everything: the mesh frames, the fallback skeleton
     // and the agreement badge. Structure follows the vendor URDF (fr5v6);
@@ -145,11 +145,8 @@ export const MODELS = {
 // lengths. Fitted the same way, against an FR20's own GetForwardKin (software
 // v3.8.1.1): 63 joint configurations, 0.00003 mm RMS, 0.00008 mm worst case.
 //   d1 215 · a2 1000 · a3 716 · d4 166 · d5 138 · flange 120   (mm)
-// The body shipped here (models/fr20.json) is NOT the vendor's shell: it is
-// plain cylinders generated from this chain by tools/make_primitive_shell.py.
-// The vendor publishes FR20 meshes (frcobot_ros2, fairino20_v6) in these same
-// link frames, but with no licence declared, so they are not redistributed;
-// a site may drop a converted copy over models/fr20.json.
+// Its body is FAIRINO's own (fairino_gazebo, fr20v6), like every arm in
+// MESHED below: see tools/make_arm_meshes.py and NOTICE.
 MODELS.fr20 = {
   ...MODELS.fr5,
   id: 'fr20',
@@ -168,6 +165,120 @@ MODELS.fr20 = {
   ],
   flange: [0, 0, 120],
 };
+
+/**
+ * The arms with a body of FAIRINO's own in models/<id>.json, by the arm id
+ * the gateway uses (fws/arms.py). Every file is in the link frames of the
+ * chain above, never the URDF's: tools/make_arm_meshes.py moves each link
+ * onto this chain and fails if one would not follow it. An arm not listed
+ * (an FR3-MT, a future size) is drawn with primitiveShell().
+ */
+export const MESHED = new Set([
+  'fr3', 'fr3-c', 'fr3-wml', 'fr3-wms', 'fr5', 'fr5-c', 'fr5-wml',
+  'fr10', 'fr16', 'fr20', 'fr30',
+]);
+export const MESH_LINKS = ['base_link', 'j1_Link', 'j2_Link', 'j3_Link',
+                           'j4_Link', 'j5_Link', 'j6_Link'];
+
+/** models/<id>.json for an arm that has one, else null. */
+export function meshUrlFor(id) {
+  return MESHED.has(id) ? `models/${id}.json` : null;
+}
+
+/** The six lengths, mm, of a model built on the FR chain recipe. */
+export function chainLengths(m) {
+  const c = m.chain;
+  return {
+    d1: c[1].xyz[2], a2: -c[2].xyz[0], a3: -c[3].xyz[0],
+    d4: c[4].xyz[2], d5: c[5].xyz[2], d6: m.flange[2],
+  };
+}
+
+function shellCyl(a, b, r, out) {
+  const SEG = 20;
+  const ax = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const n = Math.hypot(ax[0], ax[1], ax[2]);
+  if (!(n > 0.5) || !(r > 0.5)) return;
+  const w = ax.map((c) => c / n);
+  const ref = Math.abs(w[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  let u = [w[1] * ref[2] - w[2] * ref[1], w[2] * ref[0] - w[0] * ref[2],
+           w[0] * ref[1] - w[1] * ref[0]];
+  const un = Math.hypot(u[0], u[1], u[2]);
+  u = u.map((c) => c / un);
+  const t = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2],
+             w[0] * u[1] - w[1] * u[0]];
+  const ring = (p, k) => {
+    const c = Math.cos(2 * Math.PI * k / SEG) * r, s = Math.sin(2 * Math.PI * k / SEG) * r;
+    return [p[0] + c * u[0] + s * t[0], p[1] + c * u[1] + s * t[1], p[2] + c * u[2] + s * t[2]];
+  };
+  const { v, f } = out;
+  const o = v.length;
+  for (let k = 0; k < SEG; k++) v.push(ring(a, k), ring(b, k));
+  for (let k = 0; k < SEG; k++) {
+    const a0 = o + 2 * k, b0 = a0 + 1, a1 = o + 2 * ((k + 1) % SEG), b1 = a1 + 1;
+    f.push([a0, a1, b1], [a0, b1, b0]);
+  }
+  for (const [p, flip] of [[a, true], [b, false]]) {
+    const c = v.length;
+    v.push(p);
+    for (let k = 0; k < SEG; k++) v.push(ring(p, k));
+    for (let k = 0; k < SEG; k++) {
+      const i0 = c + 1 + k, i1 = c + 1 + (k + 1) % SEG;
+      f.push(flip ? [c, i1, i0] : [c, i0, i1]);
+    }
+  }
+}
+
+/**
+ * A plain body of capped cylinders for an arm with no mesh, in the same
+ * {link: {v, f}} form and the same link frames as the real ones. Joints sit
+ * where the chain puts them and links have its lengths; the widths are
+ * scaled from the wrist offset and are not anyone's measurement.
+ */
+export function primitiveShell(m) {
+  const { d1, a2, a3, d4, d5, d6 } = chainLengths(m);
+  const k = Math.max(0.3, d4 / 166);         // the FR20's wrist is the yardstick
+  const R = (x) => x * k;
+  const off = d4 * 1.15;                     // links ride beside the joint axes
+  const link = (...parts) => {
+    const out = { v: [], f: [] };
+    for (const [a, b, r] of parts) shellCyl(a, b, r, out);
+    return out;
+  };
+  return {
+    base_link: link([[0, 0, 0], [0, 0, R(25)], R(150)],
+                    [[0, 0, R(25)], [0, 0, R(95)], R(118)]),
+    j1_Link: link([[0, 0, R(95)], [0, 0, d1 + R(60)], R(105)],
+                  [[0, R(105), d1], [0, -R(110), d1], R(100)]),
+    j2_Link: link([[0, 0, R(110)], [0, 0, off + R(75)], R(98)],
+                  [[0, 0, off], [-a2, 0, off], R(72)],
+                  [[-a2, 0, off + R(75)], [-a2, 0, off - R(80)], R(88)]),
+    j3_Link: link([[0, 0, off - R(80)], [0, 0, d4 - R(95)], R(82)],
+                  [[0, 0, d4 - R(150)], [-a3, 0, d4 - R(150)], R(58)],
+                  [[-a3, 0, d4 - R(210)], [-a3, 0, d4 - R(70)], R(66)]),
+    j4_Link: link([[0, 0, d4 - R(70)], [0, 0, d4 + R(60)], R(62)],
+                  [[0, 0, d4], [0, -R(70), d4], R(60)]),
+    j5_Link: link([[0, 0, R(70)], [0, 0, d5 + R(58)], R(58)],
+                  [[0, 0, d5], [0, R(62), d5], R(56)]),
+    j6_Link: link([[0, 0, R(62)], [0, 0, d6 - R(12)], R(54)],
+                  [[0, 0, d6 - R(12)], [0, 0, d6], R(45)]),
+  };
+}
+
+/** The FR chain recipe for six lengths, mm (fws/model.py chain_from_lengths). */
+export function chainFromLengths({ d1, a2, a3, d4, d5, d6 }) {
+  return {
+    chain: [
+      { xyz: [0, 0, 0],    twist: 0 },
+      { xyz: [0, 0, d1],   twist: Math.PI / 2 },
+      { xyz: [-a2, 0, 0],  twist: 0 },
+      { xyz: [-a3, 0, 0],  twist: 0 },
+      { xyz: [0, 0, d4],   twist: Math.PI / 2 },
+      { xyz: [0, 0, d5],   twist: -Math.PI / 2 },
+    ],
+    flange: [0, 0, d6],
+  };
+}
 
 /**
  * A stand-in body for the active tool, as a mesh {v, f} in the last link's
@@ -225,17 +336,23 @@ export function toolMesh(flange, offset) {
   return { v, f };
 }
 
-/** Pick a model from the controller's reported model string. */
-/** 'FR20-V1-002(V6.0)' -> 'fr20', 'FR3-WML…' -> 'fr3-wml', else null.
+/** 'FR20-V1-002(V6.0)' -> 'fr20', 'FR3-WML…' -> 'fr3-wml', 'FR5C-V1' ->
+ * 'fr5-c', else null.
  * The same rule as the gateway's fws/arms.py, so both name an arm alike.
  * An exact id, never a substring: 'FR30' is not an FR3, and an FR5-WML
  * (1900 mm) must not be drawn with the FR5's 922 mm lengths. */
 export function armId(robotModel) {
-  const m = /FR\s*-?(\d+)(?:\s*-?\s*(WML|WMS))?/i.exec(robotModel || '');
+  const m = /FR\s*-?(\d+)(?:\s*-?\s*(WML|WMS|MT|C)(?![A-Za-z]))?/i.exec(robotModel || '');
   if (!m) return null;
   const size = `fr${Number(m[1])}`;
-  return m[2] ? `${size}-${m[2].toLowerCase()}` : size;
+  if (!m[2]) return size;
+  const variant = `${size}-${m[2].toLowerCase()}`;
+  return ARM_VARIANTS.has(variant) ? variant : size;
 }
+
+/** Variants with geometry of their own; the gateway's fws/arms.py list. */
+const ARM_VARIANTS = new Set(['fr3-wms', 'fr3-wml', 'fr3-c', 'fr3-mt',
+                              'fr5-c', 'fr5-wml']);
 
 export function modelFor(robotModel) {
   const id = armId(robotModel);
@@ -247,7 +364,7 @@ export function modelFor(robotModel) {
  * arm has the FR5's chain STRUCTURE; only the lengths differ, and a gateway
  * that has no built-in model for this arm fits them from the controller's
  * own GetForwardKin. So the FR5's frame and point code draws it exactly,
- * as a skeleton: there is no shell for these arms.
+ * with FAIRINO's body for that arm when MESHED has one.
  */
 export function modelFromGateway(desc) {
   if (!desc || !Array.isArray(desc.chain) || desc.chain.length !== 6) return null;
@@ -261,10 +378,37 @@ export function modelFromGateway(desc) {
     note: `Fitted to this controller’s own GetForwardKin`
       + (rms != null ? `: ${Number(rms).toFixed(2)} mm RMS over ${desc.samples} poses.` : '.'),
     reach: desc.reach_mm || MODELS.fr5.reach,
-    meshUrl: null,
-    meshLinks: null,
+    meshUrl: meshUrlFor(id),
+    meshLinks: MESH_LINKS,
     chain: desc.chain.map((l) => ({ xyz: l.xyz_mm, twist: l.twist_rad })),
     flange: desc.flange_mm,
+  };
+}
+
+/**
+ * A model from FAIRINO's published lengths, GET /api/v1/arms/{arm}, for an
+ * arm the gateway has not fitted. Drawing only: the agreement badge still
+ * compares it with the controller's TCP on every frame, and says so when the
+ * published numbers are not this arm's.
+ */
+export function modelFromReference(desc) {
+  const k = desc && desc.kinematics;
+  const L = k && k.lengths_mm;
+  if (!L || !['d1', 'a2', 'a3', 'd4', 'd5', 'd6'].every((n) => Number.isFinite(L[n]))) {
+    return null;
+  }
+  const id = desc.arm;
+  const measured = k.trust === 'measured';
+  return {
+    ...MODELS.fr5,
+    ...chainFromLengths(L),
+    id,
+    label: `${desc.label || id.toUpperCase()} (${measured ? 'measured' : 'published, not measured'})`,
+    note: measured ? 'Measured on an arm of this model.'
+      : 'FAIRINO’s published lengths, not measured on this controller.',
+    reach: (desc.spec && desc.spec.reach_mm) || (L.a2 + L.a3 + L.d5),
+    meshUrl: meshUrlFor(id),
+    meshLinks: MESH_LINKS,
   };
 }
 

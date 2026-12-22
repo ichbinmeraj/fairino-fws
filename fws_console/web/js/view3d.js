@@ -527,8 +527,10 @@ export class View3D {
       m.v.forEach((p, i) => { v[i * 3] = p[0]; v[i * 3 + 1] = p[1]; v[i * 3 + 2] = p[2]; });
       const f = new Uint32Array(m.f.length * 3);
       m.f.forEach((t, i) => { f[i * 3] = t[0]; f[i * 3 + 1] = t[1]; f[i * 3 + 2] = t[2]; });
+      const c = Array.isArray(m.c) && m.c.length === 3
+        && m.c.every((x) => Number.isFinite(x)) ? m.c.map((x) => +x) : null;
       return {
-        v, f,
+        v, f, c,
         fn: smoothNormals(v, f),
         proj: new Float64Array(v.length),
       };
@@ -539,9 +541,10 @@ export class View3D {
     this._fb = {
       depth: new Float32Array(total),
       xy: new Float32Array(total * 6),
-      lut: new Uint8Array(total),
+      lut: new Uint16Array(total),
       order: new Uint32Array(total),
     };
+    this._lut = null;      // the ramps depend on the links' own colours
     this.draw();
   }
 
@@ -965,6 +968,17 @@ export class View3D {
       : ramp([8, 74, 88], [12, 140, 163], [200, 244, 255]);
     const colors = joint.concat(tube, tip);
     colors[192] = dark ? 'rgb(15,17,20)' : 'rgb(70,74,80)';
+    // One more ramp per link that brings its own colour (`c` in the model
+    // file, the vendor's material); the same stops as stage-worker.js.
+    for (const mesh of Array.isArray(this.meshes) ? this.meshes : []) {
+      if (!mesh) continue;
+      mesh.lutBase = null;
+      if (!mesh.c) continue;
+      const c = mesh.c, k = dark ? 0.8 : 0.9, sh = dark ? 0.17 : 0.5;
+      mesh.lutBase = colors.length;
+      colors.push(...ramp([c[0] * sh, c[1] * sh, c[2] * sh], [c[0] * k, c[1] * k, c[2] * k],
+        dark ? [252, 252, 250] : [255, 255, 254]));
+    }
     return colors;
   }
 
@@ -1037,7 +1051,7 @@ export class View3D {
       }
 
       const f = mesh.f;
-      const base = MAT[li] ?? 0;
+      const base = mesh.lutBase ?? MAT[li] ?? 0;
       for (let i = 0; i < f.length; i += 3) {
         const a = f[i] * 3, b = f[i + 1] * 3, c = f[i + 2] * 3;
         const ax = s[a], ay = s[a + 1];

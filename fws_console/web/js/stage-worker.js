@@ -107,7 +107,20 @@ function smoothNormals(v, f) {
 
 /* ---------------------------------------------------------------- LUT */
 
-function buildLUT(dark) {
+/* A link whose model file gives it a colour of its own (`c`, 0-255 RGB, the
+ * vendor's material) is shaded with a ramp built from that colour instead
+ * of the two-tone default: shadow, the colour a little under full strength
+ * so highlights have somewhere to go, then near-white. */
+function tintStops(c, dark) {
+  const k = dark ? 0.8 : 0.9, sh = dark ? 0.17 : 0.5;
+  return [
+    [c[0] * sh, c[1] * sh, c[2] * sh],
+    [c[0] * k, c[1] * k, c[2] * k],
+    dark ? [252, 252, 250] : [255, 255, 254],
+  ];
+}
+
+function buildLUT(dark, linkMeshes) {
   const mix = (a, b, t) => (a + (b - a) * t) | 0;
   const ramp = (sh, base, hi) => {
     const out = [];
@@ -130,6 +143,14 @@ function buildLUT(dark) {
     : ramp([8, 74, 88], [12, 140, 163], [200, 244, 255]);
   const colors = joint.concat(tube, tip);
   colors[192] = dark ? 'rgb(15,17,20)' : 'rgb(70,74,80)';
+  // One more ramp per link that brings its own colour, from index 193 on.
+  for (const mesh of linkMeshes || []) {
+    if (!mesh) continue;
+    mesh.lutBase = null;
+    if (!mesh.c) continue;
+    mesh.lutBase = colors.length;
+    colors.push(...ramp(...tintStops(mesh.c, dark)));
+  }
   return colors;
 }
 
@@ -443,7 +464,7 @@ function drawSkeleton(g) {
 
 function drawMeshes(g) {
   const key = theme.dark ? 'd' : 'l';
-  if (!lut || lutKey !== key) { lut = buildLUT(theme.dark); lutKey = key; }
+  if (!lut || lutKey !== key) { lut = buildLUT(theme.dark, meshes); lutKey = key; }
   const colors = lut;
 
   const cyw = Math.cos(yaw), syw = Math.sin(yaw);
@@ -490,7 +511,7 @@ function drawMeshes(g) {
     }
 
     const f = mesh.f;
-    const base = MAT[li] ?? 0;
+    const base = mesh.lutBase ?? MAT[li] ?? 0;
     for (let i = 0; i < f.length; i += 3) {
       const a = f[i] * 3, b = f[i + 1] * 3, c = f[i + 2] * 3;
       const ax = s[a], ay = s[a + 1];
@@ -724,15 +745,18 @@ function handleMessage(m) {
         src.v.forEach((p, i) => { v[i * 3] = p[0]; v[i * 3 + 1] = p[1]; v[i * 3 + 2] = p[2]; });
         const f = new Uint32Array(src.f.length * 3);
         src.f.forEach((t, i) => { f[i * 3] = t[0]; f[i * 3 + 1] = t[1]; f[i * 3 + 2] = t[2]; });
-        return { v, f, fn: smoothNormals(v, f), proj: new Float64Array(v.length) };
+        const c = Array.isArray(src.c) && src.c.length === 3
+          && src.c.every((x) => Number.isFinite(x)) ? src.c.map((x) => +x) : null;
+        return { v, f, c, fn: smoothNormals(v, f), proj: new Float64Array(v.length) };
       });
       const total = meshes.reduce((s, x) => s + (x ? x.f.length / 3 : 0), 0);
       fb = {
         depth: new Float32Array(total),
         xy: new Float32Array(total * 6),
-        lut: new Uint8Array(total),
+        lut: new Uint16Array(total),
         order: new Uint32Array(total),
       };
+      lut = null;            // the ramps depend on the links' own colours
       if (gl) glBuildLinks();
       sig = '';
       schedule();
@@ -831,6 +855,7 @@ uniform vec3 uEye;      // toward the camera, world space
 uniform vec3 uLight;    // camera-locked key light, world space
 uniform vec3 uHalfVec;  // light/view half-vector
 uniform float uMat;     // 0 joint, 1 tube, 2 tool
+uniform vec4 uTint;      // rgb 0-255 and 1 when the link has its own colour
 uniform float uDark;    // 1 dark theme, 0 light
 uniform float uHl;      // 1 = this link is jog-highlighted
 uniform vec3 uAccent;   // page accent color for the highlight tint
@@ -851,6 +876,11 @@ vec3 ramp(float m, float t, float dark) {
     sh   = mix(vec3(8.,74.,88.),     vec3(6.,48.,58.),     dark);
     base = mix(vec3(12.,140.,163.),  vec3(16.,150.,176.),  dark);
     hi   = mix(vec3(200.,244.,255.), vec3(190.,240.,252.), dark);
+  }
+  if (uTint.a > 0.5) {  // the link's own colour: tintStops() above
+    sh   = uTint.rgb * mix(0.5, 0.17, dark);
+    base = uTint.rgb * mix(0.9, 0.8, dark);
+    hi   = mix(vec3(255.,255.,254.), vec3(252.,252.,250.), dark);
   }
   vec3 c = t < 0.72 ? mix(sh, base, t / 0.72) : mix(base, hi, (t - 0.72) / 0.28);
   return c / 255.0;
@@ -908,7 +938,7 @@ function glInit(canvas) {
     aNrm: g.getAttribLocation(prog, 'aNrm'),
     uR: u('uR'), uT: u('uT'), uCamYaw: u('uCamYaw'), uCamPitch: u('uCamPitch'),
     uCam: u('uCam'), uPan: u('uPan'), uHalf: u('uHalf'), uEye: u('uEye'), uLight: u('uLight'),
-    uHalfVec: u('uHalfVec'), uMat: u('uMat'), uDark: u('uDark'),
+    uHalfVec: u('uHalfVec'), uMat: u('uMat'), uTint: u('uTint'), uDark: u('uDark'),
     uHl: u('uHl'), uAccent: u('uAccent'),
     uInterior: u('uInterior'),
     links: null,
@@ -994,6 +1024,9 @@ function glDraw() {
     ]);
     g.uniform3f(glp.uT, fr.p[0], fr.p[1], fr.p[2]);
     g.uniform1f(glp.uMat, GL_MAT[li] ?? 0);
+    const tint = meshes[li] && meshes[li].c;
+    g.uniform4f(glp.uTint, tint ? tint[0] : 0, tint ? tint[1] : 0, tint ? tint[2] : 0,
+      tint ? 1 : 0);
     g.uniform1f(glp.uHl, li === hl ? 1 : 0);
     g.bindVertexArray(link.vao);
     g.drawArrays(g.TRIANGLES, 0, link.count);

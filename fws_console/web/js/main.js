@@ -4,7 +4,8 @@ import { Api, ApiError, Lease } from './api.js';
 import { Events, Stream } from './stream.js';
 import { View3D } from './view3d.js';
 import {
-  MODELS, agreement, armId, modelFor, modelFromGateway, toolMesh, verdict,
+  MODELS, agreement, armId, modelFromGateway, modelFromReference, primitiveShell,
+  toolMesh, verdict,
 } from './kin.js';
 import { initZones } from './zones.js';
 import { PANELS } from './panels.js';
@@ -1066,12 +1067,16 @@ let meshData = null;        // the arm's own link meshes, as fetched
 let meshModel = null;
 
 function loadMeshes(m) {
-  if (!m.meshUrl) return;
+  if (!m.chain) return;                 // the simulator: a skeleton, on purpose
+  const plain = () => {
+    meshData = primitiveShell(m); meshModel = m; applyMeshes(); view.fit();
+  };
+  if (!m.meshUrl) { plain(); return; }
   fetch(m.meshUrl).then((res) => (res.ok ? res.json() : null))
     .then((data) => {
-      if (data) { meshData = data; meshModel = m; applyMeshes(); view.fit(); }
+      if (data) { meshData = data; meshModel = m; applyMeshes(); view.fit(); } else plain();
     })
-    .catch(() => {});
+    .catch(plain);
 }
 
 /** Hand the view the arm's meshes plus a body for the active tool. The tool
@@ -1447,15 +1452,32 @@ async function boot() {
     const r = await api.robot();
     $('sc-robot-name').textContent = r.model || 'unknown robot';
     log(`connected to ${r.model} (${r.software})`);
-    let named = modelFor(r.model);
-    if (named === MODELS.sim && armId(r.model)) {
-      // An FR arm this console has no built-in model for (FR3, FR10, FR16,
-      // FR30, …): the gateway serves one fitted to the controller itself.
+    // The gateway names the arm (fws/arms.py); ask it, not a guess here.
+    let aid = r.arm && r.arm.arm;
+    if (!aid) {
+      try { aid = (await api.get('/api/v1/arms')).this_arm.arm; } catch { /* older gateway */ }
+    }
+    aid = aid || armId(r.model);
+    let named = (aid && MODELS[aid]) || MODELS.sim;
+    if (named === MODELS.sim && aid) {
+      // An FR arm this console has no built-in chain for (FR3, FR10, FR16,
+      // FR30, …): the gateway serves one fitted to the controller itself,
+      // or, before it has one, FAIRINO's published lengths for that model.
       try {
         const fitted = modelFromGateway(await api.get('/api/v1/model'));
         if (fitted) { MODELS[fitted.id] = fitted; named = fitted; }
       } catch (e) {
-        log(`no kinematic model for ${r.model} yet: ${e.message}`, 'warn');
+        try {
+          const pub = modelFromReference(
+            await api.get(`/api/v1/arms/${encodeURIComponent(aid)}`));
+          if (pub) {
+            MODELS[pub.id] = pub; named = pub;
+            log(`${aid.toUpperCase()}: drawn from FAIRINO’s published lengths `
+              + 'until the gateway has fitted this controller', 'warn');
+          }
+        } catch {
+          log(`no kinematic model for ${r.model} yet: ${e.message}`, 'warn');
+        }
       }
     }
     if (r.arm && r.arm.spec) {
