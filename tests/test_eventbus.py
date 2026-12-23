@@ -11,6 +11,8 @@ so no client has to diff 10 Hz samples to notice a fault cleared.
 from __future__ import annotations
 
 import json
+import pathlib
+import re
 import threading
 import time
 
@@ -131,15 +133,67 @@ class TestEdgesArriveOnceWhenTheyHappen:
         assert (e["was"], e["now"]) == (1, 2)
 
 
+def _kinds(sub) -> list[str]:
+    """Everything waiting for this subscriber, in order."""
+    got = []
+    while (e := sub.get(timeout=0.05)) is not None:
+        got.append(e["kind"])
+    return got
+
+
 class TestTopicFiltering:
-    def test_a_subscriber_can_take_one_family(self):
+    """A topic is a family or one kind, by the name the docs give it.
+
+    A command reaches the bus as audit.<action>. The filter compared a
+    topic with the first word of the kind, and for every command that word
+    is "audit": a watcher on the documented ?topics=fault,watchdog got the
+    faults and never the watchdog stop, and ?topics=motion got nothing at
+    all. The first test here published "motion.jog", a kind the gateway
+    never sends, so it passed all along."""
+
+    def test_a_family_holds_the_commands_of_that_name(self):
         bus = EventBus()
-        motion = bus.subscribe(["motion"])
+        sub = bus.subscribe(["fault", "watchdog"])
+        bus.publish("audit.motion.jog")
+        bus.publish("audit.watchdog.stop")
         bus.publish("fault.latched")
-        bus.publish("motion.jog")
-        e = motion.get(timeout=1)
-        assert e["kind"] == "motion.jog", "the fault must not arrive here"
-        assert motion.get(timeout=0.05) is None
+        bus.publish("telemetry.down")
+        assert _kinds(sub) == ["audit.watchdog.stop", "fault.latched"]
+
+    def test_a_family_holds_its_commands_and_its_edges(self):
+        bus = EventBus()
+        sub = bus.subscribe(["program"])
+        bus.publish("audit.program.load")
+        bus.publish("program.state", was=1, now=2)
+        bus.publish("audit.motion.jog")
+        assert _kinds(sub) == ["audit.program.load", "program.state"]
+
+    def test_one_command_can_be_named_with_or_without_audit(self):
+        bus = EventBus()
+        short = bus.subscribe(["motion.stop"])
+        full = bus.subscribe(["audit.motion.stop"])
+        bus.publish("audit.motion.jog")
+        bus.publish("audit.motion.stop")
+        assert _kinds(short) == ["audit.motion.stop"]
+        assert _kinds(full) == ["audit.motion.stop"]
+
+    def test_audit_is_every_command_and_no_edge(self):
+        bus = EventBus()
+        sub = bus.subscribe(["audit"])
+        bus.publish("audit.motion.jog")
+        bus.publish("fault.latched")
+        bus.publish("audit.robot.enable")
+        assert _kinds(sub) == ["audit.motion.jog", "audit.robot.enable"]
+
+    def test_a_family_is_a_whole_word(self):
+        """"program" is not "prog", and "motion" is not the second word of
+        a kind that only contains it."""
+        bus = EventBus()
+        sub = bus.subscribe(["prog", "stop", "latched"])
+        bus.publish("program.state", was=1, now=2)
+        bus.publish("audit.motion.stop")
+        bus.publish("fault.latched")
+        assert _kinds(sub) == []
 
     def test_no_filter_means_everything(self):
         bus = EventBus()
@@ -156,6 +210,76 @@ class TestTopicFiltering:
         bus.publish("test.after")
         assert bus.subscribers == 0
         assert sub.get(timeout=0.05) is None
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def _kinds_the_gateway_sends() -> set[str]:
+    """Every kind, read out of the source: the audit actions and the edges.
+    A name put together at run time keeps its fixed first word
+    ("setup.{section}.apply"), which is all a family needs."""
+    kinds = set()
+    for f in (ROOT / "fws").rglob("*.py"):
+        if {"protocol", "testing"} & set(f.parts):
+            continue
+        text = f.read_text(encoding="utf-8")
+        for m in re.finditer(
+                r'\b(?:record|audit|_audit)\(\s*f?"([a-z_]+\.[a-z_.{}]+)"',
+                text):
+            kinds.add("audit." + m.group(1))
+        for m in re.finditer(r'\bpublish\(\s*"([a-z_]+(?:\.[a-z_]+)*)"', text):
+            kinds.add(m.group(1))
+    return kinds
+
+
+def _topics_the_docs_name() -> dict[str, set[str]]:
+    """Each topic a page shows in a ?topics= address or in the Python
+    client's events(topics=[...])."""
+    found: dict[str, set[str]] = {}
+    pages = [*sorted((ROOT / "docs").glob("*.md")), ROOT / "WEBSOCKETS.md",
+             ROOT / "README.md"]
+    for f in pages:
+        text = f.read_text(encoding="utf-8")
+        names: set[str] = set()
+        for m in re.finditer(r"\?topics=([a-z_.,]+)", text):
+            names |= {t for t in m.group(1).split(",") if t}
+        for m in re.finditer(r"topics=\[([^\]]*)\]", text):
+            names |= set(re.findall(r'"([^"]+)"', m.group(1)))
+        if names:
+            found[f.name] = names
+    return found
+
+
+class TestTheDocsNameTopicsThatExist:
+    """The Python client's page showed events(topics=["faults",
+    "commands"]). Neither word is a topic, so the example waited for ever
+    and printed nothing. A filter that can match nothing is refused by
+    nobody; this is where it is noticed."""
+
+    def test_the_source_scan_finds_the_kinds_everyone_knows(self):
+        kinds = _kinds_the_gateway_sends()
+        assert {"audit.watchdog.stop", "audit.motion.jog", "audit.motion.stop",
+                "audit.robot.enable", "fault.latched", "fault.cleared",
+                "program.state"} <= kinds, sorted(kinds)
+
+    def test_the_docs_show_topics(self):
+        named = _topics_the_docs_name()
+        assert {"events-and-observability.md", "WEBSOCKETS.md",
+                "python-client.md"} <= set(named), sorted(named)
+
+    def test_every_topic_the_docs_name_can_deliver_something(self):
+        kinds = sorted(_kinds_the_gateway_sends())
+        dead = []
+        for page, topics in sorted(_topics_the_docs_name().items()):
+            for topic in sorted(topics):
+                bus = EventBus()
+                sub = bus.subscribe([topic])
+                for k in kinds:
+                    bus.publish(k)
+                if not _kinds(sub):
+                    dead.append(f"{page}: {topic}")
+        assert not dead, dead
 
 
 class TestOverTheWire:
@@ -196,6 +320,28 @@ class TestOverTheWire:
                     break
             else:
                 pytest.fail("the watchdog stop was not pushed")
+
+    def test_the_documented_filter_delivers_the_watchdog_stop(self, fake):
+        """docs/events-and-observability.md shows ?topics=fault,watchdog.
+        Taking the lease is a command too, and must not arrive there."""
+        with _client(fake) as c, c.websocket_connect(
+                "/ws/events?topics=fault,watchdog") as ws:
+            app_mod.control._leases.clear()
+            c.post("/api/v1/control",
+                   json={"client_id": "gone", "domains": ["motion"]})
+            app_mod._on_lease_lapse("expired",
+                                    app_mod.control.held_by("motion"))
+            seen = []
+            for _ in range(30):
+                msg = json.loads(ws.receive_text())
+                if msg["kind"] == "keepalive":
+                    continue
+                seen.append(msg["kind"])
+                if msg["kind"] == "audit.watchdog.stop":
+                    break
+            assert seen and seen[-1] == "audit.watchdog.stop", seen
+            assert all(k.startswith(("fault.", "audit.watchdog."))
+                       for k in seen), seen
 
     def test_an_audit_detail_called_kind_still_reaches_the_bus(self):
         """file.upload records kind="lua". Handed on as a keyword, that

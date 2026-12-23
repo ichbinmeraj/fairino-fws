@@ -37,6 +37,22 @@ from .faults import describe_fault, summary
 QUEUE_DEPTH = 256
 
 
+def names_of(kind: str) -> frozenset[str]:
+    """The topics a subscriber can ask for this kind by.
+
+    Every kind answers to its own name and to its family, the first word:
+    "fault.latched" to "fault". A command is published as audit.<action>,
+    and it answers to its action and the action's family as well, so
+    "motion" is every motion command and "watchdog" is the watchdog's
+    stop. Without that a command's only family was "audit", and the
+    ?topics=fault,watchdog the docs show never delivered the stop."""
+    names = {kind, kind.split(".", 1)[0]}
+    if kind.startswith("audit."):
+        action = kind[len("audit."):]
+        names |= {action, action.split(".", 1)[0]}
+    return frozenset(names)
+
+
 class Subscription:
     """One consumer's view of the bus. Iterate it; close it when done."""
 
@@ -97,7 +113,9 @@ class EventBus:
         self.on_publish = None
 
     def subscribe(self, topics: list[str] | None = None) -> Subscription:
-        """Subscribe, optionally to a prefix set ('motion', 'watchdog', ...)."""
+        """Subscribe, optionally to topics only: a family ('fault',
+        'motion', 'watchdog') or one kind ('fault.latched', 'motion.stop').
+        See names_of()."""
         sub = Subscription(self, frozenset(topics) if topics else None)
         with self._lock:
             self._subs.append(sub)
@@ -126,10 +144,9 @@ class EventBus:
             event = {"seq": self._seq, "ts": time.time(), **fields,
                      "kind": kind}
             self.published += 1
+            names = names_of(kind)
             targets = [s for s in self._subs
-                       if s.topics is None
-                       or kind.split(".", 1)[0] in s.topics
-                       or kind in s.topics]
+                       if s.topics is None or not names.isdisjoint(s.topics)]
         if self.on_publish is not None:
             with contextlib.suppress(Exception):
                 self.on_publish(event)
