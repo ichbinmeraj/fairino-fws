@@ -36,10 +36,10 @@ from .zones import PathChecker, Verdict, Zone, ZoneError, ZoneStore
 PREFIX = "/api/v1"
 
 #: How long the monitor waits before it asks again a controller that could
-#: not be asked which arm this is: one that is off, still booting, or
-#: ignoring connects while a program runs. Until the arm is known the
-#: monitor sees nothing, so this is short; asked on every pass, five times
-#: a second, the question kept the fault poller off the controller link.
+#: not be asked which arm this is: one that is off, still booting, or not
+#: answering mid-run. Until the arm is known the monitor sees nothing, so
+#: this is short; asked on every pass, five times a second, the question
+#: kept the fault poller off the controller link.
 MODEL_ASK_AGAIN_S = 2.0
 
 GATEWAY_LAYER = {

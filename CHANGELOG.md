@@ -43,11 +43,11 @@
   the controller's model string and asked for it itself. The monitor asked
   on every pass, five times a second, until it was answered once, and with
   the full call timeout. Measured on the simulator, with the first zone
-  stored while a program ran on a controller that ignored connects (as the
-  FR20 on 3.9.8 did on 17 Dec 2026): each question held the one controller
-  connection for 2 s, the driver counted three failed calls in 9 s and then
-  treated the controller as unreachable, and the fault poller got one turn
-  where it gets seven. The start-up arm check asks the controller the same
+  stored while a program ran on a controller that ignored connects: each
+  question held the one controller connection for 2 s, the driver counted
+  three failed calls in 9 s and then treated the controller as
+  unreachable, and the fault poller got one turn where it gets seven. No
+  robot was measured. The start-up arm check asks the controller the same
   question in the background. It now tells the zone guard, so the monitor
   of a gateway that has learned its arm asks nothing, and watches a zone
   from the pass after it is stored. Where the monitor still has to ask, in

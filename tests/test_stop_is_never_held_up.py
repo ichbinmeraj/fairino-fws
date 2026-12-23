@@ -270,13 +270,12 @@ class TestSlowControllerCallsAreNamed:
 
 
 class TestLoopsNobodyWaitsOnMakeShortReads:
-    """17 Dec 2026, FR20: background calls that met ignored connects held
-    the one controller connection for 5 s each, and GET /robot/state waited
-    behind them (tests/test_controller_ignores_connects.py). A stop goes
-    ahead of the calls that wait, not of the one on the wire
-    (PriorityLock), so it would have waited as long. Since then the gateway
-    starts such loops through _in_background, and a read made there carries
-    the short background timeout.
+    """Since 17 Dec 2026 (9ba366f, after calls of up to 5 s on the FR20's
+    controller connection) the gateway starts the loops nobody waits on
+    through _in_background, and a read made there carries the short
+    background timeout. A stop goes ahead of the calls that wait, not of
+    the one on the wire (PriorityLock), so how long such a read may hold
+    the link is how long a stop may wait for it.
 
     No test held that: with the mark taken out of _in_background the whole
     suite passed (23 Dec 2026). The fault poller passes a timeout of its
