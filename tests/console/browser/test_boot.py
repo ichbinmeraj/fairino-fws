@@ -107,7 +107,8 @@ def toured(page):
         for tab in tabs:
             tab.click()
             page.wait_for_timeout(400)
-    assert opened >= 17, opened
+    # Every page the document holds was reached from the rail.
+    assert opened == page.locator("section[data-tab]").count(), opened
     page.wait_for_timeout(1000)         # answers still on their way
     return page
 
