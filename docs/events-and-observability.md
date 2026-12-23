@@ -146,10 +146,23 @@ Every message carries `kind`, `seq`, `ts`, and fields specific to the kind:
 | `recording.dumped` | the flight recorder wrote a fault dump | `file`, `main`, `sub` |
 | `keepalive` | ~1 s of quiet | — |
 
-Filter with `?topics=` — a comma-separated set of prefixes (`fault`, `motion`,
-`watchdog`) or exact kinds (`fault.latched`). No filter means everything.
+Filter with `?topics=`, a comma-separated list. A topic is a family or one
+kind:
+
+- **A family** is the first word of a kind, and for a command the first word
+  after `audit.`. `?topics=fault` is the three fault events,
+  `?topics=motion` is every motion command (`audit.motion.jog`,
+  `audit.motion.stop`, …), `?topics=program` is the commands on programs
+  and the `program.state` edge, and `?topics=audit` is every command.
+- **One kind** is its whole name, and a command's with or without `audit.`:
+  `?topics=fault.latched`, `?topics=motion.stop`.
+
+No filter means everything. A word that names nothing is not refused: the
+stream stays open and sends only `keepalive`, so check a filter once
+against an event you can cause.
 
 ```bash
+# the faults and the watchdog's stop
 websocat 'ws://127.0.0.1:8000/ws/events?topics=fault,watchdog'
 ```
 

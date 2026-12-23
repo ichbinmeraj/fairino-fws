@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Fixed
+- **An event filter names commands by the word the docs give.** A command
+  reaches `/ws/events` and `/api/v1/events/stream` as `audit.<action>`, and
+  the filter compared a topic with the first word of that name, which is
+  `audit` for every command. `?topics=motion` delivered nothing, and the
+  `?topics=fault,watchdog` the docs show delivered the faults and never the
+  watchdog's stop. A topic is now a family or one kind: `motion` is every
+  motion command, `watchdog` the watchdog's stop, `program` the commands on
+  programs and the `program.state` edge, and `motion.stop` one command,
+  with or without `audit.` in front. `audit` is still every command.
+- The Python client's page showed `events(topics=["faults", "commands"])`.
+  Neither word is a topic, so the example printed nothing. It shows
+  `["fault", "watchdog"]`, and a test checks that every topic a page names
+  can deliver something.
+
 ## [0.1.0a18] — 2026-12-23
 
 One package, and a console laid out for the work. The operator console
