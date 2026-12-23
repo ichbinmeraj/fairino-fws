@@ -127,7 +127,7 @@ This is the question FWS exists for. The controller runs 3.8.5.1, a build FWS ha
       console.
 ```
 
-The link lengths come with two statements of provenance. The first is how the built-in chain was measured: fitted to a real arm of this model, with the sample count and the worst-case error, not copied from a datasheet. The second is what the gateway found on the controller it is connected to. Here that is the simulator, which moves a schematic arm, so the FR5 chain is served for drawing and was not compared, and the answer says so. On a real arm the same answer says whether the built-in chain agrees with that controller, was replaced, or was fitted to the controller's own answers.
+The link lengths come with two statements of provenance. The first is how the built-in chain was measured: fitted to a real arm of this model, with the sample count and the worst-case error, not copied from a datasheet. The second is what the gateway found on the controller it is connected to. Here that is the simulator, which moves the gateway's own FR5 chain, so the two agree by construction and the answer says that proves nothing about a real arm. On a real arm the same answer says whether the built-in chain agrees with that controller, was replaced, or was fitted to the controller's own answers.
 
 ### 5. Is the cell set up safely for unattended work?
 

@@ -12,8 +12,13 @@
   the reference joints, checks every answer against the gateway's forward
   kinematics, and answers error 112 outside reach or the joint ranges. An
   FR20 reading is pinned in a test: joints [0, -90, 90, -90, -90, 0] with
-  the 128 mm tool give (-854, -166, 967, 180, 0, 90). The fake controller
-  still moves the schematic arm until it is switched over.
+  the 128 mm tool give (-854, -166, 967, 180, 0, 90). It is held to 67
+  `GetInverseKinRef` answers from an FR20 on 3.9.8
+  (`tests/data/fr20_ikref_398.json`): the same joints for the 60 solved
+  rows, the same codes for the 7 refused. Like the arm, it keeps the
+  reference's configuration and answers 112 when that configuration has no
+  joint set in range, rather than switching configuration. A fake of 3.9.8
+  or later answers 38 for a target beyond reach, as the arm did.
 - `firmware` on `POST /api/v1/lua/lint` and on the MCP tool `fws_lint_lua`
   checks a program for another robot's software. The answer says which
   robot software the program was checked for and where that came from
@@ -30,6 +35,24 @@
 
 ### Changed
 
+- `fws --simulator` moves a real FR arm: the FR5 by default, and
+  `--arm fr20` (or any model `fws --arms` lists) for another. The fake
+  controller uses `fws.testing.kinematics.arm()`, so `GetForwardKin` and
+  `GetActualTCPPose` answer for the active tool (tool 1, 50 mm, as before),
+  `GetActualToolFlangePose` answers for the flange instead of the tool point,
+  the joint ranges are that arm's, and the model string names it. The
+  console can draw the real body, the ROS 2 bridge's `fws_tcp` agrees with
+  its URDF, and the setup page's angle check passes on the simulator.
+- The simulator names itself: `GetSoftwareVersion` reports `FWS-SIMULATOR`
+  where a controller names its QNX release (`/robot` shows it as `os`). The
+  startup model check compares the simulator like any controller, and its
+  verdict says that agreeing with the gateway's own simulator proves nothing
+  about a real arm (`fit.built_in` stays `simulator`, and the record says
+  `simulator: true`).
+- Removed the schematic arm and the special cases for it: the zone body
+  `sim` and `zones.model = "sim"` are gone. The simulator gets the body of
+  the arm it names. A config file that sets `zones.model = "sim"` now fails
+  to load; remove the line.
 - A program template's build is checked for the controller's robot
   software. The writer writes `MoveL` with 33 arguments, so on a robot
   software measured with another count the build now says so: a warning on

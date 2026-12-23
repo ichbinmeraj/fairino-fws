@@ -14,6 +14,14 @@ from fastapi.testclient import TestClient
 from fws import app as app_mod
 from fws import config as config_mod
 from fws.testing import kinematics
+from fws.testing.fake_controller import DEFAULT_TOOL
+
+FR5 = kinematics.arm("fr5")
+
+
+def _forward(joints):
+    """The simulator's TCP for `joints`: the FR5 with its 50 mm tool."""
+    return FR5.forward(joints, DEFAULT_TOOL)
 
 
 def _client(fake, tmp_path, **over):
@@ -24,7 +32,6 @@ def _client(fake, tmp_path, **over):
         "robot.upload_port": fake.upload_port,
         "robot.download_port": fake.download_port,
         "server.data_dir": str(tmp_path),
-        "zones.model": "sim",
         **over,
     }))
     return TestClient(app_mod.app)
@@ -46,14 +53,14 @@ def _ready(c):
 
 
 def _tcp(c):
-    return kinematics.forward(c.get("/api/v1/zones/status").json()["joints"])
+    return _forward(c.get("/api/v1/zones/status").json()["joints"])
 
 
 def _wall_ahead_of_j1(c, direction=1):
     """A box the tool swings into when J1 turns `direction` by ~12 deg."""
     j = c.get("/api/v1/zones/status").json()["joints"]
     j[0] += 20 if direction else -20
-    x, y, z = kinematics.forward(j)[:3]
+    x, y, z = _forward(j)[:3]
     return {"shape": "box", "center": [x, y, z], "size": [40, 40, 400]}
 
 
@@ -73,7 +80,7 @@ class TestEditing:
             doc = c.get("/api/v1/zones").json()
             assert [z["name"] for z in doc["zones"]] == ["table"]
             assert doc["frame"] == "robot base"
-            assert doc["body"]["model"] == "sim"
+            assert doc["body"]["model"] == "fr5"
             layers = {e["layer"]: e for e in doc["enforcement"]}
             assert "NOT a safety function" in layers["gateway"]["nature"]
             assert "controller" in layers
@@ -330,7 +337,7 @@ class TestProgramsAreChecked:
            "0, 0, 0)\n")
 
     def _program(self, joints):
-        pose = kinematics.forward(joints)
+        pose = _forward(joints)
         return self.SRC.format(j=", ".join(f"{v:.3f}" for v in joints),
                                p=", ".join(f"{v:.3f}" for v in pose))
 

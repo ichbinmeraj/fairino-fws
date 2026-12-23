@@ -577,13 +577,12 @@ class TestGoto:
         assert not any(c[0] == "ProgramRun" for c in fake.calls)
 
     def test_a_target_through_a_keep_out_zone_is_refused(self, client, fake):
-        from fws.testing import kinematics
         _ready_for_goto(client)
         here = client.get(f"{API}/state").json()["joints"]
         there = [here[0] + 20, *here[1:]]
-        client.put(f"{API}/poses/side", json={
-            "joints": there, "tcp": list(kinematics.forward(there))})
-        x, y, z = kinematics.forward(there)[:3]
+        tcp = fake.state.tcp(there)
+        client.put(f"{API}/poses/side", json={"joints": there, "tcp": tcp})
+        x, y, z = tcp[:3]
         r = client.put(f"{API}/zones/wall", json={
             "shape": "box", "center": [x, y, z], "size": [40, 40, 400]})
         assert r.status_code in (200, 201), r.text

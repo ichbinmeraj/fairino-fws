@@ -61,7 +61,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--simulator", "--sim", action="store_true",
                    help="run against a built-in simulated controller instead "
                         "of a robot. Needs no hardware; reproduces the "
-                        "firmware quirks FWS was built against")
+                        "firmware quirks FWS was built against and moves the "
+                        "gateway's own model of a real FR arm (--arm, FR5 by "
+                        "default)")
     p.add_argument("--arms", action="store_true",
                    help="list every FR arm the gateway has geometry for, "
                         "with its link lengths and how far to trust them, "
@@ -87,7 +89,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "agree and 1 when they do not. Needs no robot: "
                         "fws --check-urdf fairino5_v6.urdf --arm fr5")
     p.add_argument("--arm", metavar="ARM",
-                   help="with --check-urdf: the FR arm the file describes")
+                   help="with --simulator: the FR arm it moves (fr5, the "
+                        "default, fr20, fr10, ...; see --arms). With "
+                        "--check-urdf: the FR arm the file describes")
     p.add_argument("--check", action="store_true",
                    help="validate configuration and exit without starting")
     p.add_argument("--print-config", action="store_true",
@@ -196,6 +200,10 @@ SIM_BANNER = """
   │  It is deliberately STRICTER than the robot in one place:   │
   │  it checks argument counts, so a client that gets MoveL     │
   │  wrong fails here instead of moving a real arm 300 mm.      │
+  │                                                            │
+  │  The arm moves on the gateway's own model of a real FR arm, │
+  │  so anything checked here agrees with that model by         │
+  │  construction. That proves nothing about a real robot.      │
   └────────────────────────────────────────────────────────────┘
 """
 
@@ -235,8 +243,14 @@ def main(
     if args.simulator:
         # Started BEFORE the settings load, because it binds ephemeral ports
         # and the gateway has to be pointed at them.
+        from .testing import kinematics
         from .testing.fake_controller import FakeController
-        simulator = FakeController()
+        try:
+            sim_arm = kinematics.arm(args.arm or "fr5")
+        except ValueError as e:
+            print(f"fws: --arm: {e}", file=sys.stderr)
+            return 2
+        simulator = FakeController(arm=sim_arm.aid)
         simulator.start()
         overrides.update({
             "robot.ip": simulator.host,
@@ -245,9 +259,6 @@ def main(
             "robot.cnde_port": simulator.cnde_port,
             "robot.upload_port": simulator.upload_port,
             "robot.download_port": simulator.download_port,
-            # The simulator reports an FR5 model string but moves a
-            # schematic arm of its own; check zones against what it moves.
-            "zones.model": "sim",
         })
         if not args.config:
             # A machine to shake hands with, so signals and a signals
@@ -259,6 +270,13 @@ def main(
                 "name": "sim_machine", "host": sim_device.host,
                 "port": sim_device.port, "read_only": False}]
         print(SIM_BANNER)
+        # Named from the started simulator, not from --arm, so the line
+        # cannot name an arm other than the one moving.
+        moving = simulator.arm
+        chain = ("measured chain" if moving.measured
+                 else "published lengths, not measured")
+        print(f"  simulator        {moving.label} ({chain}); --arm picks "
+              f"another")
 
     try:
         settings = config_mod.load(

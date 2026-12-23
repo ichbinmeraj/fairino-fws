@@ -26,6 +26,8 @@ from fws import driver as driver_mod
 from fws import model as model_mod
 from fws import zones as Z
 from fws.driver import RobotError, TransportError, Version
+from fws.testing import fake_controller as fc
+from fws.testing import kinematics
 
 FR5 = "FR5-V1-002(V6.0)"
 FR10 = "FR10-V1-001(V6.0)"
@@ -47,16 +49,23 @@ def _nothing_asked_yet():
     model_mod.LEARNED.update(learned)
 
 
-def gateway(fake) -> TestClient:
+def gateway(fake, *, simulator: bool = False) -> TestClient:
     """A gateway in front of the simulator, built and not started: no
     background thread asks anything, so a test decides when the controller
     is asked (app_mod._learn_arm) and what it answers.
+
+    The fake stands in for a real controller here: it reports a
+    controller's QNX release, not the simulator's mark, so what a test puts
+    behind it is judged as a controller's answers. `simulator=True` leaves
+    the mark, for the tests about the gateway's own simulator.
 
     The simulator starts with a 50 mm tool active. The kinematics a test
     puts behind it (`controller`) answer for whatever end point the test
     names, so the active tool starts at no offset here and a test that
     wants one sets both (`with_tool`)."""
     fake.state.tool_frames[fake.state.tool_num] = [0.0] * 6
+    if not simulator:
+        fake.qnx = fc.REAL_QNX
     app_mod.create_app(config_mod.load(**{
         "robot.ip": fake.host,
         "robot.rpc_port": fake.rpc_port,
@@ -276,20 +285,62 @@ class TestAControllerNoFrChainReproduces:
         assert model_mod.arm_for(FR5) is model_mod.BUILT_IN["fr5"]
 
 
+def sim_forward(aid="fr5", tool=(0.0, 0.0, 50.0)):
+    """The simulator's own GetForwardKin, with this tool active."""
+    sim = kinematics.arm(aid)
+    return lambda joints: sim.forward(joints, [*tool, 0.0, 0.0, 0.0])
+
+
 class TestTheGatewaysOwnSimulator:
-    def test_it_is_recognised_and_keeps_the_model_it_is_drawn_with(self):
-        """`fws --simulator` reports an FR5 model string and moves a
-        schematic arm (fws/testing/kinematics.py). That is known and said
-        everywhere; the check must not take the model away from it, and
-        must not call it an FR5 that agrees either."""
-        from fws.testing import kinematics
-        arm = model_mod.learn_arm(FR5, kinematics.forward)
+    """`fws --simulator` moves the gateway's own chain for its arm
+    (fws/testing/kinematics.py). Its answers agree with that chain by
+    construction, so agreeing must never read as evidence about a real
+    arm."""
+
+    def test_it_agrees_and_is_not_called_an_fr5_that_agrees(self):
+        arm = model_mod.learn_arm(FR5, sim_forward(), frames=active(
+            tool=(0.0, 0.0, 50.0)), simulator=True)
         assert arm is model_mod.BUILT_IN["fr5"]
         assert model_mod.ARMS["fr5"] is model_mod.BUILT_IN["fr5"]
         rec = model_mod.LEARNED["fr5"]
         assert rec["accepted"] is True
         assert rec["built_in"] == "simulator"
-        assert "simulator" in rec["note"]
+        assert rec["simulator"] is True
+        assert rec["differs_in"] == []
+        assert rec["flange"]["mm"] == pytest.approx(100.0, abs=1e-3)
+        assert "proves nothing about a real arm" in rec["verdict"]
+
+    def test_its_answers_are_the_built_in_chain(self):
+        """The same answers from a real controller would be an agreement:
+        the simulator really moves the measured FR5."""
+        model_mod.learn_arm(FR5, sim_forward(), frames=active(
+            tool=(0.0, 0.0, 50.0)))
+        assert model_mod.LEARNED["fr5"]["built_in"] == "agrees"
+
+    def test_an_fr20_simulator_too(self):
+        model_mod.learn_arm(FR20, sim_forward("fr20", (0.0, 0.0, 128.0)),
+                            frames=active(tool=(0.0, 0.0, 128.0)),
+                            simulator=True)
+        rec = model_mod.LEARNED["fr20"]
+        assert rec["built_in"] == "simulator"
+        assert rec["flange"]["mm"] == pytest.approx(120.0, abs=1e-3)
+
+    def test_an_arm_with_nothing_built_in_says_it_too(self):
+        model_mod.learn_arm(FR10, sim_forward("fr10", (0.0, 0.0, 0.0)),
+                            frames=active(), simulator=True)
+        rec = model_mod.LEARNED["fr10"]
+        assert rec["accepted"] is True and rec["simulator"] is True
+        assert rec["verdict"].startswith(
+            "this is the gateway's own simulator")
+        assert "agrees with the published lengths" in rec["verdict"]
+
+    def test_the_gateway_knows_its_simulator_by_the_version_it_reports(
+            self, fake):
+        c = gateway(fake, simulator=True)
+        app_mod._learn_arm()
+        fit = c.get("/api/v1/model").json()["fit"]
+        assert fit["built_in"] == "simulator"
+        assert "proves nothing about a real arm" in fit["verdict"]
 
 
 class TestAControllerThatCannotBeAsked:
@@ -753,7 +804,7 @@ class TestTheGatewayAsksItsController:
         assert d["chain"][1]["xyz_mm"] == [0.0, 0.0, 152.0]
 
     def test_the_simulator_is_said_to_be_the_simulator(self, fake):
-        c = gateway(fake)
+        c = gateway(fake, simulator=True)
         app_mod._learn_arm()
         assert c.get("/api/v1/model").json()["fit"]["built_in"] == "simulator"
 
@@ -999,7 +1050,7 @@ class TestTheGatewayReadsWhatIsActive:
 class TestWhatTheLogSays:
     def ask(self, fake, monkeypatch, capsys, forward_kin=None,
             tool=None, hardware=None) -> str:
-        gateway(fake)
+        gateway(fake, simulator=forward_kin is None)
         if tool is not None:
             with_tool(fake, *tool)
         if hardware is not None:
@@ -1104,7 +1155,7 @@ class TestAControllerThatIsNotThereYet:
 
     def test_it_is_asked_again_until_it_answers(
             self, fake, monkeypatch, capsys):
-        gateway(fake)
+        gateway(fake, simulator=True)
         real, calls = app_mod.driver.version, []
 
         def late(*a, **k):
@@ -1406,11 +1457,15 @@ class TestTheRecordSaysItInWords:
             "zone body is now an estimate")
 
     def test_the_gateways_own_simulator(self):
-        from fws.testing import kinematics
-        model_mod.learn_arm(FR5, kinematics.forward)
-        assert model_mod.LEARNED["fr5"]["verdict"] == (
-            "this is the gateway's own simulator; the built-in chain is "
-            "served for drawing and was not compared")
+        model_mod.learn_arm(FR5, sim_forward(), frames=active(
+            tool=(0.0, 0.0, 50.0)), simulator=True)
+        rec = model_mod.LEARNED["fr5"]
+        assert rec["verdict"] == (
+            "this is the gateway's own simulator, which moves the gateway's "
+            "own chain for this model, so agreeing with it proves nothing "
+            "about a real arm: the built-in chain agrees with this "
+            f"controller ({self.numbers(rec)}; largest difference in a "
+            "length 0.0 mm; flange 100.0 mm, the active tool taken off)")
 
     def test_a_built_in_arm_no_fr_chain_reproduces(self):
         model_mod.learn_arm(FR5, TestAControllerNoFrChainReproduces.odd)
@@ -1455,7 +1510,7 @@ class TestTheRecordSaysItInWords:
     ], ids=["agrees", "replaced", "refused", "simulator"])
     def test_the_log_line_is_the_verdict(
             self, fake, monkeypatch, capsys, forward_kin):
-        gateway(fake)
+        gateway(fake, simulator=forward_kin is None)
         if forward_kin is not None:
             monkeypatch.setattr(app_mod.driver, "forward_kin", forward_kin)
         capsys.readouterr()
@@ -1489,7 +1544,7 @@ class TestWhatTheModelSaysAboutItsOwnNumbers:
     connected; what the connected controller said is under `fit`."""
 
     def model(self, fake, monkeypatch, forward_kin=None, hardware=None):
-        c = gateway(fake)
+        c = gateway(fake, simulator=forward_kin is None)
         if hardware is not None:
             monkeypatch.setattr(
                 app_mod.driver, "version",

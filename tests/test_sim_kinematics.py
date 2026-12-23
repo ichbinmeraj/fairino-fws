@@ -130,16 +130,22 @@ class TestInverse:
         assert sim.configuration(got) == sim.configuration(READY)
         assert got[0] > 170
 
-    def test_another_configuration_when_the_reference_one_leaves_a_range(
+    def test_no_other_configuration_when_the_reference_one_leaves_a_range(
             self):
         """A little further round, J1 in the ready pose's configuration
-        would be past 175 degrees; the nearest other configuration answers."""
+        would be past 175 degrees. Other configurations reach the pose, but
+        the controller refuses rather than switch (an FR20 on 3.9.8 did in
+        all five such rows of tests/data/fr20_ikref_398.json), so this is
+        error 112 too."""
         sim = k.arm("fr5")
         tool = [0, 0, 50, 0, 0, 0]
         pose = [450, 100, 300, 180, 0, 0]
-        got = sim.inverse(pose, READY, tool)
-        assert sim.configuration(got) != sim.configuration(READY)
-        assert _apart(sim.forward(got, tool), pose)[0] < 0.01
+        with pytest.raises(k.OutsideJointRanges, match="configuration"):
+            sim.inverse(pose, READY, tool)
+        flange = sm.compose(pose, sm.invert(tool))
+        in_range = [cfg for cfg, q in sim.configurations(flange)
+                    if sim._nearest_in_range(q, READY) is not None]
+        assert in_range and sim.configuration(READY) not in in_range
 
     def test_a_line_in_front_of_the_ready_pose_stays_on_one_branch(self):
         sim = k.arm("fr5")

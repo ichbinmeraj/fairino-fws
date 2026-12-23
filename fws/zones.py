@@ -376,7 +376,7 @@ class Body:
     """The arm as capsules, for one robot model."""
 
     model: str
-    provenance: str             # "fitted" | "estimated" | "simulator"
+    provenance: str             # "fitted" | "estimated"
     note: str
     arm: model_mod.Arm | None
     links: tuple[LinkCapsule, ...] = ()
@@ -407,8 +407,6 @@ class Body:
     def capsules(self, joints: list[float],
                  tool_offset: Vec3 | None = None) -> list[Capsule]:
         pad = self.padding_mm
-        if self.arm is None:
-            return _sim_capsules(joints, pad)
         fr = self.frames(joints)
         out: list[Capsule] = []
         for lc in self.links:
@@ -434,25 +432,6 @@ class Body:
                       for c in self.links],
             "link_names": list(LINK_NAMES),
         }
-
-
-def _sim_capsules(joints: list[float], pad: float) -> list[Capsule]:
-    """The simulator's arm (fws/testing/kinematics.py), which is not an FR5."""
-    from .testing import kinematics as k
-    j1, j2, j3 = (math.radians(v) for v in joints[:3])
-    c1, s1 = math.cos(j1), math.sin(j1)
-    r2 = k.A2 * math.cos(j2)
-    z2 = k.D1 + k.A2 * math.sin(j2)
-    r3 = r2 + k.A3 * math.cos(j2 + j3)
-    z3 = z2 + k.A3 * math.sin(j2 + j3)
-    r4 = r3 + k.D6
-    shoulder = (0.0, 0.0, k.D1)
-    elbow = (r2 * c1, r2 * s1, z2)
-    wrist = (r3 * c1, r3 * s1, z3)
-    tcp = (r4 * c1, r4 * s1, z3)
-    return [Capsule("upper_arm", shoulder, elbow, 60.0 + pad),
-            Capsule("forearm", elbow, wrist, 50.0 + pad),
-            Capsule("tool", wrist, tcp, 40.0 + pad)]
 
 
 def reseated(links: tuple[LinkCapsule, ...], was: model_mod.Arm,
@@ -520,7 +499,7 @@ def _shapes_from(arm: model_mod.Arm) -> tuple[str, bool] | None:
     return None
 
 
-def body_for(model_string: str | None, *, simulator: bool = False,
+def body_for(model_string: str | None, *,
              padding_mm: float | None = None,
              tool_radius_mm: float = 60.0) -> Body | None:
     """The body matching a controller's model string, or None when this
@@ -530,11 +509,6 @@ def body_for(model_string: str | None, *, simulator: bool = False,
     estimated one. Any other arm has only what its controller said, its
     joints and lengths (model.learn_arm), and borrows the shapes of one of
     those two, moved to its own joints (_shapes_from, reseated)."""
-    if simulator:
-        return Body("sim", "simulator",
-                    "The simulator's schematic arm, not a real robot.",
-                    None, padding_mm=padding_mm or 0.0,
-                    tool_radius_mm=tool_radius_mm)
     arm = model_mod.arm_for(model_string)
     if arm is None:
         return None
@@ -838,8 +812,8 @@ class PathChecker:
 
         path "joint": every joint moves linearly (a joint jog, MoveJ).
         path "linear": the TCP travels a straight line (a Cartesian jog,
-        MoveL). On a model with no chain (the simulator) a linear request is
-        checked as a joint path and says so.
+        MoveL). On a body with no chain a linear request is checked as a
+        joint path and says so.
         """
         v = Verdict(allowed=True, code="clear", path=path,
                     revision=self.revision)

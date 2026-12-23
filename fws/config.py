@@ -167,7 +167,7 @@ class ZoneSettings(BaseModel):
         default=True,
         description="Check typed motion against the stored zones. With no "
                     "zones stored this costs nothing and changes nothing.")
-    model: Literal["auto", "fr5", "fr20", "sim"] = Field(
+    model: Literal["auto", "fr5", "fr20"] = Field(
         default="auto",
         description="Which arm's geometry to check with. 'auto' reads the "
                     "controller's model string; an arm the gateway has no "

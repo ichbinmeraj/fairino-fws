@@ -25,6 +25,7 @@ from fws.poses import Pose
 from fws.prompt_api import Built, cell_context, messages_for, shape_problem
 from fws.prompt_store import DraftError, DraftStore
 from fws.testing import kinematics
+from fws.testing.fake_controller import DEFAULT_TOOL
 
 
 class FakeModel:
@@ -439,7 +440,7 @@ class TestThePieces:
 # it is the code that runs on a cell.
 
 
-ORI = [0.0, 90.0, 0.0]
+ORI = [180.0, 0.0, 0.0]
 GUN = [{"kind": "digital", "index": 3, "safe_value": 0, "name": "spray gun"},
        {"kind": "digital", "index": 4, "safe_value": 0, "name": "air"}]
 PAINT = {"kind": "template", "summary": "Paint the door face in rows.",
@@ -449,11 +450,18 @@ PAINT = {"kind": "template", "summary": "Paint the door face in rows.",
                     "overlap_pct": 50, "spray_do": 3, "air_do": 4}}
 PLAN = {"kind": "plan", "summary": "Go above the table and back.",
         "name": "table visit", "tool": 1, "steps": [
-            {"op": "move_j", "pose": [350, 0, 400, *ORI], "speed_pct": 20},
-            {"op": "move_l", "pose": [450, 0, 400, *ORI], "speed_pct": 10},
+            {"op": "move_j", "pose": [-350, 0, 400, *ORI], "speed_pct": 20},
+            {"op": "move_l", "pose": [-450, 0, 400, *ORI], "speed_pct": 10},
             {"op": "wait_ms", "ms": 500},
-            {"op": "move_l", "pose": [350, 0, 400, *ORI], "speed_pct": 10}]}
+            {"op": "move_l", "pose": [-350, 0, 400, *ORI], "speed_pct": 10}]}
 
+
+
+def _joints(tcp):
+    """Joints that put the simulator's 50 mm tool (tool 1) at `tcp`, solved
+    from the ready pose the simulator starts in."""
+    return kinematics.arm("fr5").inverse(
+        tcp, [0.0, -90.0, 90.0, -90.0, -90.0, 0.0], DEFAULT_TOOL)
 
 @pytest.fixture
 def cell(fake, tmp_path, model):
@@ -470,10 +478,10 @@ def cell(fake, tmp_path, model):
             "prompt.enabled": True, "prompt.llm_url": model.url,
             "prompt.llm_model": "test-model", **over}))
         app_mod.control._leases.clear()
-        for name, xyz in (("safe", [350, 0, 400]), ("a", [450, -150, 300]),
-                          ("b", [450, 150, 300]), ("c", [450, -150, 500])):
+        for name, xyz in (("safe", [-350, 0, 400]), ("a", [-450, -150, 300]),
+                          ("b", [-450, 150, 300]), ("c", [-450, -150, 500])):
             tcp = [*xyz, *ORI]
-            app_mod.poses.save(Pose(name, kinematics.inverse(tcp), tcp, tool=1),
+            app_mod.poses.save(Pose(name, _joints(tcp), tcp, tool=1),
                                overwrite=True)
         return TestClient(app_mod.app)
     return make
@@ -575,8 +583,8 @@ class TestWithTheRealEngine:
         assert fake.files["gen_door.lua"] == one["lua"].encode()
         assert "ProgramRun" not in _commands(fake)
 
-        tcp = [450, -150, 320, *ORI]
-        app_mod.poses.save(Pose("a", kinematics.inverse(tcp), tcp, tool=1),
+        tcp = [-450, -150, 320, *ORI]
+        app_mod.poses.save(Pose("a", _joints(tcp), tcp, tool=1),
                            overwrite=True)
         r = client.post(f"/api/v1/prompt/drafts/{two['id']}/deploy",
                         json={"name": "gen_door2.lua"})

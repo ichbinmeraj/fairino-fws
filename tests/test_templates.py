@@ -21,15 +21,23 @@ from fws.poses import Pose
 from fws.templates import Context, build, build_plan, list_templates
 from fws.templates import lua as lua_writer
 from fws.testing import kinematics
+from fws.testing.fake_controller import DEFAULT_TOOL
 
-ORI = [0.0, 90.0, 0.0]
+ORI = [180.0, 0.0, 0.0]
 GUN = [{"kind": "digital", "index": 3, "safe_value": 0, "name": "spray gun"},
        {"kind": "digital", "index": 4, "safe_value": 0, "name": "air"}]
 
 
+
+def _joints(tcp):
+    """Joints that put the simulator's 50 mm tool (tool 1) at `tcp`, solved
+    from the ready pose the simulator starts in."""
+    return kinematics.arm("fr5").inverse(
+        tcp, [0.0, -90.0, 90.0, -90.0, -90.0, 0.0], DEFAULT_TOOL)
+
 def _pose(name, xyz, tool=1):
     tcp = [*xyz, *ORI]
-    return Pose(name, kinematics.inverse(tcp), tcp, tool=tool)
+    return Pose(name, _joints(tcp), tcp, tool=tool)
 
 
 @pytest.fixture
@@ -48,11 +56,11 @@ def client(fake, tmp_path):
             **over,
         }))
         app_mod.control._leases.clear()
-        for p in (_pose("safe", [350, 0, 400]),
-                  _pose("a", [450, -150, 300]), _pose("b", [450, 150, 300]),
-                  _pose("c", [450, -150, 500]),
-                  _pose("pick", [400, -200, 150]),
-                  _pose("place", [400, 200, 150])):
+        for p in (_pose("safe", [-350, 0, 400]),
+                  _pose("a", [-450, -150, 300]), _pose("b", [-450, 150, 300]),
+                  _pose("c", [-450, -150, 500]),
+                  _pose("pick", [-400, -200, 150]),
+                  _pose("place", [-400, 200, 150])):
             app_mod.poses.save(p, overwrite=True)
         return TestClient(app_mod.app)
     return make
@@ -171,7 +179,7 @@ class TestPainting:
 
     def test_a_face_out_of_reach_is_refused_with_the_step(self, client):
         c = client()
-        app_mod.poses.save(Pose("far", [0] * 6, [850, 300, 300, *ORI],
+        app_mod.poses.save(Pose("far", [0] * 6, [-850, 300, 300, *ORI],
                                 tool=1), overwrite=True)
         r = c.post("/api/v1/templates/paint_rows/build",
                    json={"params": {**PAINT, "corner_b": "far"}}).json()
@@ -187,7 +195,7 @@ class TestPainting:
 
     def test_a_pose_taught_with_another_tool_is_refused(self, client):
         c = client()
-        app_mod.poses.save(_pose("a", [450, -150, 300], tool=2),
+        app_mod.poses.save(_pose("a", [-450, -150, 300], tool=2),
                            overwrite=True)
         r = c.post("/api/v1/templates/paint_rows/build",
                    json={"params": PAINT}).json()
@@ -198,8 +206,8 @@ class TestPainting:
         """The controller solves reach for its active tool (1 on the
         simulator). A plan for tool 2 would be checked for the wrong arm."""
         c = client()
-        for n, xyz in (("safe", [350, 0, 400]), ("a", [450, -150, 300]),
-                       ("b", [450, 150, 300]), ("c", [450, -150, 500])):
+        for n, xyz in (("safe", [-350, 0, 400]), ("a", [-450, -150, 300]),
+                       ("b", [-450, 150, 300]), ("c", [-450, -150, 500])):
             app_mod.poses.save(_pose(n, xyz, tool=2), overwrite=True)
         r = c.post("/api/v1/templates/paint_rows/build",
                    json={"params": {**PAINT, "tool": 2}}).json()
@@ -301,8 +309,8 @@ class TestPickAndPlace:
 
 class TestAPlanWithoutATemplate:
     PLAN = (
-        {"op": "move_j", "pose": [350, 0, 400, *ORI], "speed_pct": 20},
-        {"op": "move_l", "pose": [450, 0, 400, *ORI], "speed_pct": 10},
+        {"op": "move_j", "pose": [-350, 0, 400, *ORI], "speed_pct": 20},
+        {"op": "move_l", "pose": [-450, 0, 400, *ORI], "speed_pct": 10},
         {"op": "set_do", "id": 6, "value": 1, "role": "signal"},
         {"op": "wait_ms", "ms": 200},
         {"op": "set_do", "id": 6, "value": 0, "role": "signal"},
@@ -371,14 +379,16 @@ class TestAPlanWithoutATemplate:
 
     def test_a_line_that_leaves_reach_in_the_middle_is_caught(self, client):
         """Both ends are reachable and the straight line between them
-        passes too close to the base. Checking only the ends would miss it."""
+        passes too close to the base: from 150 mm either side of it the
+        FR5 cannot point the tool down. Checking only the ends would miss
+        it."""
         client()
         r = build_plan([
             {"op": "move_j", "pose": [0, -300, 300, *ORI], "speed_pct": 20},
             {"op": "move_l", "pose": [0, 300, 300, *ORI], "speed_pct": 10},
         ], _ctx(), tool=1)
         assert not r["ok"]
-        assert any("along the line" in c["text"] for c in _failed(r))
+        assert _failed(r, "reach.along_line")
 
     def test_a_work_frame_is_refused_until_it_can_be_checked(self, client):
         client()
