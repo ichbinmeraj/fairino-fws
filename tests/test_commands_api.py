@@ -1,6 +1,8 @@
 """The command catalogue and its gates."""
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -193,3 +195,36 @@ class TestTheAllowlistIsNoLongerNeeded:
         assert not [n for n, c in COMMANDS.items() if c.danger == "other"]
         for name in ("ARCStart", "ActGripper", "TractorMoveL"):
             assert COMMANDS[name].danger == "motion"
+
+
+class TestANumberThatIsNotFinite:
+    """`args` takes any JSON value, so no model refuses NaN or an infinity
+    in it. The argument check does, before any other gate, and nothing is
+    sent. The first test is named in tests/test_numbers_from_outside.py."""
+
+    @pytest.mark.parametrize("token", (
+        "NaN", "Infinity", "-Infinity", "1e999", '"nan"', '"inf"',
+        "1" + "0" * 400))     # a whole number too large for a double
+    @pytest.mark.parametrize("name, args", [
+        ("GetForwardKin", [["__n__", -90, 90, 0, 90, 0]]),   # reads: open here
+        ("GetInverseKin", [0, ["__n__", 0, 400, 180, 0, 0], -1]),
+        ("SetSpeed", ["__n__"]),                 # these need a lease, which
+        ("SetSysVarValue", [1, "__n__"]),        # this route cannot check
+    ])
+    def test_in_an_argument(self, full_client, asked, name, args, token):
+        r = full_client.post(
+            f"/api/v1/commands/{name}",
+            content=json.dumps({"args": args}).replace('"__n__"', token),
+            headers={"content-type": "application/json"})
+        assert r.status_code == 422, r.text
+        assert name not in asked
+
+    @pytest.mark.parametrize("name, args", [
+        ("GetForwardKin", [[0, -90, 90, 0, 90, 0]]),
+        ("GetInverseKin", [0, [-350, 0, 400, 180, 0, 0], -1]),
+    ])
+    def test_the_read_is_sent_without_it(self, full_client, asked, name,
+                                         args):
+        r = full_client.post(f"/api/v1/commands/{name}", json={"args": args})
+        assert r.status_code == 200, r.text
+        assert name in asked

@@ -34,7 +34,9 @@ import threading
 import time
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
+
+from .finite_model import FiniteModel
 
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 STORE_FILENAME = "sanding.json"
@@ -65,14 +67,14 @@ def validate_name(name: str) -> str:
 
 
 # ------------------------------------------------------------------ models
-class OutputRef(BaseModel):
+class OutputRef(FiniteModel):
     """One controller output, named the way [safety] safe_outputs names it."""
 
     kind: Literal["digital", "analog"] = "digital"
     index: int = Field(ge=0, le=15)
 
 
-class SanderLink(BaseModel):
+class SanderLink(FiniteModel):
     """A sander switched over the network instead of by a controller output.
 
     onrobot_http: an OnRobot Compute Box, through the interface its own web
@@ -94,7 +96,7 @@ class SanderLink(BaseModel):
         return check_host(v)
 
 
-class ProvenForceProgram(BaseModel):
+class ProvenForceProgram(FiniteModel):
     """A record that the constant-force call was proven by hand.
 
     The gateway cannot verify this; it stores who said so, on which firmware,
@@ -111,7 +113,7 @@ class ProvenForceProgram(BaseModel):
     at: float = Field(default_factory=time.time)
 
 
-class SandingHardware(BaseModel):
+class SandingHardware(FiniteModel):
     """What hangs on the flange and how it is wired.
 
     Everything a recipe is checked against. `undecided` is the honest default:
@@ -240,7 +242,7 @@ class SandingHardware(BaseModel):
         return {"digital": {}, "analog": {self.speed_output: round(pct, 2)}}
 
 
-class SandingRecipe(BaseModel):
+class SandingRecipe(FiniteModel):
     """One way of sanding one kind of surface."""
 
     description: str = Field(default="", max_length=400)
@@ -297,7 +299,7 @@ class SandingRecipe(BaseModel):
         return self
 
 
-class Panel(BaseModel):
+class Panel(FiniteModel):
     """A flat rectangle in a work frame: x along the strokes, surface at z=0."""
 
     length_mm: float = Field(gt=0, le=20000)

@@ -7,17 +7,19 @@ import pathlib
 import tomllib
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
 )
 
+from .finite_model import FiniteModel
+
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
-class RobotSettings(BaseModel):
+class RobotSettings(FiniteModel):
     """Robot connection settings."""
 
     ip: str = Field(
@@ -97,7 +99,7 @@ class RobotSettings(BaseModel):
         return v
 
 
-class ServerSettings(BaseModel):
+class ServerSettings(FiniteModel):
     bind_host: str = Field(
         default="127.0.0.1",
         description="Loopback by default. Reach FWS from elsewhere with an "
@@ -138,7 +140,7 @@ class ServerSettings(BaseModel):
         return self.bind_host in LOOPBACK_HOSTS
 
 
-class LimitSettings(BaseModel):
+class LimitSettings(FiniteModel):
     """Motion caps enforced server-side, on top of the controller's own soft
     limits (never replacing them)."""
 
@@ -158,7 +160,7 @@ class LimitSettings(BaseModel):
     )
 
 
-class ZoneSettings(BaseModel):
+class ZoneSettings(FiniteModel):
     """Keep-out and keep-in zones (fws/zones.py). An operational guard in the
     gateway, never a safety function; the zones themselves are data, edited
     through /api/v1/zones and kept in server.data_dir/zones.json."""
@@ -198,7 +200,7 @@ class ZoneSettings(BaseModel):
                     "(the arm is already inside) and NOT a protective stop.")
 
 
-class SafeOutput(BaseModel):
+class SafeOutput(FiniteModel):
     """One output that must be driven to a safe value when everything stops.
 
     A robot arm coming to rest is only half of a stop. Whatever the tool was
@@ -225,7 +227,7 @@ class SafeOutput(BaseModel):
     name: str = Field(default="", description="what this output drives, for the log")
 
 
-class SafetySettings(BaseModel):
+class SafetySettings(FiniteModel):
     """What a stop does beyond stopping motion."""
 
     safe_outputs: tuple[SafeOutput, ...] = Field(
@@ -279,7 +281,7 @@ class SafetySettings(BaseModel):
     )
 
 
-class ModbusDevice(BaseModel):
+class ModbusDevice(FiniteModel):
     """One Modbus TCP device the gateway may talk to: a machine being tended,
     a screwdriver controller, a vacuum unit.
 
@@ -320,7 +322,7 @@ class ModbusDevice(BaseModel):
         return v
 
 
-class ModbusSettings(BaseModel):
+class ModbusSettings(FiniteModel):
     """Modbus TCP devices for machine and tool signals. None by default."""
 
     devices: tuple[ModbusDevice, ...] = ()
@@ -333,7 +335,7 @@ class ModbusSettings(BaseModel):
         return self
 
 
-class AuditSettings(BaseModel):
+class AuditSettings(FiniteModel):
     """Where the audit trail is kept.
 
     In memory it is a bounded deque, so a restart -- or 2000 events -- loses
@@ -350,7 +352,7 @@ class AuditSettings(BaseModel):
     )
 
 
-class RecordsSettings(BaseModel):
+class RecordsSettings(FiniteModel):
     """The durable history in server.data_dir/records.sqlite3: every audited
     command and state change, and one row per latched fault."""
 
@@ -362,7 +364,7 @@ class RecordsSettings(BaseModel):
     )
 
 
-class FaultLogSettings(BaseModel):
+class FaultLogSettings(FiniteModel):
     """The controller's own log, fetched after every fault
     (fws/fault_evidence.py). A read; it changes nothing on the controller."""
 
@@ -380,7 +382,7 @@ class FaultLogSettings(BaseModel):
                       description="Fault logs kept; the oldest go first.")
 
 
-class BackupSettings(BaseModel):
+class BackupSettings(FiniteModel):
     """Kept backups in server.data_dir/backups. Taking one only reads the
     controller."""
 
@@ -419,7 +421,7 @@ class BackupSettings(BaseModel):
     )
 
 
-class FeatureSettings(BaseModel):
+class FeatureSettings(FiniteModel):
     """Optional features, all off by default."""
 
     full_access: bool = Field(
@@ -474,7 +476,7 @@ class FeatureSettings(BaseModel):
     )
 
 
-class PromptSettings(BaseModel):
+class PromptSettings(FiniteModel):
     """Programs from a prompt (fws/prompt_api.py). Off by default.
 
     A local model turns a request in plain words into template parameters or
@@ -550,7 +552,7 @@ class PromptSettings(BaseModel):
         return ip.is_loopback or ip.is_private
 
 
-class ControllerServicesSettings(BaseModel):
+class ControllerServicesSettings(FiniteModel):
     """QNX base services the controller exposes on the robot LAN (FTP, telnet,
     qconn, Lua validator). All off by default; FWS gates them behind its own
     auth and audit."""
@@ -660,7 +662,7 @@ class ControllerServicesSettings(BaseModel):
                 or self.lua_validate_enabled)
 
 
-class AuthSettings(BaseModel):
+class AuthSettings(FiniteModel):
     api_keys_file: pathlib.Path | None = Field(
         default=None,
         description="One API key per line. Required for any non-loopback "
@@ -685,7 +687,7 @@ class _FileSource(PydanticBaseSettingsSource):
         return getattr(self.settings_cls, "_pending_file_data", {}) or {}
 
 
-class HeartbeatSettings(BaseModel):
+class HeartbeatSettings(FiniteModel):
     """A heartbeat inside the programs FWS generates (fws/heartbeat.py).
 
     Off until the bench test in docs/heartbeat.md has passed on the arm."""

@@ -26,12 +26,13 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import firmware as fw
 from . import frames
 from .control import LeaseRefused
 from .driver import ControllerFault, RobotError
+from .finite_model import FiniteModel
 from .status import robot_status
 
 # SetRobotStopOnComDisc port ids. The gateway holds 8083 open for as long as
@@ -42,13 +43,13 @@ WATCHED_PORT = 8083
 WATCHDOG_CACHE_S = 30.0
 
 
-class AttestRequest(BaseModel):
+class AttestRequest(FiniteModel):
     who: str = Field(min_length=2, description="who was at the cell")
     note: str = Field(min_length=5, description="what was done and seen")
     confirm: bool = False
 
 
-class WatchdogRequest(BaseModel):
+class WatchdogRequest(FiniteModel):
     enable: bool
     confirm_ms: int = Field(
         default=1000, ge=0, le=5000,
@@ -59,7 +60,7 @@ class WatchdogRequest(BaseModel):
         default=False, description="must be true to switch the watchdog OFF")
 
 
-class OutputResetRequest(BaseModel):
+class OutputResetRequest(FiniteModel):
     reset: bool = Field(description="true: the controller drops its outputs "
                                     "whenever the robot stops or pauses")
     reason: str = Field(min_length=5)

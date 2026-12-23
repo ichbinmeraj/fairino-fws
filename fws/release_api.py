@@ -26,13 +26,14 @@ import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import programs_api, release, workflow
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
 from .files import TransferError, download_lua
+from .finite_model import FiniteModel
 from .lua_lint import counts_checked_against, fatal, lint_text
 from .protocol.lua_firmware import LUA_FIRMWARE
 from .sequences import normalise_firmware
@@ -40,7 +41,7 @@ from .sequences import normalise_firmware
 PREFIX = "/api/v1"
 
 
-class PolicyBody(BaseModel):
+class PolicyBody(FiniteModel):
     release_mode: Literal["advise", "enforce"] | None = None
     require_approval: bool | None = None
     goto_enabled: bool | None = None
@@ -57,7 +58,7 @@ class PolicyBody(BaseModel):
     confirm: bool = False
 
 
-class ShaBody(BaseModel):
+class ShaBody(FiniteModel):
     sha256: str = Field(min_length=64, max_length=64,
                         description="the version this applies to")
     by: str = Field(min_length=2, max_length=80)

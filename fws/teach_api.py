@@ -40,13 +40,14 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import handguide, heartbeat, programs_api, sequences, workflow
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
 from .files import TransferError, upload_lua
+from .finite_model import FiniteModel
 from .lua_lint import fatal, lint_text
 from .poses import PoseError
 from .telemetry import FRESH_S
@@ -56,7 +57,7 @@ GOTO_PROGRAM = "fws_goto.lua"
 PROGRAM_STATE = {1: "stopped", 2: "running", 3: "paused"}
 
 
-class SequenceBody(BaseModel):
+class SequenceBody(FiniteModel):
     steps: list[dict[str, Any]] = Field(max_length=sequences.MAX_STEPS)
     speed: float = Field(default=20.0, gt=0, le=100,
                          description="percent, for moves without their own")
@@ -66,22 +67,22 @@ class SequenceBody(BaseModel):
         description="refuse if the stored sequence is not at this revision")
 
 
-class GenerateBody(BaseModel):
+class GenerateBody(FiniteModel):
     step_mode: bool = Field(
         default=False, description="hold after every move until resumed")
 
 
-class SteppedBody(BaseModel):
+class SteppedBody(FiniteModel):
     source: str = Field(max_length=512 * 1024)
 
 
-class GotoBody(BaseModel):
+class GotoBody(FiniteModel):
     pose: str
     speed: float = Field(default=5.0, gt=0, le=100)
     confirm: bool = False
 
 
-class HomeBody(BaseModel):
+class HomeBody(FiniteModel):
     speed: float = Field(default=5.0, gt=0, le=100)
     confirm: bool = False
 

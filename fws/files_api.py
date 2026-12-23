@@ -23,12 +23,13 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import files_wire as wire
 from .control import LeaseRefused
 from .driver import RobotError
 from .files_listing import ControllerListing
+from .finite_model import FiniteModel
 from .lua_verdict import LogFetcher, Verdict, find_verdict
 from .programs_api import program_index
 
@@ -45,7 +46,7 @@ LOCK_DOMAIN = {"lua": "program", "open_lua": "program",
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 
 
-class UploadRequest(BaseModel):
+class UploadRequest(FiniteModel):
     """Text or base64, never both. Text for source, base64 for binary."""
 
     content: str | None = Field(

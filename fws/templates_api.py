@@ -24,12 +24,13 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import heartbeat
 from .control import LeaseRefused
 from .driver import RobotError
 from .files import TransferError, upload_lua
+from .finite_model import FiniteModel
 from .programs_api import MAX_PROGRAM_BYTES, PROGRAM_STATE, program_index
 from .templates import (
     Context,
@@ -45,7 +46,7 @@ BUILD_LOG = "template_builds.jsonl"
 _LOG_LOCK = threading.Lock()
 
 
-class BuildBody(BaseModel):
+class BuildBody(FiniteModel):
     params: dict[str, Any] = Field(
         description="field values, by field name. A pose is the name of a "
                     "stored pose or {\"tcp\": [x, y, z, rx, ry, rz]}")
@@ -56,7 +57,7 @@ class BuildBody(BaseModel):
                     "10 percent speed")
 
 
-class PlanBody(BaseModel):
+class PlanBody(FiniteModel):
     steps: list[dict[str, Any]] = Field(
         description="move_j, move_l, set_do, wait_ms, wait_di, repeat and "
                     "comment steps")

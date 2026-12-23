@@ -9,6 +9,7 @@ a Modbus host the API was able to choose.
 from __future__ import annotations
 
 import json
+import math
 import time
 
 import pytest
@@ -160,6 +161,23 @@ class TestConversion:
         s = Signal(name="x", kind="do", index=0, writable=True)
         with pytest.raises(SignalError, match="0 or 1"):
             s.to_raw(2)
+
+    @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+    def test_a_value_that_is_not_finite_is_inside_no_bounds(self, value):
+        """NaN is neither below a minimum nor above a maximum, so the two
+        checks for "outside" pass it, and a signal without bounds passes an
+        infinity."""
+        bounded = Signal(name="x", kind="ao", index=0, writable=True,
+                         scale=30, min=0, max=2400)
+        without = Signal(name="y", kind="ao", index=1, writable=True)
+        digital = Signal(name="z", kind="do", index=0, writable=True)
+        for s in (bounded, without):
+            with pytest.raises(SignalError,
+                               match="is not a finite number") as e:
+                s.to_raw(value)
+            assert e.value.status == 422
+        with pytest.raises(SignalError, match="0 or 1"):
+            digital.to_raw(value)
 
     def test_the_lua_hint_is_the_controller_call(self):
         assert Signal(name="x", kind="di", index=3).lua() == {
@@ -547,3 +565,67 @@ class TestModbusDevices:
             config_mod.load(**{"modbus.devices": [
                 {"name": "plc", "host": "10.0.0.5"},
                 {"name": "plc", "host": "10.0.0.6"}]})
+
+
+# ------------------------------------------------- a number that is not one
+ANALOG = {"name": "spindle_speed", "kind": "ao", "index": 1, "writable": True,
+          "scale": 30, "offset": 0, "unit": "rpm", "min": 0, "max": 2400,
+          "safe_value": 0}
+NUMBERS = ("scale", "offset", "min", "max", "safe_value")
+
+
+class TestANumberThatIsNotFinite:
+    """A signal reaches the route as free-form data, so the route's own
+    model does not read its numbers; the signal's model does. NaN there is
+    not harmless: as `min` or `max` it bounds nothing, as `scale` it makes
+    every reading NaN, and as `safe_value` it is what a stop would write.
+    The route test is named in tests/test_numbers_from_outside.py."""
+
+    @pytest.mark.parametrize("number", [math.nan, math.inf, -math.inf,
+                                        "nan", "inf"])
+    @pytest.mark.parametrize("field", NUMBERS)
+    def test_in_a_signal(self, field, number):
+        with pytest.raises(SignalError, match=rf"invalid signal: {field}: "
+                                              rf".*finite") as e:
+            validate_signals([{**ANALOG, field: number}])
+        assert e.value.status == 422
+
+    @pytest.mark.parametrize("token", (
+        "NaN", "Infinity", "-Infinity", "1e999", '"nan"', '"inf"',
+        "1" + "0" * 400))     # a whole number too large for a double
+    @pytest.mark.parametrize("field", NUMBERS)
+    def test_the_route_refuses_it_and_keeps_the_map(self, fake, tmp_path,
+                                                    field, token):
+        with _client(fake, tmp_path) as c:
+            h = _lease(c)
+            assert _put_map(c, h, MAP[:3]).status_code == 200
+            body = json.dumps({
+                "signals": [*MAP[:3], {**ANALOG, field: "__n__"}],
+                "reason": "test wiring", "confirm": True,
+            }).replace('"__n__"', token)
+            r = c.put("/api/v1/io/signals", content=body,
+                      headers={**h, "content-type": "application/json"})
+            assert r.status_code == 422, r.text
+            assert f"invalid signal: {field}: " in r.json()["detail"]
+            now = c.get("/api/v1/io/signals").json()
+            assert now["revision"] == 1
+            assert [s["name"] for s in now["signals"]] == [
+                "door_closed", "part_present", "clamp"]
+
+    def test_the_route_takes_the_signal_without_it(self, fake, tmp_path):
+        with _client(fake, tmp_path) as c:
+            r = _put_map(c, _lease(c), [*MAP[:3], ANALOG])
+            assert r.status_code == 200, r.text
+
+    def test_a_stored_map_that_holds_one_is_not_loaded(self, tmp_path):
+        """Python writes NaN into a JSON file and reads it back, so a map
+        stored by a gateway that still took it, or edited by hand, can hold
+        one. It gets what any map that fails its checks gets: nothing is
+        named, and the reason is kept for health."""
+        path = tmp_path / "io.json"
+        path.write_text(json.dumps({"revision": 3, "signals": [
+            {**ANALOG, "safe_value": math.nan}]}))
+        store = SignalStore(path)
+        assert store.all() == []
+        assert "safe_value" in store.load_error
+        assert "finite" in store.load_error

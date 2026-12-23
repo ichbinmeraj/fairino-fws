@@ -442,22 +442,12 @@ class TestNumbersThatCannotBeSent:
     count what the controller was asked."""
 
     JSON = (("content-type", "application/json"),)
+    #: As a client can write them. The last is a whole number of 401
+    #: digits: too large for a double, and float() raises on it.
+    NUMBERS = ("NaN", "Infinity", "-Infinity", "1e999", '"nan"', '"inf"',
+               "1" + "0" * 400)
 
-    @pytest.fixture
-    def asked(self, h, monkeypatch):
-        names: list[str] = []
-        inner = h.fake._rpc._dispatch
-
-        def dispatch(method, params):
-            names.append(method)
-            return inner(method, params)
-
-        monkeypatch.setattr(h.fake._rpc, "_dispatch", dispatch)
-        return names
-
-    @pytest.mark.parametrize("number", [
-        "NaN", "Infinity", "-Infinity", "1e999", '"nan"', '"inf"',
-    ])
+    @pytest.mark.parametrize("number", NUMBERS)
     def test_in_a_joint_list(self, h, asked, number):
         body = '{"args": [[' + number + ', -90.5, 90.5, -90.5, -90.5, 0.5]]}'
         r = h.client.post(f"{BASE}/GetForwardKin", content=body,
@@ -465,8 +455,44 @@ class TestNumbersThatCannotBeSent:
         assert r.status_code == 422, r.text
         detail = r.json()["detail"]
         assert "GetForwardKin argument 0 (joint_pos), element 0" in detail
-        assert "not a finite number" in detail
+        # 401 digits are a whole number, and no double: it has no float to
+        # be "not finite", so it is refused for what it is.
+        assert ("expected float, got int" if len(number) > 400
+                else "not a finite number") in detail
         assert asked == []
+
+    #: A call for each kind of argument a number can be, "N" where it goes,
+    #: and a number the call takes there.
+    ALONE = (
+        ("SetSpeed", "[N]", "50"),                  # one whole number
+        ("SetDO", "[1, N, 0, 0]", "1"),
+        ("SetSysVarValue", "[1, N]", "2.5"),        # one double
+    )
+
+    def _alone(self, h, name, args, written):
+        return h.client.post(
+            f"{BASE}/{name}",
+            content='{"args": ' + args.replace("N", written)
+                    + ', "confirm": true}',
+            headers={**dict(self.JSON),
+                     "X-FWS-Control-Token": h.lease("config", "motion")})
+
+    @pytest.mark.parametrize("number", NUMBERS)
+    @pytest.mark.parametrize("name, args, _good", ALONE)
+    def test_in_an_argument_of_its_own(self, h, asked, name, args, _good,
+                                       number):
+        """Named in tests/test_numbers_from_outside.py: `args` takes any
+        JSON value, so no model reads the numbers in it."""
+        r = self._alone(h, name, args, number)
+        assert r.status_code == 422, r.text
+        assert asked == []
+
+    @pytest.mark.parametrize("name, args, good", ALONE)
+    def test_the_same_call_is_sent_with_a_number(self, h, asked, name, args,
+                                                 good):
+        r = self._alone(h, name, args, good)
+        assert r.status_code == 200, r.text
+        assert name in asked
 
     def test_an_integer_beyond_32_bits_is_a_422_and_no_longer_a_500(
             self, h, asked):
@@ -489,4 +515,3 @@ class TestNumbersThatCannotBeSent:
     def test_the_policy_says_so(self, h):
         numbers = h.client.get(f"{BASE}/policy").json()["numbers"]
         assert "finite" in numbers and "32-bit" in numbers
-

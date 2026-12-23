@@ -3380,7 +3380,7 @@
       "fws__invoke_api__InvokeRequest": {
         "properties": {
           "args": {
-            "description": "positional arguments in WIRE order, which is NOT always the SDK's Python signature order -- see wire_args",
+            "description": "positional arguments in WIRE order, which is NOT always the SDK's Python signature order -- see wire_args. The controller's command channel is typed: an argument with a declared type (wire_types), and a list the SDK sends as doubles or as integers (wire_elements), go out in that type however the number is written, so 68 and 68.0 are the same there. Any other number goes out as written: 68 as an integer, 68.0 as a double.",
             "items": {},
             "title": "Args",
             "type": "array"
@@ -8234,6 +8234,7 @@
     },
     "/api/v1/gripper/config": {
       "get": {
+        "description": "The gripper definition in use.\n\n`stored_error` is null unless a definition is stored and fails its\nchecks. Such a definition is not used: `gripper` then shows no\ngripper, and `stored_error` names the place and the reason.",
         "operationId": "gripper_config_api_v1_gripper_config_get",
         "responses": {
           "200": {

@@ -13,6 +13,8 @@ contract a program can rely on whichever one arrives:
 """
 from __future__ import annotations
 
+import json
+import math
 import time
 
 import pytest
@@ -407,3 +409,165 @@ class TestAStop:
             r = c.post("/api/v1/motion/stop").json()
             assert "safe_signals" not in r["results"]
             assert r["ok"] is True
+
+
+# ------------------------------------------------- a number that is not one
+#: A definition for each number a gripper holds, with "__n__" where it goes.
+WITH_A_NUMBER = {
+    "close.0.value": {**VACUUM, "close": [
+        {"signal": "vacuum_on", "value": "__n__"}]},
+    "open.0.value": {**VACUUM, "open": [
+        {"signal": "vacuum_on", "value": "__n__"}]},
+    "gripped_when.value": {**VACUUM, "gripped_when": {
+        "signal": "vacuum_ok", "value": "__n__"}},
+    "gripped_when.min": {**VACUUM, "gripped_when": {
+        "signal": "vacuum_ok", "min": "__n__", "max": 1}},
+    "gripped_when.max": {**VACUUM, "gripped_when": {
+        "signal": "vacuum_ok", "min": 0, "max": "__n__"}},
+    "opened_when.value": {**VACUUM, "opened_when": {
+        "signal": "vacuum_ok", "value": "__n__"}},
+    "settle_ms": {**VACUUM, "settle_ms": "__n__"},
+    "force": {**FAIRINO, "force": "__n__"},
+    "gripped_band.0": {**FAIRINO, "gripped_band": ["__n__", 90]},
+}
+
+
+class TestANumberThatIsNotFinite:
+    """A gripper definition reaches the route as free-form data, so the
+    route's own model does not read its numbers; the definition's model
+    does. A `gripped_when` with NaN in it never holds and never says why.
+    The first test is named in tests/test_numbers_from_outside.py."""
+
+    @pytest.mark.parametrize("token", (
+        "NaN", "Infinity", "-Infinity", "1e999", '"nan"', '"inf"',
+        "1" + "0" * 400))     # a whole number too large for a double
+    @pytest.mark.parametrize("where", WITH_A_NUMBER)
+    def test_the_route_refuses_it_and_keeps_the_gripper(
+            self, fake, tmp_path, machine, where, token):
+        with _client(fake, tmp_path, machine) as c:
+            h = _setup(c, VACUUM)
+            body = json.dumps({
+                "gripper": WITH_A_NUMBER[where], "reason": "test gripper",
+                "confirm": True}).replace('"__n__"', token)
+            r = c.put("/api/v1/gripper/config", content=body,
+                      headers={**h, "content-type": "application/json"})
+            assert r.status_code == 422, r.text
+            # A whole number is a whole number at any length, so the two
+            # places that take one refuse 401 digits by their range, and a
+            # range that spans two values names no single place.
+            named = f"{where}: " if len(token) < 400 else ""
+            assert r.json()["detail"].startswith(
+                f"invalid gripper: {named}"), r.text
+            now = c.get("/api/v1/gripper/config").json()
+            assert now["revision"] == 2
+            assert now["gripper"]["name"] == "vacuum cup"
+
+    @pytest.mark.parametrize("where", WITH_A_NUMBER)
+    def test_the_route_takes_each_definition_without_it(
+            self, fake, tmp_path, machine, where):
+        with _client(fake, tmp_path, machine) as c:
+            h = _setup(c)
+            body = json.dumps({
+                "gripper": WITH_A_NUMBER[where], "reason": "test gripper",
+                "confirm": True}).replace('"__n__"', "1")
+            r = c.put("/api/v1/gripper/config", content=body,
+                      headers={**h, "content-type": "application/json"})
+            assert r.status_code == 200, r.text
+
+
+def _gripper_warnings(c):
+    return [w for w in c.get("/api/v1/system/health").json()["warnings"]
+            if "gripper" in w]
+
+
+class TestAStoredDefinitionThatIsNotUsed:
+    """The definition is read from io.json each time it is needed, and one
+    that fails its checks is no gripper: nothing opens, nothing closes, no
+    grip is confirmed. A file holds such a definition when a gateway that
+    still took it stored it, or when it was edited by hand. A gripper that
+    goes quiet is the safe answer. One that goes quiet without a word is
+    not, so health and the config route name the place that failed."""
+
+    NOT_USED = {
+        "a number that is not finite": (
+            {**VACUUM, "gripped_when": {
+                "signal": "vacuum_ok", "min": math.nan, "max": 5}},
+            "gripped_when.min: ", "finite"),
+        "a key the definition does not have": (
+            {**VACUUM, "grip_harder": True},
+            "grip_harder: ", "not permitted"),
+    }
+
+    @staticmethod
+    def _store(fake, tmp_path, machine, gripper):
+        """Put `gripper` into the file a gateway stored, as it stored it."""
+        with _client(fake, tmp_path, machine) as c:
+            _setup(c, VACUUM)
+        path = tmp_path / "io.json"
+        stored = json.loads(path.read_text())
+        assert stored["gripper"]["name"] == "vacuum cup"
+        stored["gripper"] = gripper
+        path.write_text(json.dumps(stored))
+
+    @pytest.mark.parametrize("case", NOT_USED)
+    def test_it_reads_as_no_gripper(self, fake, tmp_path, machine, case):
+        self._store(fake, tmp_path, machine, self.NOT_USED[case][0])
+        with _client(fake, tmp_path, machine) as c:
+            state = _state(c)
+            assert state["configured"] is False
+            assert state["type"] == "none"
+
+    @pytest.mark.parametrize("case", NOT_USED)
+    def test_health_says_why(self, fake, tmp_path, machine, case):
+        gripper, where, why = self.NOT_USED[case]
+        self._store(fake, tmp_path, machine, gripper)
+        with _client(fake, tmp_path, machine) as c:
+            said = _gripper_warnings(c)
+            assert len(said) == 1, said
+            assert where in said[0]
+            assert why in said[0]
+            assert "PUT /api/v1/gripper/config" in said[0]
+
+    @pytest.mark.parametrize("case", NOT_USED)
+    def test_the_config_route_says_why(self, fake, tmp_path, machine, case):
+        gripper, where, why = self.NOT_USED[case]
+        self._store(fake, tmp_path, machine, gripper)
+        with _client(fake, tmp_path, machine) as c:
+            doc = c.get("/api/v1/gripper/config").json()
+            assert doc["gripper"]["type"] == "none"
+            assert doc["stored_error"].startswith(where), doc
+            assert why in doc["stored_error"]
+
+    def test_a_definition_that_is_used_is_not_talked_about(
+            self, fake, tmp_path, machine):
+        self._store(fake, tmp_path, machine, VACUUM)
+        with _client(fake, tmp_path, machine) as c:
+            assert _state(c)["configured"] is True
+            assert _gripper_warnings(c) == []
+            assert c.get("/api/v1/gripper/config").json()[
+                "stored_error"] is None
+
+    def test_no_definition_is_not_talked_about(
+            self, fake, tmp_path, machine):
+        with _client(fake, tmp_path, machine) as c:
+            _setup(c)
+            assert _state(c)["configured"] is False
+            assert _gripper_warnings(c) == []
+            assert c.get("/api/v1/gripper/config").json()[
+                "stored_error"] is None
+
+    def test_setting_it_again_ends_it(self, fake, tmp_path, machine):
+        self._store(fake, tmp_path, machine,
+                    self.NOT_USED["a number that is not finite"][0])
+        with _client(fake, tmp_path, machine) as c:
+            assert len(_gripper_warnings(c)) == 1
+            app_mod.control._leases.clear()
+            tok = c.post("/api/v1/control", json={
+                "client_id": "g", "domains": ["config"]}).json()["token"]
+            r = c.put("/api/v1/gripper/config",
+                      headers={"X-FWS-Control-Token": tok},
+                      json={"gripper": VACUUM, "reason": "set again",
+                            "confirm": True})
+            assert r.status_code == 200, r.text
+            assert _gripper_warnings(c) == []
+            assert _state(c)["configured"] is True

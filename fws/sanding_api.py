@@ -22,15 +22,16 @@ import threading
 import time
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import onrobot, sanding_program, sequences, stopping, tool_table
 from . import sanding as model
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
+from .finite_model import FiniteModel
 from .lua_lint import fatal, lint_text
 from .onrobot import OnRobotSander, SanderLinkError
 from .poses import PoseError
@@ -53,7 +54,7 @@ SIGNAL_WINDOW_S = 5.0
 SIGNAL_PERIOD_S = 0.2
 
 
-class Reasoned(BaseModel):
+class Reasoned(FiniteModel):
     """Every change to process data says why, for the audit trail."""
 
     reason: str = Field(min_length=5, max_length=300,
@@ -76,7 +77,7 @@ class RecipeBody(Reasoned):
     overwrite: bool = False
 
 
-class CheckBody(BaseModel):
+class CheckBody(FiniteModel):
     recipe: SandingRecipe
 
 
@@ -86,13 +87,13 @@ class CalibrateBody(Reasoned):
                                            "this recipe once, in micrometres")
 
 
-class PlanBody(BaseModel):
+class PlanBody(FiniteModel):
     recipe: SandingRecipe | None = None
     recipe_name: str | None = None
     panel: Panel
 
 
-class ProgramBody(BaseModel):
+class ProgramBody(FiniteModel):
     corners: list[str] = Field(
         min_length=4, max_length=4,
         description="four taught poses, in order round the surface: 1 to 2 "
@@ -105,18 +106,18 @@ class ProgramBody(BaseModel):
     speed_pct: float = Field(default=10.0, gt=0, le=100)
 
 
-class DiscChangeBody(BaseModel):
+class DiscChangeBody(FiniteModel):
     grit: int = Field(ge=16, le=5000)
     note: str = Field(default="", max_length=200)
 
 
-class DiscUsageBody(BaseModel):
+class DiscUsageBody(FiniteModel):
     metres: float = Field(ge=0, le=100000)
     seconds: float = Field(ge=0, le=1e6)
     recipe_name: str | None = None
 
 
-class TraceBody(BaseModel):
+class TraceBody(FiniteModel):
     forces_n: list[float] = Field(min_length=2, max_length=200000)
     dt_s: float = Field(gt=0, le=10)
     setpoint_n: float = Field(gt=0, le=300)
@@ -124,7 +125,7 @@ class TraceBody(BaseModel):
     abort_n: float | None = Field(default=None, gt=0, le=500)
 
 
-class SanderStartBody(BaseModel):
+class SanderStartBody(FiniteModel):
     speed_rpm: float | None = Field(
         default=None, gt=0, le=30000,
         description="required unless the hardware's speed_control is fixed")
@@ -375,7 +376,9 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         return _plan(recipe, body.panel)
 
     @api.get("/recipes/{name}/plan")
-    def plan_saved(name: str, length_mm: float, width_mm: float,
+    def plan_saved(name: str,
+                   length_mm: float = Query(allow_inf_nan=False),
+                   width_mm: float = Query(allow_inf_nan=False),
                    frame: str = ""):
         """The same plan for a saved recipe, as a read."""
         try:

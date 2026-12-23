@@ -250,7 +250,12 @@ def _number(kind: str, value: Any) -> int | float | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
+        try:
+            return float(value)
+        except OverflowError:
+            # A whole number no double holds: a client can write one with
+            # 400 digits, and JSON as Python reads it makes it an integer.
+            return None
     if isinstance(value, str):
         try:
             return float(value.strip())

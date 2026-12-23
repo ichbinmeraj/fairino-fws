@@ -10,16 +10,17 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import invoke as policy
 from .driver import RobotError
+from .finite_model import FiniteModel
 from .protocol.commands import COMMANDS, VERIFIED_COMMANDS, summary
 
 PREFIX = "/api/v1/invoke"
 
 
-class InvokeRequest(BaseModel):
+class InvokeRequest(FiniteModel):
     args: list[Any] = Field(
         default_factory=list,
         description="positional arguments in WIRE order, which is NOT always "

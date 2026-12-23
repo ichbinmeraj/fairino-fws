@@ -500,3 +500,108 @@ class TestDeploy:
         r = client().post("/api/v1/templates/paint_rows/deploy",
                           json={"params": PAINT, "name": "../x.lua"})
         assert r.status_code == 422
+
+
+#: A whole number of 401 digits: too large for a double, and a client can
+#: write it. float() and math.isfinite() raise OverflowError on it.
+BIG = "1" + "0" * 400
+NOT_FINITE = ("NaN", "Infinity", "-Infinity", "1e999", '"nan"', '"inf"', BIG)
+_PLAN = (
+    {"op": "move_j", "pose": [-350, 0, 400, *ORI], "speed_pct": 20},
+    {"op": "move_l", "pose": [-450, 0, 400, *ORI], "speed_pct": 10},
+    {"op": "set_do", "id": 6, "value": 1, "role": "signal"},
+    {"op": "wait_ms", "ms": 200},
+)
+#: Which step of _PLAN is changed, how ("__n__" is where the number goes; a
+#: change that names an op is the whole step), and what the engine says.
+STEPS = {
+    "speed_pct": (0, {"speed_pct": "__n__"}, "speed_pct must be"),
+    "pose": (0, {"pose": ["__n__", 0, 400, *ORI]}, "needs six numbers"),
+    "joints": (0, {"joints": ["__n__", 0, 0, 0, 0, 0]}, "needs six numbers"),
+    "blend_mm": (1, {"blend_mm": "__n__"}, "blend_mm is for"),
+    "id": (2, {"id": "__n__"}, "id must be a whole number"),
+    "value": (2, {"value": "__n__"}, "value must be a whole number"),
+    "ms": (3, {"ms": "__n__"}, "ms must be a whole number"),
+    "timeout_ms": (3, {"op": "wait_di", "id": 1, "value": 1,
+                       "timeout_ms": "__n__"}, "timeout_ms must be"),
+    "count": (1, {"op": "repeat", "count": "__n__",
+                  "steps": [dict(_PLAN[1])]}, "count must be"),
+}
+
+
+def _raw(c, url, doc, token):
+    """The document posted with `token` written where "__n__" stands. A
+    client's json= cannot write NaN or 1e999, and a text is one more way a
+    number is written."""
+    return c.post(url, content=json.dumps(doc).replace('"__n__"', token),
+                  headers={"content-type": "application/json"})
+
+
+class TestANumberThatIsNotFinite:
+    """`params` and `steps` take any JSON value, so no model refuses NaN or
+    an infinity in them. The engine does, and writes nothing. These tests
+    are named in tests/test_numbers_from_outside.py."""
+
+    @pytest.mark.parametrize("token", NOT_FINITE)
+    @pytest.mark.parametrize("field", ["fan_width_mm", "overlap_pct", "tool",
+                                       "spray_do"])
+    def test_in_a_field_of_a_template(self, client, field, token):
+        r = _raw(client(), "/api/v1/templates/paint_rows/build",
+                 {"params": {**PAINT, field: "__n__"}}, token).json()
+        assert not r["ok"] and r["lua"] is None
+        assert _failed(r)[0]["text"].endswith(": needs a number")
+
+    @pytest.mark.parametrize("token", NOT_FINITE)
+    def test_in_a_pose_given_as_numbers(self, client, token):
+        corner = {"tcp": ["__n__", -150, 300, *ORI]}
+        r = _raw(client(), "/api/v1/templates/paint_rows/build",
+                 {"params": {**PAINT, "corner_a": corner}}, token).json()
+        assert not r["ok"] and r["lua"] is None
+        assert _failed(r)[0]["text"].endswith(": needs six numbers")
+
+    @pytest.mark.parametrize("token", (*NOT_FINITE, '"abc"', "1.5", "[1]",
+                                       "15", "-1"))
+    @pytest.mark.parametrize("key", ("tool", "wobj"))
+    def test_in_the_tool_or_the_frame_of_a_pose(self, client, key, token):
+        """A pose given as numbers may name its tool and its frame."""
+        corner = {"tcp": [-450, -150, 300, *ORI], key: "__n__"}
+        r = _raw(client(), "/api/v1/templates/paint_rows/build",
+                 {"params": {**PAINT, "corner_a": corner}}, token).json()
+        assert not r["ok"] and r["lua"] is None
+        whole = token in (BIG, "15", "-1")      # a whole number, out of range
+        assert _failed(r)[0]["text"].endswith(
+            f": its {key} must be 0 to 14" if whole
+            else f": its {key} needs a whole number"), _failed(r)
+
+    @pytest.mark.parametrize("written", ("1", "1.0", "null"))
+    def test_the_tool_of_a_pose_is_read_as_it_is_written(self, client,
+                                                         written):
+        corner = {"tcp": [-450, -150, 300, *ORI], "tool": "__n__",
+                  "wobj": "__n__" if written == "null" else 0}
+        r = _raw(client(), "/api/v1/templates/paint_rows/build",
+                 {"params": {**PAINT, "corner_a": corner}}, written).json()
+        assert not [c for c in _failed(r) if c["name"].startswith("field.")]
+
+    @pytest.mark.parametrize("token", NOT_FINITE)
+    @pytest.mark.parametrize("key", STEPS)
+    def test_in_a_step_of_a_plan(self, client, key, token):
+        at, change, says = STEPS[key]
+        steps = [dict(s) for s in _PLAN]
+        steps[at] = change if "op" in change else {**steps[at], **change}
+        r = _raw(client(), "/api/v1/templates/plan/build",
+                 {"steps": steps, "tool": 1}, token).json()
+        assert not r["ok"] and r["lua"] is None
+        assert says in _failed(r)[0]["text"]
+
+    def test_the_plan_is_good_without_it(self, client):
+        r = client().post("/api/v1/templates/plan/build",
+                          json={"steps": list(_PLAN), "tool": 1}).json()
+        assert r["ok"], _failed(r)
+
+    @pytest.mark.parametrize("token", NOT_FINITE)
+    def test_nothing_is_uploaded_for_it(self, client, fake, token):
+        r = _raw(client(), "/api/v1/templates/paint_rows/deploy",
+                 {"params": {**PAINT, "fan_width_mm": "__n__"},
+                  "name": "door_front.lua"}, token)
+        assert r.status_code == 422
+        assert "door_front.lua" not in fake.files

@@ -11,13 +11,14 @@ import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import arms as arms_mod
 from . import faults as fault_table
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
+from .finite_model import FiniteModel
 from .frames import DOCUMENTED, TRUSTED
 from .protocol.error_codes import ERROR_CODES, describe
 from .status import robot_status
@@ -36,26 +37,26 @@ STATE_LOCK_WAIT_S = 0.2
 STATE_RPC_TIMEOUT_S = 0.5
 
 
-class DigitalOutputRequest(BaseModel):
+class DigitalOutputRequest(FiniteModel):
     value: int = Field(ge=0, le=1)
     confirm: bool = Field(
         default=False,
         description="required: an output can actuate a gripper or a tool")
 
 
-class AnalogOutputRequest(BaseModel):
+class AnalogOutputRequest(FiniteModel):
     value: float = Field(ge=0, le=100, description="percent")
     confirm: bool = Field(default=False)
 
 
-class PayloadRequest(BaseModel):
+class PayloadRequest(FiniteModel):
     mass_kg: float = Field(ge=0, le=50)
     load_num: int = Field(default=0, ge=0, le=14,
                           description="payload slot; 0 is the default")
     confirm: bool = Field(default=False)
 
 
-class ToolFrameRequest(BaseModel):
+class ToolFrameRequest(FiniteModel):
     """Define a tool (TCP) frame.
 
     `offset` is the tool centre point relative to the FLANGE centre, in
@@ -72,7 +73,7 @@ class ToolFrameRequest(BaseModel):
     confirm: bool = Field(default=False)
 
 
-class WorkFrameRequest(BaseModel):
+class WorkFrameRequest(FiniteModel):
     """Define a work object frame, relative to `ref_frame`."""
 
     offset: list[float] = Field(min_length=6, max_length=6)
@@ -107,11 +108,11 @@ def last_speed(data_dir) -> dict[str, Any]:
     }
 
 
-class SpeedRequest(BaseModel):
+class SpeedRequest(FiniteModel):
     percent: float = Field(gt=0, le=100)
 
 
-class ModeRequest(BaseModel):
+class ModeRequest(FiniteModel):
     mode: Literal["auto", "manual"]
     confirm: bool = Field(
         default=False,

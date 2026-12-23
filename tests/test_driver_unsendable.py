@@ -18,20 +18,6 @@ NAN, INF = float("nan"), float("inf")
 READY = [0.0, -90.0, 90.0, -90.0, -90.0, 0.0]
 
 
-@pytest.fixture
-def asked(fake, monkeypatch):
-    """Every command the simulator is asked for, known to it or not."""
-    names: list[str] = []
-    inner = fake._rpc._dispatch
-
-    def dispatch(method, params):
-        names.append(method)
-        return inner(method, params)
-
-    monkeypatch.setattr(fake._rpc, "_dispatch", dispatch)
-    return names
-
-
 class TestTheDriverDoesNotSendIt:
     @pytest.mark.parametrize("bad", [NAN, INF, -INF])
     def test_a_number_that_is_not_finite(self, driver, asked, bad):

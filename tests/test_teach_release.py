@@ -18,6 +18,8 @@ Everything runs against the simulated controller. Nothing here moves a robot.
 """
 from __future__ import annotations
 
+import json
+import math
 import time
 
 import pytest
@@ -618,6 +620,167 @@ class TestGoto:
     def test_return_home_without_a_home_pose(self, client):
         r = client.post(f"{API}/teach/return-home", json={"confirm": True})
         assert r.status_code == 409 and "no home pose" in r.json()["detail"]
+
+
+# ------------------------------------------------- a number in a step
+#: One step for each field that holds a number, with "__n__" where the
+#: number goes. The first two take any number, the rest a whole one.
+NUMBERED = {
+    "speed": {"kind": "move", "pose": "a", "speed": "__n__"},
+    "blend": {"kind": "move", "pose": "a", "blend": "__n__"},
+    "ms": {"kind": "wait", "ms": "__n__"},
+    "index": {"kind": "output", "index": "__n__", "value": 1},
+    "value": {"kind": "output", "index": 1, "value": "__n__"},
+    "timeout_ms": {"kind": "wait_input", "index": 1, "value": 1,
+                   "timeout_ms": "__n__"},
+    "count": {"kind": "repeat", "count": "__n__"},
+    "counter": {"kind": "counter", "name": "parts", "value": "__n__"},
+}
+WHOLE = [f for f in NUMBERED if f not in ("speed", "blend")]
+
+
+def _steps(field, number):
+    """The steps of a sequence with `number` in that field."""
+    step = {k: (number if v == "__n__" else v)
+            for k, v in NUMBERED[field].items()}
+    return [step, {"kind": "end"}] if step["kind"] == "repeat" else [step]
+
+
+def _key(field):
+    return "value" if field == "counter" else field
+
+
+class TestANumberInAStep:
+    """A step is free-form data, so no model reads its numbers: the check of
+    the steps does. What it cannot read as the number the field needs, it
+    refuses with the step and the field named. It used to hand them to
+    int() and float(), which answered a fraction by cutting it and the rest
+    with an error nobody caught: the route said 500."""
+
+    @pytest.mark.parametrize("number", [
+        math.nan, math.inf, -math.inf, "nan", "inf", "-Infinity"])
+    @pytest.mark.parametrize("field", NUMBERED)
+    def test_one_that_is_not_finite_is_refused(self, field, number):
+        with pytest.raises(SequenceError,
+                           match=rf"^step 1: {_key(field)} must be a "):
+            sequences.validate_steps(_steps(field, number))
+
+    @pytest.mark.parametrize("number", ["abc", "", [1], {"a": 1}])
+    @pytest.mark.parametrize("field", NUMBERED)
+    def test_what_is_no_number_is_refused(self, field, number):
+        with pytest.raises(SequenceError,
+                           match=rf"^step 1: {_key(field)} must be a "):
+            sequences.validate_steps(_steps(field, number))
+
+    @pytest.mark.parametrize("field", WHOLE)
+    def test_nothing_where_a_whole_number_belongs_is_refused(self, field):
+        with pytest.raises(SequenceError,
+                           match=rf"^step 1: {_key(field)} must be a whole "
+                                 rf"number, not null$"):
+            sequences.validate_steps(_steps(field, None))
+
+    @pytest.mark.parametrize("field", ["speed", "blend"])
+    def test_nothing_for_a_speed_or_a_blend_is_none_of_its_own(self, field):
+        (step,) = sequences.validate_steps(_steps(field, None))
+        assert field not in step
+
+    @pytest.mark.parametrize("field", ["speed", "blend"])
+    def test_true_is_no_speed_and_no_blend(self, field):
+        with pytest.raises(SequenceError,
+                           match=rf"^step 1: {field} must be a number, "
+                                 rf"not true$"):
+            sequences.validate_steps(_steps(field, True))
+
+    @pytest.mark.parametrize("number", [1.5, 0.9, -0.5, "1.5", 0.25])
+    @pytest.mark.parametrize("field", WHOLE)
+    def test_a_fraction_is_not_cut_to_a_whole_number(self, field, number):
+        with pytest.raises(SequenceError,
+                           match=rf"^step 1: {_key(field)} must be a whole "
+                                 rf"number, not "):
+            sequences.validate_steps(_steps(field, number))
+
+    @pytest.mark.parametrize("written", [1, 1.0, "1", " 1 ", True])
+    @pytest.mark.parametrize("field", WHOLE)
+    def test_a_whole_number_is_read_however_it_is_written(self, field,
+                                                          written):
+        step = sequences.validate_steps(_steps(field, written))[0]
+        assert step[_key(field)] == 1 and type(step[_key(field)]) is int
+
+    @pytest.mark.parametrize("written", [12.5, "12.5", 12])
+    @pytest.mark.parametrize("field", ["speed", "blend"])
+    def test_a_speed_and_a_blend_take_a_fraction(self, field, written):
+        (step,) = sequences.validate_steps(_steps(field, written))
+        assert step[field] == float(written)
+
+    def test_a_counter_holds_what_lua_counts_in_ones(self):
+        top = sequences.COUNTER_TOP
+        assert top == 2 ** 53
+        for value in (top, -top):
+            (step,) = sequences.validate_steps(_steps("counter", value))
+            assert step["value"] == value
+        for value in (top + 1, -top - 1, 10 ** 400, "9" * 5000):
+            with pytest.raises(SequenceError, match=r"^step 1: value must "):
+                sequences.validate_steps(_steps("counter", value))
+
+    @pytest.mark.parametrize("field", NUMBERED)
+    def test_a_whole_number_too_large_for_a_double_is_refused(self, field):
+        with pytest.raises(SequenceError, match=r"^step 1: "):
+            sequences.validate_steps(_steps(field, 10 ** 400))
+
+    def test_the_step_is_named_by_its_place(self):
+        steps = [{"kind": "pause"}, {"kind": "wait", "ms": math.nan}]
+        with pytest.raises(SequenceError,
+                           match=r"^step 2: ms must be a whole number, "
+                                 r"not nan$"):
+            sequences.validate_steps(steps)
+
+    def test_a_long_value_is_shown_cut(self):
+        with pytest.raises(SequenceError) as e:
+            sequences.validate_steps(_steps("ms", "x" * 500))
+        assert len(str(e.value)) < 120
+
+    # ---- through the route. Named in tests/test_numbers_from_outside.py.
+    @pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity",
+                                       "1e999", '"nan"', '"inf"', "1.5e400"])
+    @pytest.mark.parametrize("field", NUMBERED)
+    def test_one_that_is_not_finite_is_refused_by_the_route(
+            self, client, field, token):
+        body = json.dumps({"steps": _steps(field, "__n__")}).replace(
+            '"__n__"', token)
+        r = client.put(f"{API}/sequences/cycle", content=body,
+                       headers={"content-type": "application/json"})
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"].startswith(
+            f"step 1: {_key(field)} must be a "), r.text
+        assert client.get(f"{API}/sequences/cycle").status_code == 404
+
+    @pytest.mark.parametrize("field", NUMBERED)
+    def test_a_whole_number_of_401_digits_is_refused_by_the_route(
+            self, client, field):
+        body = json.dumps({"steps": _steps(field, "__n__")}).replace(
+            '"__n__"', "1" + "0" * 400)
+        r = client.put(f"{API}/sequences/cycle", content=body,
+                       headers={"content-type": "application/json"})
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"].startswith("step 1: "), r.text
+        assert client.get(f"{API}/sequences/cycle").status_code == 404
+
+    @pytest.mark.parametrize("token", ["null", '"abc"', "[1]", "1.5"])
+    @pytest.mark.parametrize("field", WHOLE)
+    def test_what_is_no_whole_number_is_refused_by_the_route(
+            self, client, field, token):
+        body = json.dumps({"steps": _steps(field, "__n__")}).replace(
+            '"__n__"', token)
+        r = client.put(f"{API}/sequences/cycle", content=body,
+                       headers={"content-type": "application/json"})
+        assert r.status_code == 422, r.text
+        assert client.get(f"{API}/sequences/cycle").status_code == 404
+
+    def test_the_route_stores_the_steps_without_it(self, client):
+        steps = [s for f in NUMBERED for s in _steps(f, 1)]
+        r = client.put(f"{API}/sequences/cycle", json={"steps": steps})
+        assert r.status_code == 200, r.text
+        assert len(client.get(f"{API}/sequences/cycle").json()["steps"]) == 9
 
 
 # ------------------------------------------------- names on the signal map

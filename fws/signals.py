@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -49,10 +50,11 @@ import threading
 import time
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from . import frames
 from .driver import RobotError
+from .finite_model import FiniteModel
 from .modbus import ModbusError, ModbusPool
 
 STORE_FILENAME = "io.json"
@@ -99,10 +101,10 @@ class SignalError(ValueError):
         self.status = status
 
 
-class Signal(BaseModel):
+class Signal(FiniteModel):
     """One named input or output."""
 
-    model_config = {"extra": "forbid"}
+    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(pattern=NAME_RE)
     source: str = Field(
@@ -233,6 +235,11 @@ class Signal(BaseModel):
                 raise SignalError(f"{self.name} is digital: 0 or 1", 422)
             return float(int(value) ^ 1 if self.invert else int(value))
         value = float(value)
+        if not math.isfinite(value):
+            # NaN is neither below a minimum nor above a maximum: the two
+            # checks under this one would pass it.
+            raise SignalError(
+                f"{self.name}: {value} is not a finite number", 422)
         if self.min is not None and value < self.min:
             raise SignalError(
                 f"{self.name}: {value} is below its minimum {self.min}"
