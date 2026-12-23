@@ -23,7 +23,9 @@ published, so this release also carries everything listed under it.
 
 **A console laid out for the work**
 - Colour means trouble. A healthy status is plain text, a warning is amber
-  and a fault is red. Stop is the one filled red button, always top right.
+  and a fault is red. A filled red button is a stop or a step that needs
+  care, such as a delete or a write to the robot. The gateway's Stop is top
+  right on every page.
 - Six sections in place of a list of eighteen pages: Operate, Programs,
   Teach, Setup, Diagnose and Developer. Every page keeps its address.
 - Programs, Teach and Setup are laid out for the work done on them. The arm
@@ -259,8 +261,9 @@ published, so this release also carries everything listed under it.
     with no lamp; a warning is amber with a diamond and a fault red with a
     square. An ordinary tag, a switched-on switch, the lease ring and the
     headroom bars are neutral. The primary button is the brightest neutral,
-    not blue. Green is left for a passed check. Stop is the one filled red
-    button, always top right.
+    not blue. Green is left for a passed check. A filled red button is a
+    stop or a step that needs care, such as a delete or a write to the
+    robot; the gateway's Stop is always top right.
   - Six sections in place of a list of eighteen pages. The rail shows
     Operate, Programs, Teach, Setup, Diagnose and Developer. A section's
     pages are tabs above the page, and a section opens on the page last
