@@ -197,6 +197,11 @@
 
 ### Fixed
 
+- Console: the notice shown after a force-limit fault stays readable on a
+  narrow screen. Its paragraph and four buttons shared one row, and at
+  820 px the paragraph was a column about 150 px wide and 620 px tall. The
+  paragraph now keeps a readable width and the buttons go under it when
+  both do not fit.
 - The controller log of a fault is no longer lost to the gateway's own
   limit on log fetches. The fetcher allows one fetch in 15 s. A second fault
   within those seconds, or the retry after a fault was reset quickly, was
@@ -211,11 +216,6 @@
   hand, and a fetch by hand ends that note. The refusals shown for a
   fault's log no longer end with "the upload was still rejected", which is
   true only where a rejected upload asked for the log.
-- Console: the notice shown after a force-limit fault stays readable on a
-  narrow screen. Its paragraph and four buttons shared one row, and at
-  820 px the paragraph was a column about 150 px wide and 620 px tall. The
-  paragraph now keeps a readable width and the buttons go under it when
-  both do not fit.
 - Writing an audit record cannot break the command it describes. The audit
   file is a side channel, and a file that could not be opened was counted
   and not raised. A detail JSON cannot carry was not: with an audit file
