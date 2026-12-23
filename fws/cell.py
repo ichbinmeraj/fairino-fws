@@ -47,7 +47,7 @@ SCHEMA_VERSION = 1
 STORE_FILENAME = "cell.json"
 
 # Names end up in generated programs and in prompts, so they stay simple.
-NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}\Z")
 
 # Sections with named entries that this module validates.
 ENTRY_SECTIONS = ("tools", "frames", "payloads")

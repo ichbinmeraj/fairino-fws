@@ -31,6 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .. import lua_text
 from ..driver import RobotError
 from ..lua_lint import ERROR as LINT_ERROR
 from ..lua_lint import counts_checked_against, lint_text
@@ -326,7 +327,7 @@ def _clean_step(step: Any, i: int, depth: int) -> dict[str, Any]:
     if not isinstance(step, dict) or "op" not in step:
         raise TemplateError(f"step {i}: needs an op")
     op = step["op"]
-    label = lua_writer.ascii_text(str(step.get("label", "")))[:80]
+    label = lua_text.one_line(step.get("label", ""))[:80]
     if op in ("move_j", "move_l"):
         speed = step.get("speed_pct")
         if isinstance(speed, bool) or not isinstance(speed, int | float) \
@@ -392,7 +393,7 @@ def _clean_step(step: Any, i: int, depth: int) -> dict[str, Any]:
                 "steps": [_clean_step(s, i, depth + 1) for s in body]}
     if op == "comment":
         return {"op": op,
-                "text": lua_writer.ascii_text(str(step.get("text", "")))[:120]}
+                "text": lua_text.one_line(step.get("text", ""))[:120]}
     raise TemplateError(f"step {i}: unknown op {op!r}")
 
 

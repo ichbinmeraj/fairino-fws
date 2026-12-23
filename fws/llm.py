@@ -73,7 +73,7 @@ def _post(url: str, body: dict, token: str | None, timeout: float) -> dict:
     return out
 
 
-_FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S)
+_FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*\Z", re.S)
 
 
 def parse_object(text: str) -> dict[str, Any]:

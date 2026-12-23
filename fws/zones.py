@@ -49,7 +49,12 @@ from typing import Any
 from . import model as model_mod
 from .model import Mat3, Vec3, mat_mul, mat_vec
 
-NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}\Z")
+#: What the name check took until it was held to the end of the text: the
+#: same, with one line feed behind it (in Python `$` also matches there). A
+#: zone that was stored under such a name is still loaded, so that it goes
+#: on protecting the cell and can be deleted. A new one is refused.
+STORED_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}\n?\Z")
 SHAPES = ("box", "cylinder", "plane")
 KINDS = ("keep_out", "keep_in")
 SCOPES = ("arm", "tool")
@@ -168,12 +173,14 @@ class Zone:
         return d
 
     @staticmethod
-    def from_dict(d: dict[str, Any]) -> Zone:
-        """Build and validate. Every refusal names the field."""
+    def from_dict(d: dict[str, Any], *, stored: bool = False) -> Zone:
+        """Build and validate. Every refusal names the field. `stored` is
+        for a zone read back from the zone file: its name is held to the
+        rule it was stored under (STORED_NAME_RE)."""
         if not isinstance(d, dict):
             raise ZoneError("a zone must be an object")
         name = str(d.get("name", ""))
-        if not NAME_RE.match(name):
+        if not (STORED_NAME_RE if stored else NAME_RE).match(name):
             raise ZoneError(
                 f"invalid zone name {name!r}: start with a letter, then "
                 f"letters, digits, dot, dash or underscore, up to 64 "
@@ -971,7 +978,7 @@ class ZoneStore:
         try:
             self.revision = int(raw.get("revision", 0))
             for entry in raw.get("zones", []):
-                z = Zone.from_dict(entry)
+                z = Zone.from_dict(entry, stored=True)
                 self._zones[z.name] = z
         except (ZoneError, AttributeError, TypeError, ValueError) as e:
             self._zones.clear()

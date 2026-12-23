@@ -38,7 +38,7 @@ from pydantic import Field, field_validator, model_validator
 
 from .finite_model import FiniteModel
 
-NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}\Z")
 STORE_FILENAME = "sanding.json"
 G = 9.80665
 

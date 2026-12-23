@@ -178,7 +178,7 @@ class Signal(FiniteModel):
                 raise ValueError(
                     f"{self.name}: bit and signed apply to Modbus registers")
         else:
-            if not re.match(r"^[a-z][a-z0-9_]{0,31}$", self.source):
+            if not re.match(r"^[a-z][a-z0-9_]{0,31}\Z", self.source):
                 raise ValueError(f"{self.name}: bad source {self.source!r}")
             if self.kind not in MODBUS_KINDS:
                 raise ValueError(

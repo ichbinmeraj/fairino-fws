@@ -71,6 +71,15 @@ Things to know:
   ±9007199254740992 (2^53): past that a number in the program no longer
   counts in ones.
 - `step_mode: true` adds `Pause(0)` after every move.
+- **Names and notes are words for a person, and a program holds each as one
+  line.** The name of a pose or a sequence, a pose's note and the text of a
+  `comment` step are written into the program as comments. A comment ends
+  where its line ends, so each is written as one line of printable ASCII,
+  and any other character as `?`: a line break, a tab, a letter of another
+  script. A note `Übergabe links` reads `?bergabe links` in the program;
+  the note itself is stored and shown as you gave it. Text that was one
+  line of printable ASCII is written exactly as it is, blanks included. A
+  name has no line break in it, at its end either.
 
 ## Single step
 

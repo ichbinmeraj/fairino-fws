@@ -149,7 +149,7 @@ LUA_BUILTINS: dict[str, tuple[int, int]] = {
 LUA_NEEDS_A_TAUGHT_POINT = frozenset({"Lin", "ARC", "Circle"})
 
 # A call that is a whole statement (see the module docstring's stated weakness).
-LUA_CALL = re.compile(r"^([A-Za-z_]\w*)\s*\((.*)\)\s*;?$")
+LUA_CALL = re.compile(r"^([A-Za-z_]\w*)\s*\((.*)\)\s*;?\Z")
 
 # `type(Name) == "function"` -- the program checking for an optional call
 # before making it. Such a name is never an "attempt to call a nil value".
