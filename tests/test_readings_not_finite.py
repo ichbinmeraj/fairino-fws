@@ -164,9 +164,9 @@ class TestTheStatusFrameReader:
         assert s["not_finite_frames"] == 0
 
     @BAD
-    @pytest.mark.parametrize("reading", ["joints", "tcp", "joint_torque"])
+    @pytest.mark.parametrize("reading", ["joints", "tcp"])
     def test_a_reading_not_shown_yet_is_not_named_either(self, reading, bad):
-        """3.9.8's 657-byte frame: the readings sit where the manual puts
+        """3.9.8's 657-byte frame: the positions sit where the manual puts
         them and are not shown until the controller has confirmed them. If
         the manual is wrong for a firmware, those bytes are not the reading,
         and bytes that are not a number at all read as NaN every time."""
@@ -174,6 +174,22 @@ class TestTheStatusFrameReader:
         assert s[reading] is None
         assert s["not_finite"] == []
         assert s["not_finite_frames"] == 0
+
+    @BAD
+    def test_a_torque_reading_shown_as_unconfirmed_is_not_shown_either(
+            self, bad):
+        """The same frame's joint torque is shown, under
+        joint_torque_unconfirmed, until something confirms it. What is shown
+        is named when it is withheld: a card that drew it a moment ago has
+        to be able to say why it is empty. The force block's rule."""
+        shown = read(good_frame("v3.9.8"), trusting=())
+        assert shown["joint_torque"] is None
+        assert shown["joint_torque_unconfirmed"] is not None
+        s = read(put(good_frame("v3.9.8"), "joint_torque", bad), trusting=())
+        assert s["joint_torque"] is None
+        assert s["joint_torque_unconfirmed"] is None
+        assert s["not_finite"] == ["joint_torque"]
+        assert s["not_finite_frames"] == 1
 
     @BAD
     def test_a_force_block_that_was_contradicted_is_not_named(self, a_frame,
@@ -372,14 +388,36 @@ class TestTheCndeReader:
         assert s["not_finite"] == ["ft"]
 
     @BAD
-    def test_a_reading_not_shown_yet_is_not_named_either(self, bad):
-        """Joint torque by CNDE is not shown until someone has compared it
-        with the real arm, so nothing is withheld."""
+    def test_a_torque_reading_shown_as_unconfirmed_is_not_shown_either(
+            self, bad):
+        """Joint torque by CNDE is shown under joint_torque_unconfirmed
+        until something confirms it, as the force block is. One with a
+        number that is not one is withheld there too, and named."""
+        shown = read_cnde(cnde_data(), trusting=())
+        assert shown["joint_torque"] is None
+        assert shown["joint_torque_unconfirmed"] == pytest.approx(
+            CNDE_GOOD["joint_torque"])
         s = read_cnde(cnde_data(**with_bad("joint_torque", bad)),
                       trusting=())
         assert s["joint_torque"] is None
+        assert s["joint_torque_unconfirmed"] is None
+        assert s["not_finite"] == ["joint_torque"]
+        assert s["not_finite_frames"] == 1
+
+    @BAD
+    def test_a_torque_reading_that_was_contradicted_is_not_named(self, bad):
+        """Once comparisons have said that the numbers are not the torque,
+        they are shown under neither name, and then nothing is withheld."""
+        reader = cnde.CndeTelemetry("127.0.0.1", 9, fields=CNDE_FIELDS)
+        for _ in range(3):
+            reader.trust.compare(None, "joint_torque", False)
+        assert reader.trust.level(None, "joint_torque") == frames.CONTRADICTED
+        reader._on_data(cnde.Decoder(CNDE_FIELDS),
+                        cnde_data(**with_bad("joint_torque", bad)))
+        s = reader.snapshot()
+        assert s["joint_torque"] is None
+        assert s["joint_torque_unconfirmed"] is None
         assert s["not_finite"] == []
-        assert s["not_finite_frames"] == 0
 
     @BAD
     @pytest.mark.parametrize("key", ["joint_vel", "tcp_force"])

@@ -44,6 +44,7 @@ from typing import Any
 
 from . import frames
 from .finite import Withheld
+from .trust import MATCHES_TO_CONFIRM, MISSES_TO_CONTRADICT
 
 PORT = 20005
 HEAD = b"\x5a\x5a"
@@ -333,42 +334,75 @@ def refused_names(text: str, fields: tuple[Field, ...]) -> set[str]:
 UNPROVEN = frozenset({"ft", "joint_torque", "enabled", "safety_inputs",
                       "collision_state"})
 
+#: The UNPROVEN fields that a comparison with the controller's own answer
+#: can confirm, as it does for an 8083 field (fws/trust.py). Joint torque
+#: only: the gateway compares it with GetJointTorques while a joint carries
+#: load (fws/torque_check.py). The force block follows a push on the tool
+#: and the E-stop a button, and no comparison the gateway makes stands in
+#: for that, so a match reported for the others is not counted.
+CONFIRMED_BY_COMPARISON = frozenset({"joint_torque"})
+
 
 class CndeTrust:
     """The trust store for the CNDE source, with the interface of
     fws/trust.FieldTrust. Named fields are trusted from the first frame;
-    UNPROVEN ones wait for a person. A comparison that fails is kept and
-    shown, and three in a row mark the field contradicted, as for 8083.
-    Attestations are kept on disk when a path is given."""
+    UNPROVEN ones wait for a person, or, where a comparison can show it,
+    for three matches with the controller's own answer. A comparison that
+    fails is kept and shown, and three in a row mark the field
+    contradicted, as for 8083. Attestations, and what the comparisons of
+    an UNPROVEN field have shown, are kept on disk when a path is given;
+    the comparisons are kept for one robot software only."""
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = path
         self._mismatch: dict[str, int] = collections.defaultdict(int)
+        self._matches: dict[str, int] = collections.defaultdict(int)
         self._last: dict[str, Any] = {}
         self._attested: dict[str, Any] = {}
+        self._software: str | None = None
         if path is not None:
-            with contextlib.suppress(OSError, ValueError):
+            with contextlib.suppress(OSError, ValueError, TypeError,
+                                     AttributeError):
                 data = json.loads(path.read_text())
                 if isinstance(data, dict):
                     self._attested = dict(data.get("attested") or {})
+                    # Absent in a file from before comparisons were kept.
+                    kept = data.get("compared") or {}
+                    self._software = kept.get("software") or None
+                    for key, rec in (kept.get("keys") or {}).items():
+                        if key in CONFIRMED_BY_COMPARISON:
+                            self._matches[key] = int(rec.get("matches", 0))
+                            self._mismatch[key] = int(
+                                rec.get("mismatches", 0))
 
     def _save(self) -> None:
         if self.path is None:
             return
         with contextlib.suppress(OSError):
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"attested": self._attested},
-                                      indent=1, sort_keys=True))
+            tmp.write_text(json.dumps({
+                "attested": self._attested,
+                "compared": {
+                    "software": self._software,
+                    "keys": {k: {"matches": self._matches[k],
+                                 "mismatches": self._mismatch[k]}
+                             for k in sorted(CONFIRMED_BY_COMPARISON)
+                             if self._matches[k] or self._mismatch[k]}},
+            }, indent=1, sort_keys=True))
             os.replace(tmp, self.path)
 
     def level(self, _n: Any, key: str) -> str | None:
         if key not in _TRUST_KEYS:
             return None
-        if self._mismatch[key] >= 3:
+        if self._mismatch[key] >= MISSES_TO_CONTRADICT:
             return frames.CONTRADICTED
         if key in UNPROVEN:
-            return (frames.CONFIRMED if key in self._attested
-                    else frames.DOCUMENTED)
+            if key in self._attested:
+                return frames.CONFIRMED
+            if (key in CONFIRMED_BY_COMPARISON
+                    and self._matches[key] >= MATCHES_TO_CONFIRM):
+                return frames.CONFIRMED
+            return frames.DOCUMENTED
         return NAMED
 
     def levels(self, _n: Any = None) -> dict[str, str]:
@@ -381,9 +415,18 @@ class CndeTrust:
                 informative: bool = True, detail: str = "") -> None:
         if matched and not informative:
             return
+        before = self.level(None, key)
         self._mismatch[key] = 0 if matched else self._mismatch[key] + 1
+        if matched and key in CONFIRMED_BY_COMPARISON:
+            self._matches[key] += 1
         self._last[key] = {"at": round(time.time(), 1), "matched": matched,
                            "detail": detail}
+        # Kept when it changes what the field is taken for, so a restart
+        # neither asks the controller again nor shows again what three
+        # comparisons contradicted.
+        if (key in CONFIRMED_BY_COMPARISON
+                and self.level(None, key) != before):
+            self._save()
 
     def attest(self, _n: Any, key: str, who: str, note: str) -> None:
         """A person at the cell saw the value follow the real thing."""
@@ -396,16 +439,37 @@ class CndeTrust:
                **_k: Any) -> None:
         if key is None:
             self._mismatch.clear()
+            self._matches.clear()
             self._attested.clear()
         else:
             self._mismatch.pop(key, None)
+            self._matches.pop(key, None)
             self._attested.pop(key, None)
         self._save()
 
     def evidence(self, _n: Any = None) -> dict[str, Any]:
-        return {"software": None, "source": "cnde",
+        return {"software": self._software, "source": "cnde",
                 "keys": dict(self._last), "attested": dict(self._attested),
+                "compared": {k: {"matches": self._matches[k],
+                                 "mismatches": self._mismatch[k],
+                                 "confirms_at": MATCHES_TO_CONFIRM}
+                             for k in sorted(CONFIRMED_BY_COMPARISON)},
                 "unproven": sorted(UNPROVEN)}
+
+    def set_software(self, _n: Any = None, software: str | None = None,
+                     **_k: Any) -> None:
+        """Tie what the comparisons have shown to a robot software. Another
+        one starts from nothing: a named field keeps its name through an
+        update, and its unit need not."""
+        if not software:
+            return
+        if self._software not in (None, software):
+            for key in CONFIRMED_BY_COMPARISON:
+                self._matches.pop(key, None)
+                self._mismatch.pop(key, None)
+        if self._software != software:
+            self._software = software
+            self._save()
 
     # The 8083 store learns from commands and frames; a named field has
     # nothing to learn from them.
@@ -416,9 +480,6 @@ class CndeTrust:
         return None
 
     def expect(self, *_a: Any, **_k: Any) -> None:
-        return None
-
-    def set_software(self, *_a: Any, **_k: Any) -> None:
         return None
 
 
@@ -443,7 +504,8 @@ class CndeTelemetry:
         self._state: dict[str, Any] = {
             "source": "cnde", "connected": False, "frames": 0,
             "bad_checksum": 0, "bad_frames": 0, "joints": None, "tcp": None,
-            "joint_torque": None, "ft": None, "ft_unconfirmed": None,
+            "joint_torque": None, "joint_torque_unconfirmed": None,
+            "ft": None, "ft_unconfirmed": None,
             "not_finite": [], "not_finite_frames": 0,
             "program_state": None, "raw_program_state": None, "ts": None,
             "fields": None,
@@ -645,8 +707,9 @@ class CndeTelemetry:
         tcp = held.take("tcp", vals.get("tcp"), shown=ok("tcp"))
         ft = held.take("ft", vals.get("ft"), shown=(
             ok("ft") or levels.get("ft") == frames.DOCUMENTED))
-        torque = held.take("joint_torque", vals.get("joint_torque"),
-                           shown=ok("joint_torque"))
+        torque = held.take("joint_torque", vals.get("joint_torque"), shown=(
+            ok("joint_torque")
+            or levels.get("joint_torque") == frames.DOCUMENTED))
         dynamics = {k: held.take(name, vals.get(k))
                     for k, name in _DYNAMICS_NAMED}
         with self._lock:
@@ -669,6 +732,13 @@ class CndeTelemetry:
                 raw_tcp=[round(t, 3) for t in tcp] if tcp else None,
                 joint_torque=([round(t, 5) for t in torque]
                               if torque and ok("joint_torque") else None),
+                # Shown under its own name until confirmed, as the force
+                # block is below. Nothing that decides or records reads it.
+                joint_torque_unconfirmed=(
+                    [round(t, 5) for t in torque]
+                    if torque and not ok("joint_torque")
+                    and levels.get("joint_torque") == frames.DOCUMENTED
+                    else None),
                 ft=[round(v, 4) for v in ft] if ft and ok("ft") else None,
                 # Shown under its own name until attested, as 8083 does for
                 # a force block nobody has confirmed. No guard reads it.

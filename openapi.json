@@ -13661,7 +13661,7 @@
     },
     "/api/v1/sensors/joint_torques": {
       "get": {
-        "description": "Per-joint torque in N\u00b7m from the stream at offset 108.\nIndependent of the wrist sensor (from the joint drives).",
+        "description": "Per-joint torque in N\u00b7m from the status stream: the drives' own\nreading, independent of the wrist sensor.\n\n`trust` says how far to take it. `documented` is a reading the\ncontroller sends where the manual puts it (8083) or under its own\nname (CNDE) that nothing has confirmed on this robot software yet:\nit is shown, and nothing relies on it.",
         "operationId": "joint_torques_api_v1_sensors_joint_torques_get",
         "responses": {
           "200": {

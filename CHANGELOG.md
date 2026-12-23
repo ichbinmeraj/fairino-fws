@@ -2,6 +2,83 @@
 
 ## [Unreleased]
 
+### Added
+- **The gateway confirms a joint torque by itself.** Where the status data
+  carries joint torque that nothing has confirmed on that robot software
+  (over CNDE, and in the 657-byte frame on 8083), the label "unconfirmed"
+  went away only when a person attested the field. The gateway now compares
+  the reading with the controller's answer to `GetJointTorques(1)`, as it
+  compares the position: every `cross_check_s`, while no program runs and
+  the arm is still, only if the link is free and with the short background
+  timeout. Three matches confirm the reading, and three mismatches in a row
+  contradict it and take it off the screen. A match counts only when a
+  joint carries at least 5 N·m, because six numbers near zero agree in any
+  unit and order, and a turn is skipped when the stream's own two readings
+  around the answer differ, so noise cannot contradict a reading that is
+  right. A mismatch keeps both readings in the evidence.
+- No vendor SDK release sends `GetJointTorques`. It answered on robot
+  software 3.8.1.1 and 3.8.5.1, on site; whether a later one answers it is
+  not known. A controller that answers with a fault is asked once, and
+  `GET /sensors/joint_torques` then says that only a person can confirm the
+  reading. A reading that was checked on site, is confirmed or was
+  contradicted is settled, and its controller gets no call from this.
+- `GET /sensors/joint_torques` gains `last_comparison`: what the last turn
+  of the comparison said, while the reading is unconfirmed.
+- On the CNDE source, what the comparisons have shown is kept in
+  `cnde_trust.json` for one robot software and dropped when the controller
+  reports another. The 8083 store has always done this; the call that ties
+  evidence to the robot software did not reach the CNDE store, because it
+  asked for a frame length.
+
+### Fixed
+- **An event filter names commands by the word the docs give.** A command
+  reaches `/ws/events` and `/api/v1/events/stream` as `audit.<action>`, and
+  the filter compared a topic with the first word of that name, which is
+  `audit` for every command. `?topics=motion` delivered nothing, and the
+  `?topics=fault,watchdog` the docs show delivered the faults and never the
+  watchdog's stop. A topic is now a family or one kind: `motion` is every
+  motion command, `watchdog` the watchdog's stop, `program` the commands on
+  programs and the `program.state` edge, and `motion.stop` one command,
+  with or without `audit.` in front. `audit` is still every command.
+- The Python client's page showed `events(topics=["faults", "commands"])`.
+  Neither word is a topic, so the example printed nothing. It shows
+  `["fault", "watchdog"]`, and a test checks that every topic a page names
+  can deliver something.
+- **A joint torque nobody has confirmed yet is shown, labelled, and no
+  longer missing without a word.** On the CNDE channel and on the 657-byte
+  status frame the joint torque is `documented`: the controller sends it,
+  and nothing has compared it on that robot software. The gateway held it
+  back entirely, so the console's Joint torque card was an empty box with
+  no reason on it, while the force block in the same position was drawn
+  with the label "unconfirmed". The reading is now in the stream as
+  `joint_torque_unconfirmed`, in `GET /robot/state` as
+  `joint_torque_unconfirmed_nm` with `joint_torque_trust`, and
+  `GET /sensors/joint_torques` returns it with `trust: "documented"` and a
+  note. The console draws it with the same label. `joint_torque` stays
+  `null` until the reading is confirmed, and the metric, the recorder and
+  the ROS 2 bridge read only that name, so nothing relies on the
+  unconfirmed number.
+- A card with no joint torque or force to draw says why: the robot has not
+  been heard yet, the numbers were not numbers, the reading did not match
+  the controller's own answer, or this robot's status data holds none. On
+  CNDE the card could not tell "no data yet" from "no such data", because
+  it looked for the length of a status frame that CNDE does not have.
+- `GET /sensors/joint_torques` named port 8083 and "cross-checked against
+  GetJointTorques(1)" for every reading. It names the source the reading
+  came from, and the cross-check only where one was made (the 433-byte
+  frame). For a reading that was contradicted it answered 503 "no torque
+  data"; it says the reading did not match and is not shown.
+- With a label in it, the title row of the Joint torque and Wrist F/T cards
+  broke its words in two ("JOINT / TORQUE", "10.0 / HZ"). The row now gives
+  way as whole pieces, and the label and the rate are set as a word and a
+  unit, not in capitals.
+
+### Changed
+- `not_finite` names a joint torque that is shown as unconfirmed when a
+  number in it is NaN or an infinity, as it already did for the force
+  block. Before, an unconfirmed joint torque was never shown, so it was
+  never named.
+
 ### Console
 
 - The mode switch shows the mode that was chosen. Right after AUTO was

@@ -35,7 +35,7 @@ from . import capabilities as caps_mod
 from . import cnde as cnde_mod
 from . import config as config_mod
 from . import faults as faults_mod
-from . import frames, logsafe, lua_api, stopping
+from . import frames, logsafe, lua_api, stopping, torque_check
 from . import heartbeat as heartbeat_mod
 from . import release as release_mod
 from .access import full_access, set_full_access
@@ -699,10 +699,13 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     global poses, recorder, records, snapshots, sanding, cell
     global path_store
     global modbus_pool, signals, signal_io, gripper, force_state
-    global fault_evidence
+    global fault_evidence, torque_asked
     if new_settings is not None:
         settings = new_settings
         fault_evidence = _new_fault_evidence()
+        # A new controller: whether it answers GetJointTorques is not
+        # known from the last one.
+        torque_asked = torque_check.Asked()
         # A new controller: nothing is known about its force-control mode.
         force_state = ForceControlState(
             settings.server.data_dir / FORCE_STATE_FILENAME)
@@ -1078,6 +1081,112 @@ def _cross_check_once() -> str:
     return f"compared: joints {dj:.3f} deg, tcp {dt:.2f} mm"
 
 
+#: What this gateway knows about asking its controller for joint torques.
+torque_asked = torque_check.Asked()
+
+
+def _torque_check_once() -> str:
+    """Compare a joint torque nobody has confirmed yet with what the
+    controller answers over RPC, and record the result as evidence
+    (fws/torque_check.py says what counts).
+
+    Only while the reading is unconfirmed. One that was checked on site,
+    is confirmed or was contradicted is settled, and its controller is
+    never asked: an FR5 on the 433-byte frame gets no call from this.
+
+    When to ask, and how, are the position check's rules above: not while
+    a program runs, only if the link is free at that moment, and with the
+    short timeout of the loops nobody waits on. Returns what happened, for
+    the tests and for GET /sensors/joint_torques.
+    """
+    said = torque_asked.said
+    before = telemetry.snapshot()
+    if not before.get("fresh"):
+        return said("skipped: no fresh frame")
+    # The store, not the frame's copy of it: the store changes with the
+    # comparison that settles the matter, the copy a frame later, and in
+    # between the controller would be asked once more for nothing.
+    if telemetry.trust.level(before.get("frame_len"),
+                             "joint_torque") != frames.DOCUMENTED:
+        return said("skipped: nothing to confirm")
+    first = torque_check.six(before.get("joint_torque_unconfirmed"))
+    if first is None or before.get("raw_joints") is None:
+        # Withheld by the reader: a number in it is not finite.
+        return said("skipped: no joint torque in the status data to compare")
+    if (before.get("program_state") in (2, 3)
+            or before.get("raw_program_state") in (2, 3)):
+        return said("skipped: a program is running")
+    if torque_asked.unanswered:
+        # It said so once. Asking again every ten seconds would learn
+        # nothing and cost a connection each time.
+        return said(f"skipped: this controller does not answer "
+                    f"GetJointTorques ({torque_asked.unanswered})")
+    if driver.busy():
+        return said("skipped: driver busy")
+    try:
+        # The argument is the one the call answered with on site (robot
+        # software 3.8.1.1 and 3.8.5.1). No vendor SDK release sends this
+        # call, and whether a later robot software answers it is not known.
+        answer = driver._ok(driver._call("GetJointTorques", 1,
+                                         lock_wait_s=0,
+                                         timeout_s=BACKGROUND_TIMEOUT_S),
+                            "joint torques")
+    except ControllerFault as e:
+        # The controller answered, and the answer is a fault: no such
+        # call, or not with this argument. A fact about this controller.
+        torque_asked.unanswered = str(e).split(": ", 1)[-1][:90]
+        return said(f"skipped: this controller does not answer "
+                    f"GetJointTorques ({torque_asked.unanswered})")
+    except RobotError:
+        # No answer, or an error code. Many getters answer a code only
+        # because the controller is faulted, so that is not "no such
+        # call": the next turn asks again.
+        return said("skipped: the controller did not answer")
+    rpc = torque_check.six(answer)
+    if rpc is None:
+        return said("skipped: the controller's answer is not six finite "
+                    "numbers")
+    # A frame that arrived after the answer, so two readings bracket it.
+    deadline = time.monotonic() + 0.5
+    after = telemetry.snapshot()
+    while (after.get("frames") == before.get("frames")
+           and time.monotonic() < deadline):
+        time.sleep(0.02)
+        after = telemetry.snapshot()
+    if not after.get("fresh") or after.get("frames") == before.get("frames"):
+        return said("skipped: no new frame")
+    second = torque_check.six(after.get("joint_torque_unconfirmed"))
+    if second is None or after.get("raw_joints") is None:
+        return said("skipped: no joint torque in the status data to compare")
+    if max(abs(a - b) for a, b in zip(after["raw_joints"],
+                                      before["raw_joints"],
+                                      strict=True)) > 0.02:
+        return said("skipped: the arm is moving")
+    verdict = torque_check.judge(first, second, rpc)
+    if verdict.kind == torque_check.UNSTEADY:
+        return said(f"skipped: the joint torque is not steady: "
+                    f"{verdict.detail}")
+    telemetry.trust.compare(
+        after.get("frame_len"), "joint_torque",
+        verdict.kind != torque_check.MISMATCH,
+        informative=verdict.kind == torque_check.MATCH,
+        detail=verdict.detail)
+    if verdict.kind == torque_check.MATCH:
+        return said(f"compared: joint torque matches, {verdict.detail}")
+    if verdict.kind == torque_check.UNLOADED:
+        return said(f"compared: no joint carries load, so the match says "
+                    f"nothing ({verdict.detail})")
+    return said(f"compared: joint torque does NOT match, {verdict.detail}")
+
+
+def _torque_comparison() -> dict:
+    """For GET /sensors/joint_torques: whether the comparison runs, whether
+    this controller can be asked, and what the last turn said."""
+    return {"comparing": settings.safety.cross_check_s > 0,
+            "unanswered": torque_asked.unanswered,
+            "last": torque_asked.last}
+
+
 def _cross_checker(done: threading.Event):
     while True:
         period = settings.safety.cross_check_s
@@ -1087,6 +1196,9 @@ def _cross_checker(done: threading.Event):
             continue
         with contextlib.suppress(Exception):
             _cross_check_once()
+        # Its own turn, and its own failure: one must not cost the other.
+        with contextlib.suppress(Exception):
+            _torque_check_once()
 
 
 def _motion_guard() -> None:
@@ -2330,6 +2442,7 @@ app.include_router(build_force_api(
     get_records=lambda: records,
     get_force_state=lambda: force_state,
     get_data_dir=lambda: settings.server.data_dir,
+    get_torque_comparison=lambda: _torque_comparison(),
 ))
 # The Lua check is for the robot software of the controller in use. The
 # driver remembers what it reported; reading that sends nothing.

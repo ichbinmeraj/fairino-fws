@@ -222,12 +222,15 @@ events(topics=None, timeout=300.0)      # GET /api/v1/events/stream
 An iterator over pushed events — faults, commands, watchdog stops — as they happen. It is Server-Sent Events over the same `urllib`, so it adds no dependency.
 
 ```python
-for event in fws.events(topics=["faults", "commands"]):
+# the faults, and the watchdog stopping the arm
+for event in fws.events(topics=["fault", "watchdog"]):
     print(event)
     if event.get("dropped"):
         # this consumer fell behind; the gateway discarded that many events
         ...
 ```
+
+A topic is a family (`fault`, `motion`, `watchdog`, or `audit` for every command) or one kind (`fault.latched`); [Events](events-and-observability.md) lists them. A word that names nothing is not refused and delivers nothing, so the loop then waits for ever.
 
 Keepalive comments are swallowed for you. A `dropped` field on an event means your consumer fell behind and the gateway had to discard that many. `timeout` is the read timeout on the stream connection.
 

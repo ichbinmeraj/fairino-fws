@@ -25,6 +25,7 @@ import {
   ALLOW_CONFIRM, driftLine, forceBanner, OFF_CONFIRM, RESTART_CONFIRM, VERIFIED_CONFIRM,
 } from './forcectl.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
+import { robotSeen, torqueShown } from './readings.js';
 import {
   closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
   shortcutsSheet,
@@ -1164,9 +1165,11 @@ stream.onFrame = (f) => {
     if (!stream._faultWarned) { stream._faultWarned = true; log(`fault render: ${e.message}`, 'err'); }
   }
   if (f.joints && candidates) lockModel(f);
-  if (f.joint_torque) {
-    for (let i = 0; i < sparks.length && i < f.joint_torque.length; i++) {
-      sparks[i].record(f.joint_torque[i]); // history complete even off-screen
+  // Trusted or labelled unconfirmed: the same quantity, so one history.
+  const torque = torqueShown(f).values;
+  if (torque) {
+    for (let i = 0; i < sparks.length && i < torque.length; i++) {
+      sparks[i].record(torque[i]); // history complete even off-screen
     }
   }
   if (!renderQueued) {
@@ -1427,19 +1430,16 @@ function renderTcp(f) {
       ? 'Withheld: the robot sent force values that are not numbers (NaN or infinity). Shown again with the next good frame.'
       : lvl === 'contradicted'
       ? 'Hidden: this robot software\'s status frame disagreed with the controller about force.'
-      : f.frame_len ? 'No force sensor data in this robot\'s status frame.' : 'Waiting for the robot.';
+      : robotSeen(f) ? 'No force sensor data in this robot\'s status data.' : 'Waiting for the robot.';
   }
-  const tq = $('torque-none');
-  const tqLvl = f.trust && f.trust.joint_torque;
-  tq.hidden = Boolean(f.joint_torque) || !f.frame_len;
-  $('sparks').hidden = !tq.hidden;
-  if (!tq.hidden) {
-    tq.textContent = withheldIn(f).includes('joint_torque')
-      ? 'Withheld: the robot sent joint torques that are not numbers (NaN or infinity). Shown again with the next good frame.'
-      : tqLvl === 'contradicted'
-      ? 'Not shown: on this robot software the status frame\'s joint torque does not match what the controller reports, so it cannot be trusted.'
-      : 'No joint torque in this robot\'s status frame.';
-  }
+  // The chart, with a label while the reading is unconfirmed, or the
+  // reason there is none (readings.js). Never an empty card.
+  const tq = torqueShown(f);
+  $('sparks').hidden = !tq.values;
+  $('torque-trust').hidden = !tq.unconfirmed;
+  const tqNone = $('torque-none');
+  tqNone.hidden = Boolean(tq.values);
+  if (!tq.values) tqNone.textContent = tq.note;
   if (ft) {
     if (body.childElementCount !== 6) {
       body.innerHTML = FT_NAMES.map((n, i) => `

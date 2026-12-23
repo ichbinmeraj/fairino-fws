@@ -857,6 +857,16 @@ main:has(> .cockpit:not([hidden])) > .banner {
   margin: 0 0 10px;
 }
 .panel > h2 .spacer { flex: 1; }
+/* A deck card can be 220 px wide, and a title row with a label in it holds
+   a title, its units, the label and sometimes a reading. Such a row gives
+   way as whole pieces: what does not fit goes to a second line, and no
+   piece is broken in two. Without this it read "JOINT / TORQUE" and
+   "10.0 / HZ" once the label was shown. */
+.deck-panel > h2:has(> .tag) { flex-wrap: wrap; row-gap: 4px; white-space: nowrap; }
+/* Beside a deck title, a label and a reading are a word and a unit, not
+   titles: "unconfirmed" as every other label reads, and Hz, not HZ. */
+.deck-panel > h2 > .tag, #stream-rate { text-transform: none; letter-spacing: 0; }
+#stream-rate { margin-left: auto; }
 
 /* digital deck rows */
 .deck-joints { display: flex; flex-direction: column; gap: 2px; }

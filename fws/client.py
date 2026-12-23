@@ -376,6 +376,10 @@ class FwsClient:
                timeout: float = 300.0) -> Iterator[dict]:
         """Yield pushed events as they happen: faults, commands, watchdog stops.
 
+        topics narrows it to families ("fault", "motion", "watchdog", or
+        "audit" for every command) or single kinds ("fault.latched"). A
+        word that names nothing is not refused and delivers nothing.
+
         Server-Sent Events over the same urllib, so this adds no dependency
         and works through the SSH tunnel people actually deploy behind.
         Keepalives are swallowed; a `dropped` field on an event means this
