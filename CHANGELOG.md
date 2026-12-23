@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+- Tests: the suite runs on four cores (`pytest -n 4`), in CI and in the
+  commands the contributor docs give, and `pytest-xdist` joins the dev
+  extras. Run one after another the tests took 17 minutes in CI, nearly
+  all of it waiting on the simulator. `pytest -q` still runs them
+  serially.
+
 ## [0.1.0a20] — 2026-12-23
 
 The console after a second walk through it as the people who use it.

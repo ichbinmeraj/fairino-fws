@@ -305,7 +305,7 @@ no hardware:
 
 ```bash
 pip install -e ".[dev]"
-pytest -q            # no robot required
+pytest -q -n 4       # no robot required; -n 4 runs it on four cores
 ruff check fws fws_console tools tests
 fws-console --simulator
 ```
