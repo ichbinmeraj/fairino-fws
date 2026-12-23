@@ -207,3 +207,12 @@ export function controllerRows({ firmware, health, heartbeat, force,
   }
   return rows;
 }
+
+/** The rows that need attention, worst first: bad, then warnings. A reading
+ * that did not arrive is a warning row already (controllerRows), so it is
+ * listed here and never counted as fine. Pure. */
+export function attentionRows(rows) {
+  const rank = { bad: 0, warn: 1 };
+  return rows.filter((r) => r.tone in rank)
+    .sort((a, b) => rank[a.tone] - rank[b.tone]);
+}

@@ -72,27 +72,33 @@ export function initCallouts({ view, host, visible }) {
       const by = y + dy * REACH * 0.6 - BOX_H / 2;
       return { i, x: bx, y: by, side: sx };
     });
-    // Boxes on the same side must not overlap: walk each side top to bottom.
-    for (const side of [-1, 1]) {
-      const col = rects.filter((r) => r.side === side).sort((a, b) => a.y - b.y);
-      for (let k = 1; k < col.length; k++) {
-        const prev = col[k - 1];
-        if (Math.abs(col[k].x - prev.x) < BOX_W + GAP
-            && col[k].y < prev.y + BOX_H + GAP) {
-          col[k].y = prev.y + BOX_H + GAP;
-        }
-      }
-    }
-    // Keep clear of the tool row above and the TCP readout below.
+    // Keep clear of the tool row above and the TCP readout below, and no
+    // box may cover another: walk down pushing boxes apart, then walk back
+    // up from the bottom edge for any that were pushed off the stage.
     const top = 60, bottom = view.h - BOX_H - 96;
-    for (const side of [-1, 1]) {
-      const col = rects.filter((r) => r.side === side).sort((a, b) => a.y - b.y);
-      const over = col.length ? col[col.length - 1].y - bottom : 0;
-      if (over > 0) for (const r of col) r.y -= over;
-    }
     for (const r of rects) {
       r.x = Math.max(8, Math.min(view.w - BOX_W - 8, r.x));
       r.y = Math.max(top, Math.min(bottom, r.y));
+    }
+    const beside = (a, b) => Math.abs(a.x - b.x) >= BOX_W + GAP;
+    const down = [...rects].sort((a, b) => a.y - b.y);
+    for (let k = 1; k < down.length; k++) {
+      for (let m = 0; m < k; m++) {
+        if (!beside(down[k], down[m]) && down[k].y < down[m].y + BOX_H + GAP) {
+          down[k].y = down[m].y + BOX_H + GAP;
+        }
+      }
+    }
+    const up = [...rects].sort((a, b) => b.y - a.y);
+    for (let k = 0; k < up.length; k++) {
+      if (up[k].y > bottom) up[k].y = bottom;
+      for (let m = 0; m < k; m++) {
+        if (!beside(up[k], up[m]) && up[k].y > up[m].y - BOX_H - GAP) {
+          up[k].y = up[m].y - BOX_H - GAP;
+        }
+      }
+    }
+    for (const r of rects) {
       const box = boxes[r.i];
       box.style.transform = `translate(${r.x.toFixed(0)}px, ${r.y.toFixed(0)}px)`;
       const [ax, ay] = anchors[r.i];

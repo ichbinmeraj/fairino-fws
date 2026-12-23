@@ -157,12 +157,35 @@ export function releaseCard(host, api, log, toast) {
     } catch { $('#rl-policy').textContent = ''; }
   };
 
-  const check = (ok, label, detail = '') =>
-    `<div class="field-row" style="margin:4px 0">
-       <span class="tag ${ok === true ? 'ok' : ok === false ? 'bad' : 'warn'}">${
-  ok === true ? 'done' : ok === false ? 'failed' : 'open'}</span>
+  // One line per check: its state, its name, and the evidence. An open or
+  // failed line is the one that stands between this version and a run.
+  const check = (ok, label, detail = '') => {
+    const state = ok === true ? 'ok' : ok === false ? 'bad' : 'warn';
+    const word = ok === true ? 'done' : ok === false ? 'failed' : 'open';
+    return `<div class="check-row ${state}">
+       <i class="check-mark" aria-hidden="true"></i>
        <b>${esc(label)}</b>
-       <span class="small dim">${esc(detail)}</span></div>`;
+       <span class="sr-only">${word}:</span>
+       <span class="check-proof">${esc(detail)}</span></div>`;
+  };
+
+  // Calls the file holds but Lua never runs: written inside a string or a
+  // block comment. The path check cannot vouch for what does not run, and a
+  // reader who sees the call in the source would think it does.
+  const writtenNotRun = (path) => {
+    const w = path && path.written_not_run;
+    if (!w || !w.count) return '';
+    const calls = (w.calls || []).slice(0, 6).map((c) =>
+      `<div class="small check-sub">line ${esc(c.line)}: ${esc(c.call)}
+         <span class="faint">inside a ${esc(c.inside)}</span></div>`).join('');
+    return `<div class="check-row warn">
+       <i class="check-mark" aria-hidden="true"></i>
+       <b>Written, not run</b>
+       <span class="sr-only">open:</span>
+       <span class="check-proof">${esc(w.count)} call(s) Lua does not run</span></div>
+       ${calls}
+       ${w.note ? `<div class="small faint check-sub">${esc(w.note)}</div>` : ''}`;
+  };
 
   const render = (v) => {
     current = v;
@@ -184,19 +207,20 @@ export function releaseCard(host, api, log, toast) {
       ${check(path ? (path.failed ? false : (path.complete
     || r.unchecked_accepted ? true : null)) : null, 'Path check',
   path ? path.verdict : 'not run')}
+      ${writtenNotRun(path)}
       ${check(r.preview ? true : null, 'Preview', r.preview
     ? `watched by ${r.preview.by}` : 'nobody has confirmed watching it')}
       ${check(r.approval ? true : null, 'Approval', r.approval
     ? `by ${r.approval.by}${r.approval.note ? ` — ${r.approval.note}` : ''}`
     : (r.revoked ? `revoked by ${r.revoked.by}: ${r.revoked.reason}` : 'open'))}
       ${(lint && lint.findings || []).filter((f) => f.severity === 'error')
-    .slice(0, 6).map((f) => `<div class="small" style="color:var(--danger)">line ${
+    .slice(0, 6).map((f) => `<div class="small check-sub err-text">line ${
       f.line}: ${esc(f.rule)} — ${esc(f.detail)}</div>`).join('')}
       ${(path && path.failures || []).slice(0, 6).map((f) =>
-    `<div class="small" style="color:var(--danger)">line ${f.line} ${esc(f.call)}: ${
+    `<div class="small check-sub err-text">line ${f.line} ${esc(f.call)}: ${
       esc((f.problems || []).join('; '))}</div>`).join('')}
       ${(path && path.unchecked_detail || []).slice(0, 4).map((u) =>
-    `<div class="small dim">not checked${u.line ? ` (line ${u.line})` : ''}: ${
+    `<div class="small dim check-sub">not checked${u.line ? ` (line ${u.line})` : ''}: ${
       esc(u.why)}</div>`).join('')}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
         <button class="btn btn-sm btn-primary" id="rl-check" data-cmd="1">Run checks</button>
@@ -290,7 +314,7 @@ export function releaseCard(host, api, log, toast) {
     pre.innerHTML = lines.map((text, i) => {
       const on = line === i + 1;
       return `<span style="display:block${on
-        ? ';background:var(--accent-bg);color:var(--accent)' : ''}"${
+        ? ';background:var(--line-2);color:var(--text)' : ''}"${
         on ? ' data-on="1"' : ''}>${String(i + 1).padStart(3)}  ${
         esc(text) || ' '}</span>`;
     }).join('');

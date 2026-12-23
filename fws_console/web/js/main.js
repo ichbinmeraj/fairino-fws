@@ -1219,7 +1219,7 @@ async function explainBanner(code) {
   try { f = await currentFault(api); } catch { return; }
   if (code !== faultCode || !f || !f.faulted || f.code !== code) return;
   $('fault-banner-text').innerHTML =
-    `<b>Controller fault ${esc(f.code)}</b> ${esc(f.description || f.group
+    `<b class="fault-code">Fault ${esc(f.code)}</b> ${esc(f.description || f.group
       || 'not in the fault table')}. `
     + '<a href="#faults" style="color:inherit">Details</a>';
   const todo = [];
@@ -1236,16 +1236,18 @@ function renderFault(f) {
   if (faulted && (!faultShown || code !== faultCode)) {
     faultCode = code;
     $('fault-banner-text').innerHTML =
-      `<b>Controller fault ${code}</b> ` +
-      `<a href="#faults" style="color:inherit">Open the Faults tab</a>`;
+      `<b class="fault-code">Fault ${code}</b> ` +
+      `<a href="#faults" style="color:inherit">Open the Faults page</a>`;
     $('fault-banner-todo').textContent = '';
     $('fault-banner').classList.add('show');
     explainBanner(code);
     setStatus('sc-fault', 'bad', code);
+    $('section-diagnose').dataset.mark = 'bad';   // the rail points at where it is explained
     faultShown = true;
   } else if (!faulted && faultShown) {
     $('fault-banner').classList.remove('show');
     setStatus('sc-fault', '', 'none');
+    delete $('section-diagnose').dataset.mark;
     faultShown = false;
     log('fault cleared', 'ok');
     if (!toolKnown) loadToolFrame();      // getters refuse while faulted
@@ -1439,7 +1441,8 @@ const SECTIONS = [
   ['teach', 'Teach', 'i-teach', [['teach', 'Teach']]],
   ['setup', 'Setup', 'i-setup', [['setup', 'Setup'], ['config', 'Config']]],
   ['diagnose', 'Diagnose', 'i-diagnose', [
-    ['faults', 'Faults'], ['io', 'I/O'], ['force', 'Force'],
+    ['overview', 'Overview'], ['faults', 'Faults'], ['io', 'I/O'],
+    ['force', 'Force'],
     ['controller', 'Controller'], ['capabilities', 'Capabilities'],
     ['audit', 'Audit']]],
   ['developer', 'Developer', 'i-develop', [
