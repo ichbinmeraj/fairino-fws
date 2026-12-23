@@ -1681,6 +1681,39 @@ details.more-list > summary::after { content: ' ▸'; color: var(--faint); }
 details.more-list[open] > summary::after { content: ' ▾'; }
 details.more-list > div { margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
 
+/* ---------------------------------------------------------------- drives */
+
+/* Diagnose > Drives: one row a joint. Six rows of numbers read best at the
+   width of a column of text, not stretched across a monitor. */
+.drives { max-width: 780px; }
+.drives th { white-space: nowrap; }
+/* A unit and a label beside a column's name are words, not part of it. */
+.drives th .dr-unit, .drives th .tag { text-transform: none; letter-spacing: 0; }
+.drives th .dr-unit { margin-left: 3px; font-weight: 400; }
+.drives td { font-size: var(--fs-lg); }
+/* Numbers that are not live are the last ones, and look it. */
+.dr-stale { color: var(--warn); margin: 0 0 10px; }
+.dr-old td.num { color: var(--faint); }
+.dr-notes p { margin: 10px 0 0; line-height: 1.45; }
+.dr-about { margin: 12px 0 0; line-height: 1.45; }
+/* What is known about each column, one tap away: a pendant has no pointer
+   to rest on a column's name. */
+.dr-known { margin: 8px 0 0; }
+.dr-known p { margin: 6px 0 0; line-height: 1.45; }
+/* On a phone all five columns are on the screen. The torque column was past
+   the right edge, with nothing to say it was there. The table stays a
+   table there (a card's table is a scrolling block on a small screen), so
+   its columns share the card's width. */
+@media (max-width: 860px) {
+  main .card.drives table { display: table; width: 100%; }
+}
+@media (max-width: 560px) {
+  .drives th, .drives td { padding-left: 4px; padding-right: 4px; }
+  .drives td { font-size: var(--fs-md); }
+  .drives th { white-space: normal; letter-spacing: 0; vertical-align: bottom; }
+  .drives th .dr-unit, .drives th .tag { display: block; margin-left: 0; }
+}
+
 /* Overview: the mark says how much a row asks of the reader. Solid amber is
    an action, a hollow one is a look, a grey dot is only to know. */
 #ov-list .check-row.warn.ov-once .check-mark {

@@ -11,6 +11,8 @@
 // a symmetric domain around a drawn zero line: a joint carrying 25x the
 // torque must LOOK 25x, not identical.
 
+import { fixed } from './readings.js';
+
 const WINDOW_S = 60;
 
 let PAL = null;
@@ -186,6 +188,6 @@ export class Spark {
     }
 
     const digits = Math.abs(shown) >= 100 ? 1 : 2;
-    this.valueEl.textContent = shown.toFixed(digits);
+    this.valueEl.textContent = fixed(shown, digits);
   }
 }

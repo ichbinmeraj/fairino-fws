@@ -30,6 +30,20 @@
   evidence to the robot software did not reach the CNDE store, because it
   asked for a frame length.
 
+- **The console has a Drives page.** Diagnose > Drives shows, per joint and
+  live, the speed, motor current and drive temperature the controller sends
+  over CNDE, beside joint torque under the label it has on Operate. The
+  gateway has carried these under `dynamics` since it reads CNDE, and no
+  page showed them. A column with nothing to show says why: the robot
+  software does not send it (the controller refused the name), the robot
+  sent values that are not numbers, or the gateway is reading the status
+  frame on port 8083, where it does not read them. Numbers that are no
+  longer live, because the gateway fell silent or the robot stopped sending,
+  stay on the page marked as the last ones received. Each column's name
+  says where its unit comes from: the vendor's SDK gives deg/s and A, and
+  none for the temperature. The same sentences are one tap away under the
+  table, for a pendant with no pointer, and on a phone all five columns are
+  on the screen.
 - Console: search (Ctrl K) finds a control by what it does. "payload" or
   "weight" opens Setup, ahead of the routes with that word in them.
 - Console: every field has a name for a screen reader or a voice control.
@@ -77,6 +91,9 @@
   broke its words in two ("JOINT / TORQUE", "10.0 / HZ"). The row now gives
   way as whole pieces, and the label and the rate are set as a word and a
   unit, not in capitals.
+- A reading that rounds to zero is shown as zero. The console printed
+  `-0.00` for a small negative joint angle, tool coordinate, force or joint
+  torque, which reads like a small push the other way.
 
 - Console, Programs: the "Show Uploaded here" offer sits under the empty
   list, not squeezed in beside it.
@@ -138,7 +155,11 @@
 - On a phone the joint callouts start hidden, and on a wider screen they sit
   beside the arm instead of over it.
 - A watchdog stop with the arm already still says so, instead of reading
-  like the arm was stopped mid-move.
+  like the arm was stopped mid-move. The console says it only while it has
+  live data from the robot. When its stream had stopped, the gateway was
+  repeating an old frame, the robot link was down or the joint positions
+  were withheld, the card stays and says that the console cannot tell
+  whether the arm was moving.
 - Programs: an empty controller list says why it can be empty, and offers
   the programs uploaded to this gateway.
 - Faults: a code with no advice yet says to note the code and the program

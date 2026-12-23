@@ -1,7 +1,13 @@
 """`fws --simulator`: a working gateway with no hardware."""
 from __future__ import annotations
 
+import contextlib
+import os
+import pathlib
 import socket
+import subprocess
+import sys
+import types
 
 import pytest
 
@@ -161,8 +167,35 @@ def started(monkeypatch):
         thing.stop()
 
 
+def _listens_here(port: int) -> bool | None:
+    """Whether a listening socket on the port belongs to this process.
+    None where that cannot be read (no /proc, so not on Linux)."""
+    try:
+        rows = [line.split() for line in
+                pathlib.Path("/proc/net/tcp").read_text().splitlines()[1:]]
+        with contextlib.suppress(OSError):       # a host without IPv6
+            rows += [line.split() for line in
+                     pathlib.Path("/proc/net/tcp6").read_text().splitlines()[1:]]
+        # local address, state (0A is LISTEN) and inode of each socket
+        inodes = {r[9] for r in rows
+                  if r[3] == "0A" and int(r[1].rsplit(":", 1)[1], 16) == port}
+        mine = set()
+        for fd in os.listdir("/proc/self/fd"):
+            with contextlib.suppress(OSError):   # closed while we looked
+                mine.add(os.readlink(f"/proc/self/fd/{fd}"))
+    except OSError:
+        return None
+    return any(f"socket:[{inode}]" in mine for inode in inodes)
+
+
 def _still_listening(started) -> list[str]:
-    """Which of them still take a connection."""
+    """Which of them still take a connection.
+
+    A port number is not the thing that had it. With several test processes
+    at work, another of them can be given the number a stopped simulator has
+    just freed, and a connection to it is then taken by a stranger. So a
+    port that takes a connection counts only when the socket listening on
+    it belongs to this process."""
     up = []
     for thing in started:
         port = getattr(thing, "rpc_port", None) or thing.port
@@ -170,8 +203,61 @@ def _still_listening(started) -> list[str]:
             socket.create_connection((thing.host, port), timeout=0.5).close()
         except OSError:
             continue
+        if _listens_here(port) is False:
+            continue
         up.append(f"{type(thing).__name__} on port {port}")
     return up
+
+
+#: A process of its own that listens on a port, prints the number and waits.
+_A_STRANGER = (
+    "import socket, sys\n"
+    "s = socket.socket()\n"
+    "s.bind(('127.0.0.1', 0))\n"
+    "s.listen()\n"
+    "print(s.getsockname()[1], flush=True)\n"
+    "sys.stdin.read()\n")
+
+
+class TestAPortNumberIsNotTheSimulator:
+    """`_still_listening` is asked right after a stop. With several test
+    processes at work, another of them can be given the port number the
+    simulator has just freed: it happened 48, 65 and 108 ms after the stop
+    in 1200 runs beside the whole suite, each time with the simulator's own
+    socket closed and another test process listening. A connection to that
+    number then reaches a stranger, and the check blamed a simulator that
+    had stopped."""
+
+    def test_a_port_another_process_took_is_not_ours(self):
+        stranger = subprocess.Popen(
+            [sys.executable, "-c", _A_STRANGER],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            port = int(stranger.stdout.readline())
+            stopped = types.SimpleNamespace(host="127.0.0.1", port=port)
+            socket.create_connection(("127.0.0.1", port), timeout=2).close()
+            assert _still_listening([stopped]) == []
+        finally:
+            stranger.kill()
+            stranger.wait()
+            stranger.stdin.close()
+            stranger.stdout.close()
+
+    def test_a_port_this_process_listens_on_is(self):
+        with socket.socket() as mine:
+            mine.bind(("127.0.0.1", 0))
+            mine.listen()
+            port = mine.getsockname()[1]
+            running = types.SimpleNamespace(host="127.0.0.1", port=port)
+            assert _still_listening([running]) == [
+                f"SimpleNamespace on port {port}"]
+
+    def test_a_port_nobody_listens_on_is_not(self):
+        with socket.socket() as gone:
+            gone.bind(("127.0.0.1", 0))
+            port = gone.getsockname()[1]
+        stopped = types.SimpleNamespace(host="127.0.0.1", port=port)
+        assert _still_listening([stopped]) == []
 
 
 class TestWhatTheFlagStartedEndsWithTheCall:
