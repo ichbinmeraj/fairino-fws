@@ -183,6 +183,133 @@ def test_a_point_opens_its_numbers_and_actions_under_its_row(page, taught):
     assert LONG_B[:20] in page.inner_text("#tp-map")
 
 
+def test_a_press_anywhere_on_a_point_row_opens_it(page, taught):
+    _open(page, "teach")
+    name = "P5"
+    row = page.locator(f'tr[data-pt="{name}"]')
+    if row.locator(".teach-pt-more").is_visible():
+        page.click(f'[data-show="{name}"]')
+    # The position under the name is part of the row, not of the button.
+    page.locator(f'tr[data-pt="{name}"] .teach-xyz').click()
+    row = page.locator(f'tr[data-pt="{name}"]')
+    assert row.locator(".teach-pt-more").is_visible()
+    # A press inside the open part does not close it again.
+    row.locator(".teach-pt-more .mono").first.click()
+    assert page.locator(
+        f'tr[data-pt="{name}"] .teach-pt-more').is_visible()
+
+
+def test_a_point_written_elsewhere_shows_when_teach_is_opened_again(page, taught):
+    """A script or another console writes a point while this page is on
+    another section. Opening Teach again read the sequences anew and not
+    the points, so the new point was missing until the page was loaded
+    again."""
+    base, name = page.gateway, "written_elsewhere"
+    _open(page, "teach")
+    _open(page, "setup", "setup")
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["config"], "client_id": "test-other"})["token"]
+    try:
+        _call(base, "PUT", f"/api/v1/poses/{name}", {
+            "joints": [-170.0, -95.25, 110.5, -105.125, -89.9, 175.5],
+            "tcp": [950.0, -500.0, 300.0, -179.987, 0.512, -180.0],
+            "tool": 1, "wobj": 0, "overwrite": True}, token)
+        _open(page, "teach")
+        page.wait_for_selector(f'[data-show="{name}"]', timeout=5000)
+    finally:
+        _call(base, "DELETE", f"/api/v1/poses/{name}", token=token)
+        _call(base, "DELETE", "/api/v1/control", token=token)
+    _open(page, "setup", "setup")
+    _open(page, "teach")
+    assert page.locator(f'[data-show="{name}"]').count() == 0
+
+
+def test_a_chosen_points_name_keeps_clear_of_the_drawings_headings(page, taught):
+    """Each view has its heading in its top left corner. The highest point
+    of all is drawn at the very top of the side view, and when it is also
+    left of the others its name, shown when the point is chosen, was
+    written across the heading. The numbers below put one point there:
+    higher than every other by far, and left of them."""
+    base, name = page.gateway, "corner_high_left"
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["config"], "client_id": "test-corner"})["token"]
+    try:
+        _call(base, "PUT", f"/api/v1/poses/{name}", {
+            "joints": [-170.0, -95.25, 110.5, -105.125, -89.9, 175.5],
+            "tcp": [100.0, -500.0, 2500.0, -179.987, 0.512, -180.0],
+            "tool": 1, "wobj": 0, "overwrite": True}, token)
+        _open(page, "setup", "setup")      # the page reads its points
+        _open(page, "teach")               # when it is opened
+        page.wait_for_selector(f'[data-show="{name}"]')
+        page.click(f'[data-show="{name}"]')
+        page.wait_for_selector("#tp-map text.tm-n.sel")
+        crossed = page.evaluate(
+            "() => { const box = (e) => e.getBoundingClientRect();"
+            " const hit = (a, b) => a.left < b.right && b.left < a.right"
+            " && a.top < b.bottom && b.top < a.bottom;"
+            " const heads = [...document.querySelectorAll("
+            "'#tp-map text.tm-label')].map(box);"
+            " return [...document.querySelectorAll('#tp-map text.tm-n.sel')]"
+            ".filter((n) => heads.some((h) => hit(box(n), h)))"
+            ".map((n) => n.textContent); }")
+        assert page.locator("#tp-map text.tm-n.sel").count() == 2
+        assert crossed == []
+    finally:
+        _call(base, "DELETE", f"/api/v1/poses/{name}", token=token)
+        _call(base, "DELETE", "/api/v1/control", token=token)
+        _open(page, "setup", "setup")
+        _open(page, "teach")
+
+
+def test_a_program_offered_again_does_not_push_another_offer_out(page):
+    """Two new programs arrive, then the second arrives once more. Both
+    offers stay: the repeated one replaces its own card, not the other's."""
+    base = page.gateway
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["program"], "client_id": "test-upload"})["token"]
+    try:
+        for name in ("offer_first.lua", "offer_second.lua", "offer_second.lua"):
+            _call(base, "PUT", f"/api/v1/programs/{name}",
+                  {"content": "-- nothing\n", "overwrite": True}, token)
+            page.wait_for_function(
+                "(n) => [...document.querySelectorAll('#toasts .toast.offer')]"
+                ".some((c) => c.textContent.includes(n))", arg=name)
+            page.wait_for_timeout(300)
+        shown = page.locator("#toasts .toast.offer").all_inner_texts()
+        assert len(shown) == 2
+        assert any("offer_first.lua" in t for t in shown)
+        assert any("offer_second.lua" in t for t in shown)
+    finally:
+        _call(base, "DELETE", "/api/v1/control", token=token)
+        later = page.locator("#toasts .toast.offer button:text-is('Not now')")
+        while later.count():
+            later.first.click()
+
+
+def test_a_press_anywhere_on_a_program_row_shows_it(page):
+    """The row shows a pointer over all of it. A press on the size, beside
+    the name, shows the program as a press on the name does."""
+    base, name = page.gateway, "row_press.lua"
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["program"], "client_id": "test-row"})["token"]
+    try:
+        _call(base, "PUT", f"/api/v1/programs/{name}",
+              {"content": "-- nothing\n", "overwrite": True}, token)
+    finally:
+        _call(base, "DELETE", "/api/v1/control", token=token)
+    _open(page, "programs", "programs")
+    row = page.locator(f'tr[data-row="{name}"]')
+    row.wait_for()
+    later = page.locator("#toasts .toast.offer button:text-is('Not now')")
+    while later.count():
+        later.first.click()
+    row.locator("td").nth(1).click()       # the size, beside the name
+    page.wait_for_function(
+        "(n) => document.getElementById('rl-name').value === n", arg=name,
+        timeout=5000)
+    assert "is-shown" in (row.get_attribute("class") or "")
+
+
 def test_programs_is_three_columns_and_a_message_stays_off_run_and_stop(page):
     _open(page, "programs", "programs")
     page.wait_for_selector("#ex-run")

@@ -522,6 +522,14 @@ class TestTeachAndRelease:
         assert "<title>${esc(p.name)}</title>" in body
         assert "createElementNS" not in self.TEACH
 
+    def test_a_repeated_offer_leaves_no_stale_entry_behind(self):
+        """Offering a name again removed its card but kept its map entry,
+        so the two-card limit could evict another program's offer."""
+        main = (WEB / "js" / "main.js").read_text()
+        i = main.index("function offerProgram(")
+        body = main[i:i + 500]
+        assert "offers.get(name)?.remove();\n  offers.delete(name);" in body
+
     def test_a_long_point_name_is_never_cut_to_match_another(self):
         css = (WEB / "css" / "app.css").read_text()
         assert (".prog-list .prog-name, .teach-points .prog-name {\n"
