@@ -7,32 +7,33 @@ A point the simulator reports is therefore the point the gateway's model,
 the console and the served URDF put the same joints at.
 
 The inverse is closed form for the FR structure and solves from the
-reference joints. Every answer is checked against fws.model's forward
-kinematics; outside reach or the joint ranges it raises Unreachable, which
-the fake answers as error 112, the way the controller does. It is never
-looser than the arm: a path that validates here and is refused there is the
-dangerous direction.
+reference joints for the active tool's point. Every answer is checked
+against fws.model's forward kinematics; outside the joint ranges or the
+arm's reach it raises Unreachable, which the fake answers as the
+controller does (error 112, or 38 for a target beyond reach on 3.9.8 and
+later). It must never be looser than the arm: a path that validates here
+and is refused there is the dangerous direction.
 
-WHERE IT DIVERGES FROM A CONTROLLER (say so here when you find more):
-  * Among several branches the one nearest the reference wins (least sum of
-    squared joint differences). How the controller ranks branches is not
-    published, so a pose with two near-equal branches can come out on the
-    other one there.
+WHAT IS MEASURED: tests/data/fr20_ikref_398.json, 56 GetInverseKinRef
+answers from an FR20 on 3.9.8 with tool (0, 0, 128), all read with the arm
+at one pose on 23 Dec 2026. The simulator gives the same joints for all 54
+solved rows to 0.01 degrees, seeds up to 217 degrees from the answer and
+two configurations among them, and refuses the same two (one beyond reach,
+code 38; one too close to the base, code 112). tests/test_simulator_arm.py
+holds it to that.
+
+WHAT IS NOT MEASURED (say so here when you find more):
+  * Whether the controller's answer depends on where the arm stands: every
+    row was read from the same arm pose.
+  * Which rule the controller uses to pick among branches. The simulator
+    keeps the reference's own configuration (shoulder, elbow, wrist) and
+    falls back to the nearest other one only when that has no solution in
+    range; the rows agree with it, but they do not prove the rule.
+  * Other tools, user and tool frames other than the base, other models
+    than the FR20, other firmware.
   * A wrist singularity (J5 at 0) is solved, J6 kept at the reference. The
     controller can refuse a motion through there as a fault (group 10,
     singular pose); the simulator does not.
-  * It solves however far the answer is from the reference. The
-    controller's solver does not: on the FR20 (3.9.8, 20 Dec 2026)
-    GetInverseKinRef answered a non-zero code for a side-face sanding pose
-    from the level-pad joints, where this module answers in the same
-    configuration with J6 turned 184 degrees (tests/test_simulator_arm.py
-    pins it). How far the controller goes is not measured, so no limit is
-    guessed here; until it is, the simulator is LOOSER than the arm for a
-    target far from its seed.
-  * Which point the inverse solves for follows the active tool
-    (FakeController's RobotState.solve, the one place the fake applies
-    it). A note from 17 Dec says the 3.9.8 inverse solves for the flange
-    while GetForwardKin gives the tool point; not yet confirmed.
   * Agreeing with this arm proves nothing about a real one: it is the same
     chain the gateway checks against. fws.model says so in its verdict.
 """
@@ -47,7 +48,8 @@ from .. import setup_math as _sm
 
 
 class Unreachable(ValueError):
-    """No inverse solution exists -- the controller reports error 112."""
+    """No inverse solution exists -- the controller reports error 112
+    (38 for BeyondReach on 3.9.8 and later; see FakeController)."""
 
 # What GetJointSoftLimitDeg answers on the FR5 the fake models (robot
 # software v3.8.5.1): the catalogue's ranges with J6 at +-360, the option
@@ -64,6 +66,10 @@ _SOLVED_DEG = 0.01
 # |sin J5| below this is the wrist singularity: J4 and J6 share one axis.
 _WRIST_SINGULAR = 1e-4
 _EPS = 1e-9
+
+
+class BeyondReach(Unreachable):
+    """The target is farther from the base than the arm reaches."""
 
 
 class OutsideJointRanges(Unreachable):
@@ -330,7 +336,7 @@ class SimArm:
             where = ("beyond its reach" if dist > self.reach_mm else
                      "too close to its base or at an orientation the "
                      "wrist cannot take there")
-            raise Unreachable(
+            raise (BeyondReach if dist > self.reach_mm else Unreachable)(
                 f"no {self.label} joint set reaches that pose: the flange "
                 f"would be {dist:.1f} mm from the base, {where} (reach "
                 f"{self.reach_mm:.0f} mm)")

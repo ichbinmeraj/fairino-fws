@@ -12,7 +12,8 @@ machine (controller software v3.8.5.1) without owning one. Reproduced quirks:
   * FT_GetForceTorqueOrigin answers error 3 at every arity
   * joint torque in milli-N·m in the frame, N·m over RPC
   * a soft-limit violation latches fault main=1 sub=22 until ResetAllError
-  * an unreachable IK target returns error 112
+  * an unreachable IK target returns error 112; on 3.9.8 and later a target
+    beyond reach returns 38, as an FR20 on 3.9.8 did
   * LuaUpLoadUpdate compiles and returns only 0 or -1; the real verdict goes to
     the controller log, whose filenames/mtimes do not order it
   * a wedged Lua validator returns -1 at a fixed ~4.09 s
@@ -21,9 +22,9 @@ The arm is a real FR arm as the gateway models it (FakeController(arm=...),
 the FR5 by default; fws/testing/kinematics.py): the chain from fws/model.py,
 the flange, and the active tool. GetForwardKin and GetActualTCPPose answer
 for the active tool, GetActualToolFlangePose for the flange, and the joint
-ranges are that arm's. Where its inverse can differ from a controller's is
-said in that module; the one measured case is LOOSER than the arm: it solves
-a target far from its seed that the FR20 answered with a non-zero code.
+ranges are that arm's. What its inverse is measured against (56 answers
+from an FR20 on 3.9.8, which it matches) and what is not measured is said
+in that module.
 
 It is stricter than the real controller in validating argument counts, and
 weaker in that its Lua compiler only recognises a call that is a whole
@@ -592,6 +593,16 @@ class FakeController:
         kw.setdefault("has_cnde", parts >= (3, 9, 5))
         return cls(software_version=software_version, **kw)
 
+    def _unreachable_code(self, exc: Exception) -> int:
+        """The code an inverse answers when no joints reach the pose. An
+        FR20 on 3.9.8 answered 38 for a target beyond reach and 112 for one
+        too close to its base (tests/data/fr20_ikref_398.json, one row
+        each); older software is taken to answer 112 for both."""
+        if (isinstance(exc, kinematics.BeyondReach)
+                and not self._before((3, 9, 8))):
+            return 38
+        return 112
+
     def _before(self, release: tuple[int, ...]) -> bool:
         """True when this fake's software is older than `release`."""
         try:
@@ -859,8 +870,8 @@ class FakeController:
                 target = [self.state.tcp()[i] + pose[i] for i in range(6)]
             try:
                 joints = self.state.solve(target)
-            except kinematics.Unreachable:
-                return [112, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            except kinematics.Unreachable as exc:
+                return [self._unreachable_code(exc)] + [0.0] * 6
             return ok(*joints)
 
         def GetInverseKinRef(kind, pose, ref):
@@ -868,8 +879,8 @@ class FakeController:
                 raise Fault(-502, "GetInverseKinRef expects two 6-vectors")
             try:
                 joints = self.state.solve(list(pose), list(ref))
-            except kinematics.Unreachable:
-                return [112, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            except kinematics.Unreachable as exc:
+                return [self._unreachable_code(exc)] + [0.0] * 6
             return ok(*joints)
 
         def GetTPDStartPose(name):

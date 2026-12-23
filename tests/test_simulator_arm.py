@@ -7,7 +7,10 @@ gateway served the FR5, and each needed a special case.
 """
 from __future__ import annotations
 
+import json
 import time
+import xmlrpc.client
+from pathlib import Path
 
 import pytest
 
@@ -140,23 +143,69 @@ def test_the_twelve_real_fr20_readings_through_the_gateway():
         fake.stop()
 
 
-def test_known_divergence_a_target_far_from_its_seed():
-    """KNOWN DIVERGENCE, not a wish: the FR20 (3.9.8, 20 Dec 2026, tool 1
-    = (0, 0, 128)) answered GetInverseKinRef for this side-face pose from
-    the level-pad joints with a non-zero code (which one was not recorded).
-    The simulator solves it in the seed's own configuration with J6 turned
-    184 degrees, the joints a second seed found on the arm. So the chain is
-    right and the controller's solver stays nearer its seed. When the
-    measured rows say how near, this test changes to expect error 112."""
-    sim = kinematics.arm("fr20")
-    tool = [0.0, 0.0, 128.0, 0.0, 0.0, 0.0]
-    pose = [1189.84, 881.46, 119.69, -91.39, 39.45, 88.71]
-    seed = [42.78, -141.74, -79.68, -45.80, 91.12, 44.10]
-    got = sim.inverse(pose, seed, tool)
-    assert got == pytest.approx(
-        [37.11, -167.77, -25.52, -165.35, 127.50, -139.72], abs=0.02)
-    assert sim.configuration(got) == sim.configuration(seed) == 5
-    assert abs(got[5] - seed[5]) == pytest.approx(183.8, abs=0.1)
+_FR20_IKREF = json.loads(
+    (Path(__file__).parent / "data" / "fr20_ikref_398.json").read_text())
+_TOOL_128 = [0.0, 0.0, 128.0, 0.0, 0.0, 0.0]
+_SOLVED = [r for r in _FR20_IKREF["rows"] if r[2] == 0]
+_REFUSED = [r for r in _FR20_IKREF["rows"] if r[2] != 0]
+
+
+def test_the_measured_rows_are_the_ones_described():
+    assert len(_SOLVED) == 54
+    assert sorted(r[2] for r in _REFUSED) == [38, 112]
+
+
+@pytest.mark.parametrize("pose,seed,code,joints", _SOLVED)
+def test_the_fr20_inverse_agrees_with_the_arm(pose, seed, code, joints):
+    """GetInverseKinRef on an FR20 at 3.9.8 with tool (0, 0, 128), 23 Dec
+    2026 (tests/data/fr20_ikref_398.json): the same joints to 0.01 degrees,
+    from seeds up to 217 degrees away."""
+    got = kinematics.arm("fr20").inverse(pose, seed, _TOOL_128)
+    assert got == pytest.approx(joints, abs=0.01)
+
+
+@pytest.fixture(scope="module")
+def fr20_398():
+    fake = FakeController(arm="fr20", software_version="v3.9.8")
+    fake.start()
+    fake.state.tool_frames[1] = list(_TOOL_128)
+    fake.state.tool_num = 1
+    try:
+        with xmlrpc.client.ServerProxy(
+                f"http://{fake.host}:{fake.rpc_port}/RPC2") as rpc:
+            yield fake, rpc
+    finally:
+        fake.stop()
+
+
+@pytest.mark.parametrize("pose,seed,code,joints", _REFUSED)
+def test_the_fr20_refuses_what_the_arm_refused_with_its_code(
+        fr20_398, pose, seed, code, joints):
+    """One row beyond reach (the arm answered 38) and one too close to the
+    base (112), asked of a 3.9.8 FR20 simulator the way the arm was asked."""
+    _, rpc = fr20_398
+    assert rpc.GetInverseKinRef(0, pose, seed) == [code] + [0.0] * 6
+
+
+def test_the_fake_answers_a_solved_row_through_rpc(fr20_398):
+    pose, seed, _, joints = _SOLVED[0]
+    _, rpc = fr20_398
+    r = rpc.GetInverseKinRef(0, pose, seed)
+    assert r[0] == 0 and r[1:] == pytest.approx(joints, abs=0.01)
+
+
+def test_before_3_9_8_beyond_reach_stays_112():
+    pose, seed = next((r[0], r[1]) for r in _REFUSED if r[2] == 38)
+    fake = FakeController(arm="fr20", software_version="v3.8.5.1")
+    fake.start()
+    fake.state.tool_frames[1] = list(_TOOL_128)
+    fake.state.tool_num = 1
+    try:
+        with xmlrpc.client.ServerProxy(
+                f"http://{fake.host}:{fake.rpc_port}/RPC2") as rpc:
+            assert rpc.GetInverseKinRef(0, pose, seed)[0] == 112
+    finally:
+        fake.stop()
 
 
 def test_an_fr20_names_itself_and_reports_its_own_ranges():
