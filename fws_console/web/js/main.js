@@ -15,6 +15,7 @@ import { TEACH_PANELS } from './teach.js';
 import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
 import { sanderCard } from './sander.js';
+import { initCallouts } from './callouts.js';
 import { currentFault } from './faultinfo.js';
 import {
   backMessage, jointsWithheld, withheldIn, withheldMessage,
@@ -721,7 +722,7 @@ const SHORTCUTS = [
   ['⌘+K', 'Command palette — jump to any panel, endpoint or wire command'],
   ['Ctrl+K', 'Same, on Windows and Linux'],
   ['Esc', 'STOP the robot (works without control) · close the palette'],
-  ['g then 1…9', 'Go to the nth panel'],
+  ['g then 1…6', 'Go to the nth section'],
   ['?', 'This sheet'],
   ['Drag', '3D view: orbit around the pivot'],
   ['Right-drag', '3D view: pan (also middle-drag, Shift+drag, two-finger drag)'],
@@ -767,10 +768,10 @@ window.addEventListener('keydown', (e) => {
 
   // vim-ish "g then n" jump, the pattern developer tools settled on.
   if (e.key === 'g') { goPrefix = true; setTimeout(() => { goPrefix = false; }, 900); return; }
-  if (goPrefix && /^[1-9]$/.test(e.key)) {
+  if (goPrefix && /^[1-6]$/.test(e.key)) {
     goPrefix = false;
-    const t = TABS[Number(e.key) - 1];
-    if (t) { e.preventDefault(); selectTab(t[0]); }
+    const sec = SECTIONS[Number(e.key) - 1];
+    if (sec) { e.preventDefault(); selectTab(lastInSection[sec[0]]); }
   }
 });
 
@@ -843,6 +844,20 @@ function buildJogPads() {
   });
 }
 
+// One jog pad at a time: joint or Cartesian. Step and speed are shared, so
+// switching keeps both. Stacked, the two pads ran off a laptop screen.
+for (const b of document.querySelectorAll('#seg-jog button')) {
+  b.onclick = () => {
+    const lin = b.dataset.jog === 'lin';
+    for (const o of document.querySelectorAll('#seg-jog button')) {
+      o.setAttribute('aria-pressed', String(o === b));
+    }
+    $('jogpad').hidden = lin;
+    $('jogpad-lin').hidden = !lin;
+    $('step-unit').textContent = lin ? 'mm or deg' : 'deg';
+  };
+}
+
 /**
  * A control that cannot work must look like it cannot work. Without the
  * lease every command 423s, so grey them out rather than let the operator
@@ -896,6 +911,16 @@ const zonesUi = initZones({
     + 'because the robot sent values that are not numbers.' : null),
   canEdit: () => !readOnly,
 });
+
+const callouts = initCallouts({
+  view, host: $('callouts'),
+  visible: () => !operateSection.hidden,
+  clearTop: () => document.querySelector('.stage-top').offsetHeight + 12,
+});
+$('btn-callouts').onclick = () => {
+  callouts.set(!callouts.shown);
+  $('btn-callouts').setAttribute('aria-pressed', String(callouts.shown));
+};
 
 for (const b of document.querySelectorAll('#seg-view button')) {
   b.onclick = () => {
@@ -1195,7 +1220,7 @@ async function explainBanner(code) {
   try { f = await currentFault(api); } catch { return; }
   if (code !== faultCode || !f || !f.faulted || f.code !== code) return;
   $('fault-banner-text').innerHTML =
-    `<b>Controller fault ${esc(f.code)}</b> ${esc(f.description || f.group
+    `<b class="fault-code">Fault ${esc(f.code)}</b> ${esc(f.description || f.group
       || 'not in the fault table')}. `
     + '<a href="#faults" style="color:inherit">Details</a>';
   const todo = [];
@@ -1212,16 +1237,18 @@ function renderFault(f) {
   if (faulted && (!faultShown || code !== faultCode)) {
     faultCode = code;
     $('fault-banner-text').innerHTML =
-      `<b>Controller fault ${code}</b> ` +
-      `<a href="#faults" style="color:inherit">Open the Faults tab</a>`;
+      `<b class="fault-code">Fault ${code}</b> ` +
+      `<a href="#faults" style="color:inherit">Open the Faults page</a>`;
     $('fault-banner-todo').textContent = '';
     $('fault-banner').classList.add('show');
     explainBanner(code);
     setStatus('sc-fault', 'bad', code);
+    $('section-diagnose').dataset.mark = 'bad';   // the rail points at where it is explained
     faultShown = true;
   } else if (!faulted && faultShown) {
     $('fault-banner').classList.remove('show');
     setStatus('sc-fault', '', 'none');
+    delete $('section-diagnose').dataset.mark;
     faultShown = false;
     log('fault cleared', 'ok');
     if (!toolKnown) loadToolFrame();      // getters refuse while faulted
@@ -1244,6 +1271,7 @@ function renderJoints(f) {
       const v = $(`jog-val-${i}`);
       if (v) v.textContent = '—';
     }
+    callouts.clear();
     return;
   }
   const j = f.joints || [];
@@ -1256,6 +1284,7 @@ function renderJoints(f) {
         <span id="jt-h-${i}">—</span>
       </div>`).join('');
   }
+  callouts.update(j, lastLimits);
   j.forEach((angle, i) => {
     $(`jt-a-${i}`).textContent = angle.toFixed(2);
     const v = $(`jog-val-${i + 1}`);
@@ -1403,28 +1432,32 @@ async function loadMode({ quiet = false } = {}) {
 
 /* ---------------------------------------------------------------- tabs */
 
-// Operator tabs first, then the developer surface; the rail draws a
-// divider between the two groups.
-const TABS = [
-  ['operate', 'Operate', 'i-operate'],
-  ['faults', 'Faults', 'i-fault'],
-  ['programs', 'Programs', 'i-program'],
-  ['io', 'I/O', 'i-io'],
-  ['force', 'Force', 'i-force'],
-  ['develop', 'Develop', 'i-develop', 'dev'],
-  ['teach', 'Teach', 'i-teach'],
-  ['templates', 'Templates', 'i-program'],
-  ['setup', 'Setup', 'i-setup'],
-  ['config', 'Config', 'i-config'],
-  ['commands', 'Commands', 'i-cmd'],
-  ['lua', 'Lua', 'i-lua'],
-  ['api', 'API', 'i-api'],
-  ['files', 'Files', 'i-files'],
-  ['system', 'System', 'i-system'],
-  ['controller', 'Controller', 'i-system'],
-  ['capabilities', 'Capabilities', 'i-caps'],
-  ['audit', 'Audit', 'i-audit'],
+// The pages sit in six sections. The rail shows the sections; the pages of
+// the current one are the tabs above the page. Every page keeps its own id,
+// hash and panel, so a link to #audit still opens Audit.
+const SECTIONS = [
+  ['operate', 'Operate', 'i-operate', [['operate', 'Operate']]],
+  ['programs', 'Programs', 'i-program', [
+    ['programs', 'Programs'], ['templates', 'Templates']]],
+  ['teach', 'Teach', 'i-teach', [['teach', 'Teach']]],
+  ['setup', 'Setup', 'i-setup', [['setup', 'Setup'], ['config', 'Config']]],
+  ['diagnose', 'Diagnose', 'i-diagnose', [
+    ['overview', 'Overview'], ['faults', 'Faults'], ['io', 'I/O'],
+    ['force', 'Force'],
+    ['controller', 'Controller'], ['capabilities', 'Capabilities'],
+    ['audit', 'Audit']]],
+  ['developer', 'Developer', 'i-develop', [
+    ['develop', 'Develop'], ['commands', 'Commands'], ['lua', 'Lua'],
+    ['api', 'API'], ['files', 'Files'], ['system', 'System']]],
 ];
+
+// [id, label, section id], in rail order.
+const TABS = SECTIONS.flatMap(([sid, , , pages]) =>
+  pages.map(([id, label]) => [id, label, sid]));
+
+// The page each section opens on: the one last seen there.
+const lastInSection = Object.fromEntries(
+  SECTIONS.map(([sid, , , pages]) => [sid, pages[0][0]]));
 
 const ALL_PANELS = {
   ...PANELS, ...DEV_PANELS, ...WB_PANELS, ...TEACH_PANELS, ...SETUP_PANELS,
@@ -1438,13 +1471,24 @@ function selectTab(id, push = true) {
   if (!TABS.some(([t]) => t === id)) id = 'operate';
   if (id === currentTab && !push) return;   // hash echo of our own push
   currentTab = id;
-  for (const [tid] of TABS) {
+  const section = (TABS.find(([t]) => t === id) || [])[2];
+  lastInSection[section] = id;
+  let shown = 0;
+  for (const [tid, , sid] of TABS) {
     const btn = document.querySelector(`nav button[data-tab="${tid}"]`);
     const sec = document.querySelector(`section[data-tab="${tid}"]`);
     const on = tid === id;
     btn.setAttribute('aria-selected', String(on));
     btn.tabIndex = on ? 0 : -1;
+    btn.hidden = sid !== section;
+    if (sid === section) shown += 1;
     sec.hidden = !on;
+  }
+  // One page in the section: its name is already on the rail, so no bar.
+  $('tabs').hidden = shown < 2;
+  for (const b of document.querySelectorAll('#sections button[data-section]')) {
+    if (b.dataset.section === section) b.setAttribute('aria-current', 'true');
+    else b.removeAttribute('aria-current');
   }
   if (push && location.hash.slice(1) !== id) location.hash = id;
   // The tab title is the browser's own label for this view — it belongs in
@@ -1474,16 +1518,24 @@ function selectTab(id, push = true) {
 window.addEventListener('hashchange', () => selectTab(location.hash.slice(1), false));
 
 function buildTabs() {
-  const nav = $('tabs');
-  for (const [id, label, icon, group] of TABS) {
-    if (group === 'dev') {
-      const sep = document.createElement('div');
-      sep.className = 'rail-sep';
-      sep.textContent = 'Developer';
-      nav.append(sep);
+  const rail = $('sections');
+  for (const [sid, label, icon] of SECTIONS) {
+    if (sid === 'developer') {
+      const push = document.createElement('div');
+      push.className = 'rail-push';
+      rail.append(push);
     }
     const b = document.createElement('button');
     b.innerHTML = `<svg viewBox="0 0 17 17"><use href="#${icon}"/></svg>${label}`;
+    b.dataset.section = sid;
+    b.id = `section-${sid}`;
+    b.onclick = () => selectTab(lastInSection[sid]);
+    rail.append(b);
+  }
+  const nav = $('tabs');
+  for (const [id, label] of TABS) {
+    const b = document.createElement('button');
+    b.textContent = label;
     b.dataset.tab = id;
     b.id = `tab-${id}`;
     b.setAttribute('role', 'tab');
@@ -1495,17 +1547,20 @@ function buildTabs() {
     sec.setAttribute('role', 'tabpanel');
     sec.setAttribute('aria-labelledby', `tab-${id}`);
   }
+  // Arrow keys walk the pages of the current section, as a tablist does.
   nav.addEventListener('keydown', (e) => {
     const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
     if (!(e.key in keys) && e.key !== 'Home' && e.key !== 'End') return;
     e.preventDefault();
-    const ids = TABS.map(([t]) => t);
+    const here = (TABS.find(([t]) => t === currentTab) || [])[2];
+    const ids = TABS.filter(([, , sid]) => sid === here).map(([t]) => t);
     let i = ids.indexOf(currentTab);
     i = e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1
       : (i + keys[e.key] + ids.length) % ids.length;
     selectTab(ids[i]);
     document.querySelector(`nav button[data-tab="${ids[i]}"]`).focus();
   });
+  $('btn-palette').onclick = () => openPalette();
   const foot = document.createElement('div');
   foot.className = 'rail-foot';
   foot.innerHTML = `
@@ -1517,7 +1572,7 @@ function buildTabs() {
       <svg viewBox="0 0 17 17"><use href="#i-theme"/></svg>
       <span id="theme-label"></span>
     </button>`;
-  nav.append(foot);
+  rail.append(foot);
   $('btn-key').onclick = async () => {
     const next = await dialog({
       title: 'API key',

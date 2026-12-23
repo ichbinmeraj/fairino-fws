@@ -96,9 +96,19 @@ def toured(page):
     page.wait_for_function(
         "document.getElementById('sc-stream-text').textContent === 'live'",
         timeout=15000)
-    for tab in page.locator("#tabs button[role=tab]").all():
-        tab.click()
+    # The rail holds the six sections; a section's pages are the tabs above
+    # the page, and a section with one page shows no tab bar.
+    opened = 0
+    for section in page.locator("#sections button[data-section]").all():
+        section.click()
         page.wait_for_timeout(400)
+        tabs = page.locator("#tabs button[role=tab]:visible").all()
+        opened += len(tabs) or 1
+        for tab in tabs:
+            tab.click()
+            page.wait_for_timeout(400)
+    # Every page the document holds was reached from the rail.
+    assert opened == page.locator("section[data-tab]").count(), opened
     page.wait_for_timeout(1000)         # answers still on their way
     return page
 
@@ -127,7 +137,7 @@ def test_no_tab_asks_for_something_the_gateway_refuses(toured):
 
 
 def test_the_jog_pad_is_on_screen_and_stop_needs_no_control(page):
-    page.click("#tab-operate")
+    page.click("#section-operate")
     box = page.locator(".jog-panel").bounding_box()
     assert box and box["height"] > 300, box
     assert page.locator("#btn-stop").is_enabled()

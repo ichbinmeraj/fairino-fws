@@ -71,7 +71,7 @@ For a browser in place of `curl`, start the same gateway with its console:
 fws-console --simulator         # then open http://localhost:8000/console/
 ```
 
-![The console's Operate tab on the simulator: an FR5 drawn in 3D with its orange joint rings, the jog pad, joint angles with limit headroom, joint torque, wrist force and the activity log](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/img/console-operate.png)
+![The console's Operate page on the simulator: an FR5 drawn in 3D with its orange joint rings, the jog pad, joint angles with limit headroom, joint torque, wrist force and the activity log](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/img/console-operate.png)
 
 Live telemetry, a 3D view that draws the arm in its real shape, jogging,
 programs, teaching, I/O, force and faults, served by the gateway itself with

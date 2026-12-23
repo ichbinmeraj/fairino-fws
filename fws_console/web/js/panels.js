@@ -6,7 +6,7 @@
 // wish it returned.
 
 import { ApiError } from './api.js';
-import { controllerRows, modelAnswer } from './controller.js';
+import { attentionRows, controllerRows, modelAnswer } from './controller.js';
 import { powerUpRows, updateRows } from './updates.js';
 import { currentFault, faultHtml } from './faultinfo.js';
 import { faultLogDetailHtml, faultLogsHtml } from './faultlogs.js';
@@ -941,6 +941,26 @@ async function capabilities(root, api, log, toast) {
 
 // --- Controller ----------------------------------------------------------
 
+/** Every reading of the Controller page, as rows. The Diagnose overview
+ * reads through this too, so it cannot call a reading fine that it never
+ * asked for. `powerUpQuery` is the Controller page's own slow read of the
+ * power-up setting; without it the report is the quick one. */
+async function controllerPageRows(api, powerUpQuery = '') {
+  const get = (path) => api.get(path).catch(() => null);
+  const [firmware, health, heartbeat, force, watchdog, powerUp, updates,
+    packages, install, model] = await Promise.all([
+    get('/api/v1/system/firmware'), get('/api/v1/system/health'),
+    get('/api/v1/safety/heartbeat'), get('/api/v1/force/control'),
+    get('/api/v1/safety/controller-watchdog'),
+    get(`/api/v1/robot/power-up${powerUpQuery}`),
+    get('/api/v1/system/updates'), get('/api/v1/system/updates/packages'),
+    get('/api/v1/system/updates/install'),
+    // A refused model is an answer too: the 404 says why (modelAnswer).
+    api.get('/api/v1/model').catch(modelAnswer)]);
+  return controllerRows({ firmware, health, heartbeat, force, watchdog, model })
+    .concat(powerUpRows(powerUp), updateRows(updates, packages, install));
+}
+
 async function controller(root, api, log) {
   root.innerHTML = card('Controller',
     '<div id="ctl-body" class="dim">reading…</div>',
@@ -955,20 +975,8 @@ async function controller(root, api, log) {
     + 'refused while a program runs.">read power-up setting</button>'
     + '<button class="btn btn-sm btn-ghost" id="ctl-refresh">'
     + '<svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>');
-  const get = (path) => api.get(path).catch(() => null);
   const refresh = async (powerUpQuery = '') => {
-    const [firmware, health, heartbeat, force, watchdog, powerUp, updates,
-      packages, install, model] = await Promise.all([
-      get('/api/v1/system/firmware'), get('/api/v1/system/health'),
-      get('/api/v1/safety/heartbeat'), get('/api/v1/force/control'),
-      get('/api/v1/safety/controller-watchdog'),
-      get(`/api/v1/robot/power-up${powerUpQuery}`),
-      get('/api/v1/system/updates'), get('/api/v1/system/updates/packages'),
-      get('/api/v1/system/updates/install'),
-      // A refused model is an answer too: the 404 says why (modelAnswer).
-      api.get('/api/v1/model').catch(modelAnswer)]);
-    const rows = controllerRows({ firmware, health, heartbeat, force, watchdog, model })
-      .concat(powerUpRows(powerUp), updateRows(updates, packages, install));
+    const rows = await controllerPageRows(api, powerUpQuery);
     const groups = [...new Set(rows.map((r) => r.group))];
     const body = root.querySelector('#ctl-body');
     body.className = 'grid cols-3';
@@ -1012,6 +1020,57 @@ async function controller(root, api, log) {
   controller.refresh = refresh;
 }
 
+// --- Diagnose overview ---------------------------------------------------
+
+/** What needs attention, in one list: the current fault, then every reading
+ * of the Controller page that is bad, a warning, or not reported. It reads
+ * what the Controller page reads and decides nothing itself. */
+async function overview(root, api, log) {
+  root.innerHTML = `
+    <div class="grid cols-2" style="align-items:start">
+      ${card('Needs attention', '<div id="ov-list" class="dim">reading…</div>',
+    '<span class="spacer"></span><span class="small faint" id="ov-when"></span>'
+    + '<button class="btn btn-sm btn-ghost" id="ov-refresh">'
+    + '<svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>')}
+      ${card('Current fault', '<div id="ov-fault" class="dim">reading…</div>',
+    '<span class="spacer"></span><a class="small" href="#faults">Faults and the code table</a>')}
+    </div>`;
+  const refresh = async () => {
+    const [all, fault] = await Promise.all([
+      controllerPageRows(api), currentFault(api).catch(() => null)]);
+    const rows = attentionRows(all);
+    const list = root.querySelector('#ov-list');
+    list.className = '';
+    list.innerHTML = rows.length
+      ? `<p class="small dim" style="margin:0 0 8px">${rows.length} reading(s) on the
+           <a href="#controller">Controller page</a> are not as they should be,
+           or did not arrive.</p>`
+        + rows.map((r) => `<div class="check-row ${r.tone}">
+            <i class="check-mark" aria-hidden="true"></i>
+            <b>${esc(r.label)}</b>
+            <span class="check-proof">${esc(r.value)}</span></div>
+          ${r.detail ? `<div class="small dim check-sub"${
+    r.more ? ` title="${esc(r.more)}"` : ''}>${esc(r.group)}: ${esc(r.detail)}</div>`
+    : `<div class="small faint check-sub">${esc(r.group)}</div>`}`).join('')
+      : '<p class="small dim" style="margin:0">Every reading of the Controller '
+        + 'page arrived and none is a warning. This list covers those readings '
+        + 'only, not the cell.</p>';
+    const f = root.querySelector('#ov-fault');
+    f.className = '';
+    f.innerHTML = fault === null
+      ? '<span class="tag warn">not reported</span> <span class="small dim">The '
+        + 'gateway did not answer for the fault state, so it is unknown.</span>'
+      : fault.faulted ? faultHtml(fault)
+        : '<span class="tag">no fault</span>';
+    root.querySelector('#ov-when').textContent =
+      `read ${new Date().toLocaleTimeString()}`;
+    log('diagnose overview read', 'ok');
+  };
+  root.querySelector('#ov-refresh').onclick = refresh;
+  refresh();
+  overview.refresh = refresh;
+}
+
 // --- Audit ---------------------------------------------------------------
 
 async function audit(root, api, log, toast) {
@@ -1043,4 +1102,6 @@ async function audit(root, api, log, toast) {
   audit.refresh = refresh;
 }
 
-export const PANELS = { faults, programs, io, force, capabilities, controller, audit };
+export const PANELS = {
+  overview, faults, programs, io, force, capabilities, controller, audit,
+};

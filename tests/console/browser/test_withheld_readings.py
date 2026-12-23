@@ -129,7 +129,7 @@ def withhold(page, plan):
         "!document.getElementById('reading-banner').classList.contains('show')"
         " || document.getElementById('reading-banner').dataset.state === 'back'",
         timeout=10000)
-    page.click("#tab-operate")
+    page.click("#section-operate")
 
 
 def text(page, sel: str) -> str:
@@ -153,7 +153,7 @@ def toast_says(page, words: str, timeout: int = 10000) -> None:
 
 
 def test_good_frames_show_no_banner(page):
-    page.click("#tab-operate")
+    page.click("#section-operate")
     page.wait_for_timeout(500)
     assert page.locator("#reading-banner").count() == 1
     assert not page.locator("#reading-banner").is_visible()
@@ -162,7 +162,7 @@ def test_good_frames_show_no_banner(page):
 
 def test_a_force_that_is_not_a_number_is_named_and_does_not_hold_motion(
         page, withhold):
-    page.click("#tab-operate")
+    page.click("#section-operate")
     withhold(ft="nan")
     banner_shows(page, "force")
     b = text(page, "#reading-banner")
@@ -181,7 +181,7 @@ def test_a_force_that_is_not_a_number_is_named_and_does_not_hold_motion(
 
 
 def test_joint_positions_that_are_not_numbers(page, withhold):
-    page.click("#tab-operate")
+    page.click("#section-operate")
     withhold(joints="nan")
     banner_shows(page, "joint positions")
     b = text(page, "#reading-banner")
@@ -210,7 +210,7 @@ def test_joint_positions_that_are_not_numbers(page, withhold):
 
 
 def test_a_refused_jog_says_why_in_the_gateways_words(page, withhold):
-    page.click("#tab-operate")
+    page.click("#section-operate")
     withhold(joints="nan")
     banner_shows(page, "joint positions")
     if "Release" not in text(page, "#btn-lease"):
@@ -227,7 +227,7 @@ def test_a_refused_jog_says_why_in_the_gateways_words(page, withhold):
 
 def test_a_stop_while_the_joints_are_withheld_says_why_it_is_unconfirmed(
         page, withhold):
-    page.click("#tab-operate")
+    page.click("#section-operate")
     withhold(joints="nan")
     banner_shows(page, "joint positions")
     page.click("#btn-stop")
@@ -238,7 +238,7 @@ def test_a_stop_while_the_joints_are_withheld_says_why_it_is_unconfirmed(
 
 
 def test_a_tcp_that_is_not_a_number(page, withhold):
-    page.click("#tab-operate")
+    page.click("#section-operate")
     withhold(tcp="inf")
     banner_shows(page, "TCP")
     page.wait_for_function(
@@ -257,7 +257,7 @@ def test_a_tcp_that_is_not_a_number(page, withhold):
 
 
 def test_the_banner_goes_when_the_readings_are_back(page, withhold):
-    page.click("#tab-operate")
+    page.click("#section-operate")
     withhold(joints="nan", ft="nan")
     banner_shows(page, "joint positions")
     withhold()
@@ -276,6 +276,7 @@ def test_the_banner_goes_when_the_readings_are_back(page, withhold):
 def test_the_force_tab_shows_the_gateways_reason(page, withhold):
     withhold(ft="nan")
     banner_shows(page, "force")
+    page.click("#section-diagnose")
     page.click("#tab-force")
     page.wait_for_function(
         "(w) => document.getElementById('f-now')"
@@ -287,6 +288,7 @@ def test_the_force_tab_shows_the_gateways_reason(page, withhold):
 def test_the_config_tab_shows_why_there_is_no_joint_torque(page, withhold):
     withhold(joint_torque="nan")
     banner_shows(page, "joint torque")
+    page.click("#section-setup")
     page.click("#tab-config")
     page.wait_for_function(
         "(w) => document.getElementById('cf-torque')"
@@ -296,7 +298,7 @@ def test_the_config_tab_shows_why_there_is_no_joint_torque(page, withhold):
 
 
 def test_the_joint_torque_card_says_withheld(page, withhold):
-    page.click("#tab-operate")
+    page.click("#section-operate")
     withhold(joint_torque="nan")
     banner_shows(page, "joint torque")
     page.wait_for_function(
@@ -308,7 +310,7 @@ def test_the_joint_torque_card_says_withheld(page, withhold):
 
 def test_zones_take_no_withheld_tcp(page, withhold):
     """'Centre at TCP' must not use the last good TCP while it is withheld."""
-    page.click("#tab-operate")
+    page.click("#section-operate")
     page.click("#btn-zones")
     page.click("#zones-drawer [data-act=add][data-preset=box]")
     centre = "#zones-drawer [data-k=center]"
@@ -324,6 +326,7 @@ def test_zones_take_no_withheld_tcp(page, withhold):
 
 
 def test_the_workbench_shows_no_last_good_numbers(page, withhold):
+    page.click("#section-developer")
     page.click("#tab-develop")
     page.wait_for_function(
         "document.getElementById('wb-j0')"
@@ -342,7 +345,7 @@ def test_the_workbench_shows_no_last_good_numbers(page, withhold):
 
 
 def test_teach_offers_no_withheld_pose(page, withhold):
-    page.click("#tab-teach")
+    page.click("#section-teach")
     page.wait_for_function(
         "document.getElementById('tp-live').textContent.startsWith('J ')",
         timeout=10000)
@@ -361,7 +364,7 @@ def test_teach_offers_no_withheld_pose(page, withhold):
 def test_teach_blames_nan_only_for_the_pose(page):
     """Joints missing because this robot software's frame is not trusted
     for them, while the force is withheld: not a NaN position."""
-    page.click("#tab-teach")
+    page.click("#section-teach")
     page.wait_for_function(
         "document.getElementById('tp-live').textContent.startsWith('J ')",
         timeout=10000)
@@ -373,4 +376,4 @@ def test_teach_blames_nan_only_for_the_pose(page):
         return el.textContent;
       }""")
     assert "withheld" not in said
-    page.click("#tab-operate")
+    page.click("#section-operate")

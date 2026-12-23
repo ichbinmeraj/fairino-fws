@@ -8,7 +8,7 @@ programs, I/O, force readout, fault decoding and the audit trail.
     Its Stop button is a functional stop, not an emergency stop. Read
     [Safety](safety.md) before connecting anything to a robot.
 
-![The Operate tab on the simulator: an FR5 drawn in 3D with its orange joint rings, the jog pad, joint angles with limit headroom, joint torque, wrist force and the activity log](img/console-operate.png)
+![The Operate page on the simulator: an FR5 drawn in 3D with its orange joint rings, the jog pad, joint angles with limit headroom, joint torque, wrist force and the activity log](img/console-operate.png)
 
 *What `fws-console --simulator` opens with. No robot is needed to try it.*
 
@@ -50,42 +50,72 @@ To use it from another machine, tunnel, as with the gateway itself:
 ssh -L 8000:localhost:8000 user@<gateway-host>
 ```
 
-## What the panels show
+## What the pages show
 
-### Operator panels
+The rail on the left has six sections. A section's pages are tabs above the
+page, a section opens on the page last seen there, and every page has an
+address of its own (`/console/#audit`). `g` then `1` to `6` jumps to a
+section, and Ctrl K finds any page, endpoint or command by name.
 
-| Panel | What it binds to |
+Colour means trouble. A healthy state is plain text; a warning is amber and
+a fault is red, each with a mark of its own, so the one thing that needs
+attention is the one thing seen.
+
+### Operate
+
+| Page | What it binds to |
 |---|---|
-| **Operate** | 10 Hz WebSocket telemetry, a 3D view of the arm in its real shape, joint/Cartesian jog, per-joint limit headroom, and the **Zones** drawer: tables, columns and walls the gateway keeps the arm out of, drawn on the stage with live clearance |
+| **Operate** | 10 Hz WebSocket telemetry, a 3D view of the arm in its real shape with each joint's angle and its room to the limit written at the joint, one jog pad for joint or Cartesian steps, per-joint limit headroom, joint torque, wrist force, and the **Zones** drawer: tables, columns and walls the gateway keeps the arm out of, drawn on the stage with live clearance |
+
+### Programs
+
+| Page | What it binds to |
+|---|---|
+| **Programs** | the programs already on the controller, to list and download, plus upload with md5 verification, load, select, validate against the controller's own Lua compiler, run/pause/resume/stop, and the release card: lint, path check, preview and approval for one exact version, each a line with its evidence |
+| **Templates** | one checked program per job type, filled in by a form: the gateway describes each template, builds the program and runs every check, and "Send to robot" posts the form values, never program text |
+
+### Teach
+
+| Page | What it binds to |
+|---|---|
+| **Teach** | capture live poses into a point store, generate literal-pose programs the gateway can pre-flight, read the controller's own taught points, move point tables whole, define tool and work object frames with current-TCP capture, and an honestly-labelled experimental drag-teach |
+
+### Setup
+
+| Page | What it binds to |
+|---|---|
+| **Setup** | guided tool-point teaching (touch one pointer from four directions, see the fit after every point), tool direction, three-point work frames and payload from a parts list; everything is solved and stored by the gateway's cell model, and writing an entry to the controller is a separate, confirmed step that reports whether it could be read back |
+| **Config** | robot state, velocity, flange pose, tool and work frames, active frames, joint torques, gripper, payload, global speed, motion queue, IK pre-flight, point tables |
+
+### Diagnose
+
+| Page | What it binds to |
+|---|---|
+| **Overview** | what needs attention, worst first: the current fault, then every reading of the Controller page that is bad, a warning, or did not arrive. It covers those readings only, not the cell |
 | **Faults** | live fault state, searchable error-code table with the gateway's own caveat about firmware versions |
-| **Programs** | the programs already on the controller, to list and download, plus upload with md5 verification, load, select, validate against the controller's own Lua compiler, run/pause/resume/stop |
 | **I/O** | digital, tool digital and analog, read on demand |
 | **Force** | wrist force/torque, sensor config, zeroing, activation, and the strategy boundary |
+| **Controller** | where live status comes from, robot software and board firmware versions, what the controller does at power-up, the upgrade path with its checks, whether the arm model was compared with this controller, and a one-click support bundle |
 | **Capabilities** | the controller's available / absent / unknown feature matrix, with re-probe |
 | **Audit** | who commanded what, when |
 
-### Developer panels
+### Developer
 
 The console reaches every operation the gateway exposes.
 
-| Panel | What it gives you |
+| Page | What it gives you |
 |---|---|
 | **Develop** | the whole edit → compile → run → watch loop in one view: the controller's program directory, a Lua editor (syntax highlighting, line numbers, Ctrl+S saves to the controller with md5 verification), compile-check, load, run/stop with the gateway's confirm flow, and a live strip of joints, TCP, force and fault beside the code |
-| **Teach** | capture live poses into a point store, generate literal-pose programs the gateway can pre-flight, read the controller's own taught points, move point tables whole, define tool and work object frames with current-TCP capture, and an honestly-labelled experimental drag-teach |
-| **Templates** | one checked program per job type, filled in by a form: the gateway describes each template, builds the program and runs every check, and "Send to robot" posts the form values, never program text |
-| **Setup** | guided tool-point teaching (touch one pointer from four directions, see the fit after every point), tool direction, three-point work frames and payload from a parts list; everything is solved and stored by the gateway's cell model, and writing an entry to the controller is a separate, confirmed step that reports whether it could be read back |
-| **Config** | robot state, velocity, flange pose, tool and work frames, active frames, joint torques, gripper, payload, global speed, motion queue, IK pre-flight, point tables |
 | **Commands** | the 594-command wire registry: filter by danger class and kind, read each command's wire arguments, arity, evidence basis and hazards, and invoke it with the policy matrix beside you |
 | **Lua** | the 282-function controller catalogue, manual sections, the RPC↔Lua bridge, the argument-order conflicts, what this firmware is missing, and a box that compiles a snippet on the controller itself |
 | **API** | every operation, **generated from the gateway's own `/openapi.json`**: filter, fill parameters, edit a JSON body built from the schema, send, read the response with timing, or copy the request as `curl` |
 | **Files** | file kinds and their limits, controller filesystem browse/read, Lua compile verdicts, program version history, backup downloads |
 | **System** | health warnings, boot/recovery layers with port state, versions, controller services, processes, qconn, the controller shell, and the guarded restart / reboot / shutdown paths |
-| **Controller** | where live status comes from, robot software and board firmware versions, what the controller does at power-up, the upgrade path with its checks, whether the arm model was compared with this controller, and a one-click support bundle |
 
-The API panel is generated, not hand-written: an endpoint added to the
+The API page is generated, not hand-written: an endpoint added to the
 gateway appears in the console without a change to the page.
 
-### The 3D view draws the real arm, and checks itself
+## The 3D view draws the real arm, and checks itself
 
 Eleven FR arms are drawn with their own bodies: FR3, FR3-WMS, FR3-WML, FR3-C,
 FR5, FR5-C, FR5-WML, FR10, FR16, FR20 and FR30. The shapes are FAIRINO's
@@ -103,7 +133,7 @@ draws FAIRINO's published lengths and says so ([every Fairino arm](arms.md)).
 
 Whatever it draws, the console **checks itself on every frame**: it compares
 its own forward kinematics against the TCP the controller reports and shows
-the disagreement in millimetres. The Controller tab adds the gateway's own
+the disagreement in millimetres. The Controller page adds the gateway's own
 verdict on whether the model was compared with this controller.
 
 Against `--simulator` the console draws the arm the simulator moves: the FR5,
