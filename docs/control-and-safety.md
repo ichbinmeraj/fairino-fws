@@ -395,9 +395,9 @@ asks "above the limit?" or "did it move?" hears no. The readers therefore hand
 on a reading of six numbers only when all six are finite. Otherwise:
 
 - the reading is `null` under every name it has (`joints`, `tcp`,
-  `joint_torque`, `ft` and `ft_unconfirmed`, and on CNDE the entries of
-  `status` and `dynamics`), as it is when its place in the frame is not
-  trusted. The other readings of that frame stand;
+  `joint_torque` and `joint_torque_unconfirmed`, `ft` and `ft_unconfirmed`,
+  and on CNDE the entries of `status` and `dynamics`), as it is when its
+  place in the frame is not trusted. The other readings of that frame stand;
 - `not_finite` names it: in `GET /api/v1/robot/state`, `/robot/status`,
   `/state` and in every `/ws/state` frame. It is `[]` when all is well. The
   names are `joints`, `tcp`, `joint_torque` and `ft`, and on CNDE also
@@ -407,10 +407,11 @@ on a reading of six numbers only when all six are finite. Otherwise:
   `fws_telemetry_not_finite_frames_total`. It only grows, so a client that
   looks between two frames can still tell that one was bad.
 
-A reading is named only if it would have been shown. Bytes the gateway does
-not show, because their place is not confirmed on this firmware or is known to
-hold something else, can decode to NaN on every frame without any reading
-having gone missing.
+A reading is named only if it would have been shown, under its own name or
+as an unconfirmed force or joint torque. Bytes the gateway does not show at
+all, because they are a position whose place is not confirmed on this firmware
+or because their place is known to hold something else, can decode to NaN on
+every frame without any reading having gone missing.
 
 What follows from a withheld reading:
 

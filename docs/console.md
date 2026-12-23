@@ -67,6 +67,13 @@ attention is the one thing seen.
 |---|---|
 | **Operate** | 10 Hz WebSocket telemetry, a 3D view of the arm in its real shape with each joint's angle and its room to the limit written at the joint, one jog pad for joint or Cartesian steps, per-joint limit headroom, joint torque, wrist force, and the **Zones** drawer: tables, columns and walls the gateway keeps the arm out of, drawn on the stage with live clearance |
 
+A force block or a joint torque that nothing has confirmed on this robot
+software yet is drawn with the label "unconfirmed": it is the controller's
+number, and nothing in the gateway relies on it. A card with nothing to draw
+says why in one line: the robot has not been heard yet, the numbers were not
+numbers, the reading did not match the controller's own answer, or this
+robot's status data holds none.
+
 ### Programs
 
 | Page | What it binds to |
