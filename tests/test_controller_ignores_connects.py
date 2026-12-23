@@ -269,10 +269,15 @@ class TestWhileTheControllerIgnoresConnects:
         _run(fake)
         time.sleep(0.6)
         fake.state.program_state = 1
+        ended = time.time()
         assert _wait(lambda: _frame_program(app_mod.telemetry.snapshot())
                      == 1, 2.0)
+        # An answer from after the run. One from just before it is still
+        # under a second old here, while the poller's next call, which met
+        # the dropped connects, holds the link: the state read below then
+        # gave up waiting for the link and said "unknown" (CI, 22 Dec 2026).
         # The breaker may hold off for its 2 s cooldown after failures.
         assert _wait(lambda: app_mod._errors.get("ok")
-                     and time.time() - app_mod._errors["at"] < 1.0, 5.0)
+                     and app_mod._errors["at"] > ended, 5.0)
         r = c.get("/api/v1/robot/state").json()
         assert r["fault"]["faulted"] is False
