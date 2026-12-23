@@ -81,11 +81,12 @@ const num = (v, fallback = 0) => {
  * @param {Api} o.api
  * @param {View3D} o.view
  * @param {() => number[]|null} o.tcp      live TCP [x, y, z, ...] or null
+ * @param {() => string|null} [o.tcpWhy]  why there is no live TCP, when known
  * @param {(msg: string, kind?: string) => void} o.toast
  * @param {(msg: string, kind?: string) => void} o.log
  * @param {() => boolean} o.canEdit        false on a read-only gateway
  */
-export function initZones({ api, view, tcp, toast, log, canEdit }) {
+export function initZones({ api, view, tcp, tcpWhy, toast, log, canEdit }) {
   const drawer = document.getElementById('zones-drawer');
   const button = document.getElementById('btn-zones');
   const chip = document.getElementById('zones-chip');
@@ -412,7 +413,7 @@ export function initZones({ api, view, tcp, toast, log, canEdit }) {
 
   function liveTcp() {
     const t = tcp();
-    if (!t) toast('No live TCP position yet.', 'warn');
+    if (!t) toast((tcpWhy && tcpWhy()) || 'No live TCP position yet.', 'warn');
     return t;
   }
 

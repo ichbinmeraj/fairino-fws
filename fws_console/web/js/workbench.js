@@ -384,6 +384,15 @@ export async function develop(root, api, log, toast) {
         if (el && f.joints[i] !== undefined) el.textContent = f.joints[i].toFixed(2) + '°';
       }
     }
+    const held = Array.isArray(f.not_finite) ? f.not_finite : [];
+    if (!f.joints && held.includes('joints')) {
+      for (let i = 0; i < 6; i++) {
+        const el = $(`#wb-j${i}`);
+        if (el) el.textContent = '—';
+      }
+    }
+    if (!f.tcp && held.includes('tcp')) $('#wb-tcp').textContent = '—';
+    if (!f.ft && held.includes('ft')) $('#wb-f').textContent = '—';
     if (f.tcp) {
       $('#wb-tcp').textContent =
         `${f.tcp[0].toFixed(1)} ${f.tcp[1].toFixed(1)} ${f.tcp[2].toFixed(1)}`;

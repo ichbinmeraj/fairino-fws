@@ -212,6 +212,7 @@ export async function teach(root, api, log, toast) {
 
   // --- live pose from the telemetry stream --------------------------------
   let live = null;          // {joints:[6], tcp:[6]}
+  let poseWithheld = false; // the newest frame's pose was not numbers
   let activeTool = 0, activeWobj = 0;
   const liveEl = $id('#tp-live');
   const onFrame = (ev) => {
@@ -219,9 +220,23 @@ export async function teach(root, api, log, toast) {
     const f = ev.detail;
     if (f.joints && f.tcp) {
       live = { joints: f.joints.slice(0, 6), tcp: f.tcp.slice(0, 6) };
+      poseWithheld = false;
       liveEl.textContent =
         `J ${live.joints.map((v) => v.toFixed(1)).join(' ')}  ·  `
         + `TCP ${live.tcp.slice(0, 3).map((v) => v.toFixed(1)).join(' ')}`;
+    } else {
+      // No pose in this frame. Withheld by the gateway (not numbers) is
+      // said as such; absent for another reason (not trusted on this robot
+      // software) is not blamed on NaN. Either way the last good pose is
+      // not where the arm is, so nothing is offered from it.
+      const held = (Array.isArray(f.not_finite) ? f.not_finite : [])
+        .filter((k) => k === 'joints' || k === 'tcp');
+      live = null;
+      poseWithheld = held.length > 0;
+      if (poseWithheld) {
+        liveEl.textContent = `position withheld (${held.map((k) => (k === 'tcp' ? 'TCP' : 'joints')).join(', ')}): `
+          + 'the robot sent values that are not numbers';
+      }
     }
   };
   document.addEventListener('fws-frame', onFrame);
@@ -478,7 +493,12 @@ export async function teach(root, api, log, toast) {
       { offset: readVec($id('#tf-vec')) }, `tool frame ${id} defined`);
   };
   $id('#wf-fill').onclick = () => {
-    if (!live) { toast('no telemetry yet', 'warn'); return; }
+    if (!live) {
+      toast(poseWithheld
+        ? 'The pose is withheld: the robot sent values that are not numbers. Try again once it is back.'
+        : 'no telemetry yet', 'warn');
+      return;
+    }
     [...$id('#wf-vec').querySelectorAll('[data-vec]')].forEach((inp, i) => {
       inp.value = live.tcp[i].toFixed(2);
     });

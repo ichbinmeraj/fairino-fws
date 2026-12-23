@@ -17,6 +17,9 @@ import { SETUP_PANELS } from './setup.js';
 import { sanderCard } from './sander.js';
 import { currentFault } from './faultinfo.js';
 import {
+  backMessage, jointsWithheld, withheldIn, withheldMessage,
+} from './withheld.js';
+import {
   ALLOW_CONFIRM, driftLine, forceBanner, OFF_CONFIRM, RESTART_CONFIRM, VERIFIED_CONFIRM,
 } from './forcectl.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
@@ -585,7 +588,9 @@ async function doStop(label) {
       log(msg, 'err');
     } else if (r.confirmed !== true) {
       const msg = `${label} was sent. Fresh telemetry has not confirmed `
-        + 'standstill, so check the robot.';
+        + 'standstill, so check the robot.'
+        + (jointsUnknown ? ' The joint positions are withheld (the robot sent '
+          + 'values that are not numbers), so the gateway cannot tell.' : '');
       toast(msg, 'warn');
       log(msg, 'warn');
     } else {
@@ -859,9 +864,12 @@ const view = new View3D($('view'));
 // Zones: the cell's tables, columns and walls, drawn in the stage and edited
 // from its drawer. The gateway enforces them; this only shows and edits.
 let liveTcp = null;
+let tcpWithheld = false;            // the newest frame's TCP was not numbers
 const zonesUi = initZones({
   api, view, toast, log,
   tcp: () => liveTcp,
+  tcpWhy: () => (tcpWithheld ? 'No live TCP position: the gateway withheld it '
+    + 'because the robot sent values that are not numbers.' : null),
   canEdit: () => !readOnly,
 });
 
@@ -915,15 +923,66 @@ stream.onStatus = (s) => {
   // Frozen numbers must never pass for live ones: dim every live value and
   // scrim the stage the moment the stream is not fresh.
   document.body.dataset.stream = s;
-  const scrim = $('stage-scrim');
-  if (scrim) {
-    scrim.hidden = s === 'live';
-    scrim.textContent = s === 'stale' ? 'TELEMETRY STALE — values frozen'
-      : s === 'robot-stale' ? 'ROBOT DATA OLD — the gateway is repeating its last frame'
-      : s === 'no-robot' ? 'ROBOT LINK DOWN — values frozen'
-      : 'GATEWAY OFFLINE — values frozen';
-  }
+  streamState = s;
+  syncScrim();
 };
+
+/** The stage shows the last pose it was given. Cover it whenever that pose
+ * is not the arm's: the stream is not fresh, or the gateway withheld the
+ * joint positions of the newest frame because they were not numbers. */
+let streamState = '';
+let jointsUnknown = false;
+function syncScrim() {
+  const scrim = $('stage-scrim');
+  if (!scrim) return;
+  const s = streamState;
+  scrim.hidden = (s === 'live' || s === '') && !jointsUnknown;
+  scrim.textContent = s === 'stale' ? 'TELEMETRY STALE — values frozen'
+    : s === 'robot-stale' ? 'ROBOT DATA OLD — the gateway is repeating its last frame'
+    : s === 'no-robot' ? 'ROBOT LINK DOWN — values frozen'
+    : s === 'offline' ? 'GATEWAY OFFLINE — values frozen'
+    : jointsUnknown ? 'POSITION UNKNOWN — the robot sent joint positions that '
+      + 'are not numbers; the arm drawn is its last good pose'
+    : 'GATEWAY OFFLINE — values frozen';
+}
+
+/* Readings withheld by the gateway because they were not numbers. The
+ * banner follows the newest frame; once they are back it says so for a few
+ * seconds and goes, because such a reading can last a single frame and the
+ * operator may have looked away. Each start and end goes to the log too. */
+let withheldNow = [];
+let withheldBackTimer = 0;
+function renderWithheld(f) {
+  const names = withheldIn(f);
+  const key = names.join(',');
+  if (key === withheldNow.join(',') && !names.length) return;
+  const banner = $('reading-banner');
+  const textEl = $('reading-banner-text');
+  const frames = f.not_finite_frames;
+  if (names.length) {
+    clearTimeout(withheldBackTimer);
+    if (key !== withheldNow.join(',')) {
+      log(`withheld by the gateway, not numbers: ${names.join(', ')}`,
+        names.includes('joints') ? 'err' : 'warn');
+    }
+    const m = withheldMessage(names, frames);
+    textEl.textContent = m.text;
+    banner.className = `banner ${m.level} show`;
+    banner.dataset.state = 'withheld';
+  } else {
+    log(`readings back: ${withheldNow.join(', ')}`
+      + (typeof frames === 'number' ? ` (${frames} frames withheld so far)` : ''), 'ok');
+    textEl.textContent = backMessage(withheldNow, frames || 0, new Date());
+    banner.className = 'banner warn show';
+    banner.dataset.state = 'back';
+    clearTimeout(withheldBackTimer);
+    withheldBackTimer = setTimeout(() => {
+      banner.classList.remove('show');
+      delete banner.dataset.state;
+    }, 6000);
+  }
+  withheldNow = names;
+}
 
 // Frame handling is split: the WebSocket callback does only the cheap,
 // always-required work (state capture, fault detection, chart history,
@@ -933,6 +992,15 @@ stream.onStatus = (s) => {
 // rendering is skipped while annunciators and the fault banner stay live.
 stream.onFrame = (f) => {
   if (f && f.tcp) liveTcp = f.tcp;
+  // A TCP the gateway withheld is not where the tool is: zones must not
+  // keep judging the last good one as if it were live.
+  else if (f && withheldIn(f).includes('tcp')) liveTcp = null;
+  tcpWithheld = Boolean(f) && !f.tcp && withheldIn(f).includes('tcp');
+  const unknown = jointsWithheld(f);
+  if (unknown !== jointsUnknown) { jointsUnknown = unknown; syncScrim(); }
+  try { renderWithheld(f); } catch (e) {
+    if (!stream._withheldWarned) { stream._withheldWarned = true; log(`withheld render: ${e.message}`, 'err'); }
+  }
   frames++;
   pendingFrame = f;
   if (f.limits) lastLimits = f.limits;
@@ -1019,7 +1087,9 @@ function renderTickInner(f) {
       err = Math.hypot(tip[0] - f.tcp[0], tip[1] - f.tcp[1], tip[2] - f.tcp[2]);
     }
     if (toolKnown && err !== null && err >= 1.0) rereadToolFrame();
-    const v = toolKnown || err === null || err < 1.0
+    const v = err === null && tcpWithheld
+      ? { level: 'warn', text: 'no comparison: TCP withheld' }
+      : toolKnown || err === null || err < 1.0
       ? verdict(err)
       : { level: 'warn',
           text: `tool offset unknown — tip drawn to the flange (${err.toFixed(0)} mm)` };
@@ -1134,6 +1204,22 @@ function renderFault(f) {
 
 function renderJoints(f) {
   const body = $('deck-joints');
+  if (!f.joints && jointsWithheld(f)) {
+    // Withheld, not absent: keep the rows and blank every value, so no
+    // number from an earlier frame passes for the arm's position.
+    for (let i = 0; i < body.childElementCount; i++) {
+      $(`jt-a-${i}`).textContent = '—';
+      $(`jt-h-${i}`).textContent = '—';
+      const bar = $(`jt-b-${i}`);
+      bar.className = 'bar';
+      bar.firstElementChild.style.width = '0%';
+    }
+    for (let i = 1; i <= 6; i++) {
+      const v = $(`jog-val-${i}`);
+      if (v) v.textContent = '—';
+    }
+    return;
+  }
   const j = f.joints || [];
   if (body.childElementCount !== j.length) {
     body.innerHTML = j.map((_, i) => `
@@ -1175,6 +1261,13 @@ function renderTcp(f) {
       const lv = $(`lin-val-${i}`);
       if (lv) lv.textContent = p.toFixed(1);
     });
+  } else if (withheldIn(f).includes('tcp')) {
+    $('ro-tcp-pos').textContent = 'X —  Y —  Z —  (withheld: not numbers)';
+    $('ro-tcp-rot').textContent = 'R —  P —  W —';
+    for (let i = 0; i < 6; i++) {
+      const lv = $(`lin-val-${i}`);
+      if (lv) lv.textContent = '—';
+    }
   }
   const body = $('deck-ft');
   // A trusted reading, else the documented one with its label, else say
@@ -1186,7 +1279,9 @@ function renderTcp(f) {
   if (!ft) {
     body.innerHTML = '';
     const lvl = f.trust && f.trust.ft;
-    ftNone.textContent = lvl === 'contradicted'
+    ftNone.textContent = withheldIn(f).includes('ft')
+      ? 'Withheld: the robot sent force values that are not numbers (NaN or infinity). Shown again with the next good frame.'
+      : lvl === 'contradicted'
       ? 'Hidden: this robot software\'s status frame disagreed with the controller about force.'
       : f.frame_len ? 'No force sensor data in this robot\'s status frame.' : 'Waiting for the robot.';
   }
@@ -1195,7 +1290,9 @@ function renderTcp(f) {
   tq.hidden = Boolean(f.joint_torque) || !f.frame_len;
   $('sparks').hidden = !tq.hidden;
   if (!tq.hidden) {
-    tq.textContent = tqLvl === 'contradicted'
+    tq.textContent = withheldIn(f).includes('joint_torque')
+      ? 'Withheld: the robot sent joint torques that are not numbers (NaN or infinity). Shown again with the next good frame.'
+      : tqLvl === 'contradicted'
       ? 'Not shown: on this robot software the status frame\'s joint torque does not match what the controller reports, so it cannot be trusted.'
       : 'No joint torque in this robot\'s status frame.';
   }
