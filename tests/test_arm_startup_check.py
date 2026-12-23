@@ -1621,3 +1621,69 @@ class TestWhatTheModelSaysAboutItsOwnNumbers:
         d = self.model(fake, monkeypatch, controller(155, 425, 395, 130, 102))
         assert "not part of the fit" not in d["verification"]
         assert "fit.flange" in d["verification"]
+
+
+class TestTheZoneGuardIsToldWhichArmThisIs:
+    """The zone guard needs the controller's model string and asked for it
+    itself: the monitor on every pass until it was answered, also while a
+    program ran on a controller that ignored connects (the simulator,
+    23 Dec 2026). The arm check asks the same question in the background
+    and tells the guard, which then has nothing to ask
+    (tests/test_stop_is_never_held_up.py)."""
+
+    def test_when_the_controller_has_said_it(self, fake, monkeypatch):
+        gateway(fake)
+        assert app_mod.zone_guard._model_string is None
+        app_mod._learn_arm()
+        assert app_mod.zone_guard._model_string == FR5
+
+    def test_also_when_the_arm_was_fitted_earlier_in_this_process(
+            self, fake, monkeypatch):
+        """The chain of an arm with none built in is fitted once in a
+        process. Its next gateway's guard was made to forget, as
+        create_app() does, and is told again."""
+        gateway(fake)
+        monkeypatch.setattr(
+            app_mod.driver, "version",
+            lambda *a, **k: Version(hardware=FR10, software="V3.8.5",
+                                    qnx="7.0"))
+        monkeypatch.setattr(
+            app_mod.driver, "forward_kin",
+            controller(180, 700, 586, 159, 114, end=(0.0, 0.0, 106.0)))
+        app_mod._learn_arm()
+        assert model_mod.arm_for(FR10) is not None
+        app_mod.zone_guard.forget_model()
+        app_mod._learn_arm()
+        assert app_mod.zone_guard._model_string == FR10
+
+    def test_not_by_a_check_of_an_earlier_gateways_controller(
+            self, fake, monkeypatch):
+        """A gateway built while an earlier one's check is still out: the
+        guard asks the driver the process holds now, and what another
+        driver's controller said is not about that one."""
+        gateway(fake)
+        real = app_mod.driver.version
+
+        def version():
+            gateway(fake)       # the next gateway, while the question is out
+            return real()
+
+        monkeypatch.setattr(app_mod.driver, "version", version)
+        app_mod._learn_arm()
+        assert app_mod.zone_guard._model_string is None
+
+    def test_not_by_a_check_whose_gateway_has_stopped(self, fake, monkeypatch):
+        """The guard is one per process. A check that is still out when its
+        gateway stops would tell the next gateway's guard which arm the old
+        controller is."""
+        gateway(fake)
+        stopped = threading.Event()
+        real = app_mod.driver.version
+
+        def version():
+            stopped.set()       # the gateway stops while the question is out
+            return real()
+
+        monkeypatch.setattr(app_mod.driver, "version", version)
+        app_mod._learn_arm(stopped)
+        assert app_mod.zone_guard._model_string is None

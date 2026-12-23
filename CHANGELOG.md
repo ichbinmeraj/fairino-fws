@@ -38,6 +38,26 @@
   project's test suite it happened once in a full run, and no test was
   seen to fail from it. The driver's own count, `slow_controller_calls` in
   `GET /api/v1/system/health`, keeps every call.
+- The zone monitor no longer keeps the controller link busy to ask which
+  arm this is. With `zones.model: auto`, the default, the zone guard needs
+  the controller's model string and asked for it itself. The monitor asked
+  on every pass, five times a second, until it was answered once, and with
+  the full call timeout. Measured on the simulator, with the first zone
+  stored while a program ran on a controller that ignored connects: each
+  question held the one controller connection for 2 s, the driver counted
+  three failed calls in 9 s and then treated the controller as
+  unreachable, and the fault poller got one turn where it gets seven. No
+  robot was measured. The start-up arm check asks the controller the same
+  question in the background. It now tells the zone guard, so the monitor
+  of a gateway that has learned its arm asks nothing, and watches a zone
+  from the pass after it is stored. Where the monitor still has to ask, in
+  a gateway started while its controller does not answer, the question
+  carries the short background timeout (0.4 s) and is not counted as a
+  failed call, and one that could not be asked is asked again after 2 s,
+  not on the next pass. The routes ask as before, whenever they are called
+  and with the full timeout, and what they learn serves the monitor at
+  once. The stop the monitor issues with `zones.stop_on_entry` is not
+  changed.
 - A stop tries every step, whatever one of them fails with. The stop
   routine caught what the driver raises about a controller that refuses or
   does not answer, and nothing else. Any other error ended the stop at the
