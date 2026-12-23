@@ -1125,8 +1125,9 @@ def _torque_check_once() -> str:
         return said("skipped: driver busy")
     try:
         # The argument is the one the call answered with on site (robot
-        # software 3.8.1.1 and 3.8.5.1). No vendor SDK release sends this
-        # call, and whether a later robot software answers it is not known.
+        # software 3.8.1.1 and 3.8.5.1). The vendor's Python SDK for robot
+        # software 3.7.6 to 4.0.2 sends no such call, and whether a later
+        # robot software answers it is not known.
         answer = driver._ok(driver._call("GetJointTorques", 1,
                                          lock_wait_s=0,
                                          timeout_s=BACKGROUND_TIMEOUT_S),

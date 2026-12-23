@@ -383,9 +383,11 @@ How a field becomes `confirmed`:
   cannot contradict a reading that is right. Once the reading is confirmed,
   contradicted or was checked on site, the controller is not asked.
 
-  No vendor SDK release sends `GetJointTorques`. It answered in N·m on robot
-  software 3.8.1.1 and 3.8.5.1, on site; whether a later robot software
-  answers it is not known. A controller that answers with a fault is not
+  The vendor's Python SDK for robot software 3.7.6 to 4.0.2 does not send
+  `GetJointTorques`; in the newest, the function of that name reads the
+  status data. The controller answered the call in N·m on robot software
+  3.8.1.1 and 3.8.5.1, on site; whether a later robot software answers it
+  is not known. A controller that answers with a fault is not
   asked again while the gateway runs, and then only a person can confirm
   the reading. `GET /api/v1/sensors/joint_torques` says which of these
   applies in `trust_note`, and what the last turn said in `last_comparison`.
