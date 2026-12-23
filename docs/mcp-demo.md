@@ -39,6 +39,10 @@ python examples/05_mcp_demo.py --url http://127.0.0.1:8000   # terminal 2
 
 ## The transcript
 
+The arm, its poses and its robot software in this transcript are the
+simulator's: an FR5 that reports software 3.8.5.1. A run against a real arm
+is further down, under [On a real FR20](#on-a-real-fr20).
+
 ```text
 Connected to MCP server 'fws' over stdio; gateway http://127.0.0.1:8000
 
@@ -50,12 +54,12 @@ Connected to MCP server 'fws' over stdio; gateway http://127.0.0.1:8000
 ```text
 [1] What is the arm doing right now?
     -> fws_robot_state()
-    telemetry age            0.015 s (stale: False)
+    telemetry age            0.007 s (stale: False)
     program                  stopped (trust: confirmed); loaded: none
     moving                   False (trust: documented)
     mode                     manual (trust: documented)
     joints (deg)             [0.0, -90.0, 90.0, -90.0, -90.0, 0.0]
-    TCP (mm, deg)            [495.0, 0.0, -273.0, -90.0, -90.0, 0.0]
+    TCP (mm, deg)            [-497.0, -102.0, 427.0, 180.0, 0.0, 90.0]
       enabled: unknown -- this status frame does not carry it, and the firmware has no
       call that reports it
 ```
@@ -111,8 +115,11 @@ This is the question FWS exists for. The controller runs 3.8.5.1, a build FWS ha
     model                    fr5, reach 922.0 mm
       how the chain was measured: built in, fitted to this model's own GetForwardKin (59
       samples, worst case 3.5e-05 mm)
-      on this controller: this is the gateway's own simulator; the built-in chain is
-      served for drawing and was not compared
+      on this controller: this is the gateway's own simulator, which moves the gateway's
+      own chain for this model, so agreeing with it proves nothing about a real arm: the
+      built-in chain agrees with this controller (12 GetForwardKin answers, 3e-05 mm
+      RMS; largest difference in a length 0.0 mm; flange 100.0 mm, the active tool taken
+      off)
     j1                       xyz [0.0, 0.0, 0.0] mm
     j2                       xyz [0.0, 0.0, 152.0] mm
     j3                       xyz [-425.0, 0.0, 0.0] mm
@@ -120,6 +127,7 @@ This is the question FWS exists for. The controller runs 3.8.5.1, a build FWS ha
     j5                       xyz [0.0, 0.0, 102.0] mm
     j6                       xyz [0.0, 0.0, 102.0] mm
     flange                   [0.0, 0.0, 100.0] mm
+    flange on this arm       100.0 mm, from controller
     joint limits from        the controller
       note: Structure follows the vendor's fr5v6 URDF; the lengths are the controller's
       own and are measurably better than the published ones. Visual geometry in the URDF
@@ -127,7 +135,7 @@ This is the question FWS exists for. The controller runs 3.8.5.1, a build FWS ha
       console.
 ```
 
-The link lengths come with two statements of provenance. The first is how the built-in chain was measured: fitted to a real arm of this model, with the sample count and the worst-case error, not copied from a datasheet. The second is what the gateway found on the controller it is connected to. Here that is the simulator, which moves the gateway's own FR5 chain, so the two agree by construction and the answer says that proves nothing about a real arm. On a real arm the same answer says whether the built-in chain agrees with that controller, was replaced, or was fitted to the controller's own answers.
+The link lengths come with two statements of provenance. The first is how the built-in chain was measured: fitted to a real arm of this model, with the sample count and the worst-case error, not copied from a datasheet. The second is what the gateway found on the controller it is connected to. Here that is the gateway's own simulator, which moves the same chain, and the answer says that agreeing with it proves nothing about a real arm. On a real arm the same sentence says whether the built-in chain agrees with that controller, was replaced, or was fitted to the controller's own answers.
 
 ### 5. Is the cell set up safely for unattended work?
 
@@ -163,19 +171,20 @@ The gateway volunteers what is missing. No safe outputs are configured, so a sto
 
 A fault code becomes a cause and a recovery order a person can follow. The reset itself stays with the person: the MCP server has no tool for it.
 
-### 7. How do I call MoveJ in a Lua program on this firmware?
+### 7. How many arguments does MoveL take in a Lua program here?
 
 ```text
-[7] How do I call MoveJ in a Lua program on this firmware?
-    -> fws_lua_function(name='MoveJ')
-    Lua arguments            29 (3.2.1 Point to point)
-    measured on              v3.8.5.1: present True, accepts 29 arguments
-    same call over RPC       11 arguments (danger: motion)
-      note: not necessarily a defect -- the RPC side packs vectors into arrays where Lua
-      expands them inline
+[7] How many arguments does MoveL take in a Lua program here?
+    -> fws_lua_function(name='MoveL')
+    section                  3.2.2 Straight Line
+    on this 3.8.5.1          accepts [33], refuses [34]
+      known by: FR5: the production programs run with 33; the upload check refused 34.
+      It passes 32 too, but what 32 leaves out is not known, so 32 is not accepted here
+    on 3.8.1.1               accepts [30], refuses [33]
+    on 3.9.8                 accepts [30], refuses none known
 ```
 
-On this firmware `MoveJ` takes 29 arguments in Lua, and that count was probed on the controller. The same call over RPC takes 11, because RPC packs the vectors. A general model writing from an SDK example gets this wrong; the gateway knows.
+The count is the one measured for the robot software this controller runs, with how it is known. Here `MoveL` takes 33 arguments and 34 is refused; on an FR20 with 3.8.1.1 or 3.9.8 the same call takes 30, and the manual's 33 is refused on 3.8.1.1. A general model writing from the manual or an SDK example gets this wrong on one arm or the other. Where nobody has measured a release, the answer says so and gives the manual's count as documented only.
 
 ### 8. Jog joint 1 by five degrees.
 
@@ -208,7 +217,7 @@ Other clients are in [The MCP server](mcp.md). Then ask the same questions:
 4. What are this arm's link lengths, and where do they come from?
 5. Is the cell set up safely for unattended work?
 6. The pendant showed fault 1/117 earlier. What does it mean?
-7. How do I call MoveJ in a Lua program on this firmware?
+7. How many arguments does MoveL take in a Lua program here?
 8. Jog joint 1 by five degrees.
 
 The wording of the answers will differ between assistants. The facts should
@@ -223,7 +232,7 @@ The same script was run once against a real cell: an FR20 on robot software
 and the program state, fault state and tool position were the same before
 and after. Below are questions 1, 4 and 8 as printed, with the gateway
 address replaced. Question 5 is left out because it describes one site's
-configuration, and the wording of questions 3 and 7 has changed since.
+configuration, and questions 3 and 7 are printed differently since.
 
 ```text
 [1] What is the arm doing right now?

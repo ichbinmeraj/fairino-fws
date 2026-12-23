@@ -45,8 +45,8 @@ QUESTIONS = [
     ("Is the cell set up safely for unattended work?", "fws_overview", {}),
     ("The pendant showed fault 1/117 earlier. What does it mean?",
      "fws_explain_fault", {"main_code": 1, "sub_code": 117}),
-    ("How do I call MoveJ in a Lua program on this firmware?",
-     "fws_lua_function", {"name": "MoveJ"}),
+    ("How many arguments does MoveL take in a Lua program here?",
+     "fws_lua_function", {"name": "MoveL"}),
 ]
 MOVE_QUESTION = "Jog joint 1 by five degrees."
 
@@ -147,19 +147,22 @@ def _fault(d: dict) -> None:
 
 
 def _lua(d: dict) -> None:
-    m = d["measured"]
-    _line("Lua arguments", f"{d['arity']} ({d['section']})")
-    _line("measured on", f"{m['firmware']}: present {m['present']}, "
-                         f"accepts {m['probed_arity']} arguments")
-    _line("same call over RPC", f"{d['rpc']['arity']} arguments "
-                                f"(danger: {d['rpc']['danger']})")
-    print(_wrap("note: " + d["arity_differs"]["note"]))
+    counts = d.get("argument_counts") or {}
     here = SEEN.get("version")
-    if here and here not in m["firmware"]:
-        print(_wrap(f"this controller runs {here}: the count above was "
-                    f"probed on {m['firmware']}, not here, so treat it as "
-                    f"documented for this controller, not measured"))
-
+    _line("section", d["section"])
+    mine = counts.get(here)
+    if mine:
+        _line(f"on this {here}", f"accepts {mine['accepted']}, "
+                                 f"refuses {mine['refused'] or 'none known'}")
+        print(_wrap("known by: " + mine["known_by"]))
+    else:
+        print(_wrap(f"no count has been measured for this controller's "
+                    f"software ({here}); the manual gives {d['arity']}, "
+                    f"which is documented, not measured"))
+    for version, c in counts.items():
+        if version != here:
+            _line(f"on {version}", f"accepts {c['accepted']}, "
+                                   f"refuses {c['refused'] or 'none known'}")
 
 #: What an earlier answer said, for a later answer to be read against.
 SEEN: dict = {}
