@@ -36,7 +36,7 @@ UNRESOLVABLE = {
 }
 
 _NAME = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
-_NUM = re.compile(r"^-?\d+(?:\.\d+)?$")
+_NUM = re.compile(r"^-?\d+(?:\.\d+)?\Z")
 
 
 @dataclass

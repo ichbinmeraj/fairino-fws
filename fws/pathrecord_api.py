@@ -296,6 +296,13 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                 "PUT /api/v1/workflow/policy when someone can watch the arm "
                 "with a hand on the E-stop, and make the first replay slow."))
         rec = _get(name)
+        try:
+            # The name is written into the replay program inside quotes. A
+            # recording kept under a name that is no longer taken can be
+            # read and deleted, and is not replayed.
+            pr.validate_name(name)
+        except pr.PathError as e:
+            raise HTTPException(422, str(e)) from e
         _gate("motion", x_fws_control_token)
         _gate("program", x_fws_control_token)
         if get_recorder().active:

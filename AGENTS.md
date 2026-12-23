@@ -61,6 +61,10 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   authenticated, and always returns 200.
 - Firmware facts live in `fws/support_matrix.py`. Change them only with a
   source (release note, manual page or a measurement).
+- Text that came from outside is never code. A comment in a program the
+  gateway writes goes through `fws/lua_text.py` (`comment`, and `join` for
+  the lines), and a pattern for a name ends in `\Z`: in Python `$` also
+  matches before a line feed at the end. Tests read the package for both.
 - A test double is only useful if it is honest: when the simulator diverges
   from the real controller, say so in its docstring.
 - Tests that move real hardware refuse to run when `CI` is set. Never remove

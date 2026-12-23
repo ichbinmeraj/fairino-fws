@@ -31,7 +31,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 # Deliberately strict: these names end up in generated Lua and in file paths.
-NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+# \Z and not $: Python's $ also matches before a line break at the end, and
+# a name with one put the note behind it on a line of its own in a program.
+NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}\Z")
 STORE_FILENAME = "poses.json"
 
 

@@ -41,7 +41,7 @@ collaborative robot (or its simulator). Rules:
    lint any Lua you write with fws_lint_lua.
 """
 
-_PATH = re.compile(r"^/api/v1/[A-Za-z0-9_\-./{}%=&?,:+ ]*$")
+_PATH = re.compile(r"^/api/v1/[A-Za-z0-9_\-./{}%=&?,:+ ]*\Z")
 _MAX_TEXT = 60_000
 
 

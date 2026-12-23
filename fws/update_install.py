@@ -28,7 +28,7 @@ from .files import HEAD, TAIL, TransferError, _connect, transfer_slot
 
 UPGRADE_FILE_TYPE = 1
 MAX_PACKAGE_BYTES = 500 * 1024 * 1024 - 50     # the SDK's 500 MB cap
-NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\Z")
 CHUNK = 2 * 1024 * 1024
 
 # GetSoftwareUpgradeState meanings (Python SDK 2.3.2).

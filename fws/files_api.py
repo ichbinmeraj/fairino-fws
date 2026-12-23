@@ -43,7 +43,7 @@ WEDGE_SECONDS = 3.0
 LOCK_DOMAIN = {"lua": "program", "open_lua": "program",
                "point_table": "config", "controller_log": None}
 
-SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z")
 
 
 class UploadRequest(FiniteModel):

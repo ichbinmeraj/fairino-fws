@@ -126,6 +126,25 @@ def asked(fake, monkeypatch):
 
 
 @pytest.fixture
+def code_lines():
+    """The lines of a program that are code, without what follows `--` on
+    them. A line is what str.splitlines calls one: \\n and \\r, which end a
+    line for Lua, and the eight other characters that end one for the
+    gateway's own readers of a program (the heartbeat that is added to it,
+    the lint). So a line that text brought into a program shows here,
+    whichever reader would have met it."""
+    def read(source: str) -> list[str]:
+        out = []
+        for line in source.splitlines():
+            code = line.split("--", 1)[0].strip()
+            if code:
+                out.append(code)
+        return out
+
+    return read
+
+
+@pytest.fixture
 def driver(fake):
     return RobotDriver(fake.host, timeout=3.0, port=fake.rpc_port,
                        upload_port=fake.upload_port,

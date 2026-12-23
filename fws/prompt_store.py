@@ -21,7 +21,7 @@ import threading
 import time
 from typing import Any
 
-_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
+_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}\Z")
 
 # ready: the build passed and there is program text. failed: a check failed
 # after every repair round. cannot: the model said the request cannot be met.

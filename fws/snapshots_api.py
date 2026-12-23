@@ -53,7 +53,7 @@ from .snapshots import (
 
 PREFIX = "/api/v1"
 PROGRAM_STATE = {1: "stopped", 2: "running", 3: "paused"}
-_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,99}\.(lua|db)$")
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,99}\.(lua|db)\Z")
 
 
 class TakeBody(FiniteModel):

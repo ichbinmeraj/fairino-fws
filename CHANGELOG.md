@@ -39,6 +39,28 @@
     and so can an editor.
   - `/ws/state?hz=` is not refused: a WebSocket has no 422 to give. `NaN`
     reads as no rate asked, and an infinity is the cap, as before.
+- A name that ends in a line break is refused. A name check is a pattern,
+  and each was written with `$` at its end, which in Python also matches
+  before a line feed that ends the text. So `pick` followed by a line feed
+  (`%0A` in a URL) was a name. Measured on the simulator, these stored one
+  and answered 200: a pose, a sequence, a counter in a step of a sequence,
+  a zone, a cell tool, a cell payload and a sanding recipe. A pose could be
+  renamed to one, and the controller was asked to record a path under one.
+  They answer 422 now, and the rename 409, as for any name it does not
+  take. Why it mattered is under Fixed. A name that ended in a carriage
+  return was refused before, and a program name by its `.lua` ending.
+
+  What an older gateway stored under such a name is the cell's data, and a
+  script that reads its names from a file line by line sends exactly such
+  names. After the upgrade it is still loaded, and it can be listed, read
+  and deleted by the same routes: a pose (which can also be renamed), a
+  sequence, a zone, a cell tool, a cell payload, a recipe and a recorded
+  path. A zone goes on protecting the cell; the zone file is read under the
+  rule it was written under, because a zone file that cannot be read stops
+  all motion. Two things such data no longer does: a recorded path is not
+  replayed, since its name stands inside quotes in the replay program, and
+  a sequence with a counter stored under such a name writes no program. The
+  422 names the step.
 
 ### Fixed
 
@@ -271,6 +293,46 @@
   that never answers the question with a state FWS knows gets no scheduled
   backup, where it got one before, and health says so after twice the
   schedule. No robot was measured.
+- Text from outside does not become code in a program the gateway writes.
+  Such a program is calls the gateway builds, and comments that carry the
+  names and notes people gave. A comment ends where its line ends, and a
+  pose's note was written into one as it was given. Measured on a gateway
+  running on the simulator: a pose with the note `left)`, a line feed,
+  `SetDO(3, 1, 0, 0)`, a line feed and `-- (` put the code line
+  `SetDO(3, 1, 0, 0)` into the answer of `POST /api/v1/poses/program` and
+  into the program of every sequence that moves to the pose, and the
+  program check had nothing against it: the line is a call like any other.
+  A carriage return did the same for a reader that ends a line there, as
+  Lua does. A note of two honest lines put its second line into the program
+  as code that is no Lua. With a name that ended in a line feed (under
+  Changed) the note behind it needed no line break of its own:
+  `(SetDO)(3, 1, 0, 0)`. Nothing ran by this alone. The program is text a
+  route answers with, which a person uploads and starts, and the line was
+  in the text that person saw; under `release_mode: enforce` a person also
+  previews and approves it. But a note is not where anybody looks for code,
+  and whoever may save a pose could write into the program of someone
+  else's sequence. No robot was part of the measurement.
+
+  One function writes every comment now (`fws/lua_text.py`): as one line of
+  printable ASCII, with any other character as `?`. The six places that put
+  a name, a note or a label into a program use it: the program of poses,
+  the program of a sequence, the go-to move, the replay of a recorded path,
+  the lanes program and the template writer. The lines of a program are
+  joined by one function, which writes no program if a line holds a line
+  break. A counter's name is code, so it is read again where the program is
+  written. Two tests read the package itself, and fail when a comment is
+  put together anywhere else or a pattern handed to `re` ends in `$`.
+
+  What changes in a program: a line break in a note is a `?`, and so is a
+  letter of another script. `Übergabe links` used to make a program that is
+  not plain ASCII, which the program check refuses; it reads
+  `?bergabe links` now and the program passes. The note itself is stored
+  and shown as it was given. A program of names and notes that were one
+  line of printable ASCII is byte for byte the file it was, so its hash and
+  its release record stand. A tab is not printable ASCII: it was written
+  as it is and is a `?` now. Tests hold the hashes the commit before gave
+  for the program of poses, of a sequence with every kind of step, of its
+  step copy and of the lanes program.
 
 ## [0.1.0a17] — 2026-12-23
 
