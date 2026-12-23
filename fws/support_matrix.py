@@ -235,6 +235,123 @@ def program_load_form(version: fw.FirmwareVersion | None) -> str | None:
     return "full_path"
 
 
+# -- Lua argument counts ------------------------------------------------------
+@dataclass(frozen=True)
+class LuaCall:
+    """How many arguments one Lua function takes on one build, as measured.
+
+    `accepted`: counts the controller took. A program with that count passed
+    the controller's own check at upload; `known_by` says whether the call
+    was also executed, and how that is known. `refused`: counts that check
+    refused. A count in neither list was not tried on that build: nothing is
+    known about it there.
+
+    A count the controller takes is not proof the call does what the program
+    means: see `known_by` for FT_Guard.
+    """
+    accepted: tuple[int, ...]
+    refused: tuple[int, ...] = ()
+    known_by: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"accepted": list(self.accepted),
+                "refused": list(self.refused),
+                "known_by": self.known_by}
+
+
+_FR20_398 = ("FR20, 17 Dec 2026: compiled at upload, and is in the "
+             "program that ran that day")
+_FR20_398_RETURNED = (
+    _FR20_398 + "; the controller's log shows what it returned")
+
+#: Lua argument counts measured on an arm, by exact build. The Lua check
+#: (fws/lua_lint.py) holds a program to the table of the build it is for;
+#: a build that is not here has no table, and a neighbouring build's is not
+#: borrowed. The counts are the Lua ones: the XML-RPC lists FWS sends are
+#: another matter (fws/protocol/firmware_wire.py).
+#:
+#: 3.8.5.1 lists only the two moves: nothing else has been measured for
+#: this check on the FR5, so it says nothing else about a program there.
+LUA_CALLS: dict[str, dict[str, LuaCall]] = {
+    "3.8.1.1": {
+        "MoveL": LuaCall((30,), (33,), (
+            "FR20, 14 and 15 Dec 2026: programs with 30 ran; the compiler "
+            "refused the manual's 33 (15 Dec)")),
+        "MoveJ": LuaCall((29,), (), (
+            "FR20, 14 to 16 Dec 2026: 55 program starts ran with MoveJ at "
+            "29")),
+        "FT_Control": LuaCall((24,), (36,), (
+            "FR20, 14 to 16 Dec 2026: programs with 24 ran; the manual's "
+            "36 was refused as a wrong argument count (16 Dec)")),
+        "FT_Guard": LuaCall((26,), (), (
+            "FR20, 16 Dec 2026: one program with 26 compiled and executed "
+            "it with the guard on. A fault followed at the next MoveL; "
+            "whether the guard caused it is not known")),
+    },
+    "3.8.5.1": {
+        "MoveL": LuaCall((33,), (34,), (
+            "FR5: the production programs run with 33; the upload check "
+            "refused 34. It passes 32 too, but what 32 leaves out is not "
+            "known, so 32 is not accepted here")),
+        "MoveJ": LuaCall((29,), (), (
+            "FR5: 29 compiled in the upload-check probe "
+            "(fws/protocol/lua_firmware.py)")),
+    },
+    "3.9.8": {
+        "MoveL": LuaCall((30,), (), (
+            "FR20, 17 Dec 2026: compiled at upload, and every program run "
+            "since uses 30. The manual's 33 was never given to this build")),
+        "MoveJ": LuaCall((29,), (), (
+            "FR20, 17 Dec 2026: compiled at upload and executed in five "
+            "starts of one program; the largest of those moves was 2.3 "
+            "degrees")),
+        "FT_Control": LuaCall((24,), (), _FR20_398),
+        "FT_Guard": LuaCall((26,), (), (
+            _FR20_398 + ", where it switches the guard off. A guard "
+            "switched on has never run on this build")),
+        "FT_FindSurface": LuaCall((7,), (8,), (
+            "FR20, 17 Dec 2026: 7 compiled at upload and ran up to the "
+            "touch; 8 was refused at upload as a wrong argument count")),
+        "FT_ComplianceStop": LuaCall((0,), (), (
+            "FR20, 17 Dec 2026: compiled at upload with no argument; not "
+            "in a program that ran")),
+        "WaitMs": LuaCall((1,), (), (
+            "FR20, since 17 Dec 2026: every program that ran calls it with "
+            "1; not probed on its own")),
+        "Pause": LuaCall((1,), (), _FR20_398),
+        "GetActualTCPPose": LuaCall((1,), (), _FR20_398_RETURNED),
+        "GetForwardKin": LuaCall((6,), (), _FR20_398_RETURNED),
+        "GetInverseKinRef": LuaCall((3,), (), _FR20_398_RETURNED),
+        "GetInverseKinHasSolution": LuaCall((3,), (), _FR20_398_RETURNED),
+    },
+}
+
+
+def lua_calls(version: fw.FirmwareVersion | None
+              ) -> dict[str, LuaCall] | None:
+    """The measured Lua argument counts for exactly this build, or None when
+    nothing was measured on it. Never a neighbouring build's."""
+    if version is None:
+        return None
+    return LUA_CALLS.get(str(version))
+
+
+def lua_calls_as_dict(version: fw.FirmwareVersion | None
+                      ) -> dict[str, dict[str, Any]] | None:
+    table = lua_calls(version)
+    if table is None:
+        return None
+    return {name: call.as_dict() for name, call in sorted(table.items())}
+
+
+def lua_counts_of(name: str) -> dict[str, LuaCall]:
+    """Every measured build's entry for one Lua function, oldest first."""
+    return {build: table[name]
+            for build, table in sorted(LUA_CALLS.items(),
+                                       key=lambda kv: _key(kv[0]))
+            if name in table}
+
+
 def facts(version: fw.FirmwareVersion | None) -> dict[str, Any]:
     """Per-firmware behaviour other modules switch on. Each fact says how
     it is known."""
@@ -285,6 +402,7 @@ def _controller(software: str | None,
                             else version.parts >= _key(COMMS_LOSS_STOP_FROM)),
         "release": entry.as_dict() if entry else None,
         "facts": facts(version),
+        "lua_calls": lua_calls_as_dict(version),
         "newer_releases": newer,
     }
 
@@ -315,6 +433,11 @@ def report(software: str | None,
         "upgrade_target": UPGRADE_TARGET,
         "this_controller": _controller(software, version),
         "releases": [r.as_dict() for r in _RELEASES],
+        "lua_calls": {
+            build: {name: call.as_dict()
+                    for name, call in sorted(table.items())}
+            for build, table in sorted(LUA_CALLS.items(),
+                                       key=lambda kv: _key(kv[0]))},
         "sources": {
             "change_log": "https://fairino-doc-en.readthedocs.io/latest/"
                           "CobotsManual/version_intro.html",

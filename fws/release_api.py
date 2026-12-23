@@ -33,7 +33,7 @@ from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
 from .files import TransferError, download_lua
-from .lua_lint import fatal, lint_text
+from .lua_lint import counts_checked_against, fatal, lint_text
 from .protocol.lua_firmware import LUA_FIRMWARE
 from .sequences import normalise_firmware
 
@@ -224,13 +224,14 @@ def build(get_driver, get_settings, get_control, audit) -> APIRouter:
         table = LUA_FIRMWARE.get(fw or "")
         known = ({n: e.documented_arity for n, e in table.items() if e.present}
                  if table else None)
-        findings = lint_text(text, known)
+        findings = lint_text(text, known, firmware=fw)
         problems = fatal(findings)
         lint = {
             "ok": not problems,
             "errors": len(problems),
             "warnings": len(findings) - len(problems),
             "firmware": fw,
+            "argument_counts": counts_checked_against(fw),
             "function_table": "measured" if table else (
                 "not measured on this firmware: unknown function names were "
                 "not flagged"),

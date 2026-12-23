@@ -58,13 +58,21 @@ def _lua(software: str | None) -> dict[str, Any]:
             if k.lstrip("vV") in str(software):
                 key = k
                 break
+    # Argument counts measured on an arm with exactly this build, or None.
+    # A program generator must write these counts, not the manual's.
+    counts = support_matrix.lua_calls_as_dict(
+        fw.FirmwareVersion.parse(software))
     if key is None:
         return {"measured_on": None, "measured_firmware": sorted(LUA_FIRMWARE),
+                "argument_counts": counts,
                 "note": "no Lua table measured for this robot software: "
-                        "every call shape in a generated program is unproven"}
+                        "every call shape in a generated program is unproven"
+                        + (", except the counts in argument_counts"
+                           if counts else "")}
     table = LUA_FIRMWARE[key]
     return {
         "measured_on": key,
+        "argument_counts": counts,
         "present": sorted(n for n, a in table.items() if a.present),
         "absent": sorted(n for n, a in table.items() if not a.present),
         "arity_differs_from_manual": {

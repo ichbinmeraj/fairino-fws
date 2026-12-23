@@ -189,13 +189,24 @@ def fws_validate_program(name: str) -> str:
     return _http("POST", f"/api/v1/programs/{_q(name)}/validate")
 
 
-def fws_lint_lua(source: str, check_known_functions: bool = True) -> str:
-    """Check Lua program text against what this controller's firmware will
-    accept. Offline: nothing is uploaded or run. Use on every program you
-    write before suggesting it."""
-    return _http("POST", "/api/v1/lua/lint",
-                 {"source": source,
-                  "check_known_functions": bool(check_known_functions)})
+def fws_lint_lua(source: str, check_known_functions: bool = True,
+                 firmware: str = "") -> str:
+    """Check Lua program text against what the controller's robot software
+    will accept. Offline: nothing is uploaded or run. Use on every program you
+    write before suggesting it.
+
+    The program is checked for the connected controller's software; the
+    answer's `firmware` and `firmware_from` say which. Argument counts differ
+    between releases (MoveL takes 30 arguments on some and 33 on others), and
+    `argument_counts` says what the counts were held to. To check a program
+    meant for another robot, pass its software as `firmware`, for example
+    'v3.9.8'."""
+    body: dict[str, Any] = {
+        "source": source,
+        "check_known_functions": bool(check_known_functions)}
+    if firmware:
+        body["firmware"] = str(firmware)
+    return _http("POST", "/api/v1/lua/lint", body)
 
 
 def fws_lua_function(name: str) -> str:

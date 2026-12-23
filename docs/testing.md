@@ -182,12 +182,23 @@ The builtins the fake knows on v3.8.5.1, with their accepted arity, mirror what 
 
 `PrintMsg` is documented in the manual but **absent** on this firmware — a program that calls it is rejected. The fake also models the wedged validator (a dead web socket returns `-1` at a fixed ~4.09 s with nothing written to the log), but that knob is part of the implementation detail, not the frozen scenario API.
 
+### The static check before an upload
+
+The gateway also checks a program's text without the controller
+(`POST /api/v1/lua/lint`, the release check, program templates, and the MCP
+tool `fws_lint_lua`). That check holds argument counts to what was measured
+on the robot software the program is for: `MoveL` takes 30 arguments on the
+FR20's 3.8.1.1 and 3.9.8, and 33 on the FR5's 3.8.5.1. The measured counts,
+and what happens on a robot software nobody has measured, are in
+[Firmware support](firmware-support.md#lua-argument-counts).
+
 ## Where it is deliberately stricter or weaker
 
 Faithful does not mean identical. Known, intentional departures:
 
 - **Stricter on argument counts.** The fake validates RPC arity where the real controller is looser — `MoveL` insists on a 33-element array, tool frame ids on `1–15`, work-object ids on `0–14`, and so on. A malformed call fails in CI rather than moving a real arm.
 - **Weaker Lua parsing.** The compiler only recognises a call that is a whole statement on its own line (matched by a simple regex). Calls nested in expressions or control flow are not analysed, so a program the fake calls `success` is not a guarantee the real compiler agrees.
+- **One Lua compiler for every release.** The fake's compiler is the FR5's (v3.8.5.1) whichever release it plays, so a fake of 3.9.8 still wants a 33-argument `MoveL` at upload, while the real 3.9.8 took 30 and the static check holds a 3.9.8 program to 30. Until the fake's compiler follows the release, test an upload against the fake of the release the counts were written for.
 - **The default jog latency is fast.** As above, `gateway()` uses a 0.05 s start latency for speed; construct your own `FakeController()` for the real >270 ms.
 - **File-transfer ports stay bound.** On hardware the transfer ports appear roughly 250 ms *after* the matching `FileUpload`/`FileDownload` RPC, so a client must retry the connect. The fake keeps them bound throughout — a client cannot discover an ephemeral port that does not exist yet — so it does **not** exercise that retry path.
 

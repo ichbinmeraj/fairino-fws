@@ -330,6 +330,39 @@ class TestAPlanWithoutATemplate:
         r = build_plan(list(self.PLAN[1:]), _ctx(), tool=1)
         assert not r["ok"] and _failed(r, "reach.first_move")
 
+    def test_the_text_check_is_for_the_controllers_robot_software(
+            self, client):
+        """The simulator reports the FR5's software, where MoveL takes the
+        33 arguments the writer writes: the text passes, with no warning."""
+        client()
+        r = build_plan(list(self.PLAN), _ctx(), tool=1)
+        lint = [c for c in r["checks"] if c["name"] == "lint"]
+        assert [(c["ok"], c["severity"]) for c in lint] == [(True, "info")]
+        assert "measured on this robot software" in lint[0]["text"]
+
+    def test_a_count_not_measured_on_that_software_is_for_a_person(
+            self, client):
+        """On 3.9.8 MoveL was measured with 30 arguments and never given
+        33. The writer writes 33, so the build says so: a warning, which a
+        person accepts or not, and not a pass."""
+        client()
+        ctx = Context(driver=app_mod.driver, settings=app_mod.settings,
+                      poses=app_mod.poses, software="v3.9.8")
+        r = build_plan(list(self.PLAN), ctx, tool=1)
+        lint = [c for c in r["checks"] if c["name"] == "lint"]
+        assert [(c["ok"], c["severity"]) for c in lint] == [
+            (False, "warning")]
+        assert "only 30 has been measured" in lint[0]["text"]
+
+    def test_the_software_is_asked_for_once_a_build(self, client, fake):
+        client()
+        before = len([n for n, _ in fake.calls if n == "GetSoftwareVersion"])
+        ctx = _ctx()
+        build_plan(list(self.PLAN), ctx, tool=1)
+        after = len([n for n, _ in fake.calls if n == "GetSoftwareVersion"])
+        assert ctx.software == "v3.8.5.1"
+        assert after - before <= 1
+
     def test_a_malformed_step_names_itself(self, client):
         client()
         r = build_plan([*self.PLAN, {"op": "move_c"}], _ctx(), tool=1)
