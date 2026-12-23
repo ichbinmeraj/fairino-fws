@@ -246,9 +246,10 @@ BACKGROUND_TIMEOUT_S = 0.4
 @contextlib.contextmanager
 def background_calls(timeout_s: float = BACKGROUND_TIMEOUT_S,
                      ) -> Iterator[None]:
-    """Within this block, on this thread, driver reads (Get*) default to a
-    short timeout: a loop nobody is waiting on must never hold the one controller
-    connection for seconds. The stop path ignores it."""
+    """Within this block, on this thread, driver reads (is_read) default to
+    a short timeout: a loop nobody is waiting on must never hold the one
+    controller connection for seconds. Any other call keeps the full one,
+    and the stop path ignores it."""
     prev = getattr(_background, "timeout_s", None)
     _background.timeout_s = timeout_s
     try:
@@ -554,9 +555,10 @@ class RobotDriver:
                     f"{method}: not attempted -- the driver was busy for "
                     f"{wait:.1f} s with other calls. Try again; a stop is "
                     f"never refused this way.")
-        if timeout_s is None and not priority and method.startswith("Get"):
+        if timeout_s is None and not priority and is_read(method):
             # Reads only: a command cut short after the controller acted
-            # would be reported as failed when it happened.
+            # would be reported as failed when it happened. What a read is,
+            # is_read says, and not the name: GetTPDStartPose is none.
             timeout_s = getattr(_background, "timeout_s", None)
         held_from = time.monotonic()
         self._transport.call_timeout = timeout_s

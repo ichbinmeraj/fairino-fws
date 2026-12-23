@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from fws import app as app_mod
 from fws import config as config_mod
 from fws import driver as driver_mod
-from fws import zones_api
+from fws import handguide, zones_api
 
 
 def _build(fake, tmp_path, **settings):
@@ -40,6 +40,20 @@ def client(fake, tmp_path):
     _build(fake, tmp_path)
     with TestClient(app_mod.app) as c:
         yield c
+
+
+def _guide(c):
+    """Somebody guides the arm by hand: the lease, manual mode and the
+    confirmation, as the page sends them. Returns the lease's header."""
+    assert _until(lambda: c.get("/api/v1/state").json().get("joints"))
+    h = {"X-FWS-Control-Token": c.post("/api/v1/control", json={
+        "client_id": "meri", "domains": ["motion", "config"]}).json()["token"]}
+    r = c.put("/api/v1/robot/mode", headers=h,
+              json={"mode": "manual", "confirm": True})
+    assert r.status_code == 200, r.text
+    r = c.post("/api/v1/handguide/enter", headers=h, json={"confirm": True})
+    assert r.status_code == 200, r.text
+    return h
 
 
 def _hold_the_link(driver, monkeypatch, method):
@@ -110,6 +124,41 @@ class _Clock:
         return getattr(time, name)
 
 
+def _unanswered_on_a_clock(driver, monkeypatch, method):
+    """From now on no `method` of this driver is answered, and the driver is
+    on a clock the test owns. Such a call waits out the timeout it carries,
+    the driver's full one when it carries none: that moves the clock and
+    takes no time. Then it fails as a socket does. Returns the list that
+    fills with how long each one held the link."""
+    clock = _Clock(1000.0)
+    monkeypatch.setattr(driver_mod, "time", clock)
+    real, link = driver._rpc, driver._transport
+
+    class Silent:
+        def __getattr__(self, name):
+            fn = getattr(real, name)
+
+            def call(*a):
+                if name != method:
+                    return fn(*a)
+                clock.now += (link._timeout if link.call_timeout is None
+                              else link.call_timeout)
+                raise TimeoutError("timed out")
+            return call
+
+    monkeypatch.setattr(driver, "_rpc", Silent())
+    held = []
+    note = driver._note_held
+
+    def noting(name, held_s):
+        if name == method:
+            held.append(round(held_s, 3))
+        return note(name, held_s)
+
+    monkeypatch.setattr(driver, "_note_held", noting)
+    return held
+
+
 def _slow_calls_in(published):
     return [e["method"] for e in published if e["kind"] == "driver.slow_call"]
 
@@ -117,6 +166,12 @@ def _slow_calls_in(published):
 # A read the simulator answers and nothing in the gateway sends, so a slow
 # one is the test's own call and no loop's.
 ONLY_HERE = "GetSDKVersion"
+
+# The two calls of the gateway's own monitors that the command table and
+# the name Get* say different things about: a read that is not named so
+# (the hand-guide monitor's question), and a call named so that is no read
+# (the path recorder's, when its monitor ends a recording).
+NOT_NAMED_GET, NAMED_GET = "IsInDragTeach", "GetTPDStartPose"
 
 # A zone the simulator's arm is in, wherever it stands.
 ARM_IS_IN_IT = {"shape": "box", "center": [0, 0, 500],
@@ -316,6 +371,134 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
         carried = _timeouts_carried(app_mod.driver, monkeypatch, "SetSpeed")
         app_mod._in_background(lambda done: app_mod.driver.set_speed(20),
                                threading.Event())
+        assert carried == [None]
+
+    def test_a_timeout_of_the_callers_own_is_kept(self, fake, tmp_path,
+                                                  monkeypatch):
+        """The fault poller and the position check bring their own."""
+        _build(fake, tmp_path)
+        carried = _timeouts_carried(app_mod.driver, monkeypatch, ONLY_HERE)
+        app_mod._in_background(
+            lambda done: app_mod.driver._call(ONLY_HERE, timeout_s=1.5),
+            threading.Event())
+        assert carried == [1.5]
+
+    def test_a_call_on_the_stop_path_is_never_cut_short(self, fake, tmp_path,
+                                                        monkeypatch):
+        """Whatever the call is, and such a loop makes them: the zone
+        monitor's stop, and the hand-guide monitor's way out of the mode.
+        A stop takes the time it needs."""
+        _build(fake, tmp_path)
+        carried = _timeouts_carried(app_mod.driver, monkeypatch, ONLY_HERE)
+        app_mod._in_background(
+            lambda done: app_mod.driver.stop_call(ONLY_HERE),
+            threading.Event())
+        assert carried == [None]
+
+    def test_a_read_by_the_command_table_carries_it_whatever_its_name(
+            self, fake, tmp_path, monkeypatch):
+        """What a read is, is said in one place, the driver's is_read: the
+        command table for the calls it knows, and the name Get* only for
+        the rest. This rule went by the name alone until 23 Dec 2026, so
+        the hand-guide monitor's question, IsInDragTeach once a second
+        during a session, kept the full timeout."""
+        _build(fake, tmp_path)
+        assert driver_mod.is_read(NOT_NAMED_GET)
+        carried = _timeouts_carried(app_mod.driver, monkeypatch,
+                                    NOT_NAMED_GET)
+        app_mod._in_background(
+            lambda done: app_mod.driver._call(NOT_NAMED_GET),
+            threading.Event())
+        app_mod.driver._call(NOT_NAMED_GET)
+        assert carried == [driver_mod.BACKGROUND_TIMEOUT_S, None]
+
+    def test_a_call_the_table_does_not_call_a_read_carries_none(
+            self, fake, tmp_path, monkeypatch):
+        """Whatever its name. GetTPDStartPose is named like a getter and
+        the command table has it as a change: asked about a recording with
+        no file it latched a fault on one cell (the table's basis). Going
+        by the name, the path recorder's monitor cut it short, and a call
+        cut short after the controller acted is reported as failed when it
+        happened."""
+        _build(fake, tmp_path)
+        assert not driver_mod.is_read(NAMED_GET)
+        fake.tpd_starts["demo"] = list(fake.state.joints)
+        carried = _timeouts_carried(app_mod.driver, monkeypatch, NAMED_GET)
+        app_mod._in_background(
+            lambda done: app_mod.driver._call(NAMED_GET, "demo"),
+            threading.Event())
+        assert carried == [None]
+
+    def test_such_a_read_holds_the_link_briefly_and_is_not_counted(
+            self, fake, tmp_path, monkeypatch):
+        """Three in a row that nobody answers, as from the hand-guide
+        monitor. With the full timeout each held the link for all of it,
+        and after the third the driver took the controller for
+        unreachable and refused every call but a stop for a while."""
+        _build(fake, tmp_path)
+        d = app_mod.driver
+        held = _unanswered_on_a_clock(d, monkeypatch, NOT_NAMED_GET)
+
+        def monitor(done):
+            for _ in range(3):
+                with pytest.raises(driver_mod.TransportError):
+                    d._call(NOT_NAMED_GET)
+
+        app_mod._in_background(monitor, threading.Event())
+        assert held == [driver_mod.BACKGROUND_TIMEOUT_S] * 3
+        assert d._consecutive_transport_failures == 0
+        assert d._offline_until == 0.0
+
+    def test_such_a_call_holds_it_for_the_full_time_and_is_counted(
+            self, fake, tmp_path, monkeypatch):
+        """The other way round: it is a command to the driver, so its
+        failures are evidence that the controller is gone, also in a loop
+        nobody waits on."""
+        _build(fake, tmp_path)
+        d = app_mod.driver
+        fake.tpd_starts["demo"] = list(fake.state.joints)
+        held = _unanswered_on_a_clock(d, monkeypatch, NAMED_GET)
+        full = d._transport._timeout
+        assert full > driver_mod.BACKGROUND_TIMEOUT_S
+
+        def monitor(done):
+            for _ in range(3):
+                with pytest.raises(driver_mod.TransportError):
+                    d._call(NAMED_GET, "demo")
+
+        app_mod._in_background(monitor, threading.Event())
+        assert held == [full] * 3
+        assert d._consecutive_transport_failures == 3
+        assert d._offline_until > driver_mod.time.monotonic()
+
+    def test_the_hand_guide_monitor_asks_that_way(self, client,
+                                                  monkeypatch):
+        """Whether the arm is still in hand-guide mode: once a second for
+        as long as somebody guides it."""
+        monkeypatch.setattr(handguide, "QUERY_EVERY_S", 0.05)
+        _guide(client)
+        # The test asks for nothing from here on, so every question is the
+        # monitor's.
+        carried = _timeouts_carried(app_mod.driver, monkeypatch,
+                                    NOT_NAMED_GET)
+        assert _until(lambda: len(carried) >= 2)
+        assert set(carried) == {driver_mod.BACKGROUND_TIMEOUT_S}
+
+    def test_the_path_recorders_monitor_asks_for_the_start_with_the_full_one(
+            self, client, monkeypatch):
+        """Hand-guiding ends, so the monitor ends the recording and asks
+        the controller where its copy starts: a call that is no read, made
+        by a loop nobody waits on."""
+        recordings = "/api/v1/handguide/recordings"
+        h = _guide(client)
+        r = client.post(recordings, headers=h, json={"name": "demo"})
+        assert r.status_code == 201, r.text
+        carried = _timeouts_carried(app_mod.driver, monkeypatch, NAMED_GET)
+        assert client.post("/api/v1/handguide/exit").status_code == 200
+        assert _until(lambda: client.get(recordings).json()["last"])
+        last = client.get(recordings).json()["last"]
+        assert last["stopped_because"] == "hand-guiding ended"
+        assert last["start_source"] == "controller"
         assert carried == [None]
 
     def test_the_short_timeout_is_no_longer_than_the_fault_pollers(self):

@@ -155,6 +155,11 @@ an error code and an answer that cannot be read. What it did not ask is
 1.6 s`. A sweep asked for with `POST /api/v1/capabilities/refresh` keeps the
 full call timeout and ends itself by the same rule.
 
+The short background timeout is for reads on the loops nobody waits on, and
+for nothing else. What a read is, the command table says and not the name of
+the call: `IsInDragTeach` is one, `GetTPDStartPose` is not. A call that is
+no read keeps the full call timeout on such a loop too.
+
 Each feature is reported in one of three states:
 
 | State | Meaning |
