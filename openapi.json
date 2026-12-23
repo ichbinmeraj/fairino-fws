@@ -30,6 +30,31 @@
         "title": "AcquireRequest",
         "type": "object"
       },
+      "ActionBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "must be true: an action closes a gripper or starts a tool on whatever is in front of it",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "needed when the action drives a signal the map marks as a hazard output away from its safe value",
+            "title": "Reason"
+          }
+        },
+        "title": "ActionBody",
+        "type": "object"
+      },
       "AllowOnceRequest": {
         "properties": {
           "confirm": {
@@ -439,6 +464,230 @@
         "title": "EnableRequest",
         "type": "object"
       },
+      "EndEffectorBody": {
+        "properties": {
+          "actions": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/SignalWrite"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "named lists of signal writes, e.g. {\"close\": [{\"signal\": \"valve\", \"value\": 1}]}",
+            "title": "Actions"
+          },
+          "cog_mm": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "centre of gravity from the flange centre, with mass_kg",
+            "title": "Cog Mm"
+          },
+          "force_sensor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForceSensorSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "payload_kg and payload_cog_mm below the sensor, and reference 'tool' or 'base'"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "library": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "id of a library entry to start from; anything given here replaces the library's value",
+            "title": "Library"
+          },
+          "mass_kg": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "or the total mass on the flange; saved as the payload of the same name",
+            "title": "Mass Kg"
+          },
+          "no_force_sensor": {
+            "default": false,
+            "description": "true removes stored force sensor settings from the record",
+            "title": "No Force Sensor",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name of a payload already in the cell model",
+            "title": "Payload"
+          },
+          "payload_slot": {
+            "anyOf": [
+              {
+                "maximum": 14.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "controller payload number, with mass_kg",
+            "title": "Payload Slot"
+          },
+          "reason": {
+            "description": "why this is being set or changed; kept with the record",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ShapePiece"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "capsules {type, a, b, radius} and boxes {type, center, size, rpy_deg} in the flange frame, mm",
+            "title": "Shape"
+          },
+          "signals": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signals"
+          },
+          "tcp": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 6,
+                "minItems": 6,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "or the tool point itself, [x, y, z, rx, ry, rz] from the flange; saved as the tool of the same name",
+            "title": "Tcp"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name of a tool point already in the cell model (for a taught one)",
+            "title": "Tool"
+          },
+          "tool_slot": {
+            "anyOf": [
+              {
+                "maximum": 14.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "controller tool number, with tcp",
+            "title": "Tool Slot"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "EndEffectorBody",
+        "type": "object"
+      },
       "EnterBody": {
         "properties": {
           "confirm": {
@@ -538,6 +787,65 @@
           "reason"
         ],
         "title": "ForceProgramBody",
+        "type": "object"
+      },
+      "ForceSensorSettings": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Note",
+            "type": "string"
+          },
+          "payload_cog_mm": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its centre of gravity in the sensor's frame",
+            "title": "Payload Cog Mm"
+          },
+          "payload_kg": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the mass below the sensor, not the arm's payload",
+            "title": "Payload Kg"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tool",
+                  "base"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the frame readings and force-control axes use",
+            "title": "Reference"
+          }
+        },
+        "title": "ForceSensorSettings",
         "type": "object"
       },
       "FrameBody": {
@@ -1065,6 +1373,26 @@
           "mode"
         ],
         "title": "ModeRequest",
+        "type": "object"
+      },
+      "MountBody": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "MountBody",
         "type": "object"
       },
       "MoveRequest": {
@@ -2480,6 +2808,127 @@
         "title": "ShaBody",
         "type": "object"
       },
+      "ShapePiece": {
+        "description": "One capsule or box of a tool's shape, in the flange frame, mm.",
+        "properties": {
+          "a": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "capsule: one end of its axis",
+            "title": "A"
+          },
+          "b": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "capsule: the other end",
+            "title": "B"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "box: its centre",
+            "title": "Center"
+          },
+          "label": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Label",
+            "type": "string"
+          },
+          "radius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "capsule: mm",
+            "title": "Radius"
+          },
+          "rpy_deg": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "box: its turn in the flange frame, degrees",
+            "title": "Rpy Deg"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "box: full extents x, y, z",
+            "title": "Size"
+          },
+          "type": {
+            "enum": [
+              "capsule",
+              "box"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ShapePiece",
+        "type": "object"
+      },
       "ShellRequest": {
         "properties": {
           "command": {
@@ -2569,6 +3018,25 @@
           "reason"
         ],
         "title": "SignalMapRequest",
+        "type": "object"
+      },
+      "SignalWrite": {
+        "properties": {
+          "signal": {
+            "maxLength": 64,
+            "title": "Signal",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "signal",
+          "value"
+        ],
+        "title": "SignalWrite",
         "type": "object"
       },
       "SignalWriteRequest": {
@@ -2906,6 +3374,21 @@
         "title": "TraceBody",
         "type": "object"
       },
+      "UnmountBody": {
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "UnmountBody",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2944,6 +3427,51 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VerifyRequest": {
+        "description": "A known weight hung on the tool, and the reading before and after.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[fx, fy, fz] in N with the weight hanging. Left out, the gateway takes the live reading now",
+            "title": "After"
+          },
+          "before": {
+            "description": "[fx, fy, fz] in N from GET /sensors/force just before the weight was hung, arm still",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Before",
+            "type": "array"
+          },
+          "known_mass_kg": {
+            "description": "the mass of the weight, in kg",
+            "exclusiveMinimum": 0.0,
+            "maximum": 50.0,
+            "title": "Known Mass Kg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "known_mass_kg",
+          "before"
+        ],
+        "title": "VerifyRequest",
         "type": "object"
       },
       "WatchdogRequest": {
@@ -4674,6 +5202,407 @@
           }
         },
         "summary": "Cell",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/end-effectors": {
+      "get": {
+        "description": "Every end effector in the cell model, each with its tool point,\npayload and shape resolved, and which one is mounted.",
+        "operationId": "list_end_effectors_api_v1_cell_end_effectors_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List End Effectors",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/end-effectors/library": {
+      "get": {
+        "description": "Tools people put on FAIRINO arms, with the numbers their data\nsheets give and where each was read. A value no data sheet gave is\nnull and named in `not_in_data_sheet`.",
+        "operationId": "end_effector_library_api_v1_cell_end_effectors_library_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "End Effector Library",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/end-effectors/unmount": {
+      "post": {
+        "description": "Record that no end effector is mounted. Nothing is sent to the\ncontroller: its tool and payload stay as they are until another\ntool is mounted or they are changed at the robot. The zone check\ngoes back to its plain tool capsule.",
+        "operationId": "unmount_api_v1_cell_end_effectors_unmount_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnmountBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unmount",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/end-effectors/{name}": {
+      "delete": {
+        "description": "Forget an end effector. Its tool point and payload stay in the\ncell model, and the controller is not touched.",
+        "operationId": "delete_end_effector_api_v1_cell_end_effectors__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete End Effector",
+        "tags": [
+          "setup"
+        ]
+      },
+      "get": {
+        "operationId": "get_end_effector_api_v1_cell_end_effectors__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get End Effector",
+        "tags": [
+          "setup"
+        ]
+      },
+      "put": {
+        "description": "Save an end effector.\n\nIts tool point is either a tool already in the cell model (`tool`,\nfor one that was taught) or given here (`tcp` and `tool_slot`); its\npayload likewise (`payload`, or `mass_kg`, `cog_mm` and\n`payload_slot`). Given here, they are saved as the tool and the\npayload of the same name, so there is still one copy of each.\n`library` starts from a known tool's data sheet. On an existing\nrecord (with overwrite=true) anything left out keeps its value.",
+        "operationId": "put_end_effector_api_v1_cell_end_effectors__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndEffectorBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put End Effector",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/end-effectors/{name}/actions/{action}": {
+      "post": {
+        "description": "Run one of the mounted end effector's actions: its list of\nsignal writes, in order. Refused for a tool that is not the\nmounted one, so \"close\" can never reach the wrong tool's valve.\nNeeds the motion lease and confirm=true, like the gripper.",
+        "operationId": "run_action_api_v1_cell_end_effectors__name__actions__action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Action",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/cell/end-effectors/{name}/mount": {
+      "post": {
+        "description": "Mount this tool: write its payload, its tool point and, when it\nhas them, its force sensor settings to the controller, in that\norder, and record it as the mounted end effector.\n\nNeeds the config lease held, confirm=true and a reason; refused\nwhile a program runs. Moves nothing, switches no signal and does\nnot zero a force sensor. If a step fails the answer says which\nsteps the controller already took.",
+        "operationId": "mount_api_v1_cell_end_effectors__name__mount_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MountBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mount",
         "tags": [
           "setup"
         ]
@@ -7166,6 +8095,84 @@
           }
         },
         "summary": "Activate",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/commissioning": {
+      "get": {
+        "description": "How far the force sensor's setup has come: five steps in order\n(mount, frame, payload, zero, verify with a known weight), which one\nis next, and the sensor's settings as one record under `sensor`.\n\nA step that was done before an earlier step was done again reads\n`redo`. Answered from this gateway's own record; nothing is asked of\nthe controller.",
+        "operationId": "commissioning_api_v1_force_commissioning_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Commissioning",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/commissioning/verify": {
+      "post": {
+        "description": "Check the sensor against a known weight and keep the result.\n\nTake a reading with the tool free, hang the weight, wait until it\nhangs still, then send both. The change in the reading is compared\nwith the weight. Sends nothing to the controller; the result is\nkept as the last step of GET /force/commissioning.",
+        "operationId": "commissioning_verify_api_v1_force_commissioning_verify_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Commissioning Verify",
         "tags": [
           "force"
         ]

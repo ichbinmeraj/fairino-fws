@@ -46,6 +46,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import end_effectors as ee_mod
 from . import model as model_mod
 from .model import Mat3, Vec3, mat_mul, mat_vec
 
@@ -389,6 +390,9 @@ class Body:
     links: tuple[LinkCapsule, ...] = ()
     padding_mm: float = 0.0
     tool_radius_mm: float = 60.0
+    #: The mounted end effector's shape (fws/end_effectors.py). None: the
+    #: tool is the one capsule from the flange to the tool point.
+    tool_shape: ee_mod.ToolShape | None = None
 
     @property
     def can_follow_lines(self) -> bool:
@@ -424,7 +428,44 @@ class Body:
         flange = model_mod.flange_point(self.arm, fr)
         tip = (flange if tool_offset is None
                else _add(flange, mat_vec(fr[-1][0], tool_offset)))
+        shape = self.tool_shape
+        if shape is not None:
+            rot = fr[-1][0]
+            for a, b, r in shape.capsules:
+                out.append(Capsule("tool", _add(flange, mat_vec(rot, a)),
+                                   _add(flange, mat_vec(rot, b)), r))
+            # The shape is the mounted record's. When the controller's
+            # active tool point is not that record's, or the two cannot
+            # be compared, the tool on the flange may be another one, so
+            # the plain capsule to the live tool point is checked as well:
+            # both, never neither.
+            if shape.matches(tool_offset) is True:
+                return out
         out.append(Capsule("tool", flange, tip, self.tool_radius_mm))
+        return out
+
+    def tool_drawing(self, joints: list[float]) -> list[dict[str, Any]]:
+        """The mounted tool's pieces in the BASE frame, for drawing: a box
+        as its eight corners, a capsule as its two ends and radius."""
+        shape = self.tool_shape
+        if shape is None or self.arm is None:
+            return []
+        fr = self.frames(joints)
+        rot = fr[-1][0]
+        flange = model_mod.flange_point(self.arm, fr)
+
+        def base(p: Vec3) -> list[float]:
+            return [round(v, 1) for v in _add(flange, mat_vec(rot, p))]
+
+        out: list[dict[str, Any]] = []
+        for p in shape.primitives:
+            if p.type == "box":
+                out.append({"type": "box", "label": p.label, "corners": [
+                    base(c) for c in ee_mod.box_corners(p)]})
+            else:
+                out.append({"type": "capsule", "label": p.label,
+                            "a": base(p.a), "b": base(p.b),
+                            "radius": p.radius})
         return out
 
     def describe(self) -> dict[str, Any]:
@@ -434,6 +475,18 @@ class Body:
             "note": self.note,
             "padding_mm": self.padding_mm,
             "tool_radius_mm": self.tool_radius_mm,
+            "tool_shape": None if self.tool_shape is None else {
+                "end_effector": self.tool_shape.name,
+                "frame": "flange",
+                "shape": [p.as_dict() for p in self.tool_shape.primitives],
+                "checked_as_capsules": [
+                    {"a": [round(v, 1) for v in a],
+                     "b": [round(v, 1) for v in b], "radius": round(r, 1)}
+                    for a, b, r in self.tool_shape.capsules],
+                "note": "the mounted end effector's shape replaces the "
+                        "one capsule of tool_radius_mm while the "
+                        "controller's active tool point is this record's",
+            },
             "links": [{"frame": c.frame, "link": _FRAME_LINK[c.frame],
                        "a": list(c.a), "b": list(c.b), "radius": c.r}
                       for c in self.links],

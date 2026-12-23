@@ -3,6 +3,9 @@
     GET    /api/v1/cell                         the whole cell model
     GET    /api/v1/cell/schema                  what a reader can rely on
     PUT    /api/v1/cell/robot                   name the arm
+    .../api/v1/cell/end-effectors/...           one record per physical tool
+                                                and the step that mounts it
+                                                (fws/end_effectors_api.py)
     PUT    /api/v1/cell/{tools|frames|payloads}/{name}
     DELETE /api/v1/cell/{tools|frames|payloads}/{name}
     POST   /api/v1/cell/{tools|frames|payloads}/{name}/apply
@@ -47,9 +50,9 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import Field
 
+from . import end_effectors_api, tool_table
 from . import firmware as fw
 from . import setup_math as sm
-from . import tool_table
 from .access import full_access
 from .cell import ARMS, SCHEMA, CellError, CellStore, arm_from_hardware
 from .control import LeaseRefused
@@ -174,7 +177,7 @@ def _pose_equal(a: Six, b: Six) -> bool:
 
 
 def build(get_driver, get_telemetry, get_caps, get_store, get_control,
-          audit, get_records=None) -> APIRouter:
+          audit, get_records=None, get_signal_io=None) -> APIRouter:
     router = APIRouter(prefix=PREFIX, tags=["setup"])
     rotation_check: dict[str, Any] = {"status": "not checked"}
 
@@ -364,6 +367,20 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
                 "taught with the bare flange centre: the frame is only as "
                 "good as the flange centre could be placed on each point")
         return result
+
+    # ------------------------------------------------------ end effectors
+    # Registered before the routes of the three plain sections, so that
+    # /cell/end-effectors/{name} is not read as /cell/{section}/{name}.
+    # The helpers it borrows are defined further down; it calls them late.
+    end_effectors_api.extend(
+        router, get_store=get_store, get_control=get_control, audit=audit,
+        who=_who, not_held_by_another=_not_held_by_another,
+        must_hold=_must_hold, running=_running,
+        send=lambda *a: _send(*a), refresh_robot=_refresh_robot,
+        payload_warnings=lambda *a, **k: _payload_warnings(*a, **k),
+        apply_tool=lambda *a: apply_tool(*a),
+        apply_payload=lambda *a: apply_payload(*a),
+        apply_body=ApplyBody, get_signal_io=get_signal_io)
 
     # ----------------------------------------------------------- the model
     @router.get("/cell")
