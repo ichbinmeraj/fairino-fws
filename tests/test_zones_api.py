@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from fws import app as app_mod
 from fws import config as config_mod
+from fws import driver as driver_mod
 from fws.testing import kinematics
 from fws.testing.fake_controller import DEFAULT_TOOL
 
@@ -316,6 +317,34 @@ class TestStatusAndTheMonitor:
             guard.monitor_once(pub, stop, aud)
             assert events[-1] == ("zone.left", {"zone": "here"})
             assert stops == [1]
+
+    def test_the_stop_it_issues_is_no_background_call(self, fake, tmp_path):
+        """A pass asks the controller which arm this is with the short
+        background timeout, because nobody waits on it
+        (tests/test_stop_is_never_held_up.py). That mark is around the
+        question only: the stop is made as any other stop is."""
+        with _client(fake, tmp_path, **{"zones.stop_on_entry": True,
+                                        "zones.monitor": False}) as c:
+            _ready(c)
+            guard = app_mod.zone_guard
+            marks = []
+
+            def stop():
+                marks.append(getattr(driver_mod._background, "timeout_s",
+                                     None))
+                return {"ok": True}
+
+            quiet = lambda *a, **kw: None                           # noqa: E731
+            guard.monitor_state.update(inside={}, primed=False, joints=None)
+            guard.monitor_once(quiet, stop, quiet)            # baseline
+            x, y, z = _tcp(c)[:3]
+            c.put("/api/v1/zones/here", json={
+                "shape": "box", "center": [x, y, z], "size": [50, 50, 50]})
+            # the arm "moved": the previous sample was somewhere else
+            guard.monitor_state["joints"] = [
+                v + 1 for v in guard.monitor_state["joints"]]
+            guard.monitor_once(quiet, stop, quiet)
+            assert marks == [None]
 
     def test_inside_at_startup_is_reported_not_stopped(self, fake, tmp_path):
         with _client(fake, tmp_path, **{"zones.stop_on_entry": True}) as c:
