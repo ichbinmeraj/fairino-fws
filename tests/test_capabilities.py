@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 
 from fws import capabilities as caps_mod
 from fws.capabilities import ABSENT, AVAILABLE, UNKNOWN, Capabilities
-from fws.driver import ControllerFault, RobotError, TransportError
+from fws.driver import ControllerFault, RobotError, TransportError, Unreadable
 
 # A real entry, so require()'s re-probe can find it in PROBES.
 FEATURE, METHOD = "payload.cog", "GetTargetPayloadCog"
@@ -115,12 +116,127 @@ class TestProbingDuringAFaultDoesNotInventAbsence:
         assert "later-firmware" not in msg
         assert "refresh" in msg
 
-    def test_an_unreadable_fault_state_falls_back_to_ABSENT(self):
-        """If the fault code cannot be read at all (a stub without error_code),
-        classification falls back to the plain error-code rule."""
+    def test_a_driver_with_no_fault_read_falls_back_to_ABSENT(self):
+        """A driver with no error_code() at all (the stubs of this file):
+        classification falls back to the plain error-code rule. One that
+        has it and could not read it is the class below."""
         c = _caps([14, 0.0])          # StubDriver has no error_code()
         c.probe()
         assert c.state(FEATURE) == ABSENT
+
+
+NO_ANSWER = TransportError("GetX: transport error: timed out")
+
+
+# The ways a fault read can end without saying whether there is a fault.
+COULD_NOT_READ = {
+    "no answer": NO_ANSWER,
+    "an answer that cannot be read": Unreadable(
+        "GetRobotErrorCode: the answer could not be read", "cut short"),
+    "an error code": RobotError("GetRobotErrorCode: error 14"),
+    "an answer of another shape": ValueError("too many values to unpack"),
+}
+
+
+class FaultReadFails(StubDriver):
+    """A driver whose fault read ends the way the test says, and is
+    counted. `error` None: it is read, and there is no fault."""
+
+    def __init__(self, behaviour, error):
+        super().__init__(behaviour)
+        self.error = error
+        self.fault_reads = 0
+
+    def error_code(self):
+        self.fault_reads += 1
+        if self.error is not None:
+            raise self.error
+        return (0, 0)
+
+
+class TestAFaultStateNobodyCouldRead:
+    """It may be a fault. A getter that answers a non-zero code is then
+    UNKNOWN and never ABSENT: ABSENT is not asked again, and require()
+    tells the operator that the firmware lacks the feature.
+
+    The start-up sweep asks with the short background timeout, so its one
+    fault read fails whenever the controller takes longer than that to
+    answer it. On the simulator, faulted, with every answer held back for
+    1.22 s from that read on, frames.flange_pose came out ABSENT
+    (23 Dec 2026)."""
+
+    @pytest.mark.parametrize("error", list(COULD_NOT_READ.values()),
+                             ids=list(COULD_NOT_READ))
+    def test_a_code_is_UNKNOWN_not_ABSENT(self, error):
+        c = Capabilities(FaultReadFails([14, 0.0], error))
+        c.probe()
+        assert c.state(FEATURE) == UNKNOWN
+        assert "could not be read" in c._map[FEATURE].detail
+        assert "14" in c._map[FEATURE].detail
+
+    def test_the_code_for_no_such_command_is_UNKNOWN_too(self):
+        """-506 as a code in an ordinary reply is no exception: under a
+        fault a code says nothing about the firmware, and this state may be
+        one."""
+        c = Capabilities(FaultReadFails([-506, 0, 0], NO_ANSWER))
+        c.probe()
+        assert c.state(FEATURE) == UNKNOWN
+        assert "-506" in c._map[FEATURE].detail
+
+    def test_a_missing_method_stays_ABSENT(self):
+        """Refused as an XML-RPC fault: the method does not exist, whatever
+        the fault state (as while faulted, above)."""
+        c = Capabilities(FaultReadFails(
+            ControllerFault("GetX: fault -506: no such method", -506),
+            NO_ANSWER))
+        c.probe()
+        assert c.state(FEATURE) == ABSENT
+
+    def test_a_zero_code_is_AVAILABLE_all_the_same(self):
+        c = Capabilities(FaultReadFails([0, 1.0], NO_ANSWER))
+        c.probe()
+        assert c.state(FEATURE) == AVAILABLE
+
+    def test_require_does_not_blame_the_firmware(self):
+        c = Capabilities(FaultReadFails([14, 0.0], NO_ANSWER))
+        c.probe()
+        with pytest.raises(RobotError) as e:
+            c.require(FEATURE)
+        msg = str(e.value)
+        assert "later-firmware" not in msg
+        assert "refresh" in msg
+
+    def test_it_is_settled_once_the_fault_state_can_be_read(self):
+        """require() asks again. With the fault state read and no fault,
+        the code is the firmware's no after all."""
+        d = FaultReadFails([14, 0.0], NO_ANSWER)
+        c = Capabilities(d)
+        c.probe()
+        d.error = None
+        with pytest.raises(RobotError) as e:
+            c.require(FEATURE)
+        assert c.state(FEATURE) == ABSENT
+        assert "later-firmware" in str(e.value)
+
+    def test_asked_again_without_it_a_code_is_still_UNKNOWN(self):
+        """Asking one feature again reads the fault state itself when a
+        code comes back (require, has). The same rule holds there."""
+        d = FaultReadFails(NO_ANSWER, None)
+        c = Capabilities(d)
+        c.probe()
+        assert c.state(FEATURE) == UNKNOWN
+        d.behaviour, d.error = [14, 0.0], NO_ANSWER
+        with pytest.raises(RobotError) as e:
+            c.require(FEATURE)
+        assert c.state(FEATURE) == UNKNOWN
+        assert "later-firmware" not in str(e.value)
+
+    def test_the_sweep_reads_it_once_all_the_same(self):
+        """Not again for every code that comes back: each such read would
+        hold the link as long as the first."""
+        d = FaultReadFails([14, 0.0], NO_ANSWER)
+        Capabilities(d).probe()
+        assert d.fault_reads == 1
 
 
 class TestUnrecognisedRepliesAreNotSuccess:
@@ -273,6 +389,250 @@ class TestUnknownIsRetriedLazily:
         before = len(c.driver.calls)
         assert c.has(FEATURE) is False
         assert len(c.driver.calls) == before
+
+
+class _Clock:
+    """A module's `time` with a monotonic clock the test sets. Everything
+    else is the real `time`."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def monotonic(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+FAULT_READ = "the fault read"
+
+
+class Timed(StubDriver):
+    """Every call takes the time the test says, on the test's clock.
+    `script(what, n)` gives the seconds and the outcome of the n-th call;
+    `what` is the method, or FAULT_READ for error_code(). `calls` lists
+    both."""
+
+    def __init__(self, clock, script):
+        super().__init__(None)
+        self.clock = clock
+        self.script = script
+
+    def _take(self, what):
+        self.calls.append(what)
+        took, outcome = self.script(what, len(self.calls))
+        self.clock.now += took
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    def _call(self, method, *args, **kw):
+        return self._take(method)
+
+    def error_code(self):
+        return self._take(FAULT_READ)
+
+
+def _answer(what):
+    """What a healthy controller says to it."""
+    return (0, 0) if what == FAULT_READ else [0, 1.0]
+
+
+# The calls of a whole sweep, in their order.
+WHOLE = (FAULT_READ, *(m for _, m, _ in caps_mod.PROBES))
+
+# What counts as an answer to a probe.
+ANSWERS = {
+    "a value": [0, 1.0],
+    "an error code": [14, 0.0],
+    "no such method": ControllerFault(
+        "GetX: fault -506: no such method", -506),
+    "an answer that cannot be read": Unreadable(
+        "GetX: the answer could not be read", "cut short"),
+}
+
+
+class TestASweepEndsItselfWhenNothingAnswers:
+    """A sweep is 33 calls in a row on the one controller link: the fault
+    read and the 32 probes. Once its calls have gone unanswered in a row
+    for capabilities.SWEEP_GIVES_UP_AFTER_S, from the start of the first
+    that failed to the end of the latest, it asks no more. What it did not
+    ask is UNKNOWN and is asked when it is needed, like any UNKNOWN.
+
+    Until 23 Dec 2026 the driver ended such a sweep: three failed calls
+    and it took the controller for unreachable, so the rest were not
+    attempted. The start-up sweep now asks with the short background
+    timeout, and a call that fails with that one is not counted. Nothing
+    ended it: behind a controller that took no connects it made all 33
+    calls, 0.8 s each, and in its 26.5 s the fault poller, which skips a
+    tick when the link is busy, got one turn (the simulator)."""
+
+    @pytest.fixture
+    def clock(self, monkeypatch):
+        clock = _Clock(1000.0)
+        monkeypatch.setattr(caps_mod, "time", clock)
+        return clock
+
+    @staticmethod
+    def _sweep(clock, script):
+        """The sweep's result. What it asked is in `.driver.calls`."""
+        c = Capabilities(Timed(clock, script))
+        c.probe()
+        return c
+
+    @staticmethod
+    def _asked(c, upto=None):
+        assert c.driver.calls == list(WHOLE[:upto])
+
+    def test_a_whole_sweep_is_the_fault_read_and_every_probe(self, clock):
+        c = self._sweep(clock, lambda what, n: (0.005, _answer(what)))
+        self._asked(c)
+
+    def test_behind_a_controller_that_takes_no_connects_it_makes_two_calls(
+            self, clock):
+        """0.8 s each with the short timeout (two connects of 0.4 s): the
+        fault read, one probe, and 1.6 s have passed."""
+        c = self._sweep(clock, lambda what, n: (0.8, NO_ANSWER))
+        self._asked(c, upto=2)
+
+    def test_it_outlasts_a_gap_of_1_2_seconds(self, clock):
+        """Three calls in a row that wait 0.4 s in vain, and the fourth is
+        answered: the FR20's stall of about 1.22 s (16 Dec 2026, not
+        understood yet), met with the short timeout. The sweep goes on,
+        and only those three are UNKNOWN."""
+        def script(what, n):
+            if n in (6, 7, 8):
+                return 0.4, NO_ANSWER
+            return 0.005, _answer(what)
+        c = self._sweep(clock, script)
+        self._asked(c)
+        unknown = [f for f, _, _ in caps_mod.PROBES if c.state(f) == UNKNOWN]
+        assert unknown == [f for f, _, _ in caps_mod.PROBES[4:7]]
+
+    @pytest.mark.parametrize("third, upto", [(0.5, 4), (0.49, None)])
+    def test_one_and_a_half_seconds_is_the_limit(self, clock, third, upto):
+        """Three probes in a row unanswered: for 1.5 s the sweep ends, for
+        1.49 s it goes on."""
+        took = {2: 0.5, 3: 0.5, 4: third}
+
+        def script(what, n):
+            if n in took:
+                return took[n], NO_ANSWER
+            return 0.0, _answer(what)
+        c = self._sweep(clock, script)
+        self._asked(c, upto=upto)
+
+    def test_it_counts_from_the_first_call_that_failed(self, clock):
+        """A fault read that was answered is no part of the run: two
+        probes of 0.8 s follow."""
+        def script(what, n):
+            if what == FAULT_READ:
+                return 0.3, _answer(what)
+            return 0.8, NO_ANSWER
+        c = self._sweep(clock, script)
+        self._asked(c, upto=3)
+
+    def test_the_fault_read_is_one_of_its_calls(self, clock):
+        """Unanswered for 0.8 s, and then everything answers: no run of
+        1.5 s, and nothing is left out."""
+        def script(what, n):
+            if what == FAULT_READ:
+                return 0.8, NO_ANSWER
+            return 0.005, _answer(what)
+        c = self._sweep(clock, script)
+        self._asked(c)
+
+    @pytest.mark.parametrize("answer", list(ANSWERS.values()),
+                             ids=list(ANSWERS))
+    def test_any_answer_ends_the_run_of_failures(self, clock, answer):
+        """Every other probe waits 0.8 s in vain and the one after it is
+        answered: never 1.5 s in a row, however long that goes on."""
+        def script(what, n):
+            if what == FAULT_READ:
+                return 0.0, _answer(what)
+            return (0.8, NO_ANSWER) if n % 2 == 0 else (0.0, answer)
+        c = self._sweep(clock, script)
+        self._asked(c)
+
+    def test_a_fault_read_answered_unreadably_is_an_answer_too(self, clock):
+        def script(what, n):
+            if what == FAULT_READ:
+                return 0.8, ANSWERS["an answer that cannot be read"]
+            return 0.8, NO_ANSWER
+        c = self._sweep(clock, script)
+        self._asked(c, upto=3)
+
+    def test_a_probe_FWS_did_not_send_leaves_the_run_as_it_is(self, clock):
+        """It is no answer, so it does not end the run: the probes before
+        and after it wait 0.8 s in vain and the sweep ends there. And it is
+        no call that went unanswered, however long it took to refuse: after
+        an answered fault read, one alone ends nothing."""
+        not_sent = RobotError("GetX: refused")
+
+        def between(what, n):
+            if what == FAULT_READ:
+                return 0.0, _answer(what)
+            return (0.0, not_sent) if n == 3 else (0.8, NO_ANSWER)
+        self._asked(self._sweep(clock, between), upto=4)
+
+        def alone(what, n):
+            return (2.0, not_sent) if n == 2 else (0.0, _answer(what))
+        self._asked(self._sweep(clock, alone))
+
+    def test_the_run_is_from_its_first_start_to_its_latest_end(self, clock):
+        """Not the failed calls' own time added up. Two that wait 0.5 s in
+        vain with 0.6 s between them, in which nothing was answered, are
+        1.6 s without an answer."""
+        def script(what, n):
+            if what == FAULT_READ:
+                return 0.0, _answer(what)
+            if n == 3:
+                return 0.6, RobotError("GetX: refused")
+            return 0.5, NO_ANSWER
+        self._asked(self._sweep(clock, script), upto=4)
+
+    def test_a_slow_answer_is_an_answer(self, clock):
+        """It is time without an answer that counts. A controller that
+        takes a second for each of its answers is asked everything."""
+        c = self._sweep(clock, lambda what, n: (1.0, _answer(what)))
+        self._asked(c)
+
+    def test_with_the_full_timeout_one_failed_call_is_enough(self, clock):
+        """A sweep a person asked for (POST /capabilities/refresh) waits 2 s
+        for the first call behind a controller that takes no connects."""
+        c = self._sweep(clock, lambda what, n: (2.0, NO_ANSWER))
+        self._asked(c, upto=1)
+
+    def test_what_it_did_not_ask_is_UNKNOWN_and_says_so(self, clock):
+        c = self._sweep(clock, lambda what, n: (0.8, NO_ANSWER))
+        first, *rest = [c._map[f] for f, _, _ in caps_mod.PROBES]
+        assert first.state == UNKNOWN and first.detail.startswith(
+            "could not ask")
+        assert len(rest) == 31
+        for cap in rest:
+            assert cap.state == UNKNOWN
+            assert cap.detail == (
+                "not asked: the controller had not answered for 1.6 s")
+        assert c.as_dict()["unknown"] == 32
+        assert c.probed_at is not None
+
+    def test_what_it_did_not_ask_is_asked_when_it_is_needed(self, clock):
+        c = self._sweep(clock, lambda what, n: (0.8, NO_ANSWER))
+        c.driver.script = lambda what, n: (0.005, _answer(what))
+        c.require(FEATURE)
+        assert c.state(FEATURE) == AVAILABLE
+        assert c.has("program.state") is True
+        assert c.driver.calls[2:] == [METHOD, "GetProgramState"]
+
+    def test_the_next_sweep_starts_anew(self, clock):
+        """What one sweep met is not held against the next."""
+        c = self._sweep(clock, lambda what, n: (0.8, NO_ANSWER))
+        del c.driver.calls[:]
+        c.driver.script = lambda what, n: (0.005, _answer(what))
+        c.probe()
+        self._asked(c)
+        assert c.as_dict()["unknown"] == 0
 
 
 class CountingFaultReads(StubDriverWithFault):
