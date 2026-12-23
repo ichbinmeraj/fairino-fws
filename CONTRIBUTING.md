@@ -7,7 +7,7 @@ guide is mostly about how to change it safely.
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                       # runs entirely against the simulator, no robot
+pytest -q -n 4                  # runs entirely against the simulator, no robot
 ruff check fws fws_console tools tests      # must be clean
 mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py fws/finite.py
 ```
