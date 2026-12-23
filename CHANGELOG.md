@@ -217,6 +217,10 @@
 - Console: a slow answer no longer puts an older list of points back. Two
   reads of the points could answer in the wrong order, and the later answer
   won whatever it held.
+- Console: a read of the taught points that fails no longer shows "no points
+  yet". The list says that the points could not be read and why, and offers
+  to read again. A list that follows its points reads them more often, so
+  it meets a busy gateway more often.
 - Console: the notice shown after a force-limit fault stays readable on a
   narrow screen. Its paragraph and four buttons shared one row, and at
   820 px the paragraph was a column about 150 px wide and 620 px tall. The

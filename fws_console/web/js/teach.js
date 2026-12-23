@@ -420,15 +420,21 @@ export async function teach(root, api, log, toast) {
   // in the wrong order: a slow one from before a point was written, after a
   // quick one from after it. Only the newest read writes the list.
   let pointsRead = 0;
+  // Why the last read of the points failed, or null when it did not. A
+  // read that fails is not "no points yet", and the list says which it is.
+  let pointsUnread = null;
   const refreshPoints = async () => {
     const mine = ++pointsRead;
     let got = [];
+    let failed = null;
     try {
       got = (await api.get('/api/v1/poses')).poses || [];
     } catch (e) {
+      failed = e.message;
       if (mine === pointsRead) log(`could not read poses: ${e.message}`, 'err');
     }
     if (mine !== pointsRead) return;
+    pointsUnread = failed;
     const row = rowInView();
     const held = row && { name: row.dataset.pt, top: row.getBoundingClientRect().top };
     const before = pointNames();
@@ -466,7 +472,14 @@ export async function teach(root, api, log, toast) {
         <button class="btn btn-sm btn-ghost" data-del="${esc(p.name)}">delete</button>
         </div>
       </td></tr>`).join('')
-      || '<tr><td ><span class="small faint">no points yet — jog the arm, name the pose, capture</span></td></tr>';
+      || (pointsUnread === null
+        ? '<tr><td ><span class="small faint">no points yet — jog the arm, name the pose, capture</span></td></tr>'
+        : `<tr><td><span class="small warn-text">the points could not be read: ${
+          esc(pointsUnread)}</span>
+          <button class="btn btn-sm btn-ghost" data-reread="1">read again</button></td></tr>`);
+    for (const b of root.querySelectorAll('[data-reread]')) {
+      b.onclick = () => refreshPoints();
+    }
     for (const b of root.querySelectorAll('[data-show]')) {
       b.onclick = () => {
         shown = shown === b.dataset.show ? null : b.dataset.show;

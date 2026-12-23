@@ -497,6 +497,40 @@ def test_a_slow_older_answer_does_not_put_the_older_list_back(scripted, taught):
         scripted.unroute(re.compile(r"/api/v1/poses$"))
 
 
+def test_a_read_of_the_points_that_fails_does_not_say_there_are_none(
+        scripted, taught):
+    """A list that reads itself again can fail by itself: the gateway is
+    busy for a moment. That is not "no points yet". The page says the read
+    failed, and reads again when asked."""
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    rows = scripted.locator('#tp-rows tr[data-pt]').count()
+    busy = [True]
+
+    def busy_once(route):
+        if busy[0]:
+            route.fulfill(status=503, content_type="application/json",
+                          body='{"detail": "the point store is busy"}')
+        else:
+            route.continue_()
+
+    scripted.route(re.compile(r"/api/v1/poses$"), busy_once)
+    try:
+        scripted.say(kind="audit.poses.write", name="anything")
+        scripted.wait_for_function(
+            "!document.querySelector('#tp-rows tr[data-pt]')", timeout=5000)
+        said = scripted.locator('#tp-rows').inner_text()
+        assert "no points yet" not in said, said
+        assert "could not be read" in said, said
+        assert "the point store is busy" in said, said
+        busy[0] = False
+        scripted.click('#tp-rows [data-reread]')
+        scripted.wait_for_selector(f'[data-show="{LONG_A}"]', timeout=5000)
+        assert scripted.locator('#tp-rows tr[data-pt]').count() == rows
+    finally:
+        scripted.unroute(re.compile(r"/api/v1/poses$"))
+
+
 def test_a_press_right_after_the_rows_moved_is_not_taken(scripted, taught):
     """Where the list cannot be held still (it is shorter than its box, so
     there is nothing to scroll), a point written above moves every row
