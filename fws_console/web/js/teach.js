@@ -764,6 +764,8 @@ export async function teach(root, api, log, toast) {
   teach.refresh = () => {
     refreshPoints(); showFrames(); guide.refresh(); paths.refresh(); seq.refresh();
   };
+  // The points alone, for a change that arrives while this page is open.
+  teach.refreshPoints = refreshPoints;
 }
 
 export const TEACH_PANELS = { teach };

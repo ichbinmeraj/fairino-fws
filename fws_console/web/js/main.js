@@ -1722,8 +1722,22 @@ async function boot() {
  * because a client vanished mid-move previously had no way to reach a
  * person at all.
  */
+let posesTimer = null;
 function onGatewayEvent(e) {
   const kind = e.kind || '';
+  // A taught point written, captured, renamed or deleted by anyone: a
+  // script, an agent, another console. Teach follows while it is the page
+  // on screen; a hidden Teach reads its points when it is opened. One read
+  // for a burst, since a script may write fifty points in a second.
+  if (kind.startsWith('audit.poses.')) {
+    const t = ALL_PANELS.teach;
+    const sec = document.querySelector('section[data-tab="teach"]');
+    if (t && t.refreshPoints && sec && !sec.hidden) {
+      clearTimeout(posesTimer);
+      posesTimer = setTimeout(() => t.refreshPoints(), 300);
+    }
+    return;
+  }
   if (kind === 'audit.watchdog.stop') {
     toast(`Watchdog STOPPED the arm — ${e.actor || 'a client'} `
           + `stopped renewing its lease`, 'err', true);

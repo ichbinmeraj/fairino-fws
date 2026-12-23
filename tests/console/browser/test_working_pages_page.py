@@ -310,6 +310,29 @@ def test_a_press_anywhere_on_a_program_row_shows_it(page):
     assert "is-shown" in (row.get_attribute("class") or "")
 
 
+def test_teach_follows_a_point_written_while_it_is_on_screen(page, taught):
+    """A point from a script or another console appears without a reload,
+    and one that is deleted goes."""
+    _open(page, "teach")
+    page.wait_for_selector(f'[data-show="{LONG_A}"]')
+    base = page.gateway
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["config"], "client_id": "test-live"})["token"]
+    try:
+        _call(base, "PUT", "/api/v1/poses/written_by_a_script", {
+            "joints": [0.0, -90.0, 90.0, -90.0, -90.0, 0.0],
+            "tcp": [500.0, 100.0, 300.0, 180.0, 0.0, 90.0],
+            "tool": 1, "wobj": 0, "overwrite": True}, token)
+        page.wait_for_selector('[data-show="written_by_a_script"]',
+                               timeout=5000)
+        _call(base, "DELETE", "/api/v1/poses/written_by_a_script",
+              token=token)
+        page.wait_for_selector('[data-show="written_by_a_script"]',
+                               state="detached", timeout=5000)
+    finally:
+        _call(base, "DELETE", "/api/v1/control", token=token)
+
+
 def test_programs_is_three_columns_and_a_message_stays_off_run_and_stop(page):
     _open(page, "programs", "programs")
     page.wait_for_selector("#ex-run")
