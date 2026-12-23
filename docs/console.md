@@ -104,6 +104,7 @@ robot's status data holds none.
 | **Faults** | live fault state, searchable error-code table with the gateway's own caveat about firmware versions |
 | **I/O** | digital, tool digital and analog, read on demand |
 | **Force** | wrist force/torque, sensor config, zeroing, activation, and the strategy boundary |
+| **Drives** | per joint, live: speed, motor current, drive temperature and joint torque, as the status data carries them. A column with nothing to show says why: the robot software does not send it, the robot sent values that are not numbers, or the gateway is reading port 8083, where it does not read them (they come over [CNDE](cnde.md#dynamics)). Joint torque carries the label it has on Operate. Numbers that are no longer live are marked as the last ones received |
 | **Controller** | where live status comes from, robot software and board firmware versions, what the controller does at power-up, the upgrade path with its checks, whether the arm model was compared with this controller, and a one-click support bundle |
 | **Capabilities** | the controller's available / absent / unknown feature matrix, with re-probe |
 | **Audit** | who commanded what, when |

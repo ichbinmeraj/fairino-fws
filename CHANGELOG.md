@@ -30,6 +30,21 @@
   evidence to the robot software did not reach the CNDE store, because it
   asked for a frame length.
 
+- **The console has a Drives page.** Diagnose > Drives shows, per joint and
+  live, the speed, motor current and drive temperature the controller sends
+  over CNDE, beside joint torque under the label it has on Operate. The
+  gateway has carried these under `dynamics` since it reads CNDE, and no
+  page showed them. A column with nothing to show says why: the robot
+  software does not send it (the controller refused the name), the robot
+  sent values that are not numbers, or the gateway is reading the status
+  frame on port 8083, where it does not read them. Numbers that are no
+  longer live, because the gateway fell silent or the robot stopped sending,
+  stay on the page marked as the last ones received. Each column's name
+  says where its unit comes from: the vendor's SDK gives deg/s and A, and
+  none for the temperature. The same sentences are one tap away under the
+  table, for a pendant with no pointer, and on a phone all five columns are
+  on the screen.
+
 ### Fixed
 - **An event filter names commands by the word the docs give.** A command
   reaches `/ws/events` and `/api/v1/events/stream` as `audit.<action>`, and
@@ -72,6 +87,9 @@
   broke its words in two ("JOINT / TORQUE", "10.0 / HZ"). The row now gives
   way as whole pieces, and the label and the rate are set as a word and a
   unit, not in capitals.
+- A reading that rounds to zero is shown as zero. The console printed
+  `-0.00` for a small negative joint angle, tool coordinate, force or joint
+  torque, which reads like a small push the other way.
 
 ### Changed
 - `not_finite` names a joint torque that is shown as unconfirmed when a

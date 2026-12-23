@@ -51,8 +51,8 @@ def test_the_rail_shows_six_sections_and_operate_has_no_tab_bar(page):
     page.click("#section-diagnose")
     assert page.locator("#tabs").is_visible()
     shown = page.locator("#tabs button[role=tab]:visible").all_inner_texts()
-    assert shown == ["Overview", "Faults", "I/O", "Force", "Controller",
-                     "Capabilities", "Audit"]
+    assert shown == ["Overview", "Faults", "I/O", "Force", "Drives",
+                     "Controller", "Capabilities", "Audit"]
     assert page.locator("#section-diagnose").get_attribute(
         "aria-current") == "true"
 
