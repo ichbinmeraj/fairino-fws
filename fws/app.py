@@ -201,7 +201,11 @@ async def _lifespan(_: FastAPI):
             settings.heartbeat.period_s)
         ticker.start()
     _heartbeat["ticker"] = ticker
-    threading.Thread(target=_safe_probe, args=(done,), daemon=True).start()
+    # Nobody waits on the start-up sweep either, so it asks as the loops
+    # below do. A sweep a person asks for (POST /capabilities/refresh) does
+    # not go through here and keeps the full timeout.
+    threading.Thread(target=_in_background, args=(_safe_probe, done),
+                     daemon=True).start()
     # Loops nobody waits on make short controller calls (fws/driver.py,
     # background_calls). The backup scheduler is left out: its own driver
     # needs minutes for a controller backup.

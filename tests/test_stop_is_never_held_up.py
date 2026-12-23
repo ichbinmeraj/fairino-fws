@@ -96,6 +96,20 @@ def _until(happened, timeout_s=5.0):
     return True
 
 
+class _Clock:
+    """A module's `time` with a monotonic clock the test sets. Everything
+    else is the real `time`."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def monotonic(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 def _slow_calls_in(published):
     return [e["method"] for e in published if e["kind"] == "driver.slow_call"]
 
@@ -314,22 +328,42 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
 
     def test_the_gateway_starts_its_loops_that_way(self, fake, tmp_path,
                                                    monkeypatch):
-        """All six, and nothing else. Not the backup scheduler: its own
-        driver needs minutes for a controller backup (the note where they
-        are started). Not the zone monitor: the stop it may issue is no
-        background call, so only its question is marked (the next test)."""
+        """All six, and the start-up sweep with the arm check that follows
+        it, and nothing else. Not the backup scheduler: its own driver
+        needs minutes for a controller backup (the note where they are
+        started). Not the zone monitor: the stop it may issue is no
+        background call, so only its question is marked (below)."""
         started = []
         monkeypatch.setattr(app_mod, "_in_background",
                             lambda loop, done: started.append(loop))
         _build(fake, tmp_path)
         with TestClient(app_mod.app):
-            _until(lambda: len(started) >= 6)
+            _until(lambda: len(started) >= 7)
         assert set(started) == {
+            app_mod._safe_probe,
             app_mod._error_poller, app_mod._recorder_sampler,
             app_mod._cross_checker, app_mod._gripper_monitor,
             app_mod.handguide.monitor_loop,
             app_mod.path_recorder.monitor_loop}
-        assert len(started) == 6
+        assert len(started) == 7
+
+    def test_the_start_up_sweep_asks_that_way(self, fake, tmp_path,
+                                              monkeypatch):
+        """Nobody waits on it. With the full call timeout its first three
+        calls held the link for 2 s each when the gateway was started
+        while the controller ignored connects, and the driver then took
+        the controller for unreachable (the simulator, 23 Dec 2026). A
+        sweep a person asks for keeps the full timeout."""
+        _build(fake, tmp_path)
+        # Asked by the sweep and by nothing else in the gateway.
+        carried = _timeouts_carried(app_mod.driver, monkeypatch,
+                                    "GetControllerIP")
+        with TestClient(app_mod.app) as c:
+            assert _until(lambda: app_mod.capabilities.probed_at is not None)
+            assert carried == [driver_mod.BACKGROUND_TIMEOUT_S]
+            r = c.post("/api/v1/capabilities/refresh")
+            assert r.status_code == 200, r.text
+        assert carried == [driver_mod.BACKGROUND_TIMEOUT_S, None]
 
     def test_the_zone_monitor_asks_which_arm_this_is_that_way(
             self, fake, tmp_path, monkeypatch):
@@ -416,6 +450,23 @@ class TestTheZoneMonitorDoesNotKeepAsking:
         cell.a_pass()
         assert cell.asked == [self.SHORT] * 3
         assert cell.events == ["zone.entered"]
+
+    def test_the_wait_is_two_seconds(self, cell, monkeypatch):
+        """Its length, on a clock the test sets. A monitor that could not
+        ask sees no arm in its zones for that long after the controller
+        answers again, so a wait of a minute would be a blind minute."""
+        clock = _Clock(1000.0)
+        monkeypatch.setattr(zones_api, "time", clock)
+        # The wait the fixture began ran on the real clock: begin it anew.
+        cell.guard.forget_model()
+        cell.a_pass()
+        assert cell.asked == [self.SHORT] * 2
+        clock.now = 1000.0 + 1.9
+        cell.a_pass()
+        assert cell.asked == [self.SHORT] * 2
+        clock.now = 1000.0 + 2.1
+        cell.a_pass()
+        assert cell.asked == [self.SHORT] * 3
 
     def test_a_route_asks_during_the_wait_and_the_monitor_has_its_answer(
             self, cell):

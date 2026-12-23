@@ -145,6 +145,57 @@
   its end is not on record, and a command written into a socket it had
   closed went nowhere. No Fairino controller was seen dropping a connection
   between taking a command and answering it.
+- The capability sweep at start-up no longer holds the controller link for
+  seconds when the controller does not answer. A sweep is 33 calls in a row
+  on the one link, the fault read and 32 probes, and at start-up they were
+  made with the full call timeout. A gateway started while a program ran on
+  a controller that took no connects held the link for 2.0 s three times in
+  its first 6 s, and those three failed calls made the driver treat the
+  controller as unreachable, which is what ended the sweep. The start-up
+  sweep now asks with the short background timeout, like the loops nobody
+  waits on, and a call that fails with that timeout is not counted against
+  the controller. So that something still ends it, a sweep ends itself once
+  its calls have gone unanswered in a row for 1.5 s, from the start of the
+  first that failed to the end of the latest. Any answer ends that run: a
+  value, an error code, a refusal, also an answer that cannot be read. What
+  the sweep did not ask is `unknown` with the detail `not asked: the
+  controller had not answered for 1.6 s`, and it is asked when a route
+  needs it, like any `unknown`. A sweep asked for with
+  `POST /api/v1/capabilities/refresh` keeps the full call timeout and ends
+  itself by the same rule. Measured on the simulator of robot software
+  3.8.5.1 behind a door that ignores connects while a program runs, one run
+  each. A gateway started during the run with one zone stored, over its
+  first 30 s: the sweep was over after 1.6 s (6.0 s before), the longest
+  hold of the link was 0.8 s (2.0 s), the controller was treated as
+  unreachable for none of the time (7%), and the fault poller got 17 turns
+  (13). A refresh asked for during the run: answered after 2.3 s and one
+  failed call of 2.0 s (6.3 s and three, which left the controller treated
+  as unreachable). What it costs: a probe the controller answers later than
+  0.4 s is `unknown` after start-up, until a route needs it or a refresh is
+  asked for. The FR20 has stalled for about 1.22 s every 15 s, during which
+  calls to the controller wait (16 Dec 2026, not understood yet). With one
+  such stall modelled on the idle simulator (connections taken, every
+  answer held back for 1.22 s), 29 of 32 features were known after the
+  sweep when it began at the sweep's sixth call and 30 when it began at its
+  first. Before, all 32 were, after one call of 1.22 s. No robot was
+  measured.
+- A feature is no longer recorded as `absent` when the controller's fault
+  state could not be read. Many getters answer an error code only because
+  the controller is faulted, so a code is the firmware's "no" only when the
+  fault read said there is no fault. When that read itself failed, the
+  sweep took it for "not faulted" and recorded the code as `absent`, which
+  is not asked again and makes a route say that the firmware lacks the
+  feature. Now a non-zero code, -506 included, is `unknown` in that case,
+  with the detail `returned error 14, and whether the controller was
+  faulted could not be read -- inconclusive`, and it is asked again when a
+  route needs it. The same holds when one feature is asked again and the
+  fault read fails then. A call the controller refuses as an XML-RPC fault
+  ("no such method") stays `absent`, as it does during a fault. With the
+  short timeout at start-up the fault read fails whenever its answer takes
+  longer than 0.4 s, which is why this comes with the entry above: on the
+  simulator of 3.8.5.1, faulted, with every answer held back for 1.22 s
+  from that read on, `frames.flange_pose` came out `absent` with the short
+  timeout alone and is `unknown` with this.
 - A number from outside is read where it comes in. Python's JSON reader
   takes `NaN`, `Infinity` and `1e999`, and a field that asks for a number
   takes those and the texts `"nan"` and `"inf"`. Whether one got through
