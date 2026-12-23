@@ -141,6 +141,34 @@
 - A request body that fails validation is answered 422 when it holds `NaN`
   or an infinity. FastAPI's answer quotes the input, could not be written as
   JSON, and became a 500 with no reason. The number is now quoted as text.
+- `fws --simulator` stops what it started on every way out of
+  `fws.cli.main()`. With `--check` or `--print-config`, with settings that
+  do not load, and with a start the safety check refuses, the call returned
+  and left the simulator running, and the simulated Modbus device with it
+  when no config file was given. A command typed in a shell ends with its
+  process, so nothing stayed behind there. A program that calls
+  `fws.cli.main()` kept four threads and the listening ports of each such
+  call for as long as it ran.
+- The capability sweep at start-up ends with its gateway. It asks the
+  controller one question per feature, 32 and a fault read, on its own
+  thread, and went on asking after the gateway had ended. Now it makes no
+  further call once the gateway has ended, and keeps nothing of a sweep
+  that was cut short: the map of an earlier whole sweep stays.
+  `Capabilities.probe()` takes the gateway's flag as `done`; called without
+  it, it behaves as before. A deployment's sweep ends with its process, as
+  it always did.
+- A fault poll that is still out when its gateway ends is dropped. The
+  poller asks for the fault code twice a second, and a call can wait 0.8 s
+  on a controller that does not answer. A call that came back after the
+  gateway had ended was still handled: its answer or its failure went into
+  the fault record, and a fault code raised its edge, with a recording and
+  a log fetch. In a process that had built another gateway by then, all of
+  that landed on the new one: in this project's suite, a test that ended
+  while the controller ignored connects left `ok: false` in the next
+  test's record. A running gateway's polls are handled as before. A fault
+  whose code arrives after the gateway has ended is not recorded by that
+  gateway; before, it was recorded only if a poll happened to be out at
+  that moment.
 
 ## [0.1.0a16] — 2026-12-22
 

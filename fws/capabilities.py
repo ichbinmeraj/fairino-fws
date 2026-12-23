@@ -165,12 +165,32 @@ class Capabilities:
                               f"faulted -- inconclusive; re-probe once cleared")
         return Capability(feature, method, ABSENT, f"returned error {code}")
 
-    def probe(self) -> dict[str, Capability]:
-        # One fault read for the whole sweep: a probe that runs mid-fault must
-        # not poison the cache with false "absent" verdicts.
-        faulted = self._is_faulted()
-        found = {f: self._probe_one(f, m, a, faulted) for f, m, a in PROBES}
+    def probe(self, done: threading.Event | None = None
+              ) -> dict[str, Capability]:
+        """Ask the controller about every feature in PROBES and keep the
+        answers.
+
+        `done` is the flag of the app the sweep was started for, set when
+        that app ends. Once it is set no further call is made and nothing of
+        this sweep is kept: the map and its time stay as they were, and that
+        map is what comes back. Half a sweep kept as the map would say the
+        rest was never probed.
+        """
+        def ended() -> bool:
+            return done is not None and done.is_set()
+
+        found: dict[str, Capability] = {}
+        if not ended():
+            # One fault read for the whole sweep: a probe that runs mid-fault
+            # must not poison the cache with false "absent" verdicts.
+            faulted = self._is_faulted()
+            for f, m, a in PROBES:
+                if ended():
+                    break
+                found[f] = self._probe_one(f, m, a, faulted)
         with self._lock:
+            if ended():
+                return dict(self._map)
             self._map = found
             self.probed_at = time.time()
         return found

@@ -1,6 +1,8 @@
 """Capability probing, and the difference between "no" and "no answer"."""
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from fws import capabilities as caps_mod
@@ -271,3 +273,82 @@ class TestUnknownIsRetriedLazily:
         before = len(c.driver.calls)
         assert c.has(FEATURE) is False
         assert len(c.driver.calls) == before
+
+
+class CountingFaultReads(StubDriverWithFault):
+    def __init__(self, behaviour):
+        super().__init__(behaviour)
+        self.fault_reads = 0
+
+    def error_code(self):
+        self.fault_reads += 1
+        return super().error_code()
+
+
+class TestASweepEndsWithItsApp:
+    """The startup sweep runs on its own thread and asks one question per
+    feature. An app that ends meanwhile must not go on asking: the answers
+    are for nobody, and in a process that builds another app (this suite
+    does, for every test) they come from whatever has that port next."""
+
+    def test_it_asks_nothing_more_once_the_flag_is_set(self):
+        ended = threading.Event()
+
+        def behaviour(method, n):
+            if n == 5:
+                ended.set()         # the app ends while the fifth is answered
+            return 0
+        c = _caps(behaviour)
+        c.probe(done=ended)
+        assert len(c.driver.calls) == 5
+
+    def test_a_flag_set_before_it_starts_means_no_call_at_all(self):
+        ended = threading.Event()
+        ended.set()
+        c = Capabilities(CountingFaultReads(0))
+        c.probe(done=ended)
+        assert c.driver.calls == []
+        assert c.driver.fault_reads == 0, "the fault read is a call too"
+
+    def test_a_sweep_that_was_cut_short_keeps_nothing(self):
+        """Half a sweep stored as the map would read as: the rest was never
+        probed. The map and its time stay as the last whole sweep left them,
+        and that is what the cut-short sweep returns."""
+        c = _caps(0)
+        whole = c.probe()
+        at = c.probed_at
+        ended = threading.Event()
+
+        def behaviour(method, n):
+            ended.set()
+            return ControllerFault("GetX: fault -506: no such method", -506)
+        c.driver.behaviour = behaviour
+        got = c.probe(done=ended)
+        assert got == whole
+        assert c.state(caps_mod.PROBES[0][0]) == AVAILABLE
+        assert c.probed_at == at
+
+    def test_a_flag_that_is_never_set_changes_nothing(self):
+        c = _caps(0)
+        found = c.probe(done=threading.Event())
+        assert len(c.driver.calls) == len(caps_mod.PROBES)
+        assert set(found) == {f for f, _, _ in caps_mod.PROBES}
+        assert c.probed_at is not None
+
+    def test_the_startup_thread_hands_its_flag_to_the_sweep(
+            self, monkeypatch, capsys):
+        """fws/app.py starts the sweep with the flag of its own run. Started
+        after that run has ended, it asks nothing, reports nothing, and does
+        not go on to ask which arm this is."""
+        from fws import app as app_mod
+        stub = CountingFaultReads(0)
+        monkeypatch.setattr(app_mod, "capabilities", Capabilities(stub))
+        asked_for_the_arm = []
+        monkeypatch.setattr(app_mod, "_ask_which_arm",
+                            lambda done: asked_for_the_arm.append(1))
+        ended = threading.Event()
+        ended.set()
+        app_mod._safe_probe(ended)
+        assert stub.calls == [] and stub.fault_reads == 0
+        assert asked_for_the_arm == []
+        assert "features available" not in capsys.readouterr().out

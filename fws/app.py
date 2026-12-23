@@ -635,7 +635,11 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
 
 def _safe_probe(done: threading.Event | None = None) -> None:
     try:
-        found = capabilities.probe()
+        found = capabilities.probe(done=done)
+        if done is not None and done.is_set():
+            # The app ended during the sweep, which then asked nothing more
+            # and kept nothing. There is nothing to report or to learn.
+            return
         n = sum(1 for c in found.values() if c.state == caps_mod.AVAILABLE)
         unknown = sum(1 for c in found.values()
                       if c.state == caps_mod.UNKNOWN)
@@ -982,6 +986,14 @@ def _error_poller(done: threading.Event):
             if driver.busy():
                 raise LockBusy("driver busy; poll skipped")
             main, sub = driver.error_code(timeout_s=ERROR_POLL_TIMEOUT_S)
+            # The call can still be out when the app ends: a slow controller,
+            # or one that ignores connects and leaves the call to its
+            # timeout. What it brings back belongs to that app, so once the
+            # flag is set nothing of it is written or raised. By then the
+            # process may hold another app, and the record, the edges and the
+            # driver named below are that one's.
+            if done.is_set():
+                return
             # Fault meanings depend on the robot software (fws/faults.py).
             faults_mod.CURRENT_SOFTWARE = getattr(driver, "software", None)
             before = (_errors.get("main") or 0, _errors.get("sub") or 0)
@@ -1028,6 +1040,8 @@ def _error_poller(done: threading.Event):
         except LockBusy:
             pass
         except RobotError as e:
+            if done.is_set():
+                return
             _errors.update(ok=False, msg=str(e), at=time.time())
         snap = telemetry.snapshot()
         # Evidence about the status frame belongs to one firmware version.
