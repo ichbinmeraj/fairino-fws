@@ -174,6 +174,18 @@ class TransportError(RobotError):
     nothing about firmware support."""
 
 
+class Unreadable(TransportError):
+    """The controller answered and the answer could not be read: cut short,
+    not XML, not an XML-RPC answer, or an HTTP status that is not 200. Says
+    nothing about firmware support, and nothing about whether a command was
+    carried out. The controller is there, so it does not count toward
+    treating it as unreachable. Answers 503 like any TransportError."""
+
+    def __init__(self, message: str, why: str = ""):
+        super().__init__(message)
+        self.why = why
+
+
 class Unsendable(RobotError):
     """Not sent: an argument holds a number XML-RPC cannot carry (not a
     number, an infinity, an integer beyond 32 bits). It says nothing about
@@ -183,6 +195,19 @@ class Unsendable(RobotError):
 class LockBusy(TransportError):
     """An ordinary call gave up waiting for the driver lock. The controller
     may be fine; the gateway is busy. Answers 503 like any TransportError."""
+
+
+def _why_unreadable(e: Exception) -> str:
+    """What the library made of an answer it could not use, in a few
+    words."""
+    if isinstance(e, xmlrpc.client.ProtocolError):
+        return f"HTTP {e.errcode} {e.errmsg}".strip()
+    if isinstance(e, xmlrpc.client.ResponseError):
+        # With text it comes from _Transport.parse_response. The library's
+        # own, for XML that is no XML-RPC answer, has none.
+        return str(e.args[0]) if e.args else "not an XML-RPC answer"
+    text = str(e)
+    return f"{type(e).__name__}: {text}" if text else type(e).__name__
 
 
 @dataclass
@@ -316,6 +341,23 @@ class _Transport(xmlrpc.client.Transport):
             with contextlib.suppress(OSError):
                 conn.sock.settimeout(conn.timeout)
         return conn
+
+    def parse_response(self, response: Any) -> Any:
+        # The library reads an answer with an XML parser and a table of
+        # converters, and each raises its own error for an answer it cannot
+        # use: ExpatError for one cut short or not XML, ValueError for a
+        # number that is not one, IndexError and TypeError for a structure
+        # that does not close. Callers know two kinds of failure, so all of
+        # these leave here as the library's one name for a broken answer.
+        try:
+            return super().parse_response(response)
+        except (xmlrpc.client.Error, OSError):
+            # A fault is an answer; a socket error is the link, not the
+            # answer; ResponseError already says it.
+            raise
+        except Exception as e:
+            raise xmlrpc.client.ResponseError(
+                f"{type(e).__name__}: {e}") from e
 
 
 class RobotDriver:
@@ -497,6 +539,18 @@ class RobotDriver:
                     self.software, self.firmware = None, None
                 raise TransportError(
                     f"{method}: transport error: {e}") from e
+            except (http.client.HTTPException, xmlrpc.client.Error) as e:
+                # An answer came and could not be read: an HTTP status that
+                # is not 200, or a body the library could not make a value
+                # of (see _Transport.parse_response). The controller is
+                # there, so this resets the count as a fault does.
+                self._consecutive_transport_failures = 0
+                why = _why_unreadable(e)
+                raise Unreadable(
+                    f"{method}: the answer could not be read ({why})."
+                    + ("" if method.startswith("Get") else
+                       " It is not known whether the controller carried it "
+                       "out."), why) from e
             self._consecutive_transport_failures = 0
             if method == "GetSoftwareVersion":
                 self._note_version(result)

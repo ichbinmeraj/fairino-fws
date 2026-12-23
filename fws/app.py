@@ -1976,12 +1976,16 @@ def stop():
     # between a stop request and the stop itself.
     audit.record("motion.stop", results=out["results"], ok=out["ok"])
     readback = _confirm_outputs(sent_at)
+    try:
+        standstill = _confirm_standstill()
+    except Exception:       # a report on a stop that is sent: unknown
+        standstill = None
     body = {
         "stop_requested": True,
         "ok": out["ok"],
         "failed": out["failed"],
         "results": out["results"],
-        "confirmed": _confirm_standstill(),
+        "confirmed": standstill,
         "confirmation_source": "telemetry-8083",
         # true / false / null per output and overall. null is "cannot tell",
         # never "off".
