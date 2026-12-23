@@ -61,8 +61,9 @@ jobs:
       - name: ruff
         run: ruff check fws tools tests
       - name: mypy (protocol layer only)
-        # Type-checked where it reaches the wire.
-        run: mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py
+        # Type-checked where it reaches the wire, and where it decides how
+        # far the status frame can be trusted.
+        run: mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py
 
   guards:
     name: safety and licence guards

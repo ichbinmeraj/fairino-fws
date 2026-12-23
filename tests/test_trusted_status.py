@@ -251,6 +251,56 @@ def _frame(total: int, counter: int = 0, **put) -> bytes:
     return bytes(f)
 
 
+class TestLevelsAndLevelAgree:
+    """levels() gives each key of a layout the level that level() gives it,
+    and never None: every key it asks for is one of that layout's own. Both
+    read the same evidence through one helper, and this holds them together."""
+
+    @pytest.mark.parametrize("frame_len", sorted(frames.LAYOUTS))
+    def test_with_no_evidence(self, frame_len):
+        t = FieldTrust()
+        keys = frames.layout_for(frame_len).trust_keys()
+        got = t.levels(frame_len)
+        assert list(got) == keys
+        assert got == {k: t.level(frame_len, k) for k in keys}
+        assert got == frames.base_trust(frame_len)
+        assert None not in got.values()
+
+    @pytest.mark.parametrize("frame_len", sorted(frames.LAYOUTS))
+    def test_with_evidence_of_every_kind(self, frame_len):
+        t = FieldTrust()
+        keys = frames.layout_for(frame_len).trust_keys()
+        for i, key in enumerate(keys):
+            kind = i % 5
+            if kind == 1:
+                for _ in range(3):
+                    t.compare(frame_len, key, True)
+            elif kind == 2:
+                for _ in range(3):
+                    t.compare(frame_len, key, False)
+            elif kind == 3:
+                t.attest(frame_len, key, "someone at the cell", "saw it")
+            elif kind == 4:
+                for value in (1, 0):
+                    t.expect(key, value)
+                    t.on_frame(frame_len, {key: value}, now=time.time() + 1)
+        got = t.levels(frame_len)
+        assert got == {k: t.level(frame_len, k) for k in keys}
+        assert None not in got.values()
+        # The evidence did move levels, so the two were not compared on
+        # nothing but the layout's own starting values.
+        assert got != frames.base_trust(frame_len)
+        assert {"confirmed", "contradicted"} <= set(got.values())
+
+    def test_a_length_with_no_layout_has_no_levels(self):
+        t = FieldTrust()
+        assert t.levels(None) == {}
+        assert t.levels(0) == {}
+        assert t.levels(12345) == {}
+        assert t.level(12345, "joints") is None
+        assert t.level(433, "no such key") is None
+
+
 class TestTheReader:
     def test_mode_estop_and_outputs_are_read_where_the_manual_puts_them(self):
         t = Telemetry()
