@@ -9,6 +9,7 @@ so a slow call holding the driver lock blocked every request.
 from __future__ import annotations
 
 import asyncio
+import socket
 import threading
 import time
 import types
@@ -157,6 +158,48 @@ def _unanswered_on_a_clock(driver, monkeypatch, method):
 
     monkeypatch.setattr(driver, "_note_held", noting)
     return held
+
+
+def _ignores_connects_on_a_clock(driver, monkeypatch):
+    """From now on the controller accepts no connection from the driver,
+    and the driver is on a clock the test owns. An attempt to connect waits
+    out the time it is given, which moves the clock and takes no time, and
+    fails as a socket does. Returns the list that fills with each call and
+    how long it held the link."""
+    clock = _Clock(1000.0)
+    monkeypatch.setattr(driver_mod, "time", clock)
+
+    class NoConnects:
+        def create_connection(self, address, timeout, *more):
+            clock.now += timeout
+            raise TimeoutError("timed out")
+
+        def __getattr__(self, name):
+            return getattr(socket, name)
+
+    monkeypatch.setattr(driver_mod, "socket", NoConnects())
+    held = []
+    note = driver._note_held
+
+    def noting(name, held_s):
+        held.append((name, round(held_s, 3)))
+        return note(name, held_s)
+
+    monkeypatch.setattr(driver, "_note_held", noting)
+    return held
+
+
+@pytest.fixture
+def frames_only(fake, tmp_path):
+    """A gateway that is built and reads the status stream, with none of
+    its loops running: what the controller is asked, the test asks."""
+    _build(fake, tmp_path)
+    app_mod.telemetry.start()
+    try:
+        assert _until(lambda: app_mod.telemetry.snapshot().get("fresh"))
+        yield
+    finally:
+        app_mod.telemetry.close()
 
 
 def _slow_calls_in(published):
@@ -375,7 +418,9 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
 
     def test_a_timeout_of_the_callers_own_is_kept(self, fake, tmp_path,
                                                   monkeypatch):
-        """The fault poller and the position check bring their own."""
+        """The fault poller brings one. So does the position check: the
+        short one, said by itself, because its turn is not always taken
+        by a loop."""
         _build(fake, tmp_path)
         carried = _timeouts_carried(app_mod.driver, monkeypatch, ONLY_HERE)
         app_mod._in_background(
@@ -592,6 +637,56 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
                                     "GetProgramState")
         assert app_mod.scheduled_backup() == "stored"
         assert carried == [driver_mod.BACKGROUND_TIMEOUT_S]
+
+    def test_the_position_check_asks_that_way(self, frames_only,
+                                              monkeypatch):
+        """Its two reads, every ten seconds while no program runs. It
+        brought a timeout of its own, 1.0 s, since the commit that gave
+        the loops nobody waits on their short one (9ba366f)."""
+        joints = _timeouts_carried(app_mod.driver, monkeypatch,
+                                   "GetActualJointPosDegree")
+        tcp = _timeouts_carried(app_mod.driver, monkeypatch,
+                                "GetActualTCPPose")
+        assert _until(
+            lambda: app_mod._cross_check_once().startswith("compared"))
+        assert joints and tcp
+        assert set(joints + tcp) == {driver_mod.BACKGROUND_TIMEOUT_S}
+
+    def test_the_position_check_does_not_wait_for_the_link(
+            self, frames_only, monkeypatch):
+        """It asks only if the link is free at that moment. A call that
+        waits for the link takes a turn when it comes, and this one must
+        never take a turn a stop is waiting for (the note where it asks)."""
+        lock = app_mod.driver._lock
+        waits = []
+        acquire = lock.acquire
+
+        def noting(*, priority=False, timeout=None):
+            waits.append(timeout)
+            return acquire(priority=priority, timeout=timeout)
+
+        monkeypatch.setattr(lock, "acquire", noting)
+        assert _until(
+            lambda: app_mod._cross_check_once().startswith("compared"))
+        assert waits and set(waits) == {0}
+
+    def test_the_position_check_holds_the_link_briefly_when_unanswered(
+            self, frames_only, monkeypatch):
+        """Behind a controller that ignores connects the driver tries to
+        connect twice, each time for as long as the call may take at most:
+        2.0 s with the check's own 1.0 s, which is how long a stop could
+        wait behind it, every ten seconds (the simulator, 23 Dec 2026).
+        A turn that got no answer is no evidence for or against the frame,
+        and the next turn asks again."""
+        held = _ignores_connects_on_a_clock(app_mod.driver, monkeypatch)
+        assert app_mod._cross_check_once() == (
+            "skipped: the controller did not answer")
+        # Two attempts of 0.4 s: 0.8 s.
+        assert held == [("GetActualJointPosDegree",
+                         driver_mod.CONNECT_ATTEMPTS
+                         * driver_mod.BACKGROUND_TIMEOUT_S)]
+        # Nor is it evidence that the controller is gone.
+        assert app_mod.driver._consecutive_transport_failures == 0
 
 
 class TestTheZoneMonitorDoesNotKeepAsking:

@@ -357,6 +357,17 @@
   the link for up to the full call timeout (`robot.rpc_timeout_s`, 5 s
   unless set) where it was cut short after 0.4 s, once per recording that
   its monitor ends. No robot was measured.
+- The position cross-check asks with the short timeout of the loops nobody
+  waits on, 0.4 s, the driver's number for them. It brought 1.0 s of its
+  own. On the simulator of 3.8.5.1, with no program running and the
+  controller ignoring connects, a turn of the check held the controller link
+  for 2.0 s, and that is how long a stop could wait behind it; the check
+  takes a turn every ten seconds unless set otherwise. Now a turn holds the
+  link for 0.8 s. As before, such a turn is skipped and no failed call is
+  counted. What it costs: an answer that takes longer than 0.4 s skips that
+  turn's comparison, where one that took up to 1.0 s was used; the turn is
+  neither a match nor a mismatch, and the next one asks again. No robot was
+  measured.
 
 ## [0.1.0a17] — 2026-12-23
 
