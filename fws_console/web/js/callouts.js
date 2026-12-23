@@ -15,7 +15,7 @@ export function headroomLevel(head) {
   return head < 5 ? 'bad' : head < 20 ? 'warn' : '';
 }
 
-export function initCallouts({ view, host, visible }) {
+export function initCallouts({ view, host, visible, clearTop }) {
   // Parsed, not createElementNS: no file here may carry a URL, and the SVG
   // namespace is one.
   host.innerHTML = '<svg class="callout-lines"></svg>';
@@ -55,7 +55,7 @@ export function initCallouts({ view, host, visible }) {
       anchors.push([x, y]);
     }
     const key = anchors.map(([x, y]) => `${x.toFixed(0)},${y.toFixed(0)}`).join(';')
-      + `|${view.w},${view.h}`;
+      + `|${view.w},${view.h},${clearTop ? clearTop() : 0}`;
     if (key === last) return;
     last = key;
     const cx = anchors.reduce((a, p) => a + p[0], 0) / n;
@@ -75,7 +75,9 @@ export function initCallouts({ view, host, visible }) {
     // Keep clear of the tool row above and the TCP readout below, and no
     // box may cover another: walk down pushing boxes apart, then walk back
     // up from the bottom edge for any that were pushed off the stage.
-    const top = 60, bottom = view.h - BOX_H - 96;
+    // The tool row wraps to two lines on a narrow stage; ask how tall it is.
+    const top = clearTop ? clearTop() : 60;
+    const bottom = Math.max(top, view.h - BOX_H - 96);
     for (const r of rects) {
       r.x = Math.max(8, Math.min(view.w - BOX_W - 8, r.x));
       r.y = Math.max(top, Math.min(bottom, r.y));

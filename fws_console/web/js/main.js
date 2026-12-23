@@ -915,6 +915,7 @@ const zonesUi = initZones({
 const callouts = initCallouts({
   view, host: $('callouts'),
   visible: () => !operateSection.hidden,
+  clearTop: () => document.querySelector('.stage-top').offsetHeight + 12,
 });
 $('btn-callouts').onclick = () => {
   callouts.set(!callouts.shown);

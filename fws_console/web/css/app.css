@@ -1228,6 +1228,7 @@ section[data-tab="setup"] details > summary { cursor: pointer; color: var(--dim)
     -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
   }
   #status-cluster { display: none; }           /* the compact strip replaces it */
+  #btn-palette { margin-left: auto; }          /* keeps Stop at the right edge */
   .robot-id { display: none; }
   #status-strip { display: flex !important; }
   .btn, .seg button { min-height: 38px; }      /* touch targets */
