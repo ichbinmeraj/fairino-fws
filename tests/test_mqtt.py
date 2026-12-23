@@ -269,7 +269,7 @@ class TestWhatIsRefusedAtStartup:
                                ).check_safe_to_start()
 
     def test_this_machine_needs_only_a_robot_id(self):
-        assert self.problems(enabled=True, robot_id="fr20-room6") == []
+        assert self.problems(enabled=True, robot_id="fr20-cell1") == []
 
     def test_no_robot_id(self):
         (p,) = self.problems(enabled=True)
@@ -413,6 +413,24 @@ class TestTopicsAndMessages:
             assert (state["qos"], state["retain"]) == (0, True)
             assert state["payload"]["mode"] == "auto"
             assert abs(state["payload"]["ts"] - time.time()) < 5
+
+    def test_status_is_said_again_when_what_it_says_changes(self, running):
+        """A gateway that has just started does not know the robot software
+        yet. A consumer must not be left with the null."""
+        with Broker() as b:
+            f = Feeds()
+            about = {"gateway": "test", "robot_software": None}
+            p = mqtt.Publisher(cfg(b), EventBus(), state=f.state,
+                               fault=lambda: dict(f.fault),
+                               info=lambda: dict(about))
+            running(p)
+            wait_for(lambda: len(b.topics("/state")) >= 3)
+            assert len(b.topics("/status")) == 1
+            about["robot_software"] = "V3.8.5"
+            wait_for(lambda: len(b.topics("/status")) == 2)
+            again = b.topics("/status")[1]
+            assert again["payload"]["robot_software"] == "V3.8.5"
+            assert again["payload"]["online"] is True and again["retain"]
 
     def test_state_comes_at_its_period(self, running):
         with Broker() as b:
@@ -754,7 +772,7 @@ class TestInTheGateway:
             "robot.upload_port": fake.upload_port,
             "robot.download_port": fake.download_port,
             "mqtt.enabled": True, "mqtt.port": b.port,
-            "mqtt.robot_id": "fr5-booth1", "mqtt.state_period_s": 0.2,
+            "mqtt.robot_id": "fr5-cell1", "mqtt.state_period_s": 0.2,
             **extra})
         app_mod.create_app(settings)
         return TestClient(app_mod.app)
@@ -763,7 +781,7 @@ class TestInTheGateway:
         with Broker() as b:
             with self.client(fake, b) as c:
                 state = wait_for(lambda: [
-                    m for m in b.topics("fr5-booth1/state")
+                    m for m in b.topics("fr5-cell1/state")
                     if m["payload"]["fresh"]], 8)[0]["payload"]
                 assert state["schema"] == mqtt.STATE_SCHEMA
                 assert len(state["joints_deg"]) == 6
@@ -773,9 +791,14 @@ class TestInTheGateway:
                 assert stop["payload"]["action"] == "motion.stop"
                 h = c.get("/api/v1/system/health").json()["mqtt"]
                 assert h["connected"] is True
-                assert h["topics"] == "fws/fr5-booth1/#"
+                assert h["topics"] == "fws/fr5-cell1/#"
                 birth = b.topics("/status")[0]["payload"]
                 assert birth["online"] is True and birth["gateway"]
+                told = wait_for(lambda: [
+                    m["payload"] for m in b.topics("/status")
+                    if m["payload"].get("robot_software")], 8)[-1]
+                assert told["robot_hardware"] == app_mod.driver.hardware
+                assert told["arm"] == "fr5"
             assert b.topics("/status")[-1]["payload"]["online"] is False
             assert app_mod._mqtt["publisher"] is None
 

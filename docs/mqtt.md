@@ -21,7 +21,7 @@ robot, use the REST API with a control lease
 ```toml
 [mqtt]
 enabled = true
-robot_id = "fr20-room6"        # this robot's own topic level
+robot_id = "fr20-cell1"        # this robot's own topic level
 topic_prefix = "plant/hall2"   # the same on every robot of the fleet
 # host = "127.0.0.1"           # the broker; port 1883, or 8883 with tls
 ```
@@ -33,12 +33,12 @@ encrypted and the gateway identifies itself:
 ```toml
 [mqtt]
 enabled = true
-robot_id = "fr20-room6"
+robot_id = "fr20-cell1"
 topic_prefix = "plant/hall2"
 host = "10.10.10.10"
 tls = true
 ca_file = "/etc/fws/broker-ca.pem"       # unset: the system's CAs
-username = "fr20-room6"
+username = "fr20-cell1"
 password_file = "/etc/fws/mqtt-password" # the password and nothing else
 ```
 
@@ -65,7 +65,7 @@ eight levels of letters, digits, `_` and `-`; a robot id is one such level.
 
 | Topic | Retained | QoS | When |
 |---|---|---|---|
-| `status` | yes | 1 | when the gateway connects, when it stops, and by the broker when it disappears (last will) |
+| `status` | yes | 1 | when the gateway connects, when what it says changes, when the gateway stops, and by the broker when the gateway disappears (last will) |
 | `state` | yes | 0 | every `state_period_s` (default 1 s, 0.2 to 60) |
 | `fault` | yes | 1 | when the gateway connects and when the fault changes |
 | `event/<kind>` | no | 1 | as it happens; the dots of a kind are topic levels: `fault.latched` goes to `event/fault/latched` |
@@ -82,8 +82,10 @@ is `null`.
 
 ```json
 {"schema": "fws.status/1", "online": true, "robot_id": "sim-1",
- "ts": 1798064847.567, "gateway": "0.1.0a20", "robot_software": null,
- "telemetry_source": "8083", "read_only": false}
+ "ts": 1798064847.567, "gateway": "0.1.0a20",
+ "robot_hardware": "FR5-V1-002(V6.0)", "arm": "fr5",
+ "robot_software": "v3.8.5.1", "telemetry_source": "8083",
+ "read_only": false}
 ```
 
 `online: false` comes with a `reason`: "the gateway was stopped" from the
@@ -91,8 +93,12 @@ gateway itself, or "the gateway's connection to the broker was lost" from
 the broker, as the gateway's last will. The broker publishes the will after
 about 1.5 times `keepalive_s` (default 30 s) without a word from the
 gateway, and its `ts` is the time the lost connection was made, not the time
-it was lost. `robot_software` is null until the gateway has read it from the
-controller.
+it was lost.
+
+`robot_hardware` is the controller's own model string and `arm` the arm the
+gateway takes it for (`fr5`, `fr20`), null when the string names no arm it
+knows. Both, and `robot_software`, are null until the gateway has read them
+from the controller; `status` is then published again.
 
 ### `state`
 

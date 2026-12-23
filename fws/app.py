@@ -1267,7 +1267,13 @@ def _mqtt_fault() -> dict:
 def _mqtt_info() -> dict:
     """What the `status` message says about this gateway when it comes
     online. Only what is already known: no call is made for it."""
+    from .arms import arm_id
+    hardware = getattr(driver, "hardware", None)
     return {"gateway": app.version,
+            # The controller's own model string, and the arm the gateway
+            # takes it for (fr5, fr20), or null when it names none it knows.
+            "robot_hardware": hardware,
+            "arm": arm_id(hardware) if hardware else None,
             "robot_software": getattr(driver, "software", None),
             "telemetry_source": telemetry.snapshot().get("source", "8083"),
             "read_only": settings.server.read_only}

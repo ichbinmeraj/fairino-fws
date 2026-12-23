@@ -5,7 +5,8 @@ MQTT had to poll the REST API or hold a WebSocket per robot. With `[mqtt]`
 enabled the gateway pushes the same facts to one broker, under topics that
 are the same for every robot:
 
-    <prefix>/<robot_id>/status          retained   online or not (last will)
+    <prefix>/<robot_id>/status          retained   online or not (last will),
+                                                   and what the gateway is
     <prefix>/<robot_id>/state           retained   the robot's state, each
                                                    state_period_s
     <prefix>/<robot_id>/fault           retained   the latched fault, on change
@@ -492,12 +493,10 @@ class Publisher:
         log.info("mqtt: connected to %s:%s, publishing under %s/",
                  self.cfg.host, self.port, self.base)
 
-        info: dict[str, Any] = {}
-        with contextlib.suppress(Exception):
-            info = dict(self._info())
-        self._publish("status", self._status(True, **info), qos=1,
-                      retain=True)
-        self.sent["status"] += 1
+        # Sent on the first pass of the loop, and again when what it says
+        # about the gateway changes: the robot software is not known yet
+        # when a gateway has just started.
+        last_info: Any = None
         last_fault: Any = None
         next_state = 0.0
         keepalive = float(self.cfg.keepalive_s)
@@ -505,19 +504,16 @@ class Publisher:
         while not self._stop.is_set():
             self._take_events(sub, 0.05)
             now = time.monotonic()
-            while self._outbox and len(self._in_flight) < MAX_IN_FLIGHT:
-                event = self._outbox.popleft()
-                out = event
-                if self._dropped_unsaid:
-                    out = {**event, "dropped": self._dropped_unsaid
-                           + int(event.get("dropped") or 0)}
-                    self._dropped_unsaid = 0
-                self._publish("", out, qos=1, retain=False, keep=event,
-                              topic=event_topic(self.base,
-                                                event.get("kind", "")))
-                self.sent["event"] += 1
             if now >= next_state:
                 next_state = now + float(self.cfg.state_period_s)
+                info: dict[str, Any] = {}
+                with contextlib.suppress(Exception):
+                    info = dict(self._info())
+                if info != last_info:
+                    self._publish("status", self._status(True, **info),
+                                  qos=1, retain=True)
+                    self.sent["status"] += 1
+                    last_info = info
                 with contextlib.suppress(Exception):
                     fault = self._fault()
                     if fault != last_fault:
@@ -533,6 +529,17 @@ class Publisher:
                     self._publish("state", {"ts": time.time(), **state},
                                   qos=0, retain=True)
                     self.sent["state"] += 1
+            while self._outbox and len(self._in_flight) < MAX_IN_FLIGHT:
+                event = self._outbox.popleft()
+                out = event
+                if self._dropped_unsaid:
+                    out = {**event, "dropped": self._dropped_unsaid
+                           + int(event.get("dropped") or 0)}
+                    self._dropped_unsaid = 0
+                self._publish("", out, qos=1, retain=False, keep=event,
+                              topic=event_topic(self.base,
+                                                event.get("kind", "")))
+                self.sent["event"] += 1
             self._handle(self._read())
             now = time.monotonic()
             if self._ping_at is None and (

@@ -40,9 +40,14 @@ jobs:
         # (::error::) as well as the full log. Actions logs need auth to read
         # externally; annotations do not, so a red run is diagnosable from the
         # API. -p no:cacheprovider keeps runs independent.
+        # -n 4: one worker for each core of the hosted runner. Run one after
+        # another, these tests took 17 minutes, nearly all of it waiting on
+        # the simulator. The suite keeps its state per worker
+        # (tests/conftest.py); `pytest -q` still runs it serially.
         run: |
           set -o pipefail
-          pytest -q --tb=short -rf -p no:cacheprovider 2>&1 | tee pytest.out || {
+          echo "cores: $(nproc)"
+          pytest -q --tb=short -rf -p no:cacheprovider -n 4 2>&1 | tee pytest.out || {
             grep -E "^FAILED|^ERROR" pytest.out | sed 's/^/::error::/'
             exit 1
           }
