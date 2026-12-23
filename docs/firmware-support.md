@@ -80,6 +80,69 @@ The table is generated from `fws/support_matrix.py` with
 - `program_load`: `full_path` (`/fruser/x.lua`, measured on 3.8) or
   `name_only` (from 3.9.7, per Fairino's change log, not measured).
 
+## Lua argument counts
+
+A Lua call does not take the same number of arguments on every robot
+software, and FAIRINO's Lua manual does not always give the number a
+controller takes. `MoveL` shows it: the manual gives 33 arguments, the FR5
+on 3.8.5.1 takes 33, and the FR20 took 30 on 3.8.1.1 and takes 30 on 3.9.8.
+The controller does not always catch a wrong count. 3.8.1.1 refused a
+33-argument `MoveL` at upload, but the FR5's upload check passes 32 as well
+as 33, and which argument a 32-argument call leaves out is not known.
+
+The table lists what was measured on an arm, by exact build. "Takes" passed
+the controller's own check at upload; the last column says whether the call
+was also executed. "Refused" was refused at upload. A count in neither
+column was never given to that build, and nothing is known about it there.
+The manual's column has the count of the function's prototype and, where its
+examples differ from it, theirs.
+
+<!-- lua-counts:begin (tools/gen_firmware_table.py) -->
+| Robot software | Lua function | Takes | Refused | FAIRINO's Lua manual | How it is known |
+|---|---|---|---|---|---|
+| 3.8.1.1 | `FT_Control` | 24 | 36 | 21, 23, 26, 35, 36, 37 | FR20, 14 to 16 Dec 2026: programs with 24 ran; the manual's 36 was refused as a wrong argument count (16 Dec). |
+| 3.8.1.1 | `FT_Guard` | 26 | - | 26, 27 | FR20, 16 Dec 2026: one program with 26 compiled and executed it with the guard on. A fault followed at the next MoveL; whether the guard caused it is not known. |
+| 3.8.1.1 | `MoveJ` | 29 | - | 29 | FR20, 14 to 16 Dec 2026: 55 program starts ran with MoveJ at 29. |
+| 3.8.1.1 | `MoveL` | 30 | 33 | 33 | FR20, 14 and 15 Dec 2026: programs with 30 ran; the compiler refused the manual's 33 (15 Dec). |
+| 3.8.5.1 | `MoveJ` | 29 | - | 29 | FR5: 29 compiled in the upload-check probe (fws/protocol/lua_firmware.py). |
+| 3.8.5.1 | `MoveL` | 33 | 34 | 33 | FR5: the production programs run with 33; the upload check refused 34. It passes 32 too, but what 32 leaves out is not known, so 32 is not accepted here. |
+| 3.9.8 | `FT_ComplianceStop` | 0 | - | 0 | FR20, 17 Dec 2026: compiled at upload with no argument; not in a program that ran. |
+| 3.9.8 | `FT_Control` | 24 | - | 21, 23, 26, 35, 36, 37 | FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day. |
+| 3.9.8 | `FT_FindSurface` | 7 | 8 | 7 | FR20, 17 Dec 2026: 7 compiled at upload and ran up to the touch; 8 was refused at upload as a wrong argument count. |
+| 3.9.8 | `FT_Guard` | 26 | - | 26, 27 | FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day, where it switches the guard off. A guard switched on has never run on this build. |
+| 3.9.8 | `GetActualTCPPose` | 1 | - | no count given | FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day; the controller's log shows what it returned. |
+| 3.9.8 | `GetForwardKin` | 6 | - | no count given | FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day; the controller's log shows what it returned. |
+| 3.9.8 | `GetInverseKinHasSolution` | 3 | - | 3 | FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day; the controller's log shows what it returned. |
+| 3.9.8 | `GetInverseKinRef` | 3 | - | 3 | FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day; the controller's log shows what it returned. |
+| 3.9.8 | `MoveJ` | 29 | - | 29 | FR20, 17 Dec 2026: compiled at upload and executed in five starts of one program; the largest of those moves was 2.3 degrees. |
+| 3.9.8 | `MoveL` | 30 | - | 33 | FR20, 17 Dec 2026: compiled at upload, and every program run since uses 30. The manual's 33 was never given to this build. |
+| 3.9.8 | `Pause` | 1 | - | 1 | FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day. |
+| 3.9.8 | `WaitMs` | 1 | - | 1 | FR20, since 17 Dec 2026: every program that ran calls it with 1; not probed on its own. |
+<!-- lua-counts:end -->
+
+The gateway's Lua check holds a program to the row of the robot software it
+is for (`POST /api/v1/lua/lint`, the release check, program templates, and
+the MCP tool `fws_lint_lua`):
+
+- a count that build takes passes;
+- a count that build refused is an error;
+- a count from the manual that was never given to that build is a warning,
+  for a person to decide;
+- any other count is an error, and the message gives the count that build
+  takes.
+
+On a robot software with no rows, and when the robot software is not known,
+only what every measured build agrees on is held: a `MoveJ` that is not 29
+arguments is an error, and a `MoveL` with 30 or 33 is a warning that says
+the count depends on the robot software. A neighbouring build's row is never
+borrowed.
+
+To add a build, upload a one-line program per count to that controller, read
+the compiler's answer from its log, and add the rows to `LUA_CALLS` in
+`fws/support_matrix.py` with how each is known. The same rows are served at
+`GET /api/v1/system/support` (`lua_calls`) and are in the data file below
+(`lua_argument_counts`).
+
 ## Robot software 4.0 and command encryption
 
 Robot software 4.0.0 can encrypt the command protocol. It uses mutual TLS on port 8080 and DTLS on UDP port 20007, both with client certificates. The vendor's 4.0.2 SDK still reaches XML-RPC on 20003 and CNDE on 20005 in plain text. It reads `GetTLSEnableState` and refuses to connect when its own setting disagrees, with error -22.
@@ -105,6 +168,7 @@ https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/data/fairi
 | `releases` | One entry per robot software release: date, the vendor SDK that matches, status, where it was verified, whether the controller can stop on a lost connection, how `ProgramLoad` wants the name, known status frame lengths, and notes. |
 | `calls` | For each XML-RPC call, the release where each shape first appeared. `"12"` is twelve arguments, `"[33]"` is one flat list of 33 values. |
 | `status_frame_layouts` | For each known frame length on port 8083: every field with its offset, `struct` format and size, and whether it was checked on an arm. |
+| `lua_argument_counts` | For each build measured on an arm: the argument counts each Lua function took (`accepted`) and was refused with (`refused`), and how that is known. |
 
 The `schema` number goes up only when a key is renamed or removed. Pin a
 commit instead of `master` if you need the file not to change under you.

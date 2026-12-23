@@ -29,8 +29,11 @@ silently refusing to start it. Neither tells you which line was wrong.
                         before any motion, dangerous after -- flagged, not banned
   no Get/SetSysVarvalue the lower-case-v spellings are absent (measured); the
                         correct Lua spelling is verified separately
-  MoveL takes 33 args   flat prototype on this firmware
-  MoveJ takes 29 args
+  argument counts       follow the robot software, as measured on an arm:
+                        MoveL takes 30 arguments on 3.8.1.1 and 3.9.8 and 33
+                        on 3.8.5.1; MoveJ takes 29 on all three. The table is
+                        fws.support_matrix.LUA_CALLS. Pass `firmware`; without
+                        it only what every measured build agrees on is held
   force off first      a program that switches FT_Control on must switch it
                         off before (a warning): the mode outlives the program
   known functions only  every global call is checked against the measured
@@ -48,7 +51,10 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import firmware as fw
+from . import support_matrix
 from .force_control import force_argument_problems, force_off_first
+from .protocol.lua_functions import ARITY_CONFLICTS, LUA_FUNCTIONS
 
 ERROR = "error"        # will not run, or is known to break the controller
 WARNING = "warning"    # runs, but nobody has proven it on this firmware
@@ -78,7 +84,15 @@ BANNED_PATTERNS: list[tuple[str, str, str, str]] = [
      "hazard after it: prefer returning a status"),
 ]
 
-ARITY_RULES: dict[str, int] = {"MoveL": 33, "MoveJ": 29}
+#: Every Lua function with an argument count measured on some build
+#: (fws/support_matrix.py, LUA_CALLS). The count check covers these.
+COUNTED: frozenset[str] = frozenset(
+    name for table in support_matrix.LUA_CALLS.values() for name in table)
+#: Those measured on every one of the builds: the two moves. Only for these
+#: is a count that no build takes an error on a build nobody measured.
+ON_EVERY_BUILD: frozenset[str] = frozenset(
+    name for name in COUNTED
+    if all(name in table for table in support_matrix.LUA_CALLS.values()))
 
 
 @dataclass
@@ -145,8 +159,171 @@ def _call_arity(text: str, name: str, start: int) -> int | None:
     return None
 
 
+def _version(firmware: object) -> fw.FirmwareVersion | None:
+    """'v3.9.8', 'V3.9.8', '3.9.8' or a parsed version; None for anything
+    else. Unknown is unknown: no build is assumed."""
+    if isinstance(firmware, fw.FirmwareVersion):
+        return firmware
+    return fw.FirmwareVersion.parse(firmware)
+
+
+def _documented(name: str) -> set[int]:
+    """The argument counts FAIRINO's Lua manual gives for a function: its
+    prototype's, and those of its examples where they differ."""
+    out: set[int] = set()
+    entry = LUA_FUNCTIONS.get(name)
+    if entry is not None and entry.arity is not None:
+        out.add(entry.arity)
+    conflict = ARITY_CONFLICTS.get(name) or {}
+    out.update(conflict.get("example_arities") or ())  # type: ignore[arg-type]
+    return out
+
+
+def _or(values) -> str:
+    return " or ".join(str(v) for v in sorted(values))
+
+
+def _and(names) -> str:
+    names = list(names)
+    return names[0] if len(names) == 1 else (
+        ", ".join(names[:-1]) + " and " + names[-1])
+
+
+def _n_calls(lines_hit: list[int]) -> str:
+    return "1 call" if len(lines_hit) == 1 else f"{len(lines_hit)} calls"
+
+
+def _what_is_measured(name: str, count: int) -> str:
+    """'30 on 3.8.1.1 and 3.9.8, 33 on 3.8.5.1; 3.8.1.1 refused 33'."""
+    per_build = support_matrix.lua_counts_of(name)
+    by_count: dict[tuple[int, ...], list[str]] = {}
+    for build, call in per_build.items():
+        by_count.setdefault(call.accepted, []).append(build)
+    text = ", ".join(f"{_or(counts)} on {_and(builds)}"
+                     for counts, builds in sorted(by_count.items()))
+    refusers = [b for b, call in per_build.items() if count in call.refused]
+    if refusers:
+        text += f"; {_and(refusers)} refused {count}"
+    return text
+
+
+def _count_findings(code_only: str, lines: list[str],
+                    version: fw.FirmwareVersion | None) -> list[Finding]:
+    """Argument counts, held to what was measured.
+
+    On a build with measurements (support_matrix.LUA_CALLS) a program is
+    held to that build's own table and to nothing else. On any other build,
+    and when the build is not known, all that can be said is what the
+    measured builds and the manual say, so only a count none of them has is
+    an error, and only for a function measured on every one of them.
+
+    An error is reported at every call. A warning about a count is reported
+    once, at the first call, with the number of calls: a program has
+    hundreds of moves, and hundreds of identical lines bury the errors.
+    """
+    table = support_matrix.lua_calls(version)
+    out: list[Finding] = []
+
+    def add(line_no: int, name: str, detail: str, severity: str) -> None:
+        out.append(Finding(
+            line_no, f"{name} arity", detail,
+            lines[line_no - 1] if line_no <= len(lines) else "", severity))
+
+    for name in sorted(COUNTED if table is None else table):
+        calls: list[tuple[int, int]] = []
+        for match in re.finditer(rf"\b{name}\s*\(", code_only):
+            arity = _call_arity(code_only, name, match.start())
+            if arity is not None:
+                calls.append((code_only[: match.start()].count("\n") + 1,
+                              arity))
+        if not calls:
+            continue
+        documented = _documented(name)
+        once: dict[int, list[int]] = {}        # count -> lines, for warnings
+
+        if table is not None:
+            call, build = table[name], str(version)
+            takes = _or(call.accepted)
+            for line_no, n in calls:
+                if n in call.accepted:
+                    continue
+                if n in call.refused:
+                    add(line_no, name, (
+                        f"robot software {build} refuses {name} with {n} "
+                        f"arguments; it takes {takes}. Measured: "
+                        f"{call.known_by}"), ERROR)
+                elif n in documented:
+                    once.setdefault(n, []).append(line_no)
+                else:
+                    add(line_no, name, (
+                        f"found {n} arguments; {name} takes {takes} on "
+                        f"robot software {build}. Measured: "
+                        f"{call.known_by}"), ERROR)
+            for n, hit in once.items():
+                add(hit[0], name, (
+                    f"{name} with {n} arguments is a count from FAIRINO's "
+                    f"Lua manual, but on robot software {build} only "
+                    f"{takes} has been measured. Whether {build} accepts "
+                    f"{n} is not known. Measured: {call.known_by} "
+                    f"({_n_calls(hit)})"), WARNING)
+            continue
+
+        per_build = support_matrix.lua_counts_of(name)
+        unchecked = (f"robot software {version} has not been measured"
+                     if version is not None
+                     else "the robot software was not given")
+        nowhere: dict[int, list[int]] = {}
+        for line_no, n in calls:
+            takers = [b for b, c in per_build.items() if n in c.accepted]
+            if len(takers) == len(per_build):
+                continue                       # every measured build agrees
+            if takers or n in documented:
+                once.setdefault(n, []).append(line_no)
+            elif name in ON_EVERY_BUILD:
+                add(line_no, name, (
+                    f"found {n} arguments; no measured robot software takes "
+                    f"{name} with {n} ({_what_is_measured(name, n)}), and "
+                    f"it is not a count from FAIRINO's Lua manual"), ERROR)
+            else:
+                nowhere.setdefault(n, []).append(line_no)
+        for n, hit in once.items():
+            add(hit[0], name, (
+                f"{name} with {n} arguments: the count depends on the robot "
+                f"software ({_what_is_measured(name, n)}), and {unchecked}, "
+                f"so {n} was not checked against one ({_n_calls(hit)})"),
+                WARNING)
+        for n, hit in nowhere.items():
+            add(hit[0], name, (
+                f"{name} with {n} arguments: no measured robot software "
+                f"takes that ({_what_is_measured(name, n)}), and {unchecked} "
+                f"({_n_calls(hit)})"), WARNING)
+    return sorted(out, key=lambda f: f.line)
+
+
+def counts_checked_against(firmware: object) -> str:
+    """One line for a report: what the argument counts were held to."""
+    version = _version(firmware)
+    builds = _and(sorted(support_matrix.LUA_CALLS, key=fw._key))
+    if version is None:
+        return ("robot software not known: counts were held only to what "
+                f"every measured robot software agrees on ({builds})")
+    if support_matrix.lua_calls(version) is None:
+        return (f"not measured on robot software {version}: counts were "
+                "held only to what every measured robot software agrees on "
+                f"({builds})")
+    return "measured on this robot software"
+
+
 def lint_text(source: str,
-              known_functions: dict[str, int] | None = None) -> list[Finding]:
+              known_functions: dict[str, int] | None = None,
+              firmware: object = None) -> list[Finding]:
+    """Findings for a program, for the robot software it is meant for.
+
+    `firmware` is the robot software version as the controller reports it
+    ('v3.9.8', any spelling) or a parsed FirmwareVersion. Argument counts
+    are held to what was measured on exactly that build; without it, or on
+    a build nobody measured, only to what every measured build agrees on.
+    """
     findings: list[Finding] = []
     lines = source.splitlines()
 
@@ -184,15 +361,7 @@ def lint_text(source: str,
     # Arity checks run on the whole text (these calls span many lines) but on
     # code with comments removed -- see _strip_comments_keeping_lines.
     code_only = _strip_comments_keeping_lines(source)
-    for name, expected in ARITY_RULES.items():
-        for match in re.finditer(rf"\b{name}\s*\(", code_only):
-            arity = _call_arity(code_only, name, match.start())
-            if arity is not None and arity != expected:
-                line_no = code_only[: match.start()].count("\n") + 1
-                findings.append(Finding(
-                    line_no, f"{name} arity",
-                    f"this firmware takes exactly {expected} arguments, found {arity}",
-                    lines[line_no - 1] if line_no <= len(lines) else "", ERROR))
+    findings.extend(_count_findings(code_only, lines, _version(firmware)))
 
     for line_no, rule, detail, severity in force_argument_problems(code_only):
         findings.append(Finding(
@@ -217,7 +386,7 @@ def lint_text(source: str,
         declared |= set(re.findall(r"\blocal\s+([A-Za-z_][\w]*)\s*=", code_only))
         for match in re.finditer(r"\b([A-Z][A-Za-z_0-9]*)\s*\(", code_only):
             name = match.group(1)
-            if name in declared or name in ARITY_RULES:
+            if name in declared or name in ON_EVERY_BUILD:
                 continue
             if name not in known_functions:
                 line_no = code_only[: match.start()].count("\n") + 1
@@ -247,6 +416,8 @@ def lint_syntax(path: Path) -> list[Finding]:
 
 
 def lint_file(path: Path,
-              known_functions: dict[str, int] | None = None) -> list[Finding]:
+              known_functions: dict[str, int] | None = None,
+              firmware: object = None) -> list[Finding]:
     source = Path(path).read_text("utf-8", errors="replace")
-    return lint_text(source, known_functions) + lint_syntax(Path(path))
+    return (lint_text(source, known_functions, firmware)
+            + lint_syntax(Path(path)))
