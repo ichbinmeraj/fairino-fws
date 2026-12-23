@@ -167,6 +167,10 @@ class ActionBody(FiniteModel):
         default=False,
         description="must be true: an action closes a gripper or starts a "
                     "tool on whatever is in front of it")
+    reason: str | None = Field(
+        default=None, max_length=300,
+        description="needed when the action drives a signal the map marks "
+                    "as a hazard output away from its safe value")
 
 
 def extend(router: APIRouter, *, get_store, get_control, audit, who,
@@ -262,6 +266,24 @@ def extend(router: APIRouter, *, get_store, get_control, audit, who,
         return sorted(n for n in names
                       if isinstance(n, str) and store.find(n) is None)
 
+    def _reason_actions(entry: dict[str, Any]) -> list[str]:
+        """The actions that drive a hazard output away from its safe
+        value, so the caller knows to ask for a reason first."""
+        if get_signal_io is None:
+            return []
+        store = get_signal_io().store
+        out = []
+        for act, writes in (entry.get("actions") or {}).items():
+            for w in writes:
+                sig = store.find(w.get("signal"))
+                try:
+                    if sig is not None and sig.needs_reason(w.get("value")):
+                        out.append(act)
+                        break
+                except (TypeError, ValueError):
+                    continue
+        return sorted(out)
+
     def _view(name: str, entry: dict[str, Any],
               mounted: dict[str, Any] | None) -> dict[str, Any]:
         tool = _get("tools", entry.get("tool"))
@@ -298,6 +320,7 @@ def extend(router: APIRouter, *, get_store, get_control, audit, who,
             "shape_notes": notes,
             "checked_as_capsules": capsules,
             "missing_signals": missing,
+            "actions_needing_reason": _reason_actions(entry),
             "mounted": bool(mounted and mounted.get("name") == name),
             "can_mount": not problems,
             "problems": problems,
@@ -666,6 +689,16 @@ def extend(router: APIRouter, *, get_store, get_control, audit, who,
             raise HTTPException(422, (
                 f"{name!r} cannot be mounted: " + "; ".join(problems)))
         assert tool is not None and load is not None
+        # The stored record is checked again before the first write: a
+        # cell.json edited by hand must be refused with nothing written,
+        # not fail after the payload and the tool point went out.
+        try:
+            fs = ee.parse_force_sensor(entry.get("force_sensor")) or {}
+        except ee.EndEffectorError as e:
+            raise HTTPException(422, (
+                f"{name!r} cannot be mounted: its stored force sensor "
+                f"settings are not usable ({e}). Nothing was written. Save "
+                f"the record again with valid settings")) from e
         plan = _plan(entry, tool, load)
         if not (body.confirm or full_access()):
             raise HTTPException(400, {
@@ -703,6 +736,12 @@ def extend(router: APIRouter, *, get_store, get_control, audit, who,
                 failed = {"step": label, "status": e.status_code,
                           "detail": e.detail}
                 return None
+            except Exception as e:
+                # Whatever went wrong, the steps before this one reached
+                # the controller: the answer and the record must say so.
+                failed = {"step": label, "status": 502,
+                          "detail": f"{type(e).__name__}: {e}"}
+                return None
             done.append({"step": label, **(out or {})})
             return out
 
@@ -722,8 +761,6 @@ def extend(router: APIRouter, *, get_store, get_control, audit, who,
             return {"slot": c.get("slot"), "written": c.get("written"),
                     "verified": c.get("verified"), "detail": c.get("detail"),
                     "active_tool_after": c.get("active_tool_after")}
-
-        fs = entry.get("force_sensor") or {}
 
         def write_sensor_payload() -> dict[str, Any]:
             send("SetForceSensorPayload", float(fs["payload_kg"]))
@@ -863,18 +900,43 @@ def extend(router: APIRouter, *, get_store, get_control, audit, who,
                 f"{name!r} uses signals that are no longer in the map: "
                 f"{', '.join(missing)}"))
         io = get_signal_io()
+        from .io_api import raise_http
+        # Every write is checked before the first one is sent, so a
+        # refusal never follows a write: a valve pair is switched whole or
+        # not at all, as far as the gateway can tell beforehand.
+        checked = []
+        hazard: list[str] = []
+        try:
+            for w in writes:
+                sig = io.store.get(w["signal"])
+                io.check_writable(sig)
+                sig.to_raw(w["value"])
+                if sig.needs_reason(w["value"]):
+                    hazard.append(sig.name)
+                checked.append((sig, w["value"]))
+        except SignalError as e:
+            e.args = (f"{e}. Nothing was written",)
+            raise_http(e)
+        reason = (body.reason or "").strip() or None
+        if hazard and reason is None and not full_access():
+            raise HTTPException(400, (
+                f"{action!r} on {name!r} switches {', '.join(hazard)} away "
+                f"from its safe value, and the map marks it as a hazard "
+                f"output. That needs a reason; resend with reason. Nothing "
+                f"was written"))
         sent: list[dict[str, Any]] = []
         audit("end_effector.action", name=name, act=action,
-              signals=[w["signal"] for w in writes])
-        from .io_api import raise_http
-        for w in writes:
+              values=[{"signal": sig.name, "value": v}
+                      for sig, v in checked],
+              hazard=hazard, reason=reason)
+        for sig, value in checked:
             try:
-                io.write(w["signal"], w["value"])
+                io.write(sig, value)
             except (SignalError, RobotError, ModbusError) as e:
                 # Say how far it got: a half-switched valve pair is the
                 # state a person at the cell needs to know about.
                 e.args = (f"{e} (written before this failed: "
                           f"{[d['signal'] for d in sent] or 'nothing'})",)
                 raise_http(e)
-            sent.append({"signal": w["signal"], "value": w["value"]})
+            sent.append({"signal": sig.name, "value": value})
         return {"end_effector": name, "action": action, "sent": sent}

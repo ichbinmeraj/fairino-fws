@@ -18,6 +18,7 @@ from fws import app as app_mod
 from fws import config as config_mod
 from fws import end_effector_library as library
 from fws import end_effectors as ee
+from fws import end_effectors_api as ee_api
 from fws import model as model_mod
 from fws import zones as Z
 from fws.cell import CellError, CellStore
@@ -216,6 +217,14 @@ class TestTheShapeInTheZoneCheck:
         long_one = [c for c in other if c.link == "tool"][-1]
         assert math.dist(long_one.a, long_one.b) == pytest.approx(300.0)
         assert long_one.r == 60.0
+
+    def test_a_record_with_no_tool_point_to_compare_gets_both(self):
+        """Unknown is not "the same tool": when the record's tool point
+        cannot be compared with the live one, both are checked."""
+        body = _fr5(WIDE_PLATE, tcp=None, tool_radius_mm=60.0)
+        for live in ((0.0, 0.0, 70.0), None):
+            caps = body.capsules(HOME, live)
+            assert sum(1 for c in caps if c.link == "tool") == 4
 
     def test_without_a_shape_nothing_changes(self):
         body = _fr5(tool_radius_mm=45.0)
@@ -729,6 +738,66 @@ class TestMounting:
                              headers=h).status_code == 200
 
 
+class TestMountingAHandEditedRecord:
+    """cell.json can be edited by hand. What is stored is checked again
+    before the first write."""
+
+    def _saved(self, client):
+        h = _lease(client)
+        r = client.put(f"{EE}/sander", headers=h, json={
+            **SANDER, "force_sensor": {"payload_kg": 1.0,
+                                       "reference": "tool"}})
+        assert r.status_code == 200, r.text
+        return h
+
+    @pytest.mark.parametrize("bad", [
+        {"reference": "world"},
+        {"payload_kg": "heavy"},
+        {"payload_kg": 1.0, "payload_cog_mm": [0, 0]},
+    ])
+    def test_bad_stored_sensor_settings_are_refused_with_nothing_written(
+            self, client, fake, bad):
+        h = self._saved(client)
+        with app_mod.cell._lock:
+            app_mod.cell._doc["end_effectors"]["sander"]["force_sensor"] = bad
+        del fake.calls[:]
+        r = client.post(f"{EE}/sander/mount", headers=h,
+                        json={"confirm": True, "reason": "first fit"})
+        assert r.status_code == 422, r.text
+        assert "Nothing was written" in r.text
+        for call in ("SetLoadWeight", "SetToolCoord",
+                     "SetForceSensorPayload", "FT_SetRCS"):
+            assert not _sent(fake, call)
+        assert client.get(EE).json()["mounted"] is None
+
+    def test_a_step_that_breaks_in_any_way_is_recorded_as_failed(
+            self, client, fake, monkeypatch):
+        """Not only the failures the route expects: whatever a step
+        raises, the answer and the record say what was already written."""
+        h = self._saved(client)
+        monkeypatch.setattr(ee_api, "REFERENCE_CODES", _Raises())
+        r = client.post(f"{EE}/sander/mount", headers=h,
+                        json={"confirm": True, "reason": "first fit"})
+        assert r.status_code == 502, r.text
+        detail = r.json()["detail"]
+        assert detail["failed"]["step"] == "force_sensor_reference"
+        assert "KeyError" in detail["failed"]["detail"]
+        assert [d["step"] for d in detail["done"]] == [
+            "payload", "tool", "force_sensor_payload"]
+        assert client.get(EE).json()["mounted"] is None
+        last = client.get(f"{EE}/sander").json()["last_mount"]
+        assert last["complete"] is False
+        events = client.get("/api/v1/events", params={
+            "action": "setup.end_effectors.mount"}).json()["events"]
+        assert events and events[0]["complete"] is False
+        assert events[0]["failed"] == "force_sensor_reference"
+
+
+class _Raises(dict):
+    def __getitem__(self, key):
+        raise KeyError(key)
+
+
 class TestItsActions:
     def _gripper(self, client):
         h = _lease(client, "config", "motion")
@@ -796,3 +865,66 @@ class TestItsActions:
                         json={"confirm": True})
         assert r.status_code == 428 and "motion" in r.text
         assert not _sent(fake, "SetToolDO")
+
+    def test_every_signal_is_checked_before_the_first_write(
+            self, client, fake):
+        """A refusal never follows a write: the second signal is no longer
+        writable, so the first is not written either."""
+        h = self._gripper(client)
+        client.post(f"{EE}/gripper/mount", headers=h,
+                    json={"confirm": True, "reason": "fit it"})
+        r = client.put("/api/v1/io/signals", headers=h, json={
+            "signals": [SIGNALS[0], {**SIGNALS[1], "writable": False},
+                        SIGNALS[2]],
+            "reason": "rewired", "confirm": True})
+        assert r.status_code == 200, r.text
+        r = client.post(f"{EE}/gripper/actions/open", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 403, r.text
+        assert "not writable" in r.text and "Nothing was written" in r.text
+        assert not _sent(fake, "SetToolDO")
+
+    def _hazard(self, client):
+        h = self._gripper(client)
+        r = client.put("/api/v1/io/signals", headers=h, json={
+            "signals": [{**SIGNALS[0], "hazard": True, "safe_value": 0},
+                        SIGNALS[1], SIGNALS[2]],
+            "reason": "the jaw can crush", "confirm": True})
+        assert r.status_code == 200, r.text
+        client.post(f"{EE}/gripper/mount", headers=h,
+                    json={"confirm": True, "reason": "fit it"})
+        return h
+
+    def test_a_hazard_output_leaving_its_safe_value_needs_a_reason(
+            self, client, fake):
+        """The rule PUT /signals/{name} has: an action is not a way
+        round it."""
+        h = self._hazard(client)
+        assert client.get(f"{EE}/gripper").json()[
+            "actions_needing_reason"] == ["close"]
+        for body in ({"confirm": True}, {"confirm": True, "reason": "  "}):
+            r = client.post(f"{EE}/gripper/actions/close", headers=h,
+                            json=body)
+            assert r.status_code == 400, r.text
+            assert "jaw_close" in r.text and "reason" in r.text
+        assert not _sent(fake, "SetToolDO")       # not even the first one
+        r = client.post(f"{EE}/gripper/actions/close", headers=h,
+                        json={"confirm": True, "reason": "clamp test part"})
+        assert r.status_code == 200, r.text
+        assert [(a[0], a[1]) for a in _sent(fake, "SetToolDO")] == [
+            (1, 0), (0, 1)]
+        ev = client.get("/api/v1/events", params={
+            "action": "end_effector.action"}).json()["events"][0]
+        assert ev["reason"] == "clamp test part"
+        assert ev["hazard"] == ["jaw_close"]
+        assert ev["values"] == [{"signal": "jaw_open", "value": 0.0},
+                                {"signal": "jaw_close", "value": 1.0}]
+
+    def test_back_to_the_safe_value_needs_no_reason(self, client, fake):
+        h = self._hazard(client)
+        r = client.post(f"{EE}/gripper/actions/open", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 200, r.text
+        ev = client.get("/api/v1/events", params={
+            "action": "end_effector.action"}).json()["events"][0]
+        assert ev["hazard"] == [] and ev["reason"] is None

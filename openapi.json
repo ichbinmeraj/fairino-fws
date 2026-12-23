@@ -37,6 +37,19 @@
             "description": "must be true: an action closes a gripper or starts a tool on whatever is in front of it",
             "title": "Confirm",
             "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "needed when the action drives a signal the map marks as a hazard output away from its safe value",
+            "title": "Reason"
           }
         },
         "title": "ActionBody",

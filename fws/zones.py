@@ -435,10 +435,11 @@ class Body:
                 out.append(Capsule("tool", _add(flange, mat_vec(rot, a)),
                                    _add(flange, mat_vec(rot, b)), r))
             # The shape is the mounted record's. When the controller's
-            # active tool point is not that record's, the tool on the
-            # flange may be another one, so the plain capsule to the live
-            # tool point is checked as well: both, never neither.
-            if shape.matches(tool_offset) is not False:
+            # active tool point is not that record's, or the two cannot
+            # be compared, the tool on the flange may be another one, so
+            # the plain capsule to the live tool point is checked as well:
+            # both, never neither.
+            if shape.matches(tool_offset) is True:
                 return out
         out.append(Capsule("tool", flange, tip, self.tool_radius_mm))
         return out

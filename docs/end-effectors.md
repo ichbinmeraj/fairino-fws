@@ -99,7 +99,7 @@ A record without a shape is checked as before.
 POST /api/v1/cell/end-effectors/sander/mount
 X-FWS-Control-Token: <config lease token>
 
-{"confirm": true, "reason": "sander fitted for the lid job"}
+{"confirm": true, "reason": "sander fitted"}
 ```
 
 It needs the `config` lease held by the caller, `confirm: true` and a
@@ -151,7 +151,13 @@ An action writes its signals in order. It runs only for the mounted end
 effector, so "close" cannot reach another tool's valve, and it needs the
 `motion` lease and `confirm: true`, like the gripper routes. An action may
 only write signals the map marks writable, within their bounds; that is
-checked when the record is saved.
+checked when the record is saved, and again for every signal of the action
+before the first one is written, so a refusal never follows a write.
+
+An action that drives a signal the map marks as a hazard output away from
+its safe value needs a `reason` as well, as `PUT /signals/{name}` does. The
+record's `actions_needing_reason` lists them. The values, the hazard
+signals and the reason go into the audit log.
 
 Several grippers in one cell are several records. The single gripper of
 [`/gripper`](io.md), with its part-held and part-lost logic, is unchanged

@@ -500,7 +500,7 @@ export async function endeffectors(root, api, log, toast) {
           zeroed. Refused while a program runs. Mounting has been run on the
           simulator only so far: on a real arm, compare the pendant's tool
           and payload afterwards. Give the reason for the record.</p>`,
-      input: { placeholder: 'reason, e.g. sander fitted for the lid job' },
+      input: { placeholder: 'reason, e.g. gripper fitted' },
       confirmLabel: 'Mount this tool', danger: true,
     });
     if (reason === false) return;
@@ -522,19 +522,26 @@ export async function endeffectors(root, api, log, toast) {
     refresh();
   };
 
-  const runAction = async (name, action, writes) => {
+  const runAction = async (name, action, writes, needsReason) => {
     const ok = await dialog({
       title: `${action} on “${name}”?`,
       body: `<p>This switches <span class="mono">${esc(writes.map((w) =>
         `${w.signal} = ${w.value}`).join(', '))}</span>.</p>
         <p class="small dim">A gripper closes on whatever is in it, and a
-          tool starts where it is. Check the tool is clear.</p>`,
+          tool starts where it is. Check the tool is clear.</p>${
+          needsReason ? `<p class="small">The signal map marks one of these
+            as a hazard output, so a reason is needed for the record.</p>` : ''}`,
+      ...(needsReason ? { input: { placeholder: 'reason' } } : {}),
       confirmLabel: action, danger: true,
     });
-    if (!ok) return;
+    if (ok === false || ok === null || ok === undefined) return;
+    if (needsReason && String(ok).trim().length < 3) {
+      toast('a reason is required', 'warn'); return;
+    }
     try {
       await api.post(`/api/v1/cell/end-effectors/${encodeURIComponent(name)}`
-        + `/actions/${encodeURIComponent(action)}`, { confirm: true });
+        + `/actions/${encodeURIComponent(action)}`,
+      needsReason ? { confirm: true, reason: String(ok).trim() } : { confirm: true });
       toast(`${name}: ${action} sent`, 'ok');
     } catch (e) { fail(e); }
   };
@@ -595,7 +602,9 @@ export async function endeffectors(root, api, log, toast) {
         refresh();
       };
       for (const b of row.querySelectorAll('[data-act="run"]')) {
-        b.onclick = () => runAction(name, b.dataset.action, e.actions[b.dataset.action]);
+        b.onclick = () => runAction(name, b.dataset.action,
+          e.actions[b.dataset.action],
+          (e.actions_needing_reason || []).includes(b.dataset.action));
       }
     }
   };
