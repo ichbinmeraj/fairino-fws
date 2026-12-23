@@ -398,6 +398,18 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
             guard.body()
         assert carried == [driver_mod.BACKGROUND_TIMEOUT_S, None]
 
+    def test_the_backup_schedule_asks_whether_a_program_runs_that_way(
+            self, fake, tmp_path, monkeypatch):
+        """Its thread is not started through _in_background either: the
+        backup itself needs minutes. Before a backup that is due, it asks
+        the controller whether a program runs, once a minute until the
+        backup is made, and nobody waits on that."""
+        _build(fake, tmp_path, **{"backup.enabled": True})
+        carried = _timeouts_carried(app_mod.driver, monkeypatch,
+                                    "GetProgramState")
+        assert app_mod.scheduled_backup() == "stored"
+        assert carried == [driver_mod.BACKGROUND_TIMEOUT_S]
+
 
 class TestTheZoneMonitorDoesNotKeepAsking:
     """Short as it is, the question on every pass was on the link 0.8 s of

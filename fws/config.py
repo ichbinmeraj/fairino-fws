@@ -390,8 +390,9 @@ class BackupSettings(FiniteModel):
         default=False,
         description="Take a backup on a schedule. Off by default: the "
                     "gateway does not start loading a controller it was not "
-                    "asked to. A scheduled backup is skipped while a "
-                    "program runs and retried once the controller is idle.",
+                    "asked to. A scheduled backup starts only when the "
+                    "controller says that no program is running; otherwise "
+                    "the pass is skipped and it asks again a minute later.",
     )
     every_hours: float = Field(
         default=24.0, ge=1.0, le=24.0 * 31,

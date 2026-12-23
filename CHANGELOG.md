@@ -248,6 +248,29 @@
   with uvloop and on 3.13). asyncio's own loop before 3.13 takes the pause
   and ends it when any other timer is due, or at once when none is. `NaN`
   is what a page writes for 0/0.
+- A scheduled backup starts only when the controller says that no program is
+  running. A state that could not be read was taken for "not running". On
+  the simulator of 3.8.5.1, with the controller ignoring connects during a
+  run, a due pass went on to the backup: it held the controller link three
+  times for 2.0 s, had three failed calls counted, which leaves the
+  controller treated as unreachable, and ended after 14.3 s as a failed
+  attempt, which the schedule repeats after an hour. Now that pass is
+  skipped. When the status stream says that a program is running or paused,
+  the controller is not asked at all (0.0 s). When the stream says nothing,
+  it is asked once with the short background timeout: one hold of 0.8 s, no
+  failed call counted. Either way the backup stays due and the controller is
+  asked again on the next pass, a minute later. A state FWS does not know
+  counts as not read, and a status frame that says "stopped" does not start
+  a backup by itself. A skipped pass is neither an attempt nor a failure:
+  `status.skipped` in `GET /api/v1/backups` says why, since when, how many
+  passes in a row and when the controller is asked again, and is `null` once
+  a backup was tried. `GET /api/v1/system/health` names the skipped passes
+  in its warning about an old backup, and warns when no backup was made yet
+  and passes were skipped for more than twice the schedule. A backup asked
+  for with `POST /api/v1/backups` is as before. What it costs: a controller
+  that never answers the question with a state FWS knows gets no scheduled
+  backup, where it got one before, and health says so after twice the
+  schedule. No robot was measured.
 
 ## [0.1.0a17] — 2026-12-23
 

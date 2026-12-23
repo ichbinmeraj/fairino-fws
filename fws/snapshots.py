@@ -304,7 +304,8 @@ class SnapshotStore:
     def _take(self, fetch, reason, actor, controller, gateway_files,
               pinned, force) -> dict[str, Any]:
         now = time.time()
-        self._set_status(last_attempt_at=now)
+        # A backup that is tried ends a run of passes the schedule skipped.
+        self._set_status(last_attempt_at=now, skipped=None)
         blobs: dict[str, bytes] = {}
         trees: dict[str, list[dict[str, Any]]] = {}
         missing = []

@@ -1,15 +1,18 @@
 """Kept backups, and the approved restore."""
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import tarfile
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
 from fws import app as app_mod
 from fws import config as config_mod
+from fws import driver as driver_mod
 from fws import snapshots as snapshots_mod
 from fws.snapshots import SnapshotError, SnapshotStore, read_tree
 
@@ -339,6 +342,375 @@ class TestSchedule:
         last = app_mod.snapshots.status()["last_attempt_at"]
         assert not app_mod.backup_due(last + 600)
         assert app_mod.backup_due(last + 3700)
+
+
+STOPPED, RUNNING, PAUSED = [0, 1], [0, 2], [0, 3]
+#: Answers to "does a program run?" that say neither yes nor no.
+UNREAD = {
+    "no answer": TimeoutError("the controller does not answer"),
+    "an answer that cannot be read": http.client.BadStatusLine("garbage"),
+    "an error code": [14, 0],
+    "a state the gateway does not know, 0": [0, 0],
+    "a state the gateway does not know, 4": [0, 4],
+    "an answer of another shape": 0,
+}
+BY_ANSWER = "a program was running or paused"
+BY_FRAME = ("a program was running or paused, by the status stream; the "
+            "controller was not asked")
+NOT_SAID = "the controller did not say whether a program is running"
+T0 = 1_800_000_000.0
+MINUTE, HOUR = 60.0, 3600.0
+
+
+class _WallClock:
+    """A module's `time` whose wall clock the test sets. Everything else is
+    the real `time`."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def time(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = _WallClock(T0)
+    monkeypatch.setattr(app_mod, "time", c)
+    monkeypatch.setattr(snapshots_mod, "time", c)
+    return c
+
+
+@pytest.fixture
+def scheduled(fake, tmp_path):
+    """A gateway with the schedule on and a backup due. Nothing of it runs
+    by itself: a test makes each pass."""
+    app_mod.create_app(_settings(fake, tmp_path, **{"backup.enabled": True}))
+    fake.files["paint.lua"] = b"-- v1"
+    return fake
+
+
+def _says(monkeypatch, *answers):
+    """From now on the controller answers "does a program run?" with these
+    in turn, and with the last of them for good. An exception among them is
+    a call that got no answer, or one that could not be read. Returns the
+    list that fills with the timeout each of these calls carried."""
+    driver = app_mod.driver
+    carried, left, real = [], list(answers), driver._rpc
+
+    class Scripted:
+        def __getattr__(self, name):
+            fn = getattr(real, name)
+
+            def call(*a):
+                if name != "GetProgramState":
+                    return fn(*a)
+                carried.append(driver._transport.call_timeout)
+                said = left.pop(0) if len(left) > 1 else left[0]
+                if isinstance(said, Exception):
+                    raise said
+                return said
+            return call
+
+    monkeypatch.setattr(driver, "_rpc", Scripted())
+    return carried
+
+
+def _frame(monkeypatch, **frame):
+    """From now on this is the newest status frame."""
+    monkeypatch.setattr(app_mod.telemetry, "snapshot", lambda: dict(frame))
+
+
+def _skipped():
+    return app_mod.snapshots.status().get("skipped")
+
+
+def _swept(timeout_s=10.0):
+    """Wait until the start-up sweep of a started gateway is over."""
+    deadline = time.monotonic() + timeout_s
+    while app_mod.capabilities.probed_at is None:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+def _backup_warnings():
+    return [w for w in app_mod.health()["warnings"] if "backup" in w]
+
+
+class TestTheScheduleStartsOnlyWhenNoProgramRuns:
+    """A scheduled backup loads the controller for seconds, and what that
+    does to a running program has not been measured. So it starts only when
+    the controller says that no program is running. Anything else is a pass
+    that is skipped, and the controller is asked again a minute later.
+
+    Before, a state that could not be read was taken for "not running": a
+    gateway behind a controller that ignored its connects during a run
+    went on to the backup (the simulator of 3.8.5.1, 23 Dec 2026)."""
+
+    def test_it_starts_when_the_controller_says_no_program_runs(
+            self, scheduled, monkeypatch):
+        asked = _says(monkeypatch, STOPPED)
+        assert app_mod.scheduled_backup() == "stored"
+        assert len(asked) == 1
+
+    @pytest.mark.parametrize("answer", [RUNNING, PAUSED])
+    def test_a_program_that_runs_or_is_paused_skips_it(
+            self, scheduled, monkeypatch, answer):
+        _says(monkeypatch, answer)
+        assert app_mod.scheduled_backup() == f"skipped: {BY_ANSWER}"
+        assert app_mod.snapshots.ids() == []
+        assert _skipped()["why"] == BY_ANSWER
+
+    @pytest.mark.parametrize("answer", UNREAD.values(), ids=UNREAD.keys())
+    def test_a_state_nobody_could_read_skips_it(
+            self, scheduled, monkeypatch, answer):
+        _says(monkeypatch, answer)
+        assert app_mod.scheduled_backup() == f"skipped: {NOT_SAID}"
+        assert app_mod.snapshots.ids() == []
+        assert _skipped()["why"] == NOT_SAID
+
+    @pytest.mark.parametrize("field", ["program_state", "raw_program_state"])
+    @pytest.mark.parametrize("state", [2, 3])
+    def test_a_fresh_frame_that_says_running_or_paused_skips_it_unasked(
+            self, scheduled, monkeypatch, field, state):
+        """The trusted value and the byte as read both count, as for the
+        position cross-check: where the byte is not confirmed yet the
+        trusted value is None through every run."""
+        asked = _says(monkeypatch, STOPPED)
+        _frame(monkeypatch, fresh=True, **{field: state})
+        assert app_mod.scheduled_backup() == f"skipped: {BY_FRAME}"
+        assert asked == []
+        assert app_mod.snapshots.ids() == []
+        assert _skipped()["why"] == BY_FRAME
+
+    def test_a_frame_that_is_not_fresh_says_nothing(
+            self, scheduled, monkeypatch):
+        asked = _says(monkeypatch, STOPPED)
+        _frame(monkeypatch, fresh=False, program_state=2, raw_program_state=2)
+        assert app_mod.scheduled_backup() == "stored"
+        assert len(asked) == 1
+
+    @pytest.mark.parametrize("state", [0, 4, None])
+    def test_a_state_the_frame_does_not_say_is_asked_for(
+            self, scheduled, monkeypatch, state):
+        asked = _says(monkeypatch, STOPPED)
+        _frame(monkeypatch, fresh=True, program_state=state,
+               raw_program_state=state)
+        assert app_mod.scheduled_backup() == "stored"
+        assert len(asked) == 1
+
+    @pytest.mark.parametrize(
+        "answer", [RUNNING, PAUSED, *UNREAD.values()],
+        ids=["running", "paused", *UNREAD.keys()])
+    def test_a_frame_that_says_stopped_does_not_start_it(
+            self, scheduled, monkeypatch, answer):
+        """The frame can only skip a pass. Two sources that disagree start
+        no backup, and neither does the frame by itself."""
+        asked = _says(monkeypatch, answer)
+        _frame(monkeypatch, fresh=True, program_state=1, raw_program_state=1)
+        assert app_mod.scheduled_backup().startswith("skipped: ")
+        assert len(asked) == 1
+        assert app_mod.snapshots.ids() == []
+
+    def test_the_backup_itself_takes_the_time_it_needs(
+            self, scheduled, monkeypatch):
+        """Only the question is short. The backup reads the controller
+        with the full call timeout."""
+        from tests.test_stop_is_never_held_up import _timeouts_carried
+        carried = _timeouts_carried(app_mod.driver, monkeypatch,
+                                    "GetSoftwareVersion")
+        assert app_mod.scheduled_backup() == "stored"
+        assert carried and set(carried) == {None}
+
+
+class TestASkippedPassIsNotAFailure:
+    def test_it_is_not_an_attempt(self, scheduled, monkeypatch):
+        _says(monkeypatch, UNREAD["no answer"])
+        assert app_mod.scheduled_backup().startswith("skipped: ")
+        st = app_mod.snapshots.status()
+        assert st.get("last_attempt_at") is None
+        assert st.get("last_error") is None
+        assert st.get("last_ok_at") is None
+        assert app_mod.backup_due()
+
+    def test_it_says_why_and_when_the_controller_is_asked_again(
+            self, scheduled, monkeypatch, clock):
+        _says(monkeypatch, RUNNING)
+        app_mod.scheduled_backup()
+        assert _skipped() == {
+            "at": T0, "why": BY_ANSWER, "since": T0, "count": 1,
+            "asks_again_at": T0 + MINUTE}
+
+    def test_the_last_good_backup_is_left_as_it_was(
+            self, scheduled, monkeypatch, clock):
+        _says(monkeypatch, STOPPED, UNREAD["no answer"])
+        assert app_mod.scheduled_backup() == "stored"
+        before = app_mod.snapshots.status()
+        clock.now = T0 + 25 * HOUR
+        assert app_mod.scheduled_backup() == f"skipped: {NOT_SAID}"
+        after = app_mod.snapshots.status()
+        assert after.pop("skipped")["at"] == T0 + 25 * HOUR
+        before.pop("skipped", None)
+        assert after == before
+        assert after["last_ok_at"] == after["last_attempt_at"] == T0
+
+    def test_the_failed_call_count_stays_as_it_is(
+            self, scheduled, monkeypatch):
+        """Two more failed calls were counted before the pass: one more and
+        the driver would take the controller for unreachable."""
+        d = app_mod.driver
+        _says(monkeypatch, UNREAD["no answer"])
+        d._consecutive_transport_failures = 2
+        d._last_transport_failure = time.monotonic()
+        assert app_mod.scheduled_backup() == f"skipped: {NOT_SAID}"
+        assert d._consecutive_transport_failures == 2
+        assert d._offline_until == 0.0
+
+    def test_ten_skips_in_a_row_and_then_a_backup_on_the_first_no(
+            self, scheduled, monkeypatch, clock):
+        answers = [UNREAD["no answer"], RUNNING, UNREAD["an error code"],
+                   PAUSED, UNREAD["a state the gateway does not know, 4"],
+                   RUNNING, UNREAD["an answer that cannot be read"],
+                   UNREAD["no answer"], PAUSED, RUNNING]
+        asked = _says(monkeypatch, *answers, STOPPED)
+        for i in range(10):
+            clock.now = T0 + i * MINUTE
+            assert app_mod.scheduled_backup().startswith("skipped: "), i
+            assert app_mod.snapshots.ids() == []
+            said = _skipped()
+            assert (said["since"], said["count"]) == (T0, i + 1)
+            assert said["at"] == clock.now
+            assert said["asks_again_at"] == clock.now + MINUTE
+            assert app_mod.backup_due()
+        clock.now = T0 + 10 * MINUTE
+        assert app_mod.scheduled_backup() == "stored"
+        assert len(asked) == 11
+        assert set(asked) == {driver_mod.BACKGROUND_TIMEOUT_S}
+        st = app_mod.snapshots.status()
+        assert st["last_ok_at"] == st["last_attempt_at"] == T0 + 10 * MINUTE
+        assert st["skipped"] is None
+        assert not app_mod.backup_due()
+
+    def test_a_backup_that_was_tried_ends_the_run_of_skips(
+            self, scheduled, monkeypatch, clock):
+        """Also one that failed, and one asked for by hand."""
+        _says(monkeypatch, RUNNING, RUNNING, STOPPED, RUNNING)
+        app_mod.scheduled_backup()
+        clock.now = T0 + MINUTE
+        app_mod.scheduled_backup()
+        assert _skipped()["count"] == 2
+        scheduled.fail_once("DataPackageDownloadPrepare", times=5)
+        scheduled.fail_once("AllDataSourceDownloadPrepare", times=5)
+        clock.now = T0 + 2 * MINUTE
+        assert app_mod.scheduled_backup().startswith("failed")
+        assert _skipped() is None
+        clock.now = T0 + 2 * HOUR
+        assert app_mod.scheduled_backup() == f"skipped: {BY_ANSWER}"
+        assert _skipped() == {
+            "at": clock.now, "why": BY_ANSWER, "since": clock.now,
+            "count": 1, "asks_again_at": clock.now + MINUTE}
+
+    @pytest.mark.parametrize("record", [
+        {"at": T0 - HOUR, "why": "a program was running or paused"},
+        "a program was running or paused",
+        {"at": T0 - HOUR, "why": "x", "since": "yesterday", "count": 3},
+        {"at": T0 - HOUR, "why": "x", "since": T0 - HOUR, "count": "3"},
+        {"at": "an hour ago", "why": "x", "since": T0 - HOUR, "count": 3},
+        {"at": T0 - HOUR, "since": T0 - HOUR, "count": 3},
+    ], ids=["of an earlier version", "not a record", "no start", "no count",
+            "no time", "no reason"])
+    def test_a_record_that_cannot_be_continued_starts_a_new_run(
+            self, scheduled, monkeypatch, clock, record):
+        """An earlier version wrote the time and the reason of one skipped
+        pass, and kept it after the backups that followed. The file is on
+        disk, so a hand may have been at it too."""
+        app_mod.snapshots._set_status(skipped=record)
+        assert _backup_warnings() == []
+        _says(monkeypatch, RUNNING)
+        app_mod.scheduled_backup()
+        assert _skipped() == {
+            "at": T0, "why": BY_ANSWER, "since": T0, "count": 1,
+            "asks_again_at": T0 + MINUTE}
+
+    def test_health_still_warns_that_the_last_good_backup_is_old(
+            self, scheduled, monkeypatch, clock):
+        _says(monkeypatch, STOPPED, UNREAD["no answer"])
+        assert app_mod.scheduled_backup() == "stored"
+        clock.now = T0 + 47 * HOUR
+        app_mod.scheduled_backup()
+        assert _backup_warnings() == []
+        clock.now = T0 + 49 * HOUR
+        app_mod.scheduled_backup()
+        (w,) = _backup_warnings()
+        assert "the last good backup is 49 h old" in w
+        assert f"2 passes in a row were skipped: {NOT_SAID}" in w
+
+    def test_health_warns_when_every_pass_was_skipped_and_none_made_one(
+            self, scheduled, monkeypatch, clock):
+        """With no backup ever made there is no last good one to be old."""
+        _says(monkeypatch, RUNNING)
+        app_mod.scheduled_backup()
+        clock.now = T0 + 47 * HOUR
+        app_mod.scheduled_backup()
+        assert _backup_warnings() == []
+        clock.now = T0 + 49 * HOUR
+        app_mod.scheduled_backup()
+        (w,) = _backup_warnings()
+        assert "no scheduled backup has been made yet" in w
+        assert "49 h" in w and f"3 passes in a row were skipped: {BY_ANSWER}" in w
+
+    def test_it_does_not_say_none_was_made_when_one_was(
+            self, scheduled, monkeypatch, clock):
+        """Times that do not fit together, as after a clock was set back:
+        a good backup that is not old, and skipped passes over two days."""
+        _says(monkeypatch, STOPPED)
+        assert app_mod.scheduled_backup() == "stored"
+        app_mod.snapshots._set_status(skipped={
+            "at": T0, "why": BY_ANSWER, "since": T0 - 49 * HOUR,
+            "count": 2940, "asks_again_at": T0 + MINUTE})
+        assert _backup_warnings() == []
+
+    def test_a_skip_long_ago_is_no_warning_by_itself(
+            self, scheduled, monkeypatch, clock):
+        """A cell that was off: one skipped pass two days ago is not two
+        days of skipping."""
+        _says(monkeypatch, RUNNING, STOPPED)
+        app_mod.scheduled_backup()
+        clock.now = T0 + 49 * HOUR
+        assert _backup_warnings() == []
+
+
+class TestABackupAskedForByHand:
+    """Nothing of the schedule's rule holds for it: a person asked, and can
+    say `while_running`."""
+
+    @pytest.mark.parametrize("answer", UNREAD.values(), ids=UNREAD.keys())
+    def test_it_is_made_when_the_state_could_not_be_read(
+            self, client, fake, monkeypatch, answer):
+        fake.files["paint.lua"] = b"-- v1"
+        # The start-up sweep asks the same question, briefly.
+        assert _swept()
+        asked = _says(monkeypatch, answer)
+        r = client.post("/api/v1/backups")
+        assert r.status_code == 201 and r.json()["stored"], r.text
+        assert asked == [None]
+
+    def test_it_ends_a_run_of_skips(self, fake, tmp_path, monkeypatch, clock):
+        app_mod.create_app(_settings(fake, tmp_path,
+                                     **{"backup.enabled": True}))
+        fake.files["paint.lua"] = b"-- v1"
+        _says(monkeypatch, RUNNING, STOPPED)
+        app_mod.scheduled_backup()
+        assert _skipped()["count"] == 1
+        with TestClient(app_mod.app) as c:
+            app_mod.control._leases.clear()
+            assert c.post("/api/v1/backups").status_code == 201
+        assert _skipped() is None
 
 
 class TestRestore:

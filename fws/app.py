@@ -208,7 +208,8 @@ async def _lifespan(_: FastAPI):
                      daemon=True).start()
     # Loops nobody waits on make short controller calls (fws/driver.py,
     # background_calls). The backup scheduler is left out: its own driver
-    # needs minutes for a controller backup.
+    # needs minutes for a controller backup. The one question it asks
+    # before a backup is marked where it is asked (scheduled_backup).
     for loop in (_error_poller, _recorder_sampler, _cross_checker,
                  _gripper_monitor, handguide.monitor_loop,
                  path_recorder.monitor_loop):
@@ -480,16 +481,64 @@ def backup_due(now: float | None = None) -> bool:
     return now - float(last) >= wait
 
 
+def _skipped_run(status: dict) -> dict | None:
+    """The run of skipped passes that is going on, from the backup status,
+    or None. A record without its start is of one pass: an earlier version
+    wrote it, and kept it after the backups that followed. The status is a
+    file, so a record is used only when all of it can be."""
+    run = status.get("skipped")
+    if (isinstance(run, dict)
+            and isinstance(run.get("at"), (int, float))
+            and isinstance(run.get("since"), (int, float))
+            and isinstance(run.get("count"), int)
+            and isinstance(run.get("why"), str)):
+        return run
+    return None
+
+
+def _skip_backup(why: str) -> str:
+    """Record a pass of the schedule that started no backup. It is neither
+    an attempt nor a failure: the backup stays due, so the next pass asks
+    again, and the last good backup stays as old as it is. The run of
+    skipped passes is counted from its first, so that health can say how
+    long it has gone on; a backup that is tried ends it."""
+    now = time.time()
+    run = _skipped_run(snapshots.status())
+    snapshots._set_status(skipped={
+        "at": now, "why": why,
+        "since": run["since"] if run else now,
+        "count": (run["count"] if run else 0) + 1,
+        "asks_again_at": now + _BACKUP_POLL_S})
+    return f"skipped: {why}"
+
+
 def scheduled_backup() -> str:
-    """One pass of the schedule. Returns what it did, for the log and tests."""
+    """One pass of the schedule. Returns what it did, for the log and tests.
+
+    Building the archive loads the controller for seconds, and what that
+    does to a running program has not been measured. So a backup starts
+    only when the controller says that no program is running. A state that
+    could not be read, or one the gateway does not know, starts none: on
+    the simulator of 3.8.5.1 a controller that ignored connects during a
+    run was taken for idle that way (23 Dec 2026)."""
     if not backup_due():
         return "not due"
-    state = program_state(driver)
+    # The status stream can only say "not now", and saves the question:
+    # the trusted value or the byte as read, as for the cross-check below.
+    frame = telemetry.snapshot()
+    if frame.get("fresh") and (frame.get("program_state") in (2, 3)
+                               or frame.get("raw_program_state") in (2, 3)):
+        return _skip_backup("a program was running or paused, by the status "
+                            "stream; the controller was not asked")
+    # Nobody waits on this question, and it is asked every minute until
+    # the backup is made. The backup itself keeps the full call timeout.
+    with background_calls():
+        state = program_state(driver)
     if state in (2, 3):
-        # Not an attempt: try again on the next pass, when it may be idle.
-        snapshots._set_status(skipped={
-            "at": time.time(), "why": "a program was running or paused"})
-        return "skipped: a program is running"
+        return _skip_backup("a program was running or paused")
+    if state != 1:
+        return _skip_backup("the controller did not say whether a program "
+                            "is running")
     try:
         out = take_snapshot(snapshots, driver, settings,
                             reason="scheduled", actor="schedule")
@@ -1270,6 +1319,11 @@ def health():
     if settings.backup.enabled:
         last_ok = bk.get("last_ok_at")
         late = settings.backup.every_hours * 3600.0 * 2
+        # Passes the schedule skipped are not failures, so they leave no
+        # last error: the warning names them instead.
+        run = _skipped_run(bk)
+        skips = (f"{run['count']} passes in a row were skipped: {run['why']}"
+                 if run else None)
         if last_ok is None and bk.get("last_error"):
             warnings.append(
                 f"no scheduled backup has succeeded yet (last error: "
@@ -1278,7 +1332,14 @@ def health():
             warnings.append(
                 f"the last good backup is {(time.time() - last_ok) / 3600:.0f}"
                 f" h old, more than twice the schedule "
-                f"(last error: {bk.get('last_error')})")
+                f"(last error: {bk.get('last_error')}"
+                + (f"; {skips}" if skips else "") + ")")
+        elif (last_ok is None and run
+              and run["at"] - run["since"] > late):
+            warnings.append(
+                f"no scheduled backup has been made yet: for "
+                f"{(run['at'] - run['since']) / 3600:.0f} h, more than twice "
+                f"the schedule, {skips}")
 
     return {
         "audit": au,
