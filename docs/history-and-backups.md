@@ -147,11 +147,23 @@ keep = 30
 
 - Counted from the last attempt, so a cell that is powered down overnight
   catches up when it is switched on.
-- **Skipped while a program is running or paused**, and retried once the
-  controller is idle. Building the archive loads the controller for several
-  seconds; whether that can disturb a running program has not been measured.
+- **Started only when the controller says that no program is running.**
+  Building the archive loads the controller for several seconds; whether
+  that can disturb a running program has not been measured. So a pass is
+  skipped while a program is running or paused, and also when the
+  controller did not say: no answer, an answer that cannot be read, or a
+  state FWS does not know. A fresh status frame that says running or paused
+  skips the pass without asking. The question is asked with the short
+  background timeout (0.4 s), and again a minute later.
+- A skipped pass is neither an attempt nor a failure. `status.skipped` in
+  `GET /api/v1/backups` says why, since when, how many passes in a row, and
+  when the controller is asked again. It is `null` once a backup was tried.
 - A failed attempt is retried within the hour. `GET /api/v1/system/health`
-  warns when the last good backup is more than twice the schedule old.
+  warns when the last good backup is more than twice the schedule old, and
+  when no backup was made yet and passes were skipped for that long.
+- A backup asked for with `POST /api/v1/backups` is not bound by this. It
+  is refused while a program is running or paused unless `while_running` is
+  set, and it is made when the state could not be read.
 - `keep` counts stored versions, not nights. Pinned backups never count and
   are never dropped (`PUT /api/v1/backups/{id}/pin`).
 
