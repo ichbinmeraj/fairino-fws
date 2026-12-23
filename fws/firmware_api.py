@@ -30,7 +30,11 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "GetForwardKin": ("1",), "GetInverseKin": ("3",),
     "GetInverseKinRef": ("3",), "GetTPDStartPose": ("1",),
     "GetGripperCurPosition": ("0",),
-    "GetJointSoftLimitDeg": ("1",), "GetLoadedProgram": ("0",),
+    "GetJointSoftLimitDeg": ("1",),
+    # The joint torque comparison (fws/torque_check.py). No vendor SDK
+    # release sends it; it answered on robot software 3.8.1.1 and 3.8.5.1.
+    "GetJointTorques": ("1",),
+    "GetLoadedProgram": ("0",),
     "GetMotionQueueLength": ("0",), "GetProgramState": ("0",),
     "GetRobotErrorCode": ("0",), "GetRobotInstallAngle": ("0",),
     "GetRobotMotionDone": ("0",), "GetRobotStopOnComDisc": ("1",),
@@ -113,9 +117,14 @@ def tie_frame_to_firmware(driver: Any, telemetry: Any) -> None:
     trust = getattr(telemetry, "trust", None)
     if not software or trust is None:
         return
-    frame_len = telemetry.snapshot().get("frame_len")
+    snap = telemetry.snapshot()
+    frame_len = snap.get("frame_len")
     if isinstance(frame_len, int):
         trust.set_software(frame_len, software)
+    elif snap.get("source") == "cnde":
+        # No frame length to key on: the named source keeps what its
+        # comparisons have shown for one robot software.
+        trust.set_software(None, software)
 
 
 def build(get_driver: Any, get_telemetry: Any, get_capabilities: Any,

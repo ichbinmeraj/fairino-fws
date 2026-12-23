@@ -1094,6 +1094,12 @@ class FakeController:
             return ok(23, 0)
 
         def GetJointTorques(*a):
+            # Answered like this on robot software 3.8.1.1 and 3.8.5.1, on
+            # site. No vendor SDK release sends the call, and whether a 3.9
+            # or 4.0 controller answers it is not known: the simulator
+            # answers on every release. A test of a controller that does
+            # not removes it from the server's functions.
+            self._record("GetJointTorques", *a)
             return ok(*self.state.joint_torque)
 
         # -- files ---------------------------------------------------------

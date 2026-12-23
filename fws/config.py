@@ -275,9 +275,10 @@ class SafetySettings(FiniteModel):
     cross_check_s: float = Field(
         default=10.0, ge=0, le=3600,
         description="How often to compare the joints and TCP in the status "
-                    "frame with the controller's RPC answers, in seconds. "
-                    "Three mismatches in a row and the position is treated "
-                    "as unknown. 0 switches the comparison off.",
+                    "frame with the controller's RPC answers, in seconds, "
+                    "and a joint torque nothing has confirmed yet. Three "
+                    "mismatches in a row and the position is treated as "
+                    "unknown. 0 switches the comparisons off.",
     )
 
 

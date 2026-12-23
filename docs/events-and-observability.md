@@ -89,6 +89,12 @@ when a number in it was NaN or an infinity. Only the last case is named in
 `not_finite`. A frame never holds the tokens `NaN` or `Infinity`. See
 [A reading that is not a number](control-and-safety.md#a-reading-that-is-not-a-number).
 
+A force block or a joint torque that the controller sends and nothing has
+confirmed on this robot software yet is `null` under `ft` and `joint_torque`
+and stands under `ft_unconfirmed` and `joint_torque_unconfirmed`: for a
+display that labels it, never for a decision. `trust` gives each reading's
+level.
+
 The message is built by *spreading* the parsed frame, so it is a **superset**
 of what `GET /api/v1/state` returns — never a subset. A field present over REST
 but missing here would be a trap, because the socket is what you use when you
@@ -146,10 +152,23 @@ Every message carries `kind`, `seq`, `ts`, and fields specific to the kind:
 | `recording.dumped` | the flight recorder wrote a fault dump | `file`, `main`, `sub` |
 | `keepalive` | ~1 s of quiet | — |
 
-Filter with `?topics=` — a comma-separated set of prefixes (`fault`, `motion`,
-`watchdog`) or exact kinds (`fault.latched`). No filter means everything.
+Filter with `?topics=`, a comma-separated list. A topic is a family or one
+kind:
+
+- **A family** is the first word of a kind, and for a command the first word
+  after `audit.`. `?topics=fault` is the three fault events,
+  `?topics=motion` is every motion command (`audit.motion.jog`,
+  `audit.motion.stop`, …), `?topics=program` is the commands on programs
+  and the `program.state` edge, and `?topics=audit` is every command.
+- **One kind** is its whole name, and a command's with or without `audit.`:
+  `?topics=fault.latched`, `?topics=motion.stop`.
+
+No filter means everything. A word that names nothing is not refused: the
+stream stays open and sends only `keepalive`, so check a filter once
+against an event you can cause.
 
 ```bash
+# the faults and the watchdog's stop
 websocat 'ws://127.0.0.1:8000/ws/events?topics=fault,watchdog'
 ```
 

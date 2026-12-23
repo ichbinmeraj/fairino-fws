@@ -52,6 +52,12 @@ when a number in it was NaN or an infinity. Only the last case is named in
 or `Infinity`, so any JSON parser reads it. See
 [A reading that is not a number](docs/control-and-safety.md#a-reading-that-is-not-a-number).
 
+A force block or a joint torque that the controller sends and nothing has
+confirmed on this robot software yet is `null` under `ft` and `joint_torque`
+and stands under `ft_unconfirmed` and `joint_torque_unconfirmed`: for a
+display that labels it, never for a decision. `trust` gives each reading's
+level.
+
 The message is built by *spreading* the parsed frame, so it is a superset of
 what `GET /api/v1/state` returns — never a subset. A field that exists over
 REST but not here would be a trap, because the socket is what you use when you
@@ -89,8 +95,13 @@ Every message has `kind`, `seq`, `ts`, and fields specific to the kind:
 | `recording.dumped` | the flight recorder wrote a fault dump | `file` |
 | `keepalive` | ~1 s of quiet | — |
 
-Filter with `?topics=` — a comma-separated set of prefixes (`fault`, `motion`,
-`watchdog`) or exact kinds. No filter means everything.
+Filter with `?topics=`, a comma-separated list of families and kinds, as in
+`/ws/events?topics=fault,watchdog`. A family is the first word of a kind,
+and for a command the first word after `audit.`: `fault` is the fault
+events, `motion` every motion command, `watchdog` the watchdog's stop and
+`audit` every command. One kind is its whole name, a command's with or
+without `audit.` (`fault.latched`, `motion.stop`). No filter means
+everything; a word that names nothing is not refused and delivers nothing.
 
 Two things to rely on:
 
