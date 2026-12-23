@@ -1,10 +1,9 @@
-"""`configure_app`: the seam a separately installed package mounts through.
+"""`configure_app`: the seam the console mounts through.
 
-The gateway ships no user interface. `fairino-fws-console` adds one by
-installing alongside and mounting routes through this hook, which is why the
-contract below matters more than it looks: the hook has to run *after* the
-startup checks, so a package cannot mount itself onto a gateway that refused
-to start.
+`fws` serves no user interface. `fws-console` adds one by mounting routes
+through this hook, which is why the contract below matters more than it
+looks: the hook has to run *after* the startup checks, so nothing can mount
+itself onto a gateway that refused to start.
 """
 from __future__ import annotations
 

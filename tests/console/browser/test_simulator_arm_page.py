@@ -15,7 +15,8 @@ controller's OS, `FWS-SIMULATOR` (fws.model.SIMULATOR_QNX). The last tests
 answer the page with other names, near misses among them, and hold the mark
 off.
 
-The README's sentences on the simulator are read against this file.
+The sentences of docs/console.md on the simulator are read against this
+file.
 
 Needs Playwright with Chromium, like test_boot.py.
 """
@@ -29,8 +30,9 @@ import subprocess
 import sys
 import time
 
-import fws.model
 import pytest
+
+import fws.model
 
 REQUIRED = bool(os.environ.get("FWS_BROWSER_REQUIRED"))
 

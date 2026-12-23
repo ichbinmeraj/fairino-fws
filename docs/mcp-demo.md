@@ -131,8 +131,8 @@ This is the question FWS exists for. The controller runs 3.8.5.1, a build FWS ha
     joint limits from        the controller
       note: Structure follows the vendor's fr5v6 URDF; the lengths are the controller's
       own and are measurably better than the published ones. Visual geometry in the URDF
-      is a primitive stand-in, not the real shell -- the meshes ship with fairino-fws-
-      console.
+      is a primitive stand-in, not the real shell -- the console draws that from
+      FAIRINO's meshes.
 ```
 
 The link lengths come with two statements of provenance. The first is how the built-in chain was measured: fitted to a real arm of this model, with the sample count and the worst-case error, not copied from a datasheet. The second is what the gateway found on the controller it is connected to. Here that is the gateway's own simulator, which moves the same chain, and the answer says that agreeing with it proves nothing about a real arm. On a real arm the same sentence says whether the built-in chain agrees with that controller, was replaced, or was fitted to the controller's own answers.

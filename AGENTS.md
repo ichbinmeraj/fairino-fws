@@ -47,7 +47,7 @@ running gateway (also committed as [openapi.json](openapi.json)), and
 ```bash
 pip install -e ".[dev]"
 pytest -q                       # all against the simulator, no robot
-ruff check fws tools tests
+ruff check fws fws_console tools tests
 mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py fws/finite.py
 ```
 
@@ -67,6 +67,13 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   matches before a line feed at the end. Tests read the package for both.
 - A test double is only useful if it is honest: when the simulator diverges
   from the real controller, say so in its docstring.
+- The console (`fws_console/`) is plain ES modules, served as they are: no
+  build step, no framework, no `package.json`, and no outside URL in a
+  shipped file, because a robot cell may have no internet. A value from a
+  gateway answer goes into `innerHTML` only through `esc()`, and a
+  confirmation uses `dialog()` from `js/ui.js`, never `window.confirm`.
+  Nothing under `fws/` imports `fws_console`. Tests and CI hold each of
+  these.
 - Tests that move real hardware refuse to run when `CI` is set. Never remove
   that guard.
 - If you add or rename a docs page, add it to `mkdocs.yml` and to

@@ -311,8 +311,8 @@ never returns another model's lengths.
 
 !!! warning "The visuals are a stand-in, and the rendering is unverified"
     The visual geometry is a set of primitive cylinders derived from the link
-    lengths — a recognisable arm, not the real shell. The actual collision
-    meshes ship with `fairino-fws-console`.
+    lengths — a recognisable arm, not the real shell. The
+    [console](console.md) draws that from FAIRINO's own meshes.
 
     The FR5 *chain* is hardware-verified on the FR5 this project runs: the
     console renders from these same numbers and compares its forward kinematics

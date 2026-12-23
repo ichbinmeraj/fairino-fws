@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-WEB = Path(__file__).resolve().parent.parent / "fws_console" / "web"
+WEB = Path(__file__).resolve().parents[2] / "fws_console" / "web"
 LINKS = ["base_link"] + [f"j{i}_Link" for i in range(1, 7)]
 
 

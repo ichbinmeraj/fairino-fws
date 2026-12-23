@@ -25,9 +25,10 @@ SUMMARY = (
     "> FWS (Fairino Web Services) is an open-source (Apache-2.0) REST + WebSocket\n"
     "> gateway for Fairino FR-series collaborative robots (FR3, FR5, FR10, FR16,\n"
     "> FR20, FR30). It lets any language drive a Fairino cobot over HTTP, ships a\n"
-    "> full simulator (`fws --simulator`), a dependency-free Python client, a test\n"
-    "> harness for CI, firmware-aware call shapes, program validation, and\n"
-    "> prompt-to-program drafting. Install: `pip install --pre fairino-fws`.\n"
+    "> full simulator (`fws --simulator`), an operator console in the browser\n"
+    "> (`fws-console`), a dependency-free Python client, a test harness for CI,\n"
+    "> firmware-aware call shapes, program validation, and prompt-to-program\n"
+    "> drafting. Install: `pip install --pre fairino-fws`.\n"
 )
 
 NOTES = """\

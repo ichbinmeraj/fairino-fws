@@ -217,9 +217,10 @@ def main(
 
     `configure_app` is called with the built application and the resolved
     settings, after every safety check has passed and immediately before the
-    server starts. It exists so a separately installed package can add routes
-    -- `fairino-fws-console` mounts an operator UI this way -- without having
-    to reimplement argument parsing, simulator wiring and the startup checks.
+    server starts. It exists so another module can add routes -- the console
+    (`fws_console`, the `fws-console` command) mounts an operator UI this way
+    -- without having to reimplement argument parsing, simulator wiring and the
+    startup checks.
     Its correctness is the caller's business; the gateway does not inspect
     what gets mounted.
     """

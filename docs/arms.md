@@ -590,8 +590,11 @@ rather than ratings. Take limits from your controller.
 
 ## 3D shapes
 
-The gateway ships no vendor meshes: its URDF draws cylinders.
-`fairino-fws-console` draws the FR5 from FAIRINO's collision meshes.
+The URDF the gateway serves carries no vendor mesh: it draws cylinders.
+The [console](console.md) draws eleven arms with their own bodies. Those
+shapes are FAIRINO's visual meshes from `fairino_gazebo`, simplified, and
+[NOTICE](https://github.com/ichbinmeraj/fairino-fws/blob/master/NOTICE)
+names the source and what was changed.
 
 FAIRINO publishes meshes in three repositories. What each one states about
 its licence, as read on 22 Dec 2026:

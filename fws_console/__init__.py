@@ -1,7 +1,8 @@
 """Operator console for FWS.
 
-An optional companion to `fairino-fws`. Installing it adds a UI; uninstalling
-it leaves an API-only gateway behind, unchanged.
+Ships with `fairino-fws`. `fws` runs the gateway and serves no page;
+`fws-console` runs the same gateway with this console mounted at /console/.
+The gateway imports nothing from here.
 """
 from __future__ import annotations
 

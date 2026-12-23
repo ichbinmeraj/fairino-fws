@@ -1,6 +1,6 @@
 """`fws-console` -- the gateway, plus an operator UI mounted on it.
 
-This package deliberately owns none of the gateway's behaviour. It calls
+This module deliberately owns none of the gateway's behaviour. It calls
 `fws.cli.main()` with a `configure_app` hook, so every flag, every
 configuration path and every startup safety check is the gateway's own. All
 this module adds is a static mount.
@@ -13,9 +13,41 @@ from __future__ import annotations
 
 import pathlib
 import sys
+from importlib.metadata import PackageNotFoundError, distribution
 
 WEB = pathlib.Path(__file__).parent / "web"
 MOUNT = "/console"
+
+#: The package the console was until it moved into fairino-fws, and its
+#: releases that install fws_console/ and the `fws-console` command. From
+#: 0.1.0a6 that package is empty and only points here.
+OLD_PACKAGE = "fairino-fws-console"
+OLD_RELEASES = frozenset(f"0.1.0a{n}" for n in range(6))
+
+
+def old_package_notice(lookup=None) -> str | None:
+    """What to tell someone who still has the old console package installed.
+
+    Two packages that install the same files do not know of each other: the
+    page on disk is the one installed last, and removing the old package
+    afterwards removes this package's page with it. So the order of the two
+    commands matters. None when there is nothing to say.
+    """
+    try:
+        version = (lookup or distribution)(OLD_PACKAGE).version
+    except PackageNotFoundError:
+        return None
+    if version not in OLD_RELEASES:
+        return None
+    return (
+        f"fws-console: the old package {OLD_PACKAGE} {version} is still "
+        "installed.\n"
+        "  The console is part of fairino-fws now. Both packages install the "
+        "same files,\n"
+        "  so the page served here may be the old one. To put it right:\n"
+        f"    pip uninstall {OLD_PACKAGE}\n"
+        "    pip install --force-reinstall --no-deps fairino-fws\n"
+    )
 
 
 def configure_app(app, settings) -> None:
@@ -55,6 +87,9 @@ def configure_app(app, settings) -> None:
 def main(argv: list[str] | None = None) -> int:
     from fws.cli import main as gateway_main
 
+    notice = old_package_notice()
+    if notice:
+        print(notice, file=sys.stderr, flush=True)
     return gateway_main(argv, configure_app=configure_app)
 
 

@@ -9,7 +9,7 @@ the model badge has its verdict, and saves the page as it stands. Nothing is
 staged or retouched: the picture is what the command in the README opens with.
 
 Run it again when the Operate tab changes. It needs Playwright with Chromium
-(as tests/browser does; FWS_CHROMIUM names a Chromium to use in place of the
+(as tests/console/browser does; FWS_CHROMIUM names a Chromium to use in place of the
 one Playwright installs) and fairino-fws 0.1.0a17 or newer, whose simulator
 moves a real FR arm. With an older gateway the simulator's arm is a stick
 arm, and the script stops there.

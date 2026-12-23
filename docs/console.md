@@ -1,0 +1,153 @@
+# The console
+
+An operator console for the gateway, served by the gateway itself, in any
+browser: live telemetry, a 3D view that draws the real arm, jogging,
+programs, I/O, force readout, fault decoding and the audit trail.
+
+!!! warning "The console is not a safety device"
+    Its Stop button is a functional stop, not an emergency stop. Read
+    [Safety](safety.md) before connecting anything to a robot.
+
+![The Operate tab on the simulator: an FR5 drawn in 3D with its orange joint rings, the jog pad, joint angles with limit headroom, joint torque, wrist force and the activity log](img/console-operate.png)
+
+*What `fws-console --simulator` opens with. No robot is needed to try it.*
+
+## Start it
+
+The console ships with the gateway. One install brings both:
+
+```bash
+pip install --pre fairino-fws   # early alpha; --pre selects the pre-release
+fws-console --simulator         # no hardware needed
+```
+
+Open <http://localhost:8000/console/>. `fws-console` is `fws` with the page
+mounted, so every gateway flag works unchanged:
+
+```bash
+fws-console                          # robot at 192.168.57.2
+fws-console --robot-ip 192.168.58.2  # teach port
+fws-console --check                  # validate configuration and exit
+```
+
+`fws` alone serves the API and no page. Nothing in the gateway depends on
+the console, and a cell that wants no browser interface runs `fws`.
+
+`fws-live.toml.example` in the repository is a configuration for a real
+robot with the developer features on, each one explained where it is
+switched on.
+
+## Why the gateway serves it
+
+FWS deliberately ships no CORS middleware and binds to loopback only. A page
+served from anywhere else cannot call its API, and that is a feature, not a
+gap. The console therefore lives at the gateway's own origin: same process,
+same port, no CORS exception, no extra listener, nothing new to secure.
+
+To use it from another machine, tunnel, as with the gateway itself:
+
+```bash
+ssh -L 8000:localhost:8000 user@<gateway-host>
+```
+
+## What the panels show
+
+### Operator panels
+
+| Panel | What it binds to |
+|---|---|
+| **Operate** | 10 Hz WebSocket telemetry, a 3D view of the arm in its real shape, joint/Cartesian jog, per-joint limit headroom, and the **Zones** drawer: tables, columns and walls the gateway keeps the arm out of, drawn on the stage with live clearance |
+| **Faults** | live fault state, searchable error-code table with the gateway's own caveat about firmware versions |
+| **Programs** | the programs already on the controller, to list and download, plus upload with md5 verification, load, select, validate against the controller's own Lua compiler, run/pause/resume/stop |
+| **I/O** | digital, tool digital and analog, read on demand |
+| **Force** | wrist force/torque, sensor config, zeroing, activation, and the strategy boundary |
+| **Capabilities** | the controller's available / absent / unknown feature matrix, with re-probe |
+| **Audit** | who commanded what, when |
+
+### Developer panels
+
+The console reaches every operation the gateway exposes.
+
+| Panel | What it gives you |
+|---|---|
+| **Develop** | the whole edit → compile → run → watch loop in one view: the controller's program directory, a Lua editor (syntax highlighting, line numbers, Ctrl+S saves to the controller with md5 verification), compile-check, load, run/stop with the gateway's confirm flow, and a live strip of joints, TCP, force and fault beside the code |
+| **Teach** | capture live poses into a point store, generate literal-pose programs the gateway can pre-flight, read the controller's own taught points, move point tables whole, define tool and work object frames with current-TCP capture, and an honestly-labelled experimental drag-teach |
+| **Templates** | one checked program per job type, filled in by a form: the gateway describes each template, builds the program and runs every check, and "Send to robot" posts the form values, never program text |
+| **Setup** | guided tool-point teaching (touch one pointer from four directions, see the fit after every point), tool direction, three-point work frames and payload from a parts list; everything is solved and stored by the gateway's cell model, and writing an entry to the controller is a separate, confirmed step that reports whether it could be read back |
+| **Config** | robot state, velocity, flange pose, tool and work frames, active frames, joint torques, gripper, payload, global speed, motion queue, IK pre-flight, point tables |
+| **Commands** | the 594-command wire registry: filter by danger class and kind, read each command's wire arguments, arity, evidence basis and hazards, and invoke it with the policy matrix beside you |
+| **Lua** | the 282-function controller catalogue, manual sections, the RPC↔Lua bridge, the argument-order conflicts, what this firmware is missing, and a box that compiles a snippet on the controller itself |
+| **API** | every operation, **generated from the gateway's own `/openapi.json`**: filter, fill parameters, edit a JSON body built from the schema, send, read the response with timing, or copy the request as `curl` |
+| **Files** | file kinds and their limits, controller filesystem browse/read, Lua compile verdicts, program version history, backup downloads |
+| **System** | health warnings, boot/recovery layers with port state, versions, controller services, processes, qconn, the controller shell, and the guarded restart / reboot / shutdown paths |
+| **Controller** | where live status comes from, robot software and board firmware versions, what the controller does at power-up, the upgrade path with its checks, whether the arm model was compared with this controller, and a one-click support bundle |
+
+The API panel is generated, not hand-written: an endpoint added to the
+gateway appears in the console without a change to the page.
+
+### The 3D view draws the real arm, and checks itself
+
+Eleven FR arms are drawn with their own bodies: FR3, FR3-WMS, FR3-WML, FR3-C,
+FR5, FR5-C, FR5-WML, FR10, FR16, FR20 and FR30. The shapes are FAIRINO's
+visual meshes (see
+[NOTICE](https://github.com/ichbinmeraj/fairino-fws/blob/master/NOTICE)),
+simplified and moved onto the kinematic chain the console and the gateway
+share. The orange rings on the joint caps are added by this project;
+FAIRINO's files have none. An arm with no body of its own is drawn as plain
+cylinders sized from its chain.
+
+The link lengths never come from the picture. For the FR5 and FR20 they were
+measured on real arms. For any other arm the gateway fits them to the
+connected controller's own forward kinematics, and until it has, the console
+draws FAIRINO's published lengths and says so ([every Fairino arm](arms.md)).
+
+Whatever it draws, the console **checks itself on every frame**: it compares
+its own forward kinematics against the TCP the controller reports and shows
+the disagreement in millimetres. The Controller tab adds the gateway's own
+verdict on whether the model was compared with this controller.
+
+Against `--simulator` the console draws the arm the simulator moves: the FR5,
+or the one named with `--arm` (`fws-console --simulator --arm fr20`). The
+page says what it is: SIMULATOR stands beside the name in the header, and
+the badge reads "matches simulator (0.00 mm)". The simulator moves the
+gateway's own chain for that arm, so that agreement proves nothing about a
+real arm, and the note beside the badge says so.
+
+## Coming from fairino-fws-console
+
+Until 0.1.0a5 the console was a package of its own, `fairino-fws-console`.
+It installed the same files this package installs now, and pip does not know
+that two packages write the same files. Remove the old package first, then
+upgrade:
+
+```bash
+pip uninstall fairino-fws-console
+pip install --pre --upgrade fairino-fws
+```
+
+If the old package was removed after the upgrade, it took the page with it.
+This puts the page back:
+
+```bash
+pip install --force-reinstall --no-deps fairino-fws
+```
+
+`fws-console` prints both commands at start when it finds one of the old
+releases installed.
+
+## Working on the page
+
+No build step, no bundler, no CDN, no JavaScript dependencies. The page is
+plain ES modules in `fws_console/web/`, served by the gateway `no-cache`.
+Edit a file, refresh the browser.
+
+```bash
+git clone https://github.com/ichbinmeraj/fairino-fws && cd fairino-fws
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/fws-console --simulator
+```
+
+That is deliberate: robot cells are often air-gapped, so every byte the
+console needs ships in the wheel.
+[CONTRIBUTING](https://github.com/ichbinmeraj/fairino-fws/blob/master/CONTRIBUTING.md)
+has the rules the page's tests hold it to.

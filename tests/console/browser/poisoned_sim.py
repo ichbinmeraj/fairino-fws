@@ -1,6 +1,6 @@
 """The console on the simulator, with status frames that can carry NaN.
 
-    python tests/browser/poisoned_sim.py PLAN_FILE --port 8000
+    python tests/console/browser/poisoned_sim.py PLAN_FILE --port 8000
 
 Runs `fws-console --simulator` with every other argument passed on. Before
 each status frame is sent, PLAN_FILE is read (when it changed): a JSON object

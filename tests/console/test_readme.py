@@ -1,12 +1,13 @@
-"""The README is the PyPI page. What it says about the 3D view is read here
-against the files that ship."""
+"""docs/console.md is the console's page. What it says about the 3D view is
+read here against the files that ship. (The console's README, while it was a
+repository of its own.)"""
 import re
 from pathlib import Path
 
 from test_arm_models import meshed_ids
 
-ROOT = Path(__file__).resolve().parent.parent
-README = (ROOT / "README.md").read_text()
+ROOT = Path(__file__).resolve().parents[2]
+README = (ROOT / "docs" / "console.md").read_text()
 
 
 def _section(title_start: str) -> str:
