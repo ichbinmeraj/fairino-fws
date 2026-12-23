@@ -90,6 +90,11 @@ route, the driver refuses the same before anything is sent, with full
 access too, because this is a rule of the protocol and not a guard. The
 stop path is not checked: its arguments are the gateway's own.
 
+The other direction has the same rule. A reading from the controller that
+holds NaN or an infinity is not passed on as a number, and no answer of any
+route holds the tokens `NaN` or `Infinity`: see
+[A reading that is not a number](control-and-safety.md#a-reading-that-is-not-a-number).
+
 ### The live specification
 
 The specification is the running application, not this page. It is served

@@ -68,6 +68,15 @@ def render(*, telemetry_snapshot: dict[str, Any], errors: dict[str, Any],
     add(_line("fws_telemetry_bad_checksum_total",
               telemetry_snapshot.get("bad_checksum")))
 
+    # A frame that parsed but carried NaN or an infinity where a reading
+    # belongs (the FR20's force block during a fault). The reading is
+    # withheld, and counted here.
+    add("# HELP fws_telemetry_not_finite_frames_total Frames with a reading "
+        "withheld because it was not a finite number.\n")
+    add("# TYPE fws_telemetry_not_finite_frames_total counter\n")
+    add(_line("fws_telemetry_not_finite_frames_total",
+              telemetry_snapshot.get("not_finite_frames") or 0))
+
     ts = telemetry_snapshot.get("ts")
     if ts:
         add("# HELP fws_telemetry_age_seconds Age of the newest frame.\n")

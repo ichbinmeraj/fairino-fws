@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from . import frames
+from .finite import Withheld
 
 PORT = 20005
 HEAD = b"\x5a\x5a"
@@ -165,6 +166,8 @@ DYNAMICS: tuple[Field, ...] = (
     Field("target_TCP_pos", "DOUBLE_6", "target_tcp"),
 )
 DYNAMICS_KEYS = tuple(f.key for f in DYNAMICS)
+#: Each with the name it has in the snapshot's `not_finite`.
+_DYNAMICS_NAMED = tuple((k, f"dynamics.{k}") for k in DYNAMICS_KEYS)
 DEFAULT_FIELDS: tuple[Field, ...] = CORE + EXTRA + DYNAMICS
 
 #: Keys passed through in `status`, as fws/telemetry.py does for 8083.
@@ -175,6 +178,9 @@ _STATUS_KEYS = ("robot_mode", "robot_state", "tool_num", "wobj_num",
                 "safety_stop1", "enabled", "abnormal_stop", "ft_error",
                 "speed_scale_auto", "speed_scale_manual",
                 "software_upgrade_state")
+#: Each with the name it has in the snapshot's `not_finite`, made once and
+#: not for every frame.
+_STATUS_NAMED = tuple((k, f"status.{k}") for k in _STATUS_KEYS)
 #: Trust keys, so consumers that look up snap["trust"][key] find them.
 _TRUST_KEYS = ("program_state", "error_code", "robot_mode", "joints", "tcp",
                "tool_num", "joint_torque", "digital_out", "digital_in",
@@ -438,6 +444,7 @@ class CndeTelemetry:
             "source": "cnde", "connected": False, "frames": 0,
             "bad_checksum": 0, "bad_frames": 0, "joints": None, "tcp": None,
             "joint_torque": None, "ft": None, "ft_unconfirmed": None,
+            "not_finite": [], "not_finite_frames": 0,
             "program_state": None, "raw_program_state": None, "ts": None,
             "fields": None,
             "refused_fields": [], "type_notes": [], "error": None}
@@ -621,16 +628,27 @@ class CndeTelemetry:
         def ok(key: str) -> bool:
             return levels.get(key) in frames.TRUSTED
 
-        status = {k: vals.get(k) for k in _STATUS_KEYS}
+        # A reading with a NaN or an infinity in it is not handed on (see
+        # fws/finite.py); one that would have been shown is named.
+        held = Withheld()
+        status: dict[str, Any] = {}
+        for k, name in _STATUS_NAMED:
+            v = vals.get(k)
+            # Most of these are whole numbers, which are always finite.
+            status[k] = v if type(v) is int else held.take(name, v)
         for name, hi, lo in (("digital_out", "do_high", "do_low"),
                              ("digital_in", "di_high", "di_low")):
             status[name] = ((vals[hi] << 8) | vals[lo]
                             if hi in vals and lo in vals else None)
         status["error_code"] = (1 if (vals.get("main_errcode") or 0) else 0)
-        joints = vals.get("joints")
-        tcp = vals.get("tcp")
-        ft = vals.get("ft")
-        torque = vals.get("joint_torque")
+        joints = held.take("joints", vals.get("joints"), shown=ok("joints"))
+        tcp = held.take("tcp", vals.get("tcp"), shown=ok("tcp"))
+        ft = held.take("ft", vals.get("ft"), shown=(
+            ok("ft") or levels.get("ft") == frames.DOCUMENTED))
+        torque = held.take("joint_torque", vals.get("joint_torque"),
+                           shown=ok("joint_torque"))
+        dynamics = {k: held.take(name, vals.get(k))
+                    for k, name in _DYNAMICS_NAMED}
         with self._lock:
             self._arrivals.append(now)
             span = now - self._arrivals[0]
@@ -664,15 +682,20 @@ class CndeTelemetry:
                 status=status,
                 # Measured values no guard reads; None where this release
                 # did not accept the name.
-                dynamics={k: ([round(v, 4) for v in vals[k]]
-                              if vals.get(k) is not None else None)
-                          for k in DYNAMICS_KEYS},
+                dynamics={k: (None if v is None
+                              else [round(x, 4) for x in v])
+                          for k, v in dynamics.items()},
                 trust=levels,
                 frame_len=None,
                 layout="cnde",
                 unverified_fields=sorted(k for k in ("joints", "tcp",
                                                      "joint_torque", "ft")
                                          if not ok(k)),
+                # As fws/telemetry.py: what this frame withheld, and how
+                # many frames so far withheld something.
+                not_finite=sorted(held.names),
+                not_finite_frames=(self._state["not_finite_frames"]
+                                   + (1 if held.names else 0)),
                 # 8083 cuts the program name at 20 bytes; CNDE's field is
                 # 256, but 3.9.8 was seen filling only 20 (FR20, 17 Dec).
                 ts=now)

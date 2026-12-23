@@ -18,6 +18,8 @@ import pathlib
 import time
 from typing import Any
 
+from .finite import finite
+
 FILENAME = "force_zero.json"
 
 #: The pose counts as the same within this, per joint (deg).
@@ -67,6 +69,14 @@ def drift(zero: dict[str, Any] | None, joints: list[float] | None,
     if not joints or reading is None:
         return {**out, "state": "unknown",
                 "detail": "no live joints or force reading"}
+    if not finite([joints, reading]):
+        # NaN is neither far from the zero pose nor at or above a warning
+        # level: every comparison below would answer no, and the drift
+        # would read "ok". The readers withhold such a reading; this is
+        # for a caller that has the numbers from elsewhere.
+        return {**out, "state": "unknown",
+                "detail": "the live joints or force reading hold a value "
+                          "that is not a finite number"}
     off = max(abs(a - b) for a, b in zip(joints, zj, strict=False))
     if off > SAME_POSE_DEG:
         return {**out, "state": "not_comparable",
