@@ -1,6 +1,8 @@
 """`fws --simulator`: a working gateway with no hardware."""
 from __future__ import annotations
 
+import socket
+
 import pytest
 
 from fws import cli
@@ -140,6 +142,96 @@ class TestBothUploadRoutesExplainThemselves:
         with TestClient(app_mod.app) as c:
             r = c.put(route, json={"content": "WaitMs(1)\n", "overwrite": True})
             assert r.status_code == 200
+
+
+@pytest.fixture
+def started(monkeypatch):
+    """Every simulator and Modbus device that is started while the test
+    runs. Whatever the test finds, none of them is left up after it."""
+    from fws.testing.fake_controller import FakeController
+    from fws.testing.fake_modbus import FakeModbusDevice
+    seen = []
+    for cls in (FakeController, FakeModbusDevice):
+        def start(self, _start=cls.start):
+            seen.append(self)
+            return _start(self)
+        monkeypatch.setattr(cls, "start", start)
+    yield seen
+    for thing in seen:
+        thing.stop()
+
+
+def _still_listening(started) -> list[str]:
+    """Which of them still take a connection."""
+    up = []
+    for thing in started:
+        port = getattr(thing, "rpc_port", None) or thing.port
+        try:
+            socket.create_connection((thing.host, port), timeout=0.5).close()
+        except OSError:
+            continue
+        up.append(f"{type(thing).__name__} on port {port}")
+    return up
+
+
+class TestWhatTheFlagStartedEndsWithTheCall:
+    """`--simulator` starts a simulator, and without a config file a Modbus
+    device, before the settings are read. A call that returns without
+    serving must stop both. As a command it made no difference, the process
+    ended; a program that calls main() goes on, and so does this suite, where
+    each such call left three threads and a Modbus server for the rest of
+    the run."""
+
+    @pytest.mark.parametrize("argv, code", [
+        (["--simulator", "--check"], 0),
+        (["--simulator", "--print-config"], 0),
+        (["--simulator", "--port", "0"], 2),       # the settings do not load
+    ])
+    def test_a_call_that_returns_early_stops_both(
+            self, started, capsys, argv, code):
+        assert cli.main(argv) == code
+        assert len(started) == 2, "a simulator and its Modbus device"
+        assert _still_listening(started) == []
+
+    def test_so_does_one_with_a_config_file_that_is_not_there(
+            self, started, capsys, tmp_path):
+        """With a config file no Modbus device is added; the simulator is
+        started all the same, before the file is looked for."""
+        rc = cli.main(["--simulator", "--config", str(tmp_path / "no.toml")])
+        assert rc == 2
+        assert len(started) == 1
+        assert _still_listening(started) == []
+
+    def test_so_does_a_start_that_is_refused(
+            self, started, capsys, monkeypatch):
+        monkeypatch.setattr("fws.config.Settings.check_safe_to_start",
+                            lambda self: ["a deliberate problem"])
+        assert cli.main(["--simulator"]) == 3
+        assert len(started) == 2
+        assert _still_listening(started) == []
+
+    def test_a_server_that_ends_stops_both_as_before(
+            self, started, capsys, monkeypatch):
+        import uvicorn
+        up_while_serving = []
+        monkeypatch.setattr(
+            uvicorn, "run",
+            lambda *a, **kw: up_while_serving.extend(_still_listening(started)))
+        assert cli.main(["--simulator"]) == 0
+        assert len(up_while_serving) == 2, "both are up while it serves"
+        assert _still_listening(started) == []
+
+    def test_a_server_that_fails_stops_both_as_before(
+            self, started, capsys, monkeypatch):
+        import uvicorn
+
+        def fail(*a, **kw):
+            raise OSError("address already in use")
+        monkeypatch.setattr(uvicorn, "run", fail)
+        with pytest.raises(OSError):
+            cli.main(["--simulator"])
+        assert len(started) == 2
+        assert _still_listening(started) == []
 
 
 class TestVersionFlag:
