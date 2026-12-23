@@ -175,7 +175,10 @@ function askCard(title, body, actions, kind = 'warn') {
  * One card per name: a second upload of the same file replaces the card. */
 const offers = new Map();
 function offerProgram(name, actor) {
+  // Take the old card out of the map too: a stale entry would count
+  // toward the two-card limit and evict another program's offer.
   offers.get(name)?.remove();
+  offers.delete(name);
   const host = $('toasts');
   const el = document.createElement('div');
   el.className = 'toast offer';

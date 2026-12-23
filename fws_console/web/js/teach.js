@@ -377,7 +377,9 @@ export async function teach(root, api, log, toast) {
         g += `<circle class="tm-pt${on ? ' on' : ''}${sel ? ' sel' : ''}" cx="${X(p.tcp).toFixed(1)}" cy="${Y(p.tcp).toFixed(1)}" r="${sel ? 5 : 3.5}"><title>${esc(p.name)}</title></circle>`;
         if ((on && points.length <= 40) || sel) {
           const left = X(p.tcp) > ox + paneW * 0.6;   // keep the label in its pane
-          g += `<text class="tm-n${sel ? ' sel' : ''}" ${left ? 'text-anchor="end" ' : ''}x="${(X(p.tcp) + (left ? -8 : 8)).toFixed(1)}" y="${(Y(p.tcp) - 7).toFixed(1)}">${sel ? esc(p.name.length > 26 ? `${p.name.slice(0, 25)}…` : p.name) : order.get(p.name)}</text>`;
+          // Under the dot when the dot is near the top, clear of the pane title.
+          const ly = Y(p.tcp) - 7 < 44 ? Y(p.tcp) + 16 : Y(p.tcp) - 7;
+          g += `<text class="tm-n${sel ? ' sel' : ''}" ${left ? 'text-anchor="end" ' : ''}x="${(X(p.tcp) + (left ? -8 : 8)).toFixed(1)}" y="${ly.toFixed(1)}">${sel ? esc(p.name.length > 26 ? `${p.name.slice(0, 25)}…` : p.name) : order.get(p.name)}</text>`;
         }
       }
       if (live) g += `<circle class="tm-live" cx="${X(live.tcp).toFixed(1)}" cy="${Y(live.tcp).toFixed(1)}" r="7"/>`;
@@ -428,6 +430,14 @@ export async function teach(root, api, log, toast) {
       b.onclick = () => {
         shown = shown === b.dataset.show ? null : b.dataset.show;
         renderPoints();
+      };
+    }
+    // The whole row opens the point, as its pointer cursor says. A press on
+    // the open part (numbers, go to, delete) is not a press on the row.
+    for (const tr of root.querySelectorAll('tr[data-pt]')) {
+      tr.onclick = (e) => {
+        if (e.target.closest('button, a, input, .teach-pt-more')) return;
+        tr.querySelector('[data-show]').click();
       };
     }
     drawMap();

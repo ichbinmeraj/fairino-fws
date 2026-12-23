@@ -368,6 +368,13 @@ async function programs(root, api, log, toast) {
         b.onclick = () => { rel.show(b.dataset.rel); markShown(b.dataset.rel); };
       }
       markShown(root.querySelector('#rl-name').value);
+      // The whole row shows the program, as its pointer cursor says.
+      for (const tr of root.querySelectorAll('tr[data-row]')) {
+        tr.onclick = (e) => {
+          if (e.target.closest('button, a, input, label, .prog-actions')) return;
+          tr.querySelector('[data-rel]')?.click();
+        };
+      }
       for (const b of root.querySelectorAll('[data-load]')) {
         b.onclick = () => api.post(`/api/v1/programs/${encodeURIComponent(b.dataset.load)}/load`, {})
           .then(() => { log(`loaded ${b.dataset.load}`, 'ok'); refresh(); },

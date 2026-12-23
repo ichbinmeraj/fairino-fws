@@ -183,6 +183,22 @@ def test_a_point_opens_its_numbers_and_actions_under_its_row(page, taught):
     assert LONG_B[:20] in page.inner_text("#tp-map")
 
 
+def test_a_press_anywhere_on_a_point_row_opens_it(page, taught):
+    _open(page, "teach")
+    name = "P5"
+    row = page.locator(f'tr[data-pt="{name}"]')
+    if row.locator(".teach-pt-more").is_visible():
+        page.click(f'[data-show="{name}"]')
+    # The position under the name is part of the row, not of the button.
+    page.locator(f'tr[data-pt="{name}"] .teach-xyz').click()
+    row = page.locator(f'tr[data-pt="{name}"]')
+    assert row.locator(".teach-pt-more").is_visible()
+    # A press inside the open part does not close it again.
+    row.locator(".teach-pt-more .mono").first.click()
+    assert page.locator(
+        f'tr[data-pt="{name}"] .teach-pt-more').is_visible()
+
+
 def test_programs_is_three_columns_and_a_message_stays_off_run_and_stop(page):
     _open(page, "programs", "programs")
     page.wait_for_selector("#ex-run")
