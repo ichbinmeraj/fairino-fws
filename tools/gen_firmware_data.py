@@ -6,7 +6,8 @@
 The file is for projects that are not written in Python, or that do not want
 to install the gateway: a ROS 2 driver, a Go module, a test rig. It carries
 what FWS knows about each robot software release and nothing about any one
-site: releases, call shapes per release, and the 8083 status frame layouts.
+site: releases, call shapes per release, the 8083 status frame layouts, and
+the Lua argument counts measured on an arm.
 
 Everything in it is read from fws/firmware.py, fws/support_matrix.py,
 fws/frames.py and fws/protocol/firmware_wire.py, so it cannot drift from
@@ -87,6 +88,13 @@ def _layouts() -> list[dict[str, Any]]:
     return out
 
 
+def _lua_counts() -> dict[str, dict[str, Any]]:
+    return {build: {name: call.as_dict()
+                    for name, call in sorted(table.items())}
+            for build, table in sorted(sm.LUA_CALLS.items(),
+                                       key=lambda kv: fw._key(kv[0]))}
+
+
 def build() -> dict[str, Any]:
     return {
         "schema": SCHEMA,
@@ -115,6 +123,7 @@ def build() -> dict[str, Any]:
         "releases": _releases(),
         "status_frame_layouts": _layouts(),
         "calls": _calls(),
+        "lua_argument_counts": _lua_counts(),
     }
 
 

@@ -42,6 +42,7 @@ class TestProfile:
         assert p["status_frame"]["length"] == 433
         assert p["status_frame"]["layout"] == "v3.8.5.1"
         assert p["lua"]["measured_on"] == "v3.8.5.1"
+        assert p["lua"]["argument_counts"]["MoveL"]["accepted"] == [33]
         assert "NewAuxThread" in p["lua"]["present"]
         assert "GetSysVarvalue" in p["lua"]["absent"]
         assert p["faults"]["applies"].startswith("uncertain")
@@ -66,6 +67,12 @@ class TestProfile:
         # No Lua table was measured on 3.8.1.1: say so, do not borrow 3.8.5.1's.
         assert p["lua"]["measured_on"] is None
         assert "unproven" in p["lua"]["note"]
+        # The argument counts that were measured on it are its own.
+        counts = p["lua"]["argument_counts"]
+        assert counts["MoveL"] == {
+            "accepted": [30], "refused": [33],
+            "known_by": counts["MoveL"]["known_by"]}
+        assert "FR20" in counts["MoveL"]["known_by"]
 
     def test_it_is_read_only(self, fake):
         with _client(fake) as c:

@@ -56,9 +56,12 @@ Things to know:
 
 - **Linear moves and arcs are refused** unless `features.enable_movel` is on.
   The straight-line family has not been proven on these robots.
-- **Argument counts are measured on firmware v3.8.5.1 only.** On any other
+- **Argument counts are written for firmware v3.8.5.1.** On any other
   firmware the answer carries a warning that says so. Read `warnings` before
-  uploading.
+  uploading. A linear move is written as `MoveL` with 33 arguments whatever
+  the robot software, and the FR20 took 30 on 3.8.1.1 and 3.9.8: the
+  [release check](#the-release-record) says so for the robot software it runs on
+  ([measured counts](firmware-support.md#lua-argument-counts)).
 - A wait for an input always has a timeout. A wait for ever is not offered.
 - `step_mode: true` adds `Pause(0)` after every move.
 
