@@ -31,7 +31,7 @@ from . import capabilities as caps_mod
 from . import cnde as cnde_mod
 from . import config as config_mod
 from . import faults as faults_mod
-from . import frames, logsafe, stopping
+from . import frames, logsafe, lua_api, stopping
 from . import heartbeat as heartbeat_mod
 from . import release as release_mod
 from .access import full_access, set_full_access
@@ -2066,6 +2066,9 @@ app.include_router(build_force_api(
     get_force_state=lambda: force_state,
     get_data_dir=lambda: settings.server.data_dir,
 ))
+# The Lua check is for the robot software of the controller in use. The
+# driver remembers what it reported; reading that sends nothing.
+lua_api.controller_software = lambda: getattr(driver, "software", None)
 app.include_router(lua_router)
 app.include_router(build_profile_api(lambda: driver, lambda: telemetry))
 app.include_router(build_updates_api(

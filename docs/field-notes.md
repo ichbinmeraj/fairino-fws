@@ -71,8 +71,12 @@ The FR20 went from 3.8.1.1 to 3.9.8 through 3.8.2.1 in December 2026.
 - **The upload check now runs the script** against stub functions. A valid
   script that uses a return value can be rejected, because in the check
   `GetActualTCPPose` returns a single number.
-- **Lua argument counts changed.** These compiled and ran: `MoveL` 30, `MoveJ`
-  29, `FT_Control` 24, `FT_Guard` 26, `FT_FindSurface` 7.
+- **Lua argument counts are not the manual's.** These compiled at upload and
+  are in the program that ran: `MoveL` 30 (the manual gives 33), `MoveJ` 29,
+  `FT_Control` 24, `FT_Guard` 26, `FT_FindSurface` 7 (8 was refused). What
+  each row rests on is in
+  [Firmware support](firmware-support.md#lua-argument-counts), and the
+  gateway's Lua check holds a 3.9.8 program to these counts.
 - **The loaded program's name is cut at 20 characters** in the status frame.
 - **Closing the send side of the status socket closes the stream.** A client
   that half-closes after connecting gets no frames.

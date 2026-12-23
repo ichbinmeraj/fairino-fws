@@ -6269,5 +6269,147 @@
     "shapes": []
    }
   ]
+ },
+ "lua_argument_counts": {
+  "3.8.1.1": {
+   "FT_Control": {
+    "accepted": [
+     24
+    ],
+    "refused": [
+     36
+    ],
+    "known_by": "FR20, 14 to 16 Dec 2026: programs with 24 ran; the manual's 36 was refused as a wrong argument count (16 Dec)"
+   },
+   "FT_Guard": {
+    "accepted": [
+     26
+    ],
+    "refused": [],
+    "known_by": "FR20, 16 Dec 2026: one program with 26 compiled and executed it with the guard on. A fault followed at the next MoveL; whether the guard caused it is not known"
+   },
+   "MoveJ": {
+    "accepted": [
+     29
+    ],
+    "refused": [],
+    "known_by": "FR20, 14 to 16 Dec 2026: 55 program starts ran with MoveJ at 29"
+   },
+   "MoveL": {
+    "accepted": [
+     30
+    ],
+    "refused": [
+     33
+    ],
+    "known_by": "FR20, 14 and 15 Dec 2026: programs with 30 ran; the compiler refused the manual's 33 (15 Dec)"
+   }
+  },
+  "3.8.5.1": {
+   "MoveJ": {
+    "accepted": [
+     29
+    ],
+    "refused": [],
+    "known_by": "FR5: 29 compiled in the upload-check probe (fws/protocol/lua_firmware.py)"
+   },
+   "MoveL": {
+    "accepted": [
+     33
+    ],
+    "refused": [
+     34
+    ],
+    "known_by": "FR5: the production programs run with 33; the upload check refused 34. It passes 32 too, but what 32 leaves out is not known, so 32 is not accepted here"
+   }
+  },
+  "3.9.8": {
+   "FT_ComplianceStop": {
+    "accepted": [
+     0
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload with no argument; not in a program that ran"
+   },
+   "FT_Control": {
+    "accepted": [
+     24
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day"
+   },
+   "FT_FindSurface": {
+    "accepted": [
+     7
+    ],
+    "refused": [
+     8
+    ],
+    "known_by": "FR20, 17 Dec 2026: 7 compiled at upload and ran up to the touch; 8 was refused at upload as a wrong argument count"
+   },
+   "FT_Guard": {
+    "accepted": [
+     26
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day, where it switches the guard off. A guard switched on has never run on this build"
+   },
+   "GetActualTCPPose": {
+    "accepted": [
+     1
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day; the controller's log shows what it returned"
+   },
+   "GetForwardKin": {
+    "accepted": [
+     6
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day; the controller's log shows what it returned"
+   },
+   "GetInverseKinHasSolution": {
+    "accepted": [
+     3
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day; the controller's log shows what it returned"
+   },
+   "GetInverseKinRef": {
+    "accepted": [
+     3
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day; the controller's log shows what it returned"
+   },
+   "MoveJ": {
+    "accepted": [
+     29
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload and executed in five starts of one program; the largest of those moves was 2.3 degrees"
+   },
+   "MoveL": {
+    "accepted": [
+     30
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload, and every program run since uses 30. The manual's 33 was never given to this build"
+   },
+   "Pause": {
+    "accepted": [
+     1
+    ],
+    "refused": [],
+    "known_by": "FR20, 17 Dec 2026: compiled at upload, and is in the program that ran that day"
+   },
+   "WaitMs": {
+    "accepted": [
+     1
+    ],
+    "refused": [],
+    "known_by": "FR20, since 17 Dec 2026: every program that ran calls it with 1; not probed on its own"
+   }
+  }
  }
 }

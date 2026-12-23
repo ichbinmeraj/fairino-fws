@@ -33,7 +33,7 @@ from typing import Any
 
 from ..driver import RobotError
 from ..lua_lint import ERROR as LINT_ERROR
-from ..lua_lint import lint_text
+from ..lua_lint import counts_checked_against, lint_text
 from ..pathcheck import validate as validate_path
 from ..poses import PoseError
 from ..protocol.lua_firmware import LUA_FIRMWARE
@@ -385,12 +385,15 @@ def walk(steps: list[dict[str, Any]]):
 
 # -------------------------------------------------------------- the checks
 def _firmware(ctx: Context) -> str | None:
+    """The controller's robot software, asked for once a build and kept in
+    the build's context. None when the controller did not give it."""
     if ctx.software:
         return ctx.software
     try:
-        return str(ctx.driver.version().software)
+        ctx.software = str(ctx.driver.version().software)
     except (RobotError, OSError, ValueError, TypeError):
         return None
+    return ctx.software
 
 
 def _firmware_key(software: str) -> str | None:
@@ -767,7 +770,10 @@ def build_plan(steps: Any, ctx: Context, *, tool: int = 0, wobj: int = 0,
             f"the program is larger than {MAX_PROGRAM_BYTES} bytes")))
         return _result(plan, None, checks, dry_run)
 
-    findings = lint_text(source)
+    # The text is checked for the robot software it will be uploaded to:
+    # argument counts differ between releases (fws/support_matrix.py).
+    software = _firmware(ctx)
+    findings = lint_text(source, firmware=software)
     for f in findings:
         checks.append(check("lint", False, f"line {f.line}: {f.rule}, "
                                            f"{f.detail}",
@@ -776,8 +782,8 @@ def build_plan(steps: Any, ctx: Context, *, tool: int = 0, wobj: int = 0,
     if not findings:
         checks.append(check("lint", True, (
             "the program text passes the firmware rules (ASCII only, no "
-            "operators this parser lacks, MoveJ with 29 and MoveL with 33 "
-            "arguments)")))
+            "operators this parser lacks, argument counts: "
+            f"{counts_checked_against(software)})")))
 
     # The same call the run gate makes, on the same text, so a program that
     # builds here is not then refused by /execution/run for its targets.

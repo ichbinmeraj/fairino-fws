@@ -1,6 +1,7 @@
 """The MCP server reads the robot and drafts programs; it never commands it."""
 import asyncio
 import json
+import time
 
 import pytest
 
@@ -117,6 +118,32 @@ def test_robot_state_says_what_the_arm_is_doing():
     for key in ("mode", "moving", "program_state", "fault"):
         assert "trust" in status[key], key
     assert "state" in out["execution"]
+
+
+def _lint_when_the_software_is_known(source, **kw):
+    """The gateway learns the controller's software a moment after it
+    starts; until then the lint says the software is not known."""
+    deadline = time.monotonic() + 5.0
+    while True:
+        out = json.loads(m.fws_lint_lua(source, **kw))
+        if out.get("firmware") or time.monotonic() > deadline:
+            return out
+        time.sleep(0.05)
+
+
+def test_lint_is_for_this_controller_or_for_the_one_named():
+    # The simulator reports the FR5's software, where MoveL takes 33
+    # arguments. The same line is right for an FR20 on 3.9.8, which takes 30.
+    thirty = "MoveL(" + ",".join(["0"] * 30) + ")\n"
+    here = _lint_when_the_software_is_known(thirty)
+    assert here["firmware"] == "v3.8.5.1"
+    assert here["firmware_from"] == "controller"
+    assert here["function_table"] == "measured"
+    assert here["ok"] is False
+    there = json.loads(m.fws_lint_lua(thirty, firmware="v3.9.8"))
+    assert there["firmware"] == "v3.9.8"
+    assert there["firmware_from"] == "request"
+    assert there["ok"] is True
 
 
 def test_arm_model_says_where_its_numbers_come_from():

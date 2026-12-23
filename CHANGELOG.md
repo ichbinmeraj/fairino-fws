@@ -14,9 +14,49 @@
   FR20 reading is pinned in a test: joints [0, -90, 90, -90, -90, 0] with
   the 128 mm tool give (-854, -166, 967, 180, 0, 90). The fake controller
   still moves the schematic arm until it is switched over.
+- `firmware` on `POST /api/v1/lua/lint` and on the MCP tool `fws_lint_lua`
+  checks a program for another robot's software. The answer says which
+  robot software the program was checked for and where that came from
+  (`firmware`, `firmware_from`), what the argument counts were held to
+  (`argument_counts`), and whether unknown function names were checked
+  (`function_table`). The release check's lint record has
+  `argument_counts` too.
+- The Lua argument counts measured on an arm are published, with how each
+  is known: `GET /api/v1/system/support` (`lua_calls`),
+  `GET /api/v1/system/profile` (`lua.argument_counts`),
+  `GET /api/v1/lua/functions/{name}` (`argument_counts`), the table in
+  `docs/firmware-support.md`, and `lua_argument_counts` in
+  `docs/data/fairino-firmware.json`.
+
+### Changed
+
+- A program template's build is checked for the controller's robot
+  software. The writer writes `MoveL` with 33 arguments, so on a robot
+  software measured with another count the build now says so: a warning on
+  3.9.8, where 33 was never tried, and an error on 3.8.1.1, which refused
+  33. On 3.8.5.1 nothing changes.
+- `fws.lua_lint.lint_text` takes `firmware`. Without it a `MoveL` with 30 or
+  33 arguments is a warning that the count depends on the robot software;
+  it was an error for 30. `ARITY_RULES` is gone: the counts are in
+  `fws.support_matrix.LUA_CALLS`.
 
 ### Fixed
 
+- The Lua check follows the robot software. It held every controller to the
+  FR5's counts (`MoveL` 33), and `POST /api/v1/lua/lint` checked every
+  program for v3.8.5.1 whatever was connected. An FR20 takes `MoveL` with
+  30 arguments, so its correct programs were refused: of 15 FR20 program
+  files tried, 13 were refused only for "MoveL arity: this firmware takes
+  exactly 33 arguments, found 30". The lint route, the release check, program
+  templates and `fws_lint_lua` now check a program for the connected
+  controller's robot software, against counts measured on an arm with that
+  exact build: `MoveL` 30 on 3.8.1.1 and 3.9.8, 33 on 3.8.5.1. A count the
+  build refused is an error, a count from FAIRINO's manual that was never
+  given to that build is a warning, and on a robot software with no
+  measurements only what every measured build agrees on is held. Those 13
+  files now pass for 3.9.8, and a miscounted `MoveL` is still an error on
+  every robot software. The lint route asks the controller nothing: it uses
+  the version the gateway already remembers.
 - A gateway run closes the status reader it started. Shutdown closed
   whichever reader the process held at that moment, so a gateway started
   while another was still running (two `fws.testing.gateway()` blocks

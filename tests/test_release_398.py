@@ -6,12 +6,14 @@ measured, these tests are what changes first."""
 from __future__ import annotations
 
 import time
+import traceback
 
 import pytest
 from fastapi.testclient import TestClient
 
 from fws import app as app_mod
 from fws import config as config_mod
+from fws import driver as driver_mod
 from fws.testing import FakeController
 
 LUA = "-- fws test program, no motion\nlocal x = 1\n"
@@ -136,3 +138,88 @@ class TestWhatTheGatewayReports:
         _confirm_joints(client)
         snap = app_mod.telemetry.snapshot()
         assert snap["raw_joints"][0] == pytest.approx(10.0)
+
+
+def _movel(count: int) -> str:
+    return "MoveL(" + ", ".join(["0"] * count) + ")\n"
+
+
+class TestTheLuaCheck:
+    """The FR20's programs call MoveL with 30 arguments: that is what its
+    3.9.8 compiled and ran on 17 Dec 2026. The check used to hold every
+    robot software to the FR5's 33 and refused all of them.
+
+    Unlike the rest of this file, these counts are measured on the arm
+    (fws.support_matrix.LUA_CALLS). The fake's own Lua compiler is still the
+    FR5's on every release it plays, so nothing here uploads a program."""
+
+    def _check(self, client, fake, source: str) -> dict:
+        fake.files["job.lua"] = source.encode()
+        r = client.post("/api/v1/release/programs/job.lua/check")
+        assert r.status_code == 200, r.text
+        return r.json()["record"]["lint"]
+
+    def test_the_30_argument_movel_passes_the_release_check(
+            self, client, fake):
+        lint = self._check(client, fake, _movel(30))
+        assert lint["firmware"] == "v3.9.8"
+        assert lint["ok"] is True, lint["findings"]
+        assert lint["argument_counts"] == "measured on this robot software"
+
+    def test_a_miscounted_movel_fails_it(self, client, fake):
+        lint = self._check(client, fake, _movel(29))
+        assert lint["ok"] is False
+        assert [f["rule"] for f in lint["findings"]] == ["MoveL arity"]
+        assert "takes 30 on robot software 3.9.8" in (
+            lint["findings"][0]["detail"])
+
+    def test_the_lint_route_checks_against_this_controller(self, client):
+        body = client.post("/api/v1/lua/lint",
+                           json={"source": _movel(30)}).json()
+        assert body["firmware"] == "v3.9.8"
+        assert body["firmware_from"] == "controller"
+        # No function table was measured on 3.9.8, and the FR5's is not
+        # borrowed: unknown names are not flagged, and the answer says so.
+        assert body["function_table"].startswith("not measured")
+        assert body["ok"] is True, body["findings"]
+        assert body["argument_counts"] == "measured on this robot software"
+
+    def test_the_caller_can_check_for_another_software(self, client):
+        """A program for the FR5, written at a desk connected to this arm."""
+        body = client.post("/api/v1/lua/lint", json={
+            "source": _movel(30), "firmware": "3.8.5.1"}).json()
+        assert body["firmware"] == "v3.8.5.1"
+        assert body["firmware_from"] == "request"
+        assert body["ok"] is False
+        assert "takes 33" in body["findings"][0]["detail"]
+
+    def test_the_lint_route_asks_the_controller_nothing(
+            self, client, monkeypatch):
+        """The lint route stays static: it uses the software version the
+        gateway already remembers. The gateway's own threads ask the
+        controller things all the time (its startup thread asks for the
+        version too), so this counts only the calls made from inside the
+        route."""
+        from_the_route = []
+        real = driver_mod.RobotDriver._call
+
+        def spy(self, method, *args, **kwargs):
+            if any(f.name == "lint_lua" for f in traceback.extract_stack()):
+                from_the_route.append(method)
+            return real(self, method, *args, **kwargs)
+
+        monkeypatch.setattr(driver_mod.RobotDriver, "_call", spy)
+        r = client.post("/api/v1/lua/lint", json={"source": _movel(30)})
+        assert r.json()["firmware"] == "v3.9.8"
+        assert from_the_route == []
+
+    def test_the_counts_are_in_the_profile_and_the_function_page(
+            self, client):
+        p = _profile(client)
+        mine = p["lua"]["argument_counts"]
+        assert mine["MoveL"]["accepted"] == [30]
+        assert mine["FT_FindSurface"]["refused"] == [8]
+        f = client.get("/api/v1/lua/functions/MoveL").json()
+        assert f["argument_counts"]["3.9.8"]["accepted"] == [30]
+        assert f["argument_counts"]["3.8.5.1"]["accepted"] == [33]
+        assert f["argument_counts"]["3.8.1.1"]["refused"] == [33]

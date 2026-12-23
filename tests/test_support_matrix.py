@@ -78,6 +78,71 @@ class TestMatrix:
         assert newer[0] == "3.8.2" and "3.9.8" in newer
 
 
+class TestLuaCalls:
+    """Lua argument counts per build, as measured on an arm. The Lua check
+    (fws/lua_lint.py) holds a program to these."""
+
+    @staticmethod
+    def _of(text):
+        return sm.lua_calls(fw.FirmwareVersion.parse(text))
+
+    def test_three_builds_have_been_measured(self):
+        assert sorted(sm.LUA_CALLS) == ["3.8.1.1", "3.8.5.1", "3.9.8"]
+
+    def test_every_entry_has_a_count_and_says_how_it_is_known(self):
+        for build, table in sm.LUA_CALLS.items():
+            v = fw.FirmwareVersion.parse(build)
+            assert v is not None and str(v) == build
+            for name, call in table.items():
+                assert call.accepted, (build, name)
+                assert not set(call.accepted) & set(call.refused), (build, name)
+                assert len(call.known_by) > 15, (build, name)
+
+    def test_the_fr20_before_and_after_its_upgrade(self):
+        before, after = self._of("v3.8.1.1"), self._of("v3.9.8")
+        assert before["MoveL"].accepted == (30,)
+        assert before["MoveL"].refused == (33,)
+        assert before["FT_Control"].refused == (36,)
+        assert after["MoveL"].accepted == (30,)
+        # 33 was never given to 3.9.8: not accepted, and not refused either.
+        assert after["MoveL"].refused == ()
+        assert after["FT_FindSurface"].accepted == (7,)
+        assert after["FT_FindSurface"].refused == (8,)
+        for name, count in (("MoveJ", 29), ("FT_Control", 24),
+                            ("FT_Guard", 26), ("WaitMs", 1), ("Pause", 1),
+                            ("GetActualTCPPose", 1), ("GetForwardKin", 6),
+                            ("GetInverseKinRef", 3),
+                            ("GetInverseKinHasSolution", 3),
+                            ("FT_ComplianceStop", 0)):
+            assert after[name].accepted == (count,), name
+
+    def test_the_fr5(self):
+        t = self._of("V3.8.5.1")
+        assert t["MoveL"].accepted == (33,) and t["MoveL"].refused == (34,)
+        assert t["MoveJ"].accepted == (29,)
+        # Only the two moves: nothing else was measured for this check there.
+        assert sorted(t) == ["MoveJ", "MoveL"]
+
+    @pytest.mark.parametrize("text", ["3.9.7", "3.8.5", "3.8.5.2", "4.0.2"])
+    def test_any_other_build_has_no_table(self, text):
+        """A neighbouring build is not the same build: never a guess."""
+        assert self._of(text) is None
+
+    def test_an_unreadable_version_has_no_table(self):
+        assert sm.lua_calls(None) is None
+
+    def test_the_report_carries_them(self):
+        v = fw.FirmwareVersion.parse("v3.9.8")
+        r = sm.report("v3.9.8", v)
+        mine = r["this_controller"]["lua_calls"]
+        assert mine["MoveL"]["accepted"] == [30]
+        assert mine["MoveL"]["refused"] == []
+        assert "FR20" in mine["MoveL"]["known_by"]
+        assert sorted(r["lua_calls"]) == ["3.8.1.1", "3.8.5.1", "3.9.8"]
+        other = sm.report("v3.9.7", fw.FirmwareVersion.parse("3.9.7"))
+        assert other["this_controller"]["lua_calls"] is None
+
+
 class TestRoute:
     @pytest.fixture
     def fr20(self):
@@ -123,6 +188,10 @@ def test_the_published_table_matches_the_matrix():
     page = (root / "docs" / "firmware-support.md").read_text()
     for release in ("3.7.6", "3.8.5", "3.9.8", "4.0.2"):
         assert f"| {release} |" in page
+    # The Lua argument counts are generated into the same page.
+    assert "| 3.9.8 | `MoveL` | 30 |" in page
+    assert "| 3.8.5.1 | `MoveL` | 33 | 34 |" in page
+    assert "| 3.8.1.1 | `MoveL` | 30 | 33 |" in page
 
 
 def test_the_published_data_file_matches_the_tables():
@@ -150,6 +219,12 @@ def test_the_published_data_file_matches_the_tables():
     for lay in data["status_frame_layouts"]:
         last = lay["fields"][-1]
         assert last["offset"] + last["size"] + 2 == lay["bytes"]
+    # Lua argument counts, as measured on an arm, by exact build.
+    lua = data["lua_argument_counts"]
+    assert sorted(lua) == sorted(sm.LUA_CALLS)
+    assert lua["3.9.8"]["MoveL"]["accepted"] == [30]
+    assert lua["3.8.1.1"]["MoveL"]["refused"] == [33]
+    assert lua["3.8.5.1"]["MoveL"]["known_by"].startswith("FR5")
 
 
 def test_the_doc_example_for_other_projects_is_true():
