@@ -21,6 +21,11 @@
   a sensor.
 
 ### Changed
+- Tests: the suite runs on four cores (`pytest -n 4`), in CI and in the
+  commands the contributor docs give, and `pytest-xdist` joins the dev
+  extras. Run one after another the tests took 17 minutes in CI, nearly
+  all of it waiting on the simulator. `pytest -q` still runs them
+  serially.
 - Simulator: `FT_SetZero` takes the present reading as zero, and a test can
   hang a weight on the tool (`FakeController.hang_weight`). The weight pulls
   along -Z of the reading whatever the pose, with no torque and no noise.
