@@ -293,6 +293,13 @@ def _setup(c, **hw_over):
     return h
 
 
+def _first_command(fake):
+    """The first thing sent that was not a read. The simulator records
+    three reads beside the commands, and a read made on another thread is
+    not part of the stop."""
+    return next(c for c in fake.calls if not c[0].startswith("Get"))
+
+
 class TestRoutes:
     def test_the_page_loads_without_a_key_and_the_data_does_not(
             self, fake, tmp_path):
@@ -434,7 +441,8 @@ class TestTheSander:
         c.post(f"{P}/sander/on", headers=h, json={"confirm": True})
         fake.calls.clear()
         assert c.post("/api/v1/motion/stop").status_code == 200
-        assert fake.calls[0][0] == "SetDO" and tuple(fake.calls[0][1][:2]) == (3, 0)
+        first = _first_command(fake)
+        assert first[0] == "SetDO" and tuple(first[1][:2]) == (3, 0)
         # and the page must not go on saying the sander was commanded on
         assert c.get(f"{P}/sander").json()["last_command"]["commanded"] == "off"
 
