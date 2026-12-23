@@ -144,6 +144,73 @@ def code_lines():
     return read
 
 
+#: The Lua interpreters a program is put to. lupa carries the reference
+#: implementation of each.
+LUA_VERSIONS = ("lua51", "lua52", "lua53", "lua54", "luajit21")
+
+
+class LuaRan:
+    """What a program did when real Lua ran it: every call of a recorded
+    function, as (name, arguments), in the order Lua made them, and the
+    error that ended it, if one did."""
+
+    def __init__(self, calls: list, error: str | None) -> None:
+        self.calls = calls
+        self.error = error
+
+    def poses(self, at: int = 6) -> list[tuple[str, tuple]]:
+        """The recorded calls as (name, the six numbers of the pose), for
+        those that carry one at argument `at`."""
+        return [(name, tuple(float(v) for v in args[at:at + 6]))
+                for name, args in self.calls
+                if len(args) >= at + 6
+                and all(isinstance(v, int | float) for v in args[at:at + 6])]
+
+
+@pytest.fixture(params=LUA_VERSIONS)
+def lua(request):
+    """Real Lua as the referee of what a program runs.
+
+    `lua(source, record=names, quiet=names)` runs the program in a fresh
+    interpreter of one Lua version (the test runs once for each) and
+    returns a LuaRan. Every name in `record` is a function that writes down
+    its call and does nothing else; every name in `quiet` is a function that
+    does nothing. They are Lua functions, so `type(MoveL)` says "function",
+    as it does on a controller that has MoveL. The program cannot reach
+    Python.
+
+    This is Lua as its authors ship it. Which Lua a controller runs is not
+    documented, so what is proven here is proven of Lua, not of a robot.
+    """
+    module = pytest.importorskip(f"lupa.{request.param}")
+
+    def run(source: str, record=(), quiet=()) -> LuaRan:
+        runtime = module.LuaRuntime(register_eval=False,
+                                    register_builtins=False)
+        calls: list = []
+
+        def note(name, *args):
+            calls.append((name, args))
+
+        make = runtime.eval(
+            "function(note) return function(name) return function(...) "
+            "note(name, ...) end end end")(note)
+        names = runtime.globals()
+        for name in record:
+            names[name] = make(name)
+        nothing = runtime.eval("function() end")
+        for name in quiet:
+            names[name] = nothing
+        try:
+            runtime.execute(source)
+        except Exception as e:       # whatever Lua raises
+            return LuaRan(calls, str(e))
+        return LuaRan(calls, None)
+
+    run.version = request.param
+    return run
+
+
 @pytest.fixture
 def driver(fake):
     return RobotDriver(fake.host, timeout=3.0, port=fake.rpc_port,

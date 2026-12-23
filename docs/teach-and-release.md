@@ -135,7 +135,15 @@ names the program that was loaded before; load it again before the next run.
   controller in the meantime, the step is refused.
 - Motion calls the path check cannot solve (computed poses, arcs) block the
   approval until someone accepts them with `accept_unchecked: true` and a
-  note.
+  note. So does every place where the program could make a move that is not
+  written as a call: a motion function kept under another name, `load`,
+  `_G` ([what the check reads](motion.md#the-program-loop)).
+- The 3D preview draws the `MoveJ` and `MoveL` calls whose joint targets are
+  literal numbers, in the order of the file. A loop is drawn once and a
+  computed pose not at all. A call written inside a string or a block
+  comment is not drawn, because Lua does not run it. The record keeps those
+  calls with the path result, under `written_not_run`, so that a person who
+  approves a version sees that a move is written there and not run.
 - Running the checks again clears the approval.
 - `POST /release/programs/{name}/revoke` withdraws a release and needs no
   lease.

@@ -61,6 +61,41 @@
   replayed, since its name stands inside quotes in the replay program, and
   a sequence with a counter stored under such a name writes no program. The
   422 names the step.
+- The path check reports the places where a program could make a move that
+  is not written in it as a call. Each is one entry in `unchecked`, so such
+  a report is `partial` and `safe_to_run` is false where both were clean
+  before:
+  - a motion function that is not called where it is named: kept under
+    another name (`local m = MoveL`), passed on (`pcall(MoveL, ...)`), put
+    in a table, or called through brackets (`(MoveL)(...)`);
+  - a use of `_G`, `_ENV`, `getfenv`, `setfenv`, `load`, `loadstring`,
+    `loadfile`, `dofile`, `require`, `debug` or `package`. A field of such
+    a name (`t.load`), a table key and a question (`if debug then`) are not
+    reported. A variable of the program's own named `load`, `debug` or the
+    like is reported where its value is used, and the entry says to give it
+    another name;
+  - a program that gives the name of a motion call a meaning of its own
+    (`function MoveL(...)`, `MoveL = ...`);
+  - a subroutine call, `NewDofile(...)`: the moves of the other file are
+    not in this program's text.
+
+  Asking whether a function is there (`if MoveCart then`,
+  `type(MoveCart) == "function"`) is not reported. For a program with one
+  of these entries a release needs `accept_unchecked` and a note.
+  `POST /api/v1/execution/run` starts it as before, because only a failed
+  target blocks a run. Why is under Fixed.
+- A motion call written inside a string or a block comment is no target of
+  the path check any more, and the 3D preview does not draw it. Lua does
+  not run it. The report names such calls in a new field,
+  `written_not_run`: how many there are, the first 50 with the call, its
+  line and whether it stands in a string or a block comment, and a note.
+  `POST /api/v1/release/programs/{name}/check` keeps the field with the
+  path result. A program with a move commented out in a block comment over
+  several lines, or written in a string, has fewer targets than it had:
+  such a move was solved like any other, and when it could not be reached
+  the run was refused. It is not refused for that now. Why is under Fixed.
+- `pip install -e ".[dev]"` brings `lupa`, which the tests use to ask real
+  Lua what a program runs. The gateway does not need it.
 
 ### Fixed
 
@@ -368,6 +403,83 @@
   turn's comparison, where one that took up to 1.0 s was used; the turn is
   neither a match nor a mismatch, and the next one asks again. No robot was
   measured.
+- The path check lists every move Lua would make with a motion call it
+  knows. It read a program line by line and took whatever followed `--` for
+  a comment, which is not how Lua reads. Measured by running 26 small
+  programs in Lua 5.1, Lua 5.4 and LuaJIT 2.1, with the motion functions
+  replaced by ones that write down each call: in 17 of them Lua made a move
+  that was not in the check's list, and each of the 17 reports read
+  `no motion calls were found in this program` and `complete: true`.
+
+  Ten were hidden by how the text was cut:
+  - `--` inside a string, in either kind of quotes or in long brackets:
+    `x = "--" MoveL(...)`;
+  - a block comment in front of a move on the same line:
+    `--[[ note ]] MoveL(...)`;
+  - a carriage return, which ends a comment and a line for Lua. In a file
+    with carriage returns for line ends, everything after the first comment
+    was that comment;
+  - a comment between the name and its bracket: `MoveL --[[c]] (...)`.
+
+  Seven were moves made under another name: `local m = MoveL`,
+  `_G["MoveL"](...)`, a table that holds the function, `pcall(MoveL, ...)`,
+  `(MoveL)(...)`, `loadstring` and `rawget(_G, ...)`. Two more were found
+  outside the 26. A move in a later argument of another move, which Lua
+  makes first, was left out so as not to count it twice. And a program that
+  only calls a subroutine (`NewDofile`) was reported as free of motion.
+
+  `POST /api/v1/execution/run` checks the loaded program before it starts
+  it, and blocks on a failed target. A move hidden in one of these ways was
+  never a target, so it started without the check of limits, floor and
+  zones, and a release record held a path check that had not seen it. The
+  3D preview left out eight of the ten as well (not the two behind a
+  carriage return). No robot was part of the measurement and nothing was
+  measured on a controller. Which Lua a controller runs is not documented.
+
+  The text is cut into Lua's tokens in one place now (`fws/lua_read.py`),
+  by the rules that Lua 5.1 to 5.4 share, and the path check and the 3D
+  preview ask there. A move behind a string, a block comment or a carriage
+  return is checked, and so is one in the arguments of another call. What
+  no reader of the text can follow is reported as unchecked (under
+  Changed). The tests run each case in Lua 5.1, 5.2, 5.3, 5.4 and LuaJIT
+  2.1 and hold the check to what Lua did. They also run 2,000 programs put
+  together at random in each version: a report with nothing unchecked has
+  to hold every move Lua made. The 55 different programs that the rest of
+  the test suite puts to the check or the preview, programs the gateway
+  writes among them, are read as before, and so are their heartbeat and
+  step copies. A program of 543 KB with 3,000 moves is read for the check
+  in about 0.4 s (0.35 s before) and for the preview in about 0.12 s (0.01 s
+  before).
+
+  Not in this change: the program check (lint) and the two functions that
+  rewrite a program, for the heartbeat and for the step copy, still read
+  line by line. Motion functions the path check does not know, the spline
+  and external-axis moves among them, are still not looked for.
+- A waypoint that is commented out is not part of the checked path. The path
+  check took a call inside a block comment for a move when the comment ran
+  over several lines: it read each line on its own, and a line in the middle
+  of such a comment has nothing that marks it. It took a call written in a
+  string for a move as well. Measured with a program of three moves, the
+  second inside `--[[` and `]]` on lines of their own: Lua makes the first
+  and the third. The check solved all three, and with zones it checked the
+  way from the first to the second and from the second to the third. The way
+  from the first straight to the third, which is what Lua asks the arm for,
+  was not checked. The 3D preview drew all three. With the first move of a
+  program commented out like this, the opening transit was reported to the
+  commented move. And a move that had been commented out because it could
+  not be reached still counted as a failed target, so the run was refused.
+
+  Such a call is no target now. The path, the opening transit and the
+  preview are those of the moves Lua makes, and the report names the call
+  under `written_not_run` (under Changed). A block comment of one line and a
+  line comment were read as comments before, and still are. The tests run
+  the program in Lua 5.1 to 5.4 and LuaJIT 2.1 and hold the ways that are
+  checked to the moves Lua made. No robot was part of the measurement.
+- The 3D preview leaves out a waypoint with a joint that is no finite
+  number. A joint written as `1e400`, or as 400 digits in a row, is infinity
+  to Lua and to Python, and it reached the release view as `null` in the
+  list of waypoints, for a page to draw. This did not come with the new
+  reader: the preview took such a number before as well.
 
 ## [0.1.0a17] — 2026-12-23
 

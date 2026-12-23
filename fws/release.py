@@ -39,14 +39,14 @@ import re
 import time
 from typing import Any
 
+from . import lua_read
+from .finite import finite
 from .workflow import JsonFile, shared
 
 KEEP_VERSIONS = 20
 CHECKS = ("lint", "path", "preview")
 
-_NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
-_JOINT_CALL = re.compile(
-    r"\b(MoveJ|MoveL)\s*\(\s*((?:" + _NUM + r"\s*,\s*){5}" + _NUM + r")\s*,")
+_NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?\Z")
 
 
 class ReleaseError(ValueError):
@@ -61,12 +61,24 @@ def preview_waypoints(source: str, limit: int = 400) -> list[list[float]]:
     """Literal joint targets of MoveJ/MoveL calls, in file order.
 
     For the 3D preview only. It reads what is written, so a loop is shown
-    once and a computed pose not at all.
+    once and a computed pose not at all. The text is read as the path check
+    reads it (fws/lua_read.py): a move behind a string or a block comment
+    is drawn. One written inside either is not, because Lua does not run
+    it: a waypoint that is commented out is not part of the path. Nor is a
+    waypoint with a joint that is no finite number: `1e400` is infinity to
+    Lua and to float(), and there is no such place to draw.
     """
-    code = "\n".join(line.split("--", 1)[0] for line in source.splitlines())
-    out = []
-    for m in _JOINT_CALL.finditer(code):
-        out.append([float(v) for v in m.group(2).split(",")])
+    out: list[list[float]] = []
+    for use in lua_read.uses(source, ("MoveJ", "MoveL"), inside_too=False):
+        args = use.args or ()
+        # Six numbers and something after them, as the calls are written.
+        if use.how not in (lua_read.CALL, lua_read.OPEN_CALL) \
+                or len(args) < 7 or not all(_NUM.match(a) for a in args[:6]):
+            continue
+        joints = [float(a) for a in args[:6]]
+        if not all(finite(j) for j in joints):
+            continue
+        out.append(joints)
         if len(out) >= limit:
             break
     return out

@@ -281,6 +281,16 @@ class TestReleaseStore:
         assert release.preview_waypoints(src) == [[1, 2, 3, 4, 5, 6]]
 
 
+    def test_a_joint_that_is_no_finite_number_is_not_drawn(self):
+        """`1e400` is a number to Lua, infinity, and so are 400 digits in a
+        row. Neither is a place for a joint, and JSON has no word for it."""
+        src = ("MoveJ(1e400, 2, 3, 4, 5, 6, 0)\n"
+               f"MoveJ({'9' * 400}, 2, 3, 4, 5, 6, 0)\n"
+               "MoveL(1, 2, 3, 4, 5, -1e999, 0)\n"
+               "MoveJ(1, 2, 3, 4, 5, 6, 0)\n")
+        assert release.preview_waypoints(src) == [[1, 2, 3, 4, 5, 6]]
+
+
 # ------------------------------------------------------------- release API
 def _upload(client, name="job.lua", content=SAFE_LUA):
     r = client.put(f"{API}/programs/{name}",
@@ -330,6 +340,32 @@ class TestReleaseFlow:
         assert "preview" in " ".join(view["missing"])
         out = _release(client)
         assert out["released"] is True and out["status"] == "released"
+
+    def test_the_check_keeps_what_is_written_and_not_run(self, client):
+        """A waypoint that is commented out is not part of the path the
+        record holds, nor of the preview a person is shown. The record says
+        that it is there."""
+        def movej(j1):
+            # 29 arguments, as the simulator's compiler takes MoveJ.
+            return (f"MoveJ({j1}, -80, 90, -100, -90, 0, "
+                    + ", ".join(["0"] * 23) + ")\n")
+
+        _upload(client, content=movej(10) + "--[[\n" + movej(40) + "]]\n")
+        view = client.post(f"{API}/release/programs/job.lua/check").json()
+        path = view["record"]["path"]
+        assert path["motion_calls_found"] == 1
+        assert path["written_not_run"]["count"] == 1
+        assert path["written_not_run"]["calls"] == [
+            {"line": 3, "call": "MoveJ", "inside": "block comment"}]
+        assert view["preview_waypoints"] == [[10, -80, 90, -100, -90, 0]]
+
+    def test_the_check_answers_for_a_joint_written_as_infinity(self, client):
+        _upload(client, content=(
+            "MoveJ(1e400, -80, 90, -100, -90, 0, "
+            + ", ".join(["0"] * 23) + ")\n"))
+        r = client.post(f"{API}/release/programs/job.lua/check")
+        assert r.status_code == 200, r.text
+        assert r.json()["preview_waypoints"] == []
 
     def test_approving_bytes_that_changed_is_refused(self, client):
         _upload(client)

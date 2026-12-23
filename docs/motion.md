@@ -377,13 +377,51 @@ overwritten.
 target through the controller's kinematics against its soft limits and floor,
 without sending motion. `run` performs the same check automatically unless you
 pass `skip_validation: true` with a `validation_note` (recorded in the audit
-log); a failed check blocks the run with 409 and the list of failures.
+log); a failed target blocks the run with 409 and the list of failures.
 
-!!! note "Read `unchecked` before trusting `safe_to_run`"
+!!! note "`unchecked` is the part nobody verified"
     Validation can only check literal targets. Point names, computed poses and
     arcs cannot be solved statically — they land in `unchecked`, not `failed`.
-    A program that is `safe_to_run` with a non-empty `unchecked` list has parts
-    the gateway did not verify.
+    `safe_to_run` is true only when no target failed **and** `unchecked` is
+    empty. `run` is blocked by a failed target only: a program with unchecked
+    calls still starts, and the answer and the audit log say how many there
+    were. A [release](teach-and-release.md#the-release-record) is where
+    unchecked calls need a named person to accept them.
+
+The check knows these motion calls: `MoveJ`, `MoveL` and `MoveCart` (solved
+when the target is literal numbers), and `Lin`, `PTP`, `ARC`, `MoveC`,
+`Circle`, `NewSpiral`, `Spiral`, `ServoJ`, `ServoCart`, `MoveTPD` and
+`MoveTrajectory` (always unchecked). A subroutine call, `NewDofile`, is
+always unchecked as well: the moves of the other file are not in this
+program's text, so check that file on its own. Other motion functions, the
+spline and external-axis moves among them, are not looked for.
+
+The program is read the way Lua reads it, so a move Lua would make with one
+of those calls is in the list, or `unchecked` says why the list may be short:
+
+- A move that follows a string, a block comment (`--[[ ... ]]`) or a carriage
+  return on the same line is code, and it is checked. So is a move written in
+  the arguments of another call.
+- A motion function that is not called where it is named (`local m = MoveL`,
+  `pcall(MoveL, ...)`, a table that holds it) can be called from anywhere
+  under another name. No reader of the text can follow that, so the place is
+  reported as unchecked. So is a use of `_G`, `_ENV`, `getfenv`, `setfenv`,
+  `load`, `loadstring`, `loadfile`, `dofile`, `require`, `debug` or
+  `package`, and a program that gives the name of a motion call a meaning
+  of its own.
+- Asking whether something is there (`if MoveCart then`,
+  `type(MoveCart) == "function"`, `if debug then`) is not a use of it.
+- A call written inside a string or a block comment is no move, because Lua
+  does not run it. It is not a target and not part of the path: with a
+  waypoint commented out, the way that is checked is the way Lua goes, from
+  the move before it straight to the move after it. The report names such
+  calls under `written_not_run`, with the line and whether the call stands in
+  a string or a block comment. A call behind `--` on its line is not named:
+  the line shows that it is a comment. Text in a string does run when it is
+  handed to `load`, and a use of `load` is reported as unchecked.
+
+All of this was measured against Lua 5.1 to 5.4 and LuaJIT on a workstation.
+Nothing was measured on a controller.
 
 **Watch** with `GET /api/v1/execution` — it reports `state` (`stopped`,
 `running`, `paused`), and the loaded program and current line where the

@@ -52,6 +52,9 @@ dev = [
   "ruff>=0.6",
   "mypy>=1.11",
   "mcp>=1.2",
+  # Real Lua (5.1 to 5.4 and LuaJIT) as the referee of what a program runs:
+  # the tests hold the readers of a program to it. Tests only.
+  "lupa>=2.1",
 ]
 
 [project.scripts]
