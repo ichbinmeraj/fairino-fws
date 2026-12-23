@@ -778,6 +778,11 @@ body[data-stream]:not([data-stream="live"]) #tbl-tcp {
   align-items: center; gap: 8px;
   font-family: var(--mono); font-size: var(--fs-sm);
 }
+/* The bar gives way, never the numbers. This line is what lets it: the
+   .bar floor of 60 px made the row 214 px wide, and at 1280 px the deck is
+   194, which cut the headroom column. Wider decks give the bar the same 1fr
+   as before. */
+.deck-row .bar { min-width: 0; }
 .deck-row label { color: var(--faint); font-size: var(--fs-2xs); font-weight: 700; }
 .deck-row b { text-align: right; font-weight: 500; color: var(--text); }
 .deck-row span { color: var(--dim); font-size: var(--fs-xs); text-align: right; }
