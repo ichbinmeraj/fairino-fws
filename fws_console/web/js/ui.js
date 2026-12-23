@@ -323,7 +323,11 @@ export function nameFields(root = document) {
     const before = el.previousElementSibling;
     if (before && before.tagName === 'LABEL' && !before.htmlFor && !before.control) {
       text = before.textContent;
-      if (el.id) before.htmlFor = el.id;
+      // A label tied to a toggle becomes a second place to press it. On a
+      // pendant that is a new way to switch something by accident, so a
+      // checkbox or a radio gets the name and the label stays inert.
+      const toggle = el.type === 'checkbox' || el.type === 'radio';
+      if (el.id && !toggle) before.htmlFor = el.id;
     }
     const cell = !text && el.closest('td');
     if (cell) {

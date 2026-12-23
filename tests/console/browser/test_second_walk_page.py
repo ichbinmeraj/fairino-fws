@@ -79,6 +79,8 @@ def test_search_finds_a_control_by_what_it_does(site):
     pg.click("#btn-palette")
     pg.fill("#pal-input", "weight")
     assert "Payload" in pg.inner_text(".pal-item >> nth=0")
+    pg.fill("#pal-input", "temperature")
+    assert "Drives" in pg.inner_text(".pal-item >> nth=0")
     assert pg.script_errors == []
     pg.context.close()
 
@@ -219,4 +221,35 @@ def test_power_not_known_reads_unknown(site):
     assert "?" not in shown
     assert "'unknown' : enabledState ? 'on' : 'off'" in pg.evaluate(
         "fetch('/console/js/main.js').then((r) => r.text())")
+    pg.context.close()
+
+
+def test_a_toggle_takes_the_name_but_its_label_stays_inert(site):
+    """A label tied to a checkbox is a second place to press it. On a
+    pendant that is a way to switch something by accident."""
+    url, browser = site
+    pg = _open(browser, url)
+    got = pg.evaluate("""async () => {
+      const { nameFields } = await import('/console/js/ui.js');
+      const box = document.createElement('div');
+      box.innerHTML = '<label>spray on</label><input type="checkbox" id="t-chk">'
+        + '<label>mode a</label><input type="radio" id="t-rad">'
+        + '<label>speed %</label><input type="number" id="t-num">';
+      document.body.append(box);
+      nameFields(box);
+      const f = (id) => document.getElementById(id);
+      const out = {
+        chk: [f('t-chk').getAttribute('aria-label'), f('t-chk').labels.length],
+        rad: [f('t-rad').getAttribute('aria-label'), f('t-rad').labels.length],
+        num: [f('t-num').labels.length, f('t-num').labels[0]?.textContent],
+      };
+      box.querySelector('label').click();
+      out.checkedByLabel = f('t-chk').checked;
+      box.remove();
+      return out;
+    }""")
+    assert got["chk"] == ["spray on", 0]
+    assert got["rad"] == ["mode a", 0]
+    assert got["num"] == [1, "speed %"]
+    assert got["checkedByLabel"] is False
     pg.context.close()

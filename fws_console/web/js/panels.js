@@ -1220,7 +1220,7 @@ async function overview(root, api, log) {
            <a href="#controller">Controller page</a> ${rows.length === 1 ? 'is' : 'are'}
            not as ${rows.length === 1 ? 'it' : 'they'} should be, or did not arrive.
            ${levels[0][1].length} need${levels[0][1].length === 1 ? 's' : ''} an action.</p>`
-        + levels.filter(([, rs]) => rs.length).map(([title, rs], i, shown) => {
+        + levels.filter(([, rs]) => rs.length).map(([title, rs]) => {
           const level = ['now', 'once', 'info'][levels.findIndex(([t]) => t === title)];
           return `<h3 class="ov-level">${esc(title)}</h3>${
             rs.map((r) => row(r, level)).join('')}`;

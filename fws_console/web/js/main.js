@@ -2070,6 +2070,7 @@ const PLACES = [
   ['faults', 'Faults and the code table', 'error alarm code look up'],
   ['io', 'Inputs and outputs', 'digital analog di do ai ao signal'],
   ['force', 'Force sensor', 'zero ft wrist torque'],
+  ['drives', 'Drives: each joint\'s motor', 'current temperature speed torque amps heat servo'],
   ['controller', 'Controller, versions and upgrade', 'firmware software update support bundle'],
   ['audit', 'Who did what', 'audit trail history log'],
 ];
