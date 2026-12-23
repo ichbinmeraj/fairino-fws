@@ -237,7 +237,20 @@ def main(
             _discard_stdout()
             return 0
     overrides = {k: v for k, v in vars(args).items() if "." in k}
+    # Whatever --simulator starts is stopped when this call ends, however it
+    # ends. The returns that serve nothing (--check, --print-config, settings
+    # that do not load, a refused start) left it running.
+    started: list = []
+    try:
+        return _serve(args, overrides, configure_app, started)
+    finally:
+        for thing in started:
+            thing.stop()
 
+
+def _serve(args, overrides: dict, configure_app, started: list) -> int:
+    """The rest of main(). A simulator or Modbus device started here is
+    added to `started`, and main() stops it."""
     simulator = None
     sim_device = None
     if args.simulator:
@@ -252,6 +265,7 @@ def main(
             return 2
         simulator = FakeController(arm=sim_arm.aid)
         simulator.start()
+        started.append(simulator)
         overrides.update({
             "robot.ip": simulator.host,
             "robot.rpc_port": simulator.rpc_port,
@@ -266,6 +280,7 @@ def main(
             # config file: a file's own device list is never replaced.
             from .testing.fake_modbus import FakeModbusDevice
             sim_device = FakeModbusDevice().start()
+            started.append(sim_device)
             overrides["modbus.devices"] = [{
                 "name": "sim_machine", "host": sim_device.host,
                 "port": sim_device.port, "read_only": False}]
@@ -343,15 +358,9 @@ def main(
     if configure_app is not None:
         configure_app(application, settings)
 
-    try:
-        uvicorn.run(application,
-                    host=settings.server.bind_host,
-                    port=settings.server.port)
-    finally:
-        if simulator is not None:
-            simulator.stop()
-        if sim_device is not None:
-            sim_device.stop()
+    uvicorn.run(application,
+                host=settings.server.bind_host,
+                port=settings.server.port)
     return 0
 
 
