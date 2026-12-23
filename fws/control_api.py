@@ -337,7 +337,14 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             "force_torque": snap.get("ft"),
             "force_torque_unconfirmed": snap.get("ft_unconfirmed"),
             "force_torque_trust": (snap.get("trust") or {}).get("ft"),
+            # The same split as the force block: trusted here, and a
+            # reading nothing has confirmed on this source under its own
+            # key, with the level that says which it is.
             "joint_torque_nm": snap.get("joint_torque"),
+            "joint_torque_unconfirmed_nm": snap.get(
+                "joint_torque_unconfirmed"),
+            "joint_torque_trust": (snap.get("trust") or {}).get(
+                "joint_torque"),
             # Readings withheld because a number in them is NaN or an
             # infinity (fws/finite.py): why a value above is null although
             # its place in the frame is trusted. Names as in the stream:

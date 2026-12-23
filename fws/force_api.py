@@ -244,18 +244,60 @@ def build(get_driver, get_telemetry, get_control, audit,
 
     @router.get("/sensors/joint_torques")
     def joint_torques():
-        """Per-joint torque in N·m from the stream at offset 108.
-        Independent of the wrist sensor (from the joint drives)."""
+        """Per-joint torque in N·m from the status stream: the drives' own
+        reading, independent of the wrist sensor.
+
+        `trust` says how far to take it. `documented` is a reading the
+        controller sends where the manual puts it (8083) or under its own
+        name (CNDE) that nothing has confirmed on this robot software yet:
+        it is shown, and nothing relies on it.
+        """
         snap = get_telemetry().snapshot()
+        level = (snap.get("trust") or {}).get("joint_torque")
         t = snap.get("joint_torque")
+        trust = "confirmed"
+        if t is None and snap.get("joint_torque_unconfirmed") is not None:
+            # Shown, labelled, as GET /sensors/force does for a force block
+            # nobody has confirmed.
+            t, trust = snap["joint_torque_unconfirmed"], "documented"
         if t is None and "joint_torque" in (snap.get("not_finite") or ()):
             return _withheld(snap, "joint torque reading")
+        if t is None and level == frames.CONTRADICTED:
+            # There is torque data; it was not believed. Say that, and not
+            # that there is none.
+            raise HTTPException(503, (
+                "the joint torque in this robot software's status data did "
+                "not match the controller's own answer, so it is not shown "
+                "and not used"))
         if t is None:
             raise HTTPException(503, "no torque data in the telemetry stream")
+        if snap.get("source", "8083") == "8083":
+            lay = frames.layout_for(snap.get("frame_len"))
+            offset = (lay.fields["joint_torque"].offset
+                      if lay is not None and lay.has("joint_torque")
+                      else None)
+            source = (f"telemetry-8083 offset {offset}, scaled from "
+                      f"milli-N·m")
+            where = "read from where the vendor manual puts joint torque"
+        else:
+            source = "CNDE actual_joint_torque (TCP 20005)"
+            where = ("sent by the controller under the name "
+                     "actual_joint_torque")
         return {
+            "trust": trust,
+            "trust_note": (
+                None if trust == "confirmed" else
+                f"{where}; not yet confirmed on this robot software, so "
+                f"nothing relies on it. Confirm with POST "
+                f"/api/v1/telemetry/trust/joint_torque/attest once someone "
+                f"at the cell has seen it follow the arm: joints 2 and 3 "
+                f"carry the arm's weight, so their reading changes with the "
+                f"pose"),
             "joint_torque_nm": {f"j{i + 1}": t[i] for i in range(6)},
-            "source": "telemetry-8083 offset 108, scaled from milli-N·m",
-            "cross_checked_against": "GetJointTorques(1)",
+            "source": source,
+            # Only where it was: the FR5's 433-byte frame, on site.
+            "cross_checked_against": ("GetJointTorques(1)"
+                                      if level == frames.CHECKED else None),
         }
 
     # -------------------------------------------------------------- setup

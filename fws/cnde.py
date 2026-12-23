@@ -443,7 +443,8 @@ class CndeTelemetry:
         self._state: dict[str, Any] = {
             "source": "cnde", "connected": False, "frames": 0,
             "bad_checksum": 0, "bad_frames": 0, "joints": None, "tcp": None,
-            "joint_torque": None, "ft": None, "ft_unconfirmed": None,
+            "joint_torque": None, "joint_torque_unconfirmed": None,
+            "ft": None, "ft_unconfirmed": None,
             "not_finite": [], "not_finite_frames": 0,
             "program_state": None, "raw_program_state": None, "ts": None,
             "fields": None,
@@ -645,8 +646,9 @@ class CndeTelemetry:
         tcp = held.take("tcp", vals.get("tcp"), shown=ok("tcp"))
         ft = held.take("ft", vals.get("ft"), shown=(
             ok("ft") or levels.get("ft") == frames.DOCUMENTED))
-        torque = held.take("joint_torque", vals.get("joint_torque"),
-                           shown=ok("joint_torque"))
+        torque = held.take("joint_torque", vals.get("joint_torque"), shown=(
+            ok("joint_torque")
+            or levels.get("joint_torque") == frames.DOCUMENTED))
         dynamics = {k: held.take(name, vals.get(k))
                     for k, name in _DYNAMICS_NAMED}
         with self._lock:
@@ -669,6 +671,13 @@ class CndeTelemetry:
                 raw_tcp=[round(t, 3) for t in tcp] if tcp else None,
                 joint_torque=([round(t, 5) for t in torque]
                               if torque and ok("joint_torque") else None),
+                # Shown under its own name until confirmed, as the force
+                # block is below. Nothing that decides or records reads it.
+                joint_torque_unconfirmed=(
+                    [round(t, 5) for t in torque]
+                    if torque and not ok("joint_torque")
+                    and levels.get("joint_torque") == frames.DOCUMENTED
+                    else None),
                 ft=[round(v, 4) for v in ft] if ft and ok("ft") else None,
                 # Shown under its own name until attested, as 8083 does for
                 # a force block nobody has confirmed. No guard reads it.

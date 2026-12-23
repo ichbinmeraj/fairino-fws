@@ -90,7 +90,7 @@ class Telemetry:
             "source": "8083", "connected": False, "frames": 0,
             "bad_checksum": 0,
             "joints": None, "tcp": None, "joint_torque": None, "ft": None,
-            "ft_unconfirmed": None,
+            "ft_unconfirmed": None, "joint_torque_unconfirmed": None,
             "not_finite": [], "not_finite_frames": 0,
             "program_state": None, "ts": None}
         self._raw: collections.deque[tuple[float, bytes]] = collections.deque(
@@ -264,11 +264,22 @@ class Telemetry:
         raw_joints = held.take("joints", lay.read(frame, "joints"),
                                shown=ok("joints"))
         raw_tcp = held.take("tcp", lay.read(frame, "tcp"), shown=ok("tcp"))
+        # Where the manual puts joint torque but nobody has confirmed it on
+        # this firmware: passed on under its own name, as the force block
+        # is below, so a person sees it labelled for what it is. Nothing
+        # that decides or records reads that key; `joint_torque` stays
+        # trusted-only.
+        torque_documented = (not ok("joint_torque")
+                             and lay.has("joint_torque")
+                             and levels.get("joint_torque")
+                             == frames.DOCUMENTED)
         read_torque = (held.take("joint_torque",
                                  lay.read(frame, "joint_torque"))
-                       if ok("joint_torque") else None)
-        torque = (None if read_torque is None
+                       if ok("joint_torque") or torque_documented else None)
+        scaled = (None if read_torque is None
                   else [round(v / TORQUE_SCALE, 5) for v in read_torque])
+        torque = scaled if ok("joint_torque") else None
+        torque_unconfirmed = scaled if torque_documented else None
         # Loaded program path, 20-byte fixed field: truncates, so it only
         # signals that the loaded program changed, not the full name.
         program = (lay.read(frame, "program_name").split(b"\x00")[0]
@@ -331,6 +342,7 @@ class Telemetry:
                 raw_tcp=(None if raw_tcp is None
                          else [round(t, 3) for t in raw_tcp]),
                 joint_torque=torque,
+                joint_torque_unconfirmed=torque_unconfirmed,
                 loaded_program_truncated=program,
                 ft=ft,
                 ft_unconfirmed=ft_unconfirmed,
