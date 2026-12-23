@@ -64,7 +64,7 @@ jobs:
         # The protocol layer and what it loads from the rest of the package.
         # A test holds this list to what tools/check_protocol_imports.py
         # finds.
-        run: mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py
+        run: mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py fws/finite.py
 
   guards:
     name: safety and licence guards

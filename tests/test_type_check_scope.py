@@ -16,8 +16,9 @@ read:
   then only reached by import. `follow_imports = "silent"` now gives every
   checkout CI's answer, and those two files are named in the command.
 
-The list is kept by hand, in five places, so a test holds it to what the
-layer loads: every file tools/check_protocol_imports.py finds is in it.
+The list is kept by hand, in five places. Tests hold the five to each
+other and the list to what the layer loads: every file
+tools/check_protocol_imports.py finds is in it.
 
 The tests run mypy on a copy of the sources in a temporary directory. No
 installed package points at that, so it is the worktree's case wherever the
@@ -30,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -39,7 +41,7 @@ pytest.importorskip("mypy")
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = ["fws/protocol", "fws/driver.py", "fws/telemetry.py",
            "fws/files.py", "fws/firmware.py", "fws/frames.py",
-           "fws/trust.py", "fws/access.py"]
+           "fws/trust.py", "fws/access.py", "fws/finite.py"]
 COMMAND = "mypy " + " ".join(TARGETS)
 NOT_ANNOTATED = "\n\ndef _not_annotated(a):\n    return a\n"
 WRONG_VALUE = '\n\n_wrong_value: int = "x"\n'
@@ -120,6 +122,17 @@ class TestTheLintJobsCommand:
         reach, as after a rename."""
         _, out = lint
         assert "unused section" not in out, out
+
+    def test_every_file_of_it_is_a_listed_module(self):
+        """The other way round has no warning: a file in the command and
+        not in the override is checked, and not strictly. A trial that left
+        a new file out of the override passed every test (23 Dec 2026)."""
+        overrides = tomllib.loads(
+            (ROOT / "pyproject.toml").read_text())["tool"]["mypy"]["overrides"]
+        assert len(overrides) == 1, "which of them holds the strict flags?"
+        named = [t[:-3].replace("/", ".") if t.endswith(".py")
+                 else t.replace("/", ".") + ".*" for t in TARGETS]
+        assert sorted(overrides[0]["module"]) == sorted(named)
 
 
 class TestTheListCoversTheProtocolLayer:

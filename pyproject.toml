@@ -95,7 +95,8 @@ follow_imports = "silent"
 # say, and holds the list to what the layer loads.
 [[tool.mypy.overrides]]
 module = ["fws.protocol.*", "fws.driver", "fws.telemetry", "fws.files",
-          "fws.firmware", "fws.frames", "fws.trust", "fws.access"]
+          "fws.firmware", "fws.frames", "fws.trust", "fws.access",
+          "fws.finite"]
 disallow_any_generics = true
 disallow_subclassing_any = true
 disallow_untyped_calls = true
