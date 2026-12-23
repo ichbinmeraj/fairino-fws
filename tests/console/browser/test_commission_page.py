@@ -99,7 +99,7 @@ def hang(pg, weight, kg, want):
         arg=want, timeout=15000)
 
 
-def test_it_starts_at_the_first_step_and_needs_control(page):
+def it_starts_at_the_first_step_and_needs_control(page):
     assert page.evaluate(OPEN) == "mount"
     assert set(page.evaluate(STATES).values()) == {"to do"}
     assert "5 of 5 steps left" in page.inner_text("#cm-head")
@@ -112,7 +112,7 @@ def test_it_starts_at_the_first_step_and_needs_control(page):
     page.wait_for_function("!document.getElementById('f-zero').disabled")
 
 
-def test_the_mounting_and_the_frame_are_set_on_their_card(page):
+def the_mounting_and_the_frame_are_set_on_their_card(page):
     page.click('[data-go="mount"]')
     assert page.evaluate("document.querySelector('#f-frame details').open")
     page.fill("#ff-z", "35.5")
@@ -138,7 +138,7 @@ def test_the_mounting_and_the_frame_are_set_on_their_card(page):
     assert "tool frame" in page.inner_text('.cm-step[data-step="frame"]')
 
 
-def test_the_payload_and_the_zero_are_done_on_the_card(page):
+def the_payload_and_the_zero_are_done_on_the_card(page):
     page.wait_for_selector("#cm-pay")
     page.fill("#cm-mass", "1.25")
     page.fill("#cm-cz", "40")
@@ -155,7 +155,7 @@ def test_the_payload_and_the_zero_are_done_on_the_card(page):
     assert marks == ["payload set", "zeroed"]
 
 
-def test_a_wrong_weight_does_not_pass_and_the_right_one_does(page, cell):
+def a_wrong_weight_does_not_pass_and_the_right_one_does(page, cell):
     _, weight = cell
     # The check cannot be asked for before the first reading is taken.
     assert page.is_disabled("#cm-check")
@@ -181,7 +181,7 @@ def test_a_wrong_weight_does_not_pass_and_the_right_one_does(page, cell):
     hang(page, weight, 0, 0.0)
 
 
-def test_a_new_payload_makes_the_later_steps_old(page):
+def a_new_payload_makes_the_later_steps_old(page):
     page.click('[data-again="payload"]')
     page.fill("#cm-mass", "1.4")
     page.click("#cm-pay")
@@ -193,7 +193,7 @@ def test_a_new_payload_makes_the_later_steps_old(page):
     assert page.evaluate(OPEN) == "zero"
 
 
-def test_the_plot_draws_and_its_file_holds_the_weight(page):
+def the_plot_draws_and_its_file_holds_the_weight(page):
     box = page.evaluate(
         "(() => { const c = document.getElementById('fp-canvas');"
         " const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;"
@@ -217,3 +217,14 @@ def test_the_plot_draws_and_its_file_holds_the_weight(page):
     events = [e for r in rows for e in r[10].split("; ") if e]
     assert "zeroed" in events and "weight checked" in events
     assert got.value.suggested_filename.startswith("force-")
+
+
+def test_the_five_steps_walked_in_order(page, cell):
+    """One test: each part starts where the one before it ended, and the
+    suite's workers would otherwise each get a part of the walk."""
+    it_starts_at_the_first_step_and_needs_control(page)
+    the_mounting_and_the_frame_are_set_on_their_card(page)
+    the_payload_and_the_zero_are_done_on_the_card(page)
+    a_wrong_weight_does_not_pass_and_the_right_one_does(page, cell)
+    a_new_payload_makes_the_later_steps_old(page)
+    the_plot_draws_and_its_file_holds_the_weight(page)
