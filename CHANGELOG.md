@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- The simulator has the kinematics of a real FR arm:
+  `fws.testing.kinematics.arm("fr5")` (or `"fr20"`, or any model
+  `fws.arm_reference` has lengths for) moves the gateway's own chain from
+  `fws/model.py`, with the flange and the active tool, angles in
+  `fws.setup_math`'s convention. Its inverse solves in closed form from
+  the reference joints, checks every answer against the gateway's forward
+  kinematics, and answers error 112 outside reach or the joint ranges. An
+  FR20 reading is pinned in a test: joints [0, -90, 90, -90, -90, 0] with
+  the 128 mm tool give (-854, -166, 967, 180, 0, 90). The fake controller
+  still moves the schematic arm until it is switched over.
+
 ### Fixed
 
 - A gateway run closes the status reader it started. Shutdown closed
