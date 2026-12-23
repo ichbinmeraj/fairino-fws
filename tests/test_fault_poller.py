@@ -16,7 +16,7 @@ import pytest
 
 from fws import app as app_mod
 from fws import faults
-from fws.driver import TransportError
+from fws.driver import LockBusy, TransportError
 
 
 class _SlowController:
@@ -111,6 +111,63 @@ class TestACallStillOutWhenTheAppEnds:
             TransportError("GetRobotErrorCode: transport error: timed out"))
         assert errors == record
         assert touched == []
+
+    def test_a_turn_given_up_as_busy_is_dropped_too(self, late_poll):
+        """The driver was free when the poller looked and taken when it
+        called, so the call waited for its turn and gave up. Nothing was
+        read. What the poller does at the end of every turn, the stream
+        and program edges and the frame's tie to the firmware, went to the
+        next app all the same."""
+        touched, errors, record = late_poll(
+            LockBusy("GetRobotErrorCode: not attempted -- the driver was "
+                     "busy for 10.0 s with other calls."))
+        assert errors == record
+        assert touched == []
+
+
+class TestAnAppThatEndsWhileItsAnswerIsHandled:
+    def test_the_answer_is_handled_and_nothing_follows(self, monkeypatch):
+        """The answer came in time, so it is handled to the end: its fault
+        edge is raised. The end of the turn is not about that answer. It
+        reads the stream's state anew and writes it to the edges, and by
+        then those belong to whatever the process holds."""
+        done = threading.Event()
+
+        class EndsWhileHandled(_NextApp):
+            def observe_fault(self, main, sub):       # records.observe_fault
+                self.touched.append("observe_fault")
+                done.set()                            # the app ends here
+
+        seen = EndsWhileHandled()
+
+        class Answers:
+            software = None
+
+            def busy(self):
+                return False
+
+            def error_code(self, timeout_s=None):
+                return (0, 0)
+
+        for name in ("telemetry", "edges", "records", "fault_evidence",
+                     "recorder", "bus"):
+            monkeypatch.setattr(app_mod, name, seen)
+        monkeypatch.setattr(faults, "CURRENT_SOFTWARE",
+                            faults.CURRENT_SOFTWARE)
+        monkeypatch.setattr(app_mod, "driver", Answers())
+        monkeypatch.setattr(app_mod, "_errors", dict(app_mod._errors))
+        monkeypatch.setattr(
+            app_mod, "tie_frame_to_firmware",
+            lambda *a: seen.touched.append("tie_frame_to_firmware"))
+        poller = threading.Thread(target=app_mod._error_poller, args=(done,),
+                                  daemon=True)
+        poller.start()
+        poller.join(5)
+        assert not poller.is_alive()
+        after = seen.touched[seen.touched.index("observe_fault") + 1:]
+        assert "fault" in after
+        assert not {"stream", "program_state",
+                    "tie_frame_to_firmware"} & set(after), after
 
 
 class TestAnAppThatIsStillUp:

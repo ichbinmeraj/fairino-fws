@@ -1043,6 +1043,12 @@ def _error_poller(done: threading.Event):
             if done.is_set():
                 return
             _errors.update(ok=False, msg=str(e), at=time.time())
+        # What follows is not about the answer: it reads the stream's state
+        # anew and hands it to the edges. A turn can get here after its app
+        # has ended, when it gave up waiting for a busy driver or the app
+        # ended while the answer was handled. So the flag is looked at again.
+        if done.is_set():
+            return
         snap = telemetry.snapshot()
         # Evidence about the status frame belongs to one firmware version.
         tie_frame_to_firmware(driver, telemetry)
