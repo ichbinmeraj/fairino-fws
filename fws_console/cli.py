@@ -80,6 +80,17 @@ def configure_app(app, settings) -> None:
             response.headers.setdefault("cache-control", "no-cache")
         return response
 
+    # A person who types the gateway's address into a browser means the
+    # console. Only a browser asking for a page is sent there; every other
+    # client still gets the JSON service descriptor at GET /.
+    @app.middleware("http")
+    async def _browser_root_to_console(request, call_next):
+        if (request.method == "GET" and request.url.path == "/"
+                and "text/html" in request.headers.get("accept", "")):
+            from starlette.responses import RedirectResponse
+            return RedirectResponse(f"{MOUNT}/", status_code=307)
+        return await call_next(request)
+
     port = settings.server.port
     print(f"  console          http://localhost:{port}{MOUNT}/", flush=True)
 

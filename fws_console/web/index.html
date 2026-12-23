@@ -8,11 +8,13 @@
 <script>
   // Resolve the stored theme before first paint so there is no flash.
   (function () {
+    // The same rule as themePref() and applyTheme() in js/main.js: dark
+    // unless 'light' or 'system' was chosen. Deciding differently here made
+    // the page flash light and then turn dark on a computer set to light.
     var t = null;
     try { t = localStorage.getItem('fws-theme'); } catch (e) {}
-    if (t === 'system' || !t) {
+    if (t === 'system') {
       t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-      // dark-first: with no stored choice we stay dark unless the OS says light
     }
     if (t === 'light') document.documentElement.dataset.theme = 'light';
   })();

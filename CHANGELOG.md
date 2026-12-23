@@ -79,6 +79,33 @@
   block. Before, an unconfirmed joint torque was never shown, so it was
   never named.
 
+### Console
+
+- The mode switch shows the mode that was chosen. Right after AUTO was
+  chosen the status frame could still carry MANUAL, and the page showed
+  that: the switch went back to MANUAL over an arm in AUTO, and a press on
+  MANUAL was then skipped as "already there". The page now reads the mode
+  again while the gateway says the frame and the last change disagree.
+  Measured on the simulator; how long a real controller's frame lags was
+  not measured.
+- Switching arm power on or off from AUTO leaves the controller in MANUAL
+  (the gateway switches power through manual). The page says so, because
+  the controller ignores a program start in MANUAL without an error.
+- When another client holds control, the Master card says who and when it
+  frees, and the button asks for control. Before, the card said "no control
+  held" over a lease a closed tab still held, and the press answered
+  "'motion' is already held".
+- On a phone the page is as wide as the screen: Stop was pushed past the
+  right edge, and pages with two columns did not stack.
+- With no theme chosen the page starts dark at once; on a computer set to
+  light it flashed light first.
+- With no robot reached yet, the 3D view says the gateway cannot reach the
+  controller instead of "values frozen", the frame rate shows a dash
+  instead of the gateway's own 10 Hz, and the program state shows a dash
+  instead of "null".
+- `fws-console`: a browser that opens the gateway's address is sent to the
+  console. Other clients still get the JSON descriptor at `GET /`.
+
 ## [0.1.0a18] — 2026-12-23
 
 One package, and a console laid out for the work. The operator console
