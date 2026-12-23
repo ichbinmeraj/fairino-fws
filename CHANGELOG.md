@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added
+- `GET /api/v1/safety/settings`: the controller's own safety settings,
+  read-only. Joint soft limits, mounting, the configurable inputs set to a
+  reduced mode or an external E-stop, and the stop on lost communication
+  are shown as the controller answers them. The collision level, what the
+  arm does after a collision, the reduced speeds, the stop types, the
+  walls, the output states on a safety stop and the safety parameter
+  checksum are listed as `not_reported`, with the reason. A call that did
+  not get through is `could_not_read`, which is a different thing. The
+  route sends four reads, all of which the gateway already sent elsewhere,
+  and no write. Tested on the simulator only. `FwsClient.safety_settings()` in
+  the Python client.
+- Console, Diagnose › Controller: the card "Safety settings on the
+  controller" shows the same. It has nothing to press.
+- `GET /api/v1/capabilities` has `not_covered`: conveyor tracking,
+  external axes, welding, vision and palletizing, for which the gateway
+  has no route, no console page and no test. The console lists them on
+  Diagnose › Capabilities and the docs under
+  [Reference](docs/reference-and-deployment.md#not-covered).
+
 ## [0.1.0a20] — 2026-12-23
 
 The console after a second walk through it as the people who use it.

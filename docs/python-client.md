@@ -48,6 +48,7 @@ None of these need a lease or a key (health and stop are never authenticated by 
 | `state()` | `GET /api/v1/state` | Joints, TCP pose, force, faults, and stream freshness in one call |
 | `health()` | `GET /api/v1/system/health` | Liveness / readiness |
 | `capabilities()` | `GET /api/v1/capabilities` | What this controller actually answers to |
+| `safety_settings()` | `GET /api/v1/safety/settings` | The controller's own safety settings, read-only: each one `reported`, `not_reported` or `could_not_read` |
 | `errors()` | `GET /api/v1/errors` | Current fault/error state |
 | `model_urdf(visuals="primitives")` | `GET /api/v1/model/urdf` | The measured kinematic model as a URDF **string** |
 | `arms()` | `GET /api/v1/arms` | Every FR model: catalogue numbers, link lengths and how far to trust them |

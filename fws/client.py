@@ -167,6 +167,12 @@ class FwsClient:
         `absent`: it means FWS could not ask."""
         return self.get("/api/v1/capabilities")
 
+    def safety_settings(self) -> dict:
+        """The controller's own safety settings, read-only. An item is
+        `reported`, `not_reported` (the controller has no read for it) or
+        `could_not_read` (ask again). None of it is a safety function."""
+        return self.get("/api/v1/safety/settings")
+
     def errors(self) -> dict:
         return self.get("/api/v1/errors")
 
