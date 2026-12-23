@@ -66,6 +66,9 @@
   a busy machine, and a reader that half-closes by mistake could pass one.
   A receive-only client of such a simulator gets its first frame 0.1 s
   later than before. The default simulator, on 3.8.5.1, does not wait.
+- The simulator's `stop()` returns on a simulator that was never started.
+  It asked the XML-RPC server to leave a loop that had never begun, and
+  waited for that for good.
 
 ## [0.1.0a16] — 2026-12-22
 

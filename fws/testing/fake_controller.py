@@ -534,7 +534,10 @@ class FakeController:
         """End the fake: when this returns, the threads start() made have
         ended and the ports are free."""
         self._stop.set()
-        self._rpc.shutdown()
+        if self._threads:
+            # shutdown() waits for serve_forever() to end: for good, on a
+            # fake that was never started.
+            self._rpc.shutdown()
         self._rpc.server_close()
         listeners = (self._stream_sock, self._cnde_sock, self._xfer_up,
                      self._xfer_down)
@@ -2074,7 +2077,11 @@ class FakeController:
 
         t = threading.Thread(target=serve, daemon=True)
         t.start()
-        self._transfer_threads.append(t)
+        # Kept for stop() to wait for, and only while they run: a fake that
+        # stays up for weeks would hold one finished thread per transfer.
+        with self._lock:
+            self._transfer_threads = [
+                x for x in self._transfer_threads if x.is_alive()] + [t]
 
     @property
     def upload_port(self) -> int | None:
