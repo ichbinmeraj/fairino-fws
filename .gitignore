@@ -39,6 +39,21 @@ files.json
 # Runtime state written into server.data_dir
 records.sqlite3*
 backups/
+force_control.json
+force_zero.json
+telemetry_trust.json
+robot_speed.json
+sander_state.json
+fault_logs/
+
+# Local launch configurations, credentials and browser profiles. A source
+# distribution takes every file here that is not ignored, tracked or not.
+fws-live.toml
+api-keys
+*.toml.local
+ff-profile/
+chrome-profile/
+/*.png
 
 # mkdocs build output
 site/

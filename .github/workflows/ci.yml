@@ -49,6 +49,28 @@ jobs:
         env:
           CI: "true"   # hardware-motion tests refuse to run when this is set
 
+  browser:
+    name: the console starts in a real browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]" playwright
+      - run: python -m playwright install --with-deps chromium
+      # Opens the console on the simulator and fails on any script error, a
+      # page that never leaves "connecting…", a link that never goes live,
+      # or a tab that asks the gateway for something it refuses. The test
+      # jobs above skip these tests, because they install no browser.
+      - run: pytest -q -p no:cacheprovider -rs tests/console/browser
+        env:
+          CI: "true"
+          # Here a browser that cannot start fails the job. Without this the
+          # tests would be skipped and the job would pass having run nothing.
+          FWS_BROWSER_REQUIRED: "1"
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -59,7 +81,7 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev]"
       - name: ruff
-        run: ruff check fws tools tests
+        run: ruff check fws fws_console tools tests
       - name: mypy (protocol layer only)
         # The protocol layer and what it loads from the rest of the package.
         # A test holds this list to what tools/check_protocol_imports.py
@@ -120,6 +142,47 @@ jobs:
           print(f"OK: {len(must_refuse)} dangerous commands refused")
           PY
 
+      - name: The console has no build step and no framework
+        # The page is plain ES modules served from the wheel; a robot cell
+        # may be air-gapped. Make the constraint mechanical, not remembered.
+        run: |
+          if [ -n "$(git ls-files | grep -E '(^|/)package(-lock)?\.json$')" ]; then
+            echo "::error::no package.json: the console ships without a build step"; exit 1
+          fi
+          echo "OK: no npm or build tooling"
+
+      - name: The console asks for nothing outside the wheel
+        # Every byte must ship in the wheel: a robot cell has no internet.
+        run: |
+          if grep -rnE 'https?://[^"'"'"' )<>]+' fws_console/web \
+              --include='*.js' --include='*.css' --include='*.html'; then
+            echo "::error::a shipped file names an outside URL"; exit 1
+          fi
+          echo "OK: the page is self-contained"
+
+      - name: Every module of the console parses
+        # One module that does not parse stops the whole page at
+        # "connecting…". Python tests cannot see that; node can.
+        run: |
+          fail=0
+          for f in fws_console/web/js/*.js; do
+            cp "$f" "$RUNNER_TEMP/check.mjs"
+            if ! node --check "$RUNNER_TEMP/check.mjs"; then
+              echo "::error file=$f::does not parse"; fail=1
+            fi
+          done
+          exit $fail
+
+      - name: The console opens no native dialog
+        # window.confirm, prompt and alert block the page and a browser can
+        # suppress them, which would silently drop a robot confirmation.
+        run: |
+          if grep -rnE '(^|[^.a-zA-Z_])(confirm|prompt|alert)\s*\(' \
+              fws_console/web/js --include='*.js' | grep -v 'js/ui.js'; then
+            echo "::error::use dialog() from ui.js, not window.*"; exit 1
+          fi
+          echo "OK: no native dialogs"
+
   package:
     name: wheel installs and runs with no robot
     runs-on: ubuntu-latest
@@ -129,10 +192,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Build the wheel
+      - name: Build the wheel and the source distribution
         run: |
           python -m pip install --quiet build
-          python -m build --wheel
+          python -m build
 
       # The adoption path is `pip install fairino-fws && fws --simulator`.
       # Nothing else in CI exercises it: the test suite imports the package
@@ -144,6 +207,7 @@ jobs:
           python -m venv /tmp/clean
           /tmp/clean/bin/pip install --quiet dist/*.whl
           /tmp/clean/bin/fws --help > /dev/null
+          /tmp/clean/bin/fws-console --help > /dev/null
 
       - name: The simulator starts and points away from a real robot
         run: |
@@ -165,6 +229,24 @@ jobs:
           done
           curl -sf localhost:8123/api/v1/state | tee /dev/stderr | grep -q '"joints"'
           curl -sf localhost:8123/api/v1/system/version | grep -q software
+          # `fws` is the API alone: it serves no page.
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8123/console/)" = 404
+          kill %1
+
+      - name: The installed package serves its console
+        # `fws-console` is the same gateway with the page mounted. The page,
+        # a module and an arm's body all come out of the wheel.
+        run: |
+          /tmp/clean/bin/fws-console --simulator --port 8124 &
+          for i in $(seq 1 30); do
+            curl -sf localhost:8124/api/v1/system/health > /dev/null && break
+            sleep 1
+          done
+          curl -sf localhost:8124/console/ | grep -q '<title>'
+          curl -sf localhost:8124/console/js/main.js > /dev/null
+          curl -sf localhost:8124/console/css/app.css > /dev/null
+          curl -sf localhost:8124/console/models/fr5.json | grep -q '"base_link"'
+          curl -sf localhost:8124/api/v1/state | grep -q '"joints"'
           kill %1
 
       - name: No site or internal data ships in the wheel
@@ -178,5 +260,27 @@ jobs:
           assert not leaked, f"the wheel ships private data: {leaked}"
           assert any(n.endswith("fws/testing/fake_controller.py") for n in names), \
               "the simulator must ship -- it is the documented way to try FWS"
+          tops = {n.split("/")[0] for n in names}
+          assert {t for t in tops if not t.endswith(".dist-info")} == \
+              {"fws", "fws_console"}, f"unexpected top-level packages: {tops}"
           print(f"OK: {len(names)} entries, nothing private")
+          PY
+
+      - name: The source distribution holds tracked files only
+        # A source distribution takes every file in the tree that git does
+        # not ignore, tracked or not. One built in a working tree with a
+        # stray file in it would publish that file. Here the tree is a
+        # clean checkout; this step keeps it that way.
+        run: |
+          python - <<'PY'
+          import glob, subprocess, tarfile
+          tracked = set(subprocess.run(["git", "ls-files"], check=True,
+                                       capture_output=True, text=True).stdout.split("\n"))
+          members = [m for m in tarfile.open(glob.glob("dist/*.tar.gz")[0])
+                     if m.isfile()]
+          names = [m.name.split("/", 1)[1] for m in members]
+          stray = sorted(n for n in names if n not in tracked and n != "PKG-INFO")
+          assert not stray, f"files in the source distribution that git does not track: {stray}"
+          assert "fws_console/web/index.html" in names
+          print(f"OK: {len(names)} files, all tracked")
           PY
