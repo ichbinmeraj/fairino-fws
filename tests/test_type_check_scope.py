@@ -1,8 +1,9 @@
 """What the type check covers, and that its answer is the same in every
 checkout.
 
-CI's lint job runs mypy on the modules that reach the wire. Two things made
-its answer something other than it read:
+CI's lint job runs mypy on the modules that reach the wire, and on the two
+that decide how far the status frame can be trusted. Two things made its
+answer something other than it read:
 
 - `strict = true` in the per-module override turned the strict flags on for
   every module, listed or not (mypy 2.5). The flags are written out now.
@@ -11,8 +12,9 @@ its answer something other than it read:
   directory on the Python path of the interpreter it looks at, and CI's
   editable install puts the checkout there. So the lint job passed while the
   same command, run in a git worktree that the installed package did not
-  point at, reported 12 errors in two files it only reaches by import.
-  `follow_imports = "silent"` now gives every checkout CI's answer.
+  point at, reported 12 errors in fws/frames.py and fws/trust.py, which it
+  then only reached by import. `follow_imports = "silent"` now gives every
+  checkout CI's answer, and those two files are named in the command.
 
 The tests run mypy on a copy of the sources in a temporary directory. No
 installed package points at that, so it is the worktree's case wherever the
@@ -32,11 +34,14 @@ pytest.importorskip("mypy")
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = ["fws/protocol", "fws/driver.py", "fws/telemetry.py",
-           "fws/files.py", "fws/firmware.py"]
+           "fws/files.py", "fws/firmware.py", "fws/frames.py",
+           "fws/trust.py"]
+COMMAND = "mypy " + " ".join(TARGETS)
 NOT_ANNOTATED = "\n\ndef _not_annotated(a):\n    return a\n"
 WRONG_VALUE = '\n\n_wrong_value: int = "x"\n'
-# HEADER is bytes in fws/frames.py; mypy knows that only if it read the file.
-WRONG_IMPORTED_VALUE = "\n\n_wrong_imported_value: int = frames.HEADER\n"
+# full_access() returns a bool in fws/access.py; mypy knows that only if it
+# read the file.
+WRONG_IMPORTED_VALUE = "\n\n_wrong_imported_value: str = full_access()\n"
 ERROR = re.compile(r"^(?P<file>[^:\n]+):\d+: error: .*\[(?P<code>[a-z-]+)\]$",
                    re.M)
 
@@ -76,8 +81,9 @@ def with_faults(tmp_path_factory):
     line."""
     where = _copy_of_the_sources(tmp_path_factory.mktemp("faults"))
     for module, fault in (("fws/files.py", NOT_ANNOTATED),
-                          ("fws/telemetry.py", WRONG_IMPORTED_VALUE),
-                          ("fws/trust.py", NOT_ANNOTATED + WRONG_VALUE)):
+                          ("fws/trust.py", NOT_ANNOTATED),
+                          ("fws/driver.py", WRONG_IMPORTED_VALUE),
+                          ("fws/access.py", NOT_ANNOTATED + WRONG_VALUE)):
         with open(where / module, "a") as f:
             f.write(fault)
     (where / "outside_the_list.py").write_text(NOT_ANNOTATED.lstrip())
@@ -87,7 +93,13 @@ def with_faults(tmp_path_factory):
 class TestTheLintJobsCommand:
     def test_ci_runs_the_command_checked_here(self):
         ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-        assert "run: mypy " + " ".join(TARGETS) + "\n" in ci
+        assert f"run: {COMMAND}\n" in ci
+
+    @pytest.mark.parametrize("guide", ["AGENTS.md", "CONTRIBUTING.md"])
+    def test_a_guide_names_the_command_ci_runs(self, guide):
+        """Neither guide named it, so a change could pass every command a
+        guide gave and still fail the lint job."""
+        assert f"\n{COMMAND}\n" in (ROOT / guide).read_text()
 
     def test_it_passes_where_no_installed_package_points(self, lint):
         code, out = lint
@@ -101,9 +113,10 @@ class TestTheLintJobsCommand:
 
 
 class TestWhereTheStrictFlagsApply:
-    def test_in_a_listed_module(self, with_faults):
+    @pytest.mark.parametrize("module", ["fws/files.py", "fws/trust.py"])
+    def test_in_a_listed_module(self, with_faults, module):
         _, out = with_faults
-        assert ("fws/files.py", "no-untyped-def") in _errors(out), out
+        assert (module, "no-untyped-def") in _errors(out), out
 
     def test_not_in_a_module_outside_the_list(self, with_faults):
         """`strict = true` in the override reached this one too."""
@@ -113,22 +126,22 @@ class TestWhereTheStrictFlagsApply:
 
 
 class TestAModuleTheNamedFilesImport:
-    """fws/telemetry.py imports fws/trust.py and fws/frames.py."""
+    """fws/driver.py imports fws/access.py, which is not in the list."""
 
     def test_a_fault_in_it_is_not_this_checks_to_report(self, with_faults):
         _, out = with_faults
-        assert not [e for e in _errors(out)
-                    if e[0] in ("fws/trust.py", "fws/frames.py")], out
+        assert not [e for e in _errors(out) if e[0] == "fws/access.py"], out
 
     def test_its_types_are_still_read(self, with_faults):
         """Silent, not skipped: a named file that misuses something it
         imports is still caught."""
         _, out = with_faults
-        assert ("fws/telemetry.py", "assignment") in _errors(out), out
+        assert ("fws/driver.py", "assignment") in _errors(out), out
 
 
 def test_the_planted_faults_are_all_that_is_reported(with_faults):
     code, out = with_faults
     assert code == 1, out
     assert _errors(out) == {("fws/files.py", "no-untyped-def"),
-                            ("fws/telemetry.py", "assignment")}, out
+                            ("fws/trust.py", "no-untyped-def"),
+                            ("fws/driver.py", "assignment")}, out

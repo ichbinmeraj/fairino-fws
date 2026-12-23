@@ -244,5 +244,5 @@ def base_trust(total_len: int) -> dict[str, str]:
 
 def checksum_ok(frame: bytes) -> bool:
     declared = struct.unpack_from("<H", frame, 3)[0]
-    chk = struct.unpack_from("<H", frame, DATA_OFF + declared)[0]
+    chk: int = struct.unpack_from("<H", frame, DATA_OFF + declared)[0]
     return chk == sum(frame[:DATA_OFF + declared]) & 0xFFFF

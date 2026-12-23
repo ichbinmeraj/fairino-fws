@@ -9,10 +9,12 @@ guide is mostly about how to change it safely.
 pip install -e ".[dev]"
 pytest -q                       # runs entirely against the simulator, no robot
 ruff check fws tools tests      # must be clean
+mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py
 ```
 
-CI runs both on Python 3.11, 3.12 and 3.13. 3.11 is the documented deployment
-target (Raspberry Pi OS Bookworm's system Python) and must stay green.
+CI runs the tests on Python 3.11, 3.12 and 3.13, and ruff and mypy on 3.12.
+3.11 is the documented deployment target (Raspberry Pi OS Bookworm's system
+Python) and must stay green.
 
 ## Tests
 

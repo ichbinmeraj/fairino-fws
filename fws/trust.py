@@ -29,6 +29,7 @@ import json
 import os
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -73,9 +74,10 @@ class FieldTrust:
     def _rec(self, frame_len: int, key: str) -> dict[str, Any]:
         entry = self._data.setdefault(
             str(frame_len), {"software": None, "keys": {}})
-        return entry["keys"].setdefault(key, {
+        rec: dict[str, Any] = entry["keys"].setdefault(key, {
             "followed": {}, "misses": 0, "matches": 0, "mismatches": 0,
             "attested": None, "last": None})
+        return rec
 
     def set_software(self, frame_len: int, software: str | None) -> None:
         """Tie the evidence for a frame length to a firmware version string.
@@ -99,6 +101,11 @@ class FieldTrust:
         lay = frames.layout_for(frame_len) if frame_len else None
         if lay is None or key not in lay.trust_keys():
             return None
+        return self._level_in(lay, frame_len, key)
+
+    def _level_in(self, lay: frames.Layout, frame_len: int | None,
+                  key: str) -> str:
+        """The level of `key`, which is one of this layout's own keys."""
         base = lay.base_trust(key)
         with self._lock:
             rec = (self._data.get(str(frame_len), {}).get("keys", {})
@@ -123,15 +130,18 @@ class FieldTrust:
         lay = frames.layout_for(frame_len) if frame_len else None
         if lay is None:
             return {}
-        return {k: self.level(frame_len, k) for k in lay.trust_keys()}
+        return {k: self._level_in(lay, frame_len, k)
+                for k in lay.trust_keys()}
 
     def evidence(self, frame_len: int | None) -> dict[str, Any]:
         with self._lock:
             entry = self._data.get(str(frame_len), {})
-            return json.loads(json.dumps(entry))
+            out: dict[str, Any] = json.loads(json.dumps(entry))
+            return out
 
     # ------------------------------------------------------------ evidence
-    def _note(self, frame_len: int, key: str, change, why: str) -> None:
+    def _note(self, frame_len: int, key: str,
+              change: Callable[[dict[str, Any]], None], why: str) -> None:
         before = self.level(frame_len, key)
         with self._lock:
             rec = self._rec(frame_len, key)
@@ -165,15 +175,18 @@ class FieldTrust:
             if raw is None:
                 continue
             got = (int(raw) >> bit) & 1 if bit is not None else int(raw)
+            change: Callable[[dict[str, Any]], None]
             if got == want:
-                def change(rec, want=want):
+                def followed(rec: dict[str, Any], want: int = want) -> None:
                     rec["followed"][str(want)] = (
                         rec["followed"].get(str(want), 0) + 1)
                     rec["misses"] = 0
+                change = followed
                 why = f"followed a command to {want}"
             elif now > deadline:
-                def change(rec):
+                def missed(rec: dict[str, Any]) -> None:
                     rec["misses"] += 1
+                change = missed
                 why = (f"did not follow a command to {want} "
                        f"within {deadline - set_at:.1f} s")
             else:
@@ -189,11 +202,11 @@ class FieldTrust:
         if matches and not informative:
             return
         if matches:
-            def change(rec):
+            def change(rec: dict[str, Any]) -> None:
                 rec["matches"] += 1
                 rec["mismatches"] = 0
         else:
-            def change(rec):
+            def change(rec: dict[str, Any]) -> None:
                 rec["mismatches"] += 1
         self._note(frame_len, key, change,
                    ("matched the RPC" if matches else "did NOT match the RPC")
@@ -201,7 +214,7 @@ class FieldTrust:
 
     def attest(self, frame_len: int, key: str, who: str, note: str) -> None:
         """A person at the cell saw the display follow the real thing."""
-        def change(rec):
+        def change(rec: dict[str, Any]) -> None:
             rec["attested"] = {"by": who, "note": note,
                                "at": round(time.time(), 1)}
         self._note(frame_len, key, change, f"attested by {who}")
@@ -213,7 +226,8 @@ class FieldTrust:
             self._save()
 
     # ----------------------------------------------- commands the gateway sent
-    def observe_command(self, method: str, args: tuple, result: Any) -> None:
+    def observe_command(self, method: str, args: tuple[Any, ...],
+                        result: Any) -> None:
         """Driver hook: called after a wire call returned. Never raises."""
         try:
             code = result[0] if isinstance(result, list) else result
