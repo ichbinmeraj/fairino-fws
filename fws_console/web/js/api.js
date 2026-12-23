@@ -38,7 +38,11 @@ export class ApiError extends Error {
     }
     if (d && typeof d === 'object') {
       const holder = d.holder ? ` (held by ${d.holder.client_id})` : '';
-      return `${d.message || JSON.stringify(d)}${holder}`;
+      // What became of the file is the part a person acts on: a rejected
+      // upload has still replaced the program that had this name.
+      const state = typeof d.file_state === 'string' && d.message
+        ? `. What happened to the file: ${d.file_state}.` : '';
+      return `${d.message || JSON.stringify(d)}${holder}${state}`;
     }
     if (typeof d === 'string') return d;
     return `HTTP ${status} from ${path}`;

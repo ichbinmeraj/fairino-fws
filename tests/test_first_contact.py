@@ -60,7 +60,9 @@ def test_the_clients_lease_refusal_names_the_line_that_fixes_it():
               "X-FWS-Control-Token.")
     e = _refusal(428, detail, "/api/v1/execution/run")
     assert isinstance(e, NeedsLease)
-    assert str(e).endswith('wrap the call in `with fws.control("program"):`.')
+    assert 'wrap the call in `with client.control("program"):`' in str(e)
+    # The reader's variable has its own name; the message must not assume one.
+    assert "with fws.control" not in str(e)
     assert e.detail == detail and e.status == 428
 
 

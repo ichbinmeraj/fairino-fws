@@ -27,7 +27,7 @@ import {
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import { fixed, robotSeen, torqueShown } from './readings.js';
 import {
-  closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
+  closePalette, dialog, esc, nameFields, openPalette, paletteOpen, registerPalette,
   shortcutsSheet,
 } from './ui.js';
 
@@ -486,7 +486,7 @@ function reflectEnable() {
     enabledState === null ? 'Unknown' : enabledState ? 'Enabled' : 'Disabled';
   setStatus('sc-enable',
     enabledState ? 'ok' : enabledState === null ? 'warn' : '',
-    enabledState === null ? '?' : enabledState ? 'on' : 'off');
+    enabledState === null ? 'unknown' : enabledState ? 'on' : 'off');
 }
 
 // ---- Auto / Manual mode --------------------------------------------------
@@ -529,7 +529,7 @@ function reflectMode() {
     modeState === null ? 'Unknown' : modeState === 'auto' ? 'Auto' : 'Manual';
   setStatus('sc-mode',
     modeState === 'auto' ? 'ok' : modeState === null ? 'warn' : '',
-    modeState === null ? '?' : modeState);
+    modeState === null ? 'unknown' : modeState);
 }
 
 /** Reset, then say what happened. The gateway waits up to a few seconds
@@ -993,9 +993,10 @@ const callouts = initCallouts({
   visible: () => !operateSection.hidden,
   clearTop: () => document.querySelector('.stage-top').offsetHeight + 12,
 });
-// On a phone the six boxes cover the whole arm: there they start hidden,
-// one press away.
-if (matchMedia('(max-width: 860px)').matches) {
+// On a phone the six boxes cover the whole arm, and on a tablet the wrist
+// boxes have no room beside it and sit on the tool: there they start hidden,
+// one press away. The jog list beside the view carries the same angles.
+if (matchMedia('(max-width: 1150px)').matches) {
   callouts.set(false);
   $('btn-callouts').setAttribute('aria-pressed', 'false');
 }
@@ -2041,10 +2042,54 @@ function onControlAsked(e) {
   card.dataset.asker = who;
 }
 
+/* ---------------------------------------------------------- field names */
+
+// The pages draw themselves again and again, so the names are given after
+// the page has settled, not once.
+{
+  let due = 0;
+  const run = () => { due = 0; nameFields(document); };
+  new MutationObserver(() => { if (!due) due = setTimeout(run, 250); })
+    .observe(document.querySelector('main') || document.body,
+      { childList: true, subtree: true });
+  run();
+}
+
 /* ------------------------------------------------------- palette sources */
 
 registerPalette(() => TABS.map(([id, label]) => ({
-  group: 'Panel', label, hint: '', run: () => selectTab(id),
+  group: 'Panel', label, hint: '', place: true, run: () => selectTab(id),
+})));
+
+// What is on the pages, by the name a person at the cell would type. The
+// page names alone do not find "payload" or "outputs".
+const PLACES = [
+  ['operate', 'Jog the arm', 'move joint cartesian step'],
+  ['operate', 'Take or release control', 'lease master lock'],
+  ['operate', 'Arm power and mode', 'enable disable auto manual'],
+  ['operate', 'Joint angles, torques and wrist force', 'live readings'],
+  ['programs', 'Upload, load and run a program', 'lua start pause resume'],
+  ['programs', 'Speed override', 'percent slower faster'],
+  ['templates', 'Make a program from a template', 'painting pick and place palletise'],
+  ['teach', 'Teach points', 'capture pose waypoint save position'],
+  ['teach', 'Hand-guide the arm', 'drag free drive compliant'],
+  ['teach', 'Record and replay a path', 'trajectory by hand'],
+  ['setup', 'Payload: what the arm carries', 'mass weight centre of gravity load'],
+  ['setup', 'Tool point (TCP)', 'tool frame offset tcp calibrate'],
+  ['setup', 'Work frame', 'user frame workpiece coordinate wobj'],
+  ['config', 'Robot state and frame slots', 'velocity flange pose'],
+  ['overview', 'What needs attention', 'warnings health check'],
+  ['faults', 'Faults and the code table', 'error alarm code look up'],
+  ['io', 'Inputs and outputs', 'digital analog di do ai ao signal'],
+  ['force', 'Force sensor', 'zero ft wrist torque'],
+  ['drives', 'Drives: each joint\'s motor', 'current temperature speed torque amps heat servo'],
+  ['controller', 'Controller, versions and upgrade', 'firmware software update support bundle'],
+  ['audit', 'Who did what', 'audit trail history log'],
+];
+registerPalette(() => PLACES.map(([id, label, words]) => ({
+  group: 'Go to', label, words, place: true,
+  hint: (TABS.find(([t]) => t === id) || [])[1] || '',
+  run: () => selectTab(id),
 })));
 
 registerPalette(() => [

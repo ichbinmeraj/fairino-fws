@@ -32,6 +32,7 @@ const CONTROLS = [
   ['POST', '/teach/goto', 'go-to on Teach'],
   ['POST', '/teach/return-home', 'Return home on Teach'],
   ['POST', '/execution/run', 'Run on Programs'],
+  ['GET', '/files/-/verdicts', 'the Lua compile verdicts on Developer › Files'],
 ];
 
 const escape = (s) => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
@@ -49,7 +50,7 @@ const RULES = CONTROLS
 /** The text with each route the console has a control for named by that
  * control. Anything that is not a string comes back as it was. */
 export function forPeople(text) {
-  if (typeof text !== 'string' || !/\b(?:PUT|POST|DELETE) \//.test(text)) return text;
+  if (typeof text !== 'string' || !/\b(?:GET|PUT|POST|DELETE) \//.test(text)) return text;
   let out = text;
   for (const [re, words] of RULES) out = out.replace(re, words);
   return out;

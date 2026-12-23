@@ -80,7 +80,7 @@ def test_the_overview_lists_what_the_controller_page_marks_for_power_up(page):
     assert "Loads a program at power-up" in listed
     assert "Inputs that can start the arm" in listed
     said = page.inner_text("#ov-list p")
-    assert said.startswith(f"{len(listed)} reading(s)")
+    assert said.startswith(f"{len(listed)} readings on the Controller page")
     page.evaluate("location.hash = 'operate'")
 
 

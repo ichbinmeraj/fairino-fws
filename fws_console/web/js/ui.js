@@ -153,7 +153,7 @@ function buildPalette() {
   paletteEl.innerHTML = `
     <div class="palette-scrim"></div>
     <div class="palette-box" role="dialog" aria-modal="true" aria-label="Command palette">
-      <input id="pal-input" placeholder="Jump to a panel, endpoint or command…"
+      <input id="pal-input" placeholder="Find a page, a control, an endpoint or a command…"
              autocomplete="off" spellcheck="false" aria-controls="pal-list"
              aria-expanded="true" role="combobox">
       <div id="pal-list" role="listbox"></div>
@@ -206,11 +206,23 @@ function score(label, q) {
   return 100 - i;
 }
 
+/**
+ * A place in the console ranks above an endpoint or a wire command with the
+ * same word in it: someone who types "payload" wants the Payload card, not
+ * seven routes. `words` are other names people use for the same thing.
+ */
+export function rank(it, q) {
+  let s = score(`${it.group} ${it.label}`, q);
+  if (s < 0 && it.words && it.words.toLowerCase().includes(q)) s = 50;
+  if (s >= 0 && it.place) s += 2000;
+  return s;
+}
+
 function renderPalette() {
   const q = paletteEl.querySelector('#pal-input').value.trim().toLowerCase();
   const list = paletteEl.querySelector('#pal-list');
   const ranked = (q
-    ? items.map((it, i) => ({ it, i, s: score(`${it.group} ${it.label}`, q) }))
+    ? items.map((it, i) => ({ it, i, s: rank(it, q) }))
         .filter((r) => r.s >= 0).sort((a, b) => b.s - a.s)
     : items.map((it, i) => ({ it, i, s: 0 }))
   ).slice(0, 60);
@@ -289,4 +301,47 @@ export function shortcutsSheet(rows) {
     confirmLabel: 'Close',
     cancelLabel: '',
   });
+}
+
+
+/* ------------------------------------------------------- field names */
+
+/**
+ * Give every field a name a screen reader, a voice control or a test can
+ * use. The pages write `<label>speed %</label><input>` side by side, which
+ * looks labelled and is not: the label is tied to nothing. A field with no
+ * name of its own takes the label just before it, or the heading of its
+ * table column. A field that already has a name is left alone.
+ */
+export function nameFields(root = document) {
+  let named = 0;
+  for (const el of root.querySelectorAll('input, select, textarea')) {
+    if (el.type === 'hidden' || el.getAttribute('aria-label')
+        || el.getAttribute('aria-labelledby') || el.title
+        || (el.labels && el.labels.length)) continue;
+    let text = '';
+    const before = el.previousElementSibling;
+    if (before && before.tagName === 'LABEL' && !before.htmlFor && !before.control) {
+      text = before.textContent;
+      // A label tied to a toggle becomes a second place to press it. On a
+      // pendant that is a new way to switch something by accident, so a
+      // checkbox or a radio gets the name and the label stays inert.
+      const toggle = el.type === 'checkbox' || el.type === 'radio';
+      if (el.id && !toggle) before.htmlFor = el.id;
+    }
+    const cell = !text && el.closest('td');
+    if (cell) {
+      const head = cell.closest('table')?.querySelectorAll('thead th')[cell.cellIndex];
+      text = head ? head.textContent : '';
+    }
+    if (!text && el.placeholder) continue;      // the placeholder names it
+    if (!text && el.tagName === 'SELECT' && el.options.length) {
+      text = el.options[0].textContent;         // "any danger", "new…"
+    }
+    text = text.replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (!(el.labels && el.labels.length)) el.setAttribute('aria-label', text);
+    named += 1;
+  }
+  return named;
 }

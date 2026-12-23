@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+### Added
+- Console: search (Ctrl K) finds a control by what it does. "payload" or
+  "weight" opens Setup and "temperature" opens Drives, ahead of the routes
+  with that word in them.
+- Console: every field has a name for a screen reader or a voice control.
+  A label written beside a field is now tied to it. A checkbox or a radio
+  takes the name only, so its label is not a second place to press it.
+
+### Fixed
+- Console, Programs: the "Show Uploaded here" offer sits under the empty
+  list, not squeezed in beside it.
+- Console: a rejected upload says what became of the file. The gateway's
+  answer already said the bytes are on the controller and have replaced a
+  program of that name; the page dropped that part.
+- Console, on a tablet: buttons are 38 px tall under a finger (they were
+  28 px), and the joint callouts start hidden, where they covered the wrist.
+
+### Changed
+- Console, Diagnose › Overview: the mark says how much a row asks. An
+  action is solid amber, a look is hollow, a thing to know is a grey dot.
+  The summary counts the rows that need an action.
+- Console: the force strategies on Diagnose › Force and the robot state and
+  velocity on Setup › Config are set out as rows, with the gateway's own
+  answer one tap away. The Force page now warns that FT_SpiralSearch takes
+  two arguments in a different order in a program than over the SDK.
+- Console: arm power or mode that is not known reads "unknown" in the
+  header, not "?".
+- `fws.client`: the refusal of a call without control says
+  `with client.control("<domain>"):`, where `client` is your FWS object. It
+  assumed the variable was named `fws`.
+
 ## [0.1.0a19] — 2026-12-23
 
 Joint torque on a robot software where nothing has confirmed it yet, a
