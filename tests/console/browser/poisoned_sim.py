@@ -8,7 +8,8 @@ that names readings and the value to write over all six of their numbers,
 
     {"joints": "nan", "ft": "inf"}
 
-and `{}` for good frames again. The numbers are replaced in the frame the
+or six numbers of its own, `{"ft": [-123.45, 0, 0, 0, 0, 0]}`, and `{}` for
+good frames again. The numbers are replaced in the frame the
 simulated controller sends, with its checksum made right, as the FR20 did on
 16 Dec 2026. Nothing in the gateway is changed: what the console gets is
 what the gateway makes of such a frame. Test-only, not in the wheel.
@@ -31,8 +32,9 @@ def poison(frame: bytes, plan: dict) -> bytes:
         return frame
     buf = bytearray(frame)
     for reading, value in plan.items():
-        struct.pack_into("<6d", buf, lay.fields[reading].offset,
-                         *[VALUES[value]] * 6)
+        six = ([float(v) for v in value] if isinstance(value, list)
+               else [VALUES[value]] * 6)
+        struct.pack_into("<6d", buf, lay.fields[reading].offset, *six)
     declared = struct.unpack_from("<H", buf, 3)[0]
     end = frames.DATA_OFF + declared
     struct.pack_into("<H", buf, end, sum(buf[:end]) & 0xFFFF)

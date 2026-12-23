@@ -786,7 +786,14 @@ body[data-stream]:not([data-stream="live"]) #tbl-tcp {
 .deck-row label { color: var(--faint); font-size: var(--fs-2xs); font-weight: 700; }
 .deck-row b { text-align: right; font-weight: 500; color: var(--text); }
 .deck-row span { color: var(--dim); font-size: var(--fs-xs); text-align: right; }
-.deck-row.ft { grid-template-columns: 30px 1fr; }
+.deck-row.ft { grid-template-columns: 18px minmax(0, 1fr); gap: 6px; }
+/* Forces left, torques right, three rows each: in one column the six rows
+   took 119 of the deck's 200 px and cut the drift note under them. */
+#deck-ft {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, auto); grid-auto-flow: column;
+  column-gap: 12px; row-gap: 2px;
+}
 
 /* stage digital readout */
 .readout {
