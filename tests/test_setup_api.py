@@ -64,8 +64,19 @@ def _lease(c, client_id="engineer"):
 
 def _place(fake, flange):
     """Stand-in for jogging: put the simulated arm where its flange pose is
-    `flange`, and wait for the status stream to show it."""
-    joints = kinematics.arm("fr5").inverse(list(flange), fake.state.joints)
+    `flange`, and wait for the status stream to show it. A hand jogging in
+    joint space can change configuration, so when the current one has no
+    joint set in range there, another configuration's is taken."""
+    fr5 = kinematics.arm("fr5")
+    seeds = [fake.state.joints, *fr5.solutions(list(flange))]
+    for seed in seeds:
+        try:
+            joints = fr5.inverse(list(flange), seed)
+            break
+        except kinematics.OutsideJointRanges:
+            continue
+    else:
+        raise AssertionError(f"no FR5 joint set in range reaches {flange}")
     with fake._lock:
         fake.state.joints = list(joints)
     time.sleep(0.25)

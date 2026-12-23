@@ -471,13 +471,16 @@ class TestTheUnreachablePaintPath:
 
     def test_the_simulator_refuses_it_too(self):
         """The simulator's inverse kinematics also rejects the pose for
-        its 50 mm tool, and solves it for the bare flange."""
+        its 50 mm tool from any seed, and solves it for the bare flange
+        from a seed in a configuration that has it in range."""
         from fws.testing import kinematics
 
         fr5 = kinematics.arm("fr5")
-        with pytest.raises(kinematics.Unreachable):
-            fr5.inverse(list(self.THE_POSE), None, list(self.TOOL))
-        bare = fr5.inverse(list(self.THE_POSE))
+        seed = [7.8, -134.3, -16.3, -119.4, 90.0, -82.2]
+        for ref in (None, seed):
+            with pytest.raises(kinematics.Unreachable):
+                fr5.inverse(list(self.THE_POSE), ref, list(self.TOOL))
+        bare = fr5.inverse(list(self.THE_POSE), seed)
         assert fr5.forward(bare)[:3] == pytest.approx(
             list(self.THE_POSE[:3]), abs=0.01)
 

@@ -14,21 +14,35 @@ controller does (error 112, or 38 for a target beyond reach on 3.9.8 and
 later). It must never be looser than the arm: a path that validates here
 and is refused there is the dangerous direction.
 
-WHAT IS MEASURED: tests/data/fr20_ikref_398.json, 56 GetInverseKinRef
+WHAT IS MEASURED: tests/data/fr20_ikref_398.json, 67 GetInverseKinRef
 answers from an FR20 on 3.9.8 with tool (0, 0, 128), all read with the arm
-at one pose on 23 Dec 2026. The simulator gives the same joints for all 54
-solved rows to 0.01 degrees, seeds up to 217 degrees from the answer and
-two configurations among them, and refuses the same two (one beyond reach,
-code 38; one too close to the base, code 112). tests/test_simulator_arm.py
-holds it to that.
+at one pose on 23 Dec 2026. tests/test_simulator_arm.py holds the simulator
+to every row:
+  * the 60 solved rows: the same joints to 0.01 degrees, from seeds up to
+    217 degrees from the answer, answers in configurations 0, 4, 5 and 7;
+  * the 7 refused rows, with the arm's codes: one beyond reach (38), one
+    too close to the base (112), and five whose seed's configuration has
+    no joint set inside the ranges while another configuration has (112).
+  * The branch rule. "The seed's configuration only, refuse otherwise"
+    fits 67 of 67 rows (codes, and joints within 0.01 degrees); "the
+    nearest of all joint sets" fits 57. In the 10 rows where the nearest
+    joint set is in another configuration, the controller kept the seed's.
+    The simulator applies the first rule.
+  * The ranges it refused by. The FR20's own soft limits (GetJointSoftLimitDeg
+    on 3.9.8) are [-175, 175], [-265, 85], [-160, 160], [-265, 85],
+    [-175, 175], [-175, 175], the catalogue's ranges the simulator uses,
+    joint for joint. In the five range refusals the seed's configuration
+    needs J4 at 89.3 against the reported 85.
 
 WHAT IS NOT MEASURED (say so here when you find more):
   * Whether the controller's answer depends on where the arm stands: every
     row was read from the same arm pose.
-  * Which rule the controller uses to pick among branches. The simulator
-    keeps the reference's own configuration (shoulder, elbow, wrist) and
-    falls back to the nearest other one only when that has no solution in
-    range; the rows agree with it, but they do not prove the rule.
+  * An arm whose soft limits were changed from the catalogue's: the
+    simulator always uses the catalogue's (the FR5's are its own table).
+  * How close to a limit the controller still answers: 89.3 against 85 is
+    the only distance seen.
+  * A seed whose configuration cannot be told (on a shoulder, elbow or
+    wrist singularity): the simulator takes the side its signs give.
   * Other tools, user and tool frames other than the base, other models
     than the FR20, other firmware.
   * A wrist singularity (J5 at 0) is solved, J6 kept at the reference. The
@@ -312,11 +326,11 @@ class SimArm:
         SDK describes as solving near the current joints. Keeping the
         reference's configuration is what keeps a straight line on one
         branch until it meets a singularity. When that configuration has no
-        solution inside the ranges, the nearest other one (least sum of
-        squared joint differences) is the answer; what the controller does
-        there is not published. Raises Unreachable (error 112) when no joint
-        set reaches the pose, OutsideJointRanges (also 112) when every one
-        that does leaves a range.
+        solution inside the ranges the answer is OutsideJointRanges (error
+        112), even when another configuration has one: the FR20 refused
+        rather than switch (see the module docstring), so a Cartesian jog
+        stops at the range instead of jumping branch. Raises Unreachable
+        (error 112, or BeyondReach) when no joint set reaches the pose.
 
         At a wrist singularity (J5 at 0) J4 and J6 turn about one line and
         any J6 has a solution; the simulator keeps J6 at the reference. The controller
@@ -351,10 +365,16 @@ class SimArm:
                 f"joint set for it leaves a joint range ({self.limits_from})")
         mine = self.configuration(ref)
         same = [q for cfg, q in fixed if cfg == mine]
+        if not same:
+            raise OutsideJointRanges(
+                f"the {self.label} reaches that pose, but not in the "
+                f"reference's configuration ({mine}) inside its joint ranges "
+                f"({self.limits_from}); the controller refuses rather than "
+                f"switch configuration")
 
         def far(q):
             return sum((a - b) ** 2 for a, b in zip(q, ref, strict=True))
-        best = min(same or [q for _, q in fixed], key=far)
+        best = min(same, key=far)
         return [round(v, 4) + 0.0 for v in best]
 
 

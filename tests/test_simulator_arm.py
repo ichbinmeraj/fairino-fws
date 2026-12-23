@@ -151,8 +151,8 @@ _REFUSED = [r for r in _FR20_IKREF["rows"] if r[2] != 0]
 
 
 def test_the_measured_rows_are_the_ones_described():
-    assert len(_SOLVED) == 54
-    assert sorted(r[2] for r in _REFUSED) == [38, 112]
+    assert len(_SOLVED) == 60
+    assert sorted(r[2] for r in _REFUSED) == [38] + [112] * 6
 
 
 @pytest.mark.parametrize("pose,seed,code,joints", _SOLVED)
@@ -181,8 +181,10 @@ def fr20_398():
 @pytest.mark.parametrize("pose,seed,code,joints", _REFUSED)
 def test_the_fr20_refuses_what_the_arm_refused_with_its_code(
         fr20_398, pose, seed, code, joints):
-    """One row beyond reach (the arm answered 38) and one too close to the
-    base (112), asked of a 3.9.8 FR20 simulator the way the arm was asked."""
+    """One row beyond reach (the arm answered 38), one too close to the
+    base (112), and five where the seed's configuration has no joint set in
+    range while another configuration has (112: the arm does not switch),
+    asked of a 3.9.8 FR20 simulator the way the arm was asked."""
     _, rpc = fr20_398
     assert rpc.GetInverseKinRef(0, pose, seed) == [code] + [0.0] * 6
 
@@ -220,3 +222,11 @@ def test_an_fr20_names_itself_and_reports_its_own_ranges():
             list(r) for r in kinematics.arm("fr20").limits]
     finally:
         fake.stop()
+
+
+def test_the_fr20_ranges_are_the_ones_its_controller_reports():
+    """GetJointSoftLimitDeg on an FR20 at 3.9.8, 23 Dec 2026: the ranges the
+    seven refusals above were made by."""
+    assert [list(r) for r in kinematics.arm("fr20").limits] == [
+        [-175, 175], [-265, 85], [-160, 160],
+        [-265, 85], [-175, 175], [-175, 175]]

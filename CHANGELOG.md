@@ -12,7 +12,13 @@
   the reference joints, checks every answer against the gateway's forward
   kinematics, and answers error 112 outside reach or the joint ranges. An
   FR20 reading is pinned in a test: joints [0, -90, 90, -90, -90, 0] with
-  the 128 mm tool give (-854, -166, 967, 180, 0, 90).
+  the 128 mm tool give (-854, -166, 967, 180, 0, 90). It is held to 67
+  `GetInverseKinRef` answers from an FR20 on 3.9.8
+  (`tests/data/fr20_ikref_398.json`): the same joints for the 60 solved
+  rows, the same codes for the 7 refused. Like the arm, it keeps the
+  reference's configuration and answers 112 when that configuration has no
+  joint set in range, rather than switching configuration. A fake of 3.9.8
+  or later answers 38 for a target beyond reach, as the arm did.
 
 ### Changed
 

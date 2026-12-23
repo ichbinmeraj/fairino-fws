@@ -22,7 +22,7 @@ The arm is a real FR arm as the gateway models it (FakeController(arm=...),
 the FR5 by default; fws/testing/kinematics.py): the chain from fws/model.py,
 the flange, and the active tool. GetForwardKin and GetActualTCPPose answer
 for the active tool, GetActualToolFlangePose for the flange, and the joint
-ranges are that arm's. What its inverse is measured against (56 answers
+ranges are that arm's. What its inverse is measured against (67 answers
 from an FR20 on 3.9.8, which it matches) and what is not measured is said
 in that module.
 
