@@ -14688,7 +14688,7 @@
     },
     "/api/v1/sensors/joint_torques": {
       "get": {
-        "description": "Per-joint torque in N\u00b7m from the status stream: the drives' own\nreading, independent of the wrist sensor.\n\n`trust` says how far to take it. `documented` is a reading the\ncontroller sends where the manual puts it (8083) or under its own\nname (CNDE) that nothing has confirmed on this robot software yet:\nit is shown, and nothing relies on it.",
+        "description": "Per-joint torque as the controller reports it: the drives' own\nreading, independent of the wrist sensor.\n\n`joint_torque_reported` is the controller's six numbers, whatever\nthey measure. `joint_torque_nm` and `unit` are filled only once a\nperson who compared the reading with a known torque has attested\nit: the controller's manual calls the number N\u00b7m, and on the one\narm where it was compared with the arm's own weight it was not\n(docs/joint-torque.md).\n\n`trust` is `documented` until then: the reading is shown, and\nnothing relies on it. `cross_checked_against` says whether it was\nfound to hold what the controller's own call answers, which shows\nwhere the number comes from and not what it measures.",
         "operationId": "joint_torques_api_v1_sensors_joint_torques_get",
         "responses": {
           "200": {
@@ -16032,7 +16032,7 @@
     },
     "/api/v1/telemetry/trust/{key}/attest": {
       "post": {
-        "description": "Record that a person at the cell saw this field follow the real\nthing, for fields nothing else can confirm (the E-stop).\nFrom then on guards may use the field.",
+        "description": "Record that a person at the cell saw this field follow the real\nthing, for fields nothing else can confirm (the E-stop).\nFrom then on guards may use the field.\n\nFor `joint_torque` that is not enough: it claims that the reading\nis N\u00b7m at the joint, so it takes a comparison with a known torque\n(docs/joint-torque.md).",
         "operationId": "attest_api_v1_telemetry_trust__key__attest_post",
         "parameters": [
           {

@@ -79,10 +79,11 @@ N·m at the joint one unit of the reading stands for, and `f` is friction.
 | 3 | 93 to 112 N·m | 139.6 | 148.0 ± 7.4 | ±0.17 units |
 | 4 | 10.0 to 10.4 N·m | 150.9 | not determined | ±0.04 units |
 
-Both fits explain 95 to 96 % of the reading's spread. All 7211 frames at rest
-lie inside the friction band of the first fit, widened by 0.02 units for the
-reading's noise. Fitted on the frames at rest alone, with a constant term,
-joint 2 gives 146.9 and joint 3 gives 135.2.
+On joints 2 and 3 the first fit explains 95 and 96 % of the reading's
+spread. All 7211 frames at rest lie inside the friction band of the first
+fit, widened by 0.02 units for the reading's noise. Fitted on the frames at
+rest alone, with a constant term, joint 2 gives 146.9 and joint 3 gives
+135.2.
 
 What the numbers rest on, and how far they move:
 
@@ -102,7 +103,7 @@ across everything above. It is not 1.
 
 In one pose at rest (23 Dec 2026) `target_joint_torque` read 3.3912, 0.8398
 and 0.098 on joints 2, 3 and 4. The gravity load worked out for that pose is
-339.5, 84.3 and 9.83 N·m: 100.1, 100.4 and 100.4 times the target. So the
+339.5, 84.3 and 9.83 N·m: 100.1, 100.4 and 100.3 times the target. So the
 target matches the load on a scale of 100 N·m per unit, within 0.5 % on three
 joints. That is one pose, and the target was not read in motion.
 
@@ -206,4 +207,5 @@ The attestation is kept with its note, and
 
 If the result is not 1, do not attest. FWS has no setting that rescales the
 reading. An issue with the arm model, the robot software and your numbers
-would help the next person: nobody has published this for another arm yet.
+would help the next person: we know of no such measurement published for
+another arm.

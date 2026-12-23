@@ -80,8 +80,61 @@
 - Console: Setup › End effectors, with the library, the record's form and
   "Mount this tool". The mounted tool's shape is drawn on the arm in the 3D
   view.
+- [docs/joint-torque.md](docs/joint-torque.md): what the controller's joint
+  torque was on the one arm where it was measured, what is not known, what
+  FWS does with the reading, and how to check it on your own arm.
+- `fws_joint_torque_reported` in `/metrics`: the six numbers as the
+  controller reports them, confirmed or not, with no unit in the name.
+- Recorder: the CSV has `torque_unconfirmed1..6`, so a recording keeps the
+  reading while nobody has confirmed it.
+- Console: a joint torque nobody has confirmed is shown without a unit,
+  on the Operate card, on Diagnose › Drives and under Config, and small
+  numbers get a third decimal (an FR20's fourth joint read 0.078). Where
+  the controller sends the same six numbers as current and as torque,
+  Drives says that they are one reading and puts no unit over either.
 
 ### Changed
+- Joint torque is shown as the controller reports it, and the gateway no
+  longer confirms it by itself. Up to 0.1.0a20 three matches with the
+  controller's own `GetJointTorques(1)` made the reading trusted, and the
+  FR5's 433-byte frame was trusted from the comparison made on site. A
+  match shows that the status data holds the controller's own number. It
+  does not show what the number measures. On an FR20 with robot software
+  3.9.8 the call answered the number the stream carries, and compared with
+  the arm's own weight one unit of that number stood for about 140 N·m on
+  joints 2 and 3 (between 125 and 170, depending on how it is fitted), not
+  for 1 N·m. The same six numbers arrived as the motor current and as the
+  driver torque. So the reading now stays `documented` on every robot
+  software: under its own name, labelled "unconfirmed", without a unit and
+  used by nothing, until a person who compared it with a known torque
+  confirms it (`POST /api/v1/telemetry/trust/joint_torque/attest`).
+  [docs/joint-torque.md](docs/joint-torque.md) has the measurements, what
+  is not known, and how to check an arm. Not measured: joints 1, 5 and 6,
+  any other robot software, and the FR5. For a client this means:
+  - `GET /robot/state`: `joint_torque_unconfirmed_nm` is now
+    `joint_torque_reported`. `joint_torque_nm` is filled only once a person
+    has confirmed the reading.
+  - `GET /sensors/joint_torques`: `joint_torque_reported` always holds the
+    six numbers. `joint_torque_nm` and `unit` are `null` until the reading
+    is confirmed, and `unit_note` says why.
+  - On an FR5 with the 433-byte frame, where the torque was trusted until
+    now, `joint_torque` in the stream is `null` and the numbers are under
+    `joint_torque_unconfirmed`. `fws_joint_torque_nm`, the recorder's
+    `torque1..6` columns and the ROS 2 bridge's `effort` stay empty until
+    a person confirms the reading.
+  - The names in the stream have not changed.
+- The comparison with `GetJointTorques(1)` no longer takes the numbers for
+  N·m. It counted a match from 5 N·m on a joint, within 1 N·m or a tenth;
+  it now compares the two as plain numbers: the same within a tenth of the
+  largest of them, far apart from a half, and only when that largest is at
+  least 1.0.
+  Three matches are kept as agreement, and the controller is then not
+  asked again. After a comparison that settled nothing it is asked again
+  only once the arm stands somewhere else. The gateway sends no call it
+  did not send before, and this one less often.
+- Simulator: over CNDE the motor current carries the joint torque's
+  numbers, as an FR20 on robot software 3.9.8 sent them. It was zeros
+  before. The simulator's torque numbers are fixed and follow no load.
 - Tests: the suite runs on four cores (`pytest -n 4`), in CI and in the
   commands the contributor docs give, and `pytest-xdist` joins the dev
   extras. Run one after another the tests took 17 minutes in CI, nearly
@@ -90,6 +143,19 @@
 - Simulator: `FT_SetZero` takes the present reading as zero, and a test can
   hang a weight on the tool (`FakeController.hang_weight`). The weight pulls
   along -Z of the reading whatever the pose, with no torque and no noise.
+
+### Fixed
+- The comparisons of the status data with the controller's answers
+  (joints and TCP, and joint torque) read the stream, ask the controller
+  and read the stream again. The second reading could be a frame that
+  came in while the controller was still answering. An arm that started
+  to move after that frame and before the answer was then compared as if
+  it stood still, and the difference counted against the frame; three in
+  a row make the position unknown and motion is refused. The second
+  reading is now a frame that arrived after the answer. No such wrong
+  count is known from a real arm: it showed as a test that failed now and
+  then under load (7 of 160 runs on the code of 0.1.0a20, none of 400
+  after).
 
 ## [0.1.0a20] — 2026-12-23
 
