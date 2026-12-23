@@ -45,6 +45,41 @@ Five paths are always reachable without a key, whatever the configuration:
 `/openapi.json`. A client whose key is wrong or missing must still be able to
 stop the arm and probe health.
 
+### Raw commands and the type of a number
+
+`POST /api/v1/invoke/{name}` sends one controller command that FWS has no
+typed route for, through the same gates: the command's class decides whether
+it needs a lease and a confirmation (`GET /api/v1/invoke/policy`), and every
+call is audited. `GET /api/v1/invoke/{name}` shows a command's arguments in
+wire order.
+
+The controller's command channel is typed, and JSON has one number type. An
+FR20 on robot software 3.9.8 answered `GetForwardKin` and `GetInverseKinRef`
+with `fault -501: Value of type INT supplied where type DOUBLE was expected`
+whenever one whole number in a joint list or a pose arrived as an integer.
+So the gateway sends a number in the type FAIRINO's SDK sends it, wherever
+the SDK says:
+
+| In the command's entry | What goes out |
+|---|---|
+| `wire_types`: `int` or `float` | that type; `68` and `68.0` are the same |
+| `wire_elements`: `[float]` or `[int]` | every number of the list in that type |
+| `wire_elements`: `float` or `int` | that type, for one value the SDK takes out of such a list |
+| `wire_types`: `any` or `list`, and nothing in `wire_elements` | as written: `68` as an integer, `68.0` as a double |
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/invoke/GetInverseKinRef \
+  -H 'content-type: application/json' \
+  -d '{"args": [0, [700, 0, 300, 180, 0, 0], [0, -90, 90, -90, -90, 0]]}'
+```
+
+Both lists go out as doubles, and `args_sent` in the answer shows what was
+sent. The last row covers the lists the SDK assembles value by value
+(`SetAdmittanceParams`, for one): a browser cannot write `68.0` in JSON, so
+call those from a client that can. The table of element types is
+`fws/protocol/wire_elements.py`, read from the SDK release the command
+registry was extracted from.
+
 ### The live specification
 
 The specification is the running application, not this page. It is served

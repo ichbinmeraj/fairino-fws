@@ -14,6 +14,9 @@ machine (controller software v3.8.5.1) without owning one. Reproduced quirks:
   * a soft-limit violation latches fault main=1 sub=22 until ResetAllError
   * an unreachable IK target returns error 112; on 3.9.8 and later a target
     beyond reach returns 38, as an FR20 on 3.9.8 did
+  * GetForwardKin and GetInverseKinRef answer an integer in a list of
+    doubles with fault -501 (the command channel is typed), as an FR20 on
+    3.9.8 did
   * LuaUpLoadUpdate compiles and returns only 0 or -1; the real verdict goes to
     the controller log, whose filenames/mtimes do not order it
   * a wedged Lua validator returns -1 at a fixed ~4.09 s
@@ -860,9 +863,22 @@ class FakeController:
             return ok(self.state.loaded_program)
 
         # -- kinematics --------------------------------------------------
+        def doubles(*lists):
+            """The command channel is typed. MEASURED on an FR20 on 3.9.8,
+            23 Dec 2026: GetForwardKin with whole-number joints, and
+            GetInverseKinRef with one whole number in the pose or in the
+            reference joints, were each answered with this fault when the
+            number arrived as an integer. ASSUMED: the same on every other
+            release. The fake's other calls still take an integer where a
+            controller may not."""
+            if any(type(v) is int for values in lists for v in values):
+                raise Fault(-501, "Value of type INT supplied where type "
+                                  "DOUBLE was expected.")
+
         def GetForwardKin(joints):
             if len(joints) != 6:
                 raise Fault(-502, "GetForwardKin expects 6 joint values")
+            doubles(joints)
             return ok(*self.state.tcp(list(joints)))
 
         def GetInverseKin(kind, pose, config):
@@ -880,6 +896,7 @@ class FakeController:
         def GetInverseKinRef(kind, pose, ref):
             if len(pose) != 6 or len(ref) != 6:
                 raise Fault(-502, "GetInverseKinRef expects two 6-vectors")
+            doubles(pose, ref)
             try:
                 joints = self.state.solve(list(pose), list(ref))
             except kinematics.Unreachable as exc:
