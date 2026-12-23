@@ -13,8 +13,11 @@
 // agreement() still compares the model's TCP against the controller's
 // reported TCP on every frame — the badge is the proof, not the pedigree.
 //
-// The 'sim' model reproduces fws/testing/kinematics.py exactly; it is what
-// `fws --simulator` really computes and is deliberately not an FR5.
+// The 'sim' model is the chain `fws --simulator` computed before gateway
+// 0.1.0a17 (that release's fws/testing/kinematics.py), which was deliberately
+// not an FR5. From 0.1.0a17 the simulator moves the gateway's own chain for a
+// real FR arm and the gateway names that arm, so it is drawn like any other.
+// 'sim' is still scored, and wins against an older gateway's simulator.
 
 const RAD = Math.PI / 180;
 
@@ -84,7 +87,7 @@ export const MODELS = {
     id: 'fr5',
     label: 'FR5 (measured)',
     provenance: 'exact',
-    note: 'Fitted to this controller’s own GetForwardKin: '
+    note: 'Built in: fitted to an FR5 controller’s own GetForwardKin, '
         + '0.00 mm RMS over 59 sampled poses.',
     reach: 922,
     meshUrl: 'models/fr5.json',
@@ -151,7 +154,7 @@ MODELS.fr20 = {
   ...MODELS.fr5,
   id: 'fr20',
   label: 'FR20 (measured)',
-  note: 'Fitted to this controller’s own GetForwardKin: '
+  note: 'Built in: fitted to an FR20 controller’s own GetForwardKin, '
       + '0.00 mm RMS over 63 sampled poses.',
   reach: 1854,
   meshUrl: 'models/fr20.json',
@@ -426,10 +429,12 @@ export function agreement(model, joints, reportedTcp, toolOffset) {
   return Math.hypot(dx, dy, dz);
 }
 
-/** Verdict for the badge. Thresholds are display choices, not physics. */
-export function verdict(errorMm) {
+/** Verdict for the badge. Thresholds are display choices, not physics.
+ * `against` names what reported the TCP: the controller, or the gateway's
+ * simulator, so the badge says which when it is read on its own. */
+export function verdict(errorMm, against = 'controller') {
   if (errorMm === null) return { level: 'unknown', text: 'no comparison yet' };
-  if (errorMm < 1.0)   return { level: 'ok',      text: `matches controller (${errorMm.toFixed(2)} mm)` };
+  if (errorMm < 1.0)   return { level: 'ok',      text: `matches ${against} (${errorMm.toFixed(2)} mm)` };
   if (errorMm < 25.0)  return { level: 'warn',    text: `${errorMm.toFixed(1)} mm from reported TCP` };
   return { level: 'bad', text: `model disagrees by ${errorMm.toFixed(0)} mm — shape only` };
 }

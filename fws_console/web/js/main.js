@@ -35,11 +35,35 @@ const events = new Events(api.wsOrigin, () => api.apiKey);
 const $ = (id) => document.getElementById(id);
 
 let model = MODELS.sim;
-// The simulator reports the same identity string as real hardware, so the
-// model cannot be picked by name. Instead every candidate is scored against
-// the controller's own reported TCP for the first second of frames and the
-// one that measures best wins — the same honesty machinery as the badge.
+// Before gateway 0.1.0a17 the simulator reported the same identity string as
+// real hardware while moving another chain, so the model cannot be picked by
+// name alone. Instead every candidate is scored against the controller's own
+// reported TCP for the first second of frames and the one that measures best
+// wins — the same honesty machinery as the badge.
 let candidates = null;              // [{model, sum, n}] while unlocked
+// From gateway 0.1.0a17 the simulator moves a real FR arm on the gateway's own
+// chain, so the page looks like a real cell. It reports this name as its
+// controller's OS (fws.model.SIMULATOR_QNX); the header then says SIMULATOR,
+// the badge says "matches simulator" and the note beside it says what that
+// is worth. Exactly this name and nothing like it: the mark must never show
+// over a real controller.
+const SIMULATOR_OS = 'FWS-SIMULATOR';
+// Short: the note has one line, and this one has to stand whole down to a
+// 1160 px screen. It reads on from the badge.
+const SIMULATOR_NOTE = 'Proves nothing about a real arm.';
+const SIMULATOR_WHY = 'The gateway’s own simulator moves this same chain, so '
+  + 'agreeing with it proves nothing about a real arm.';
+let simulated = false;
+
+function showModelNote() {
+  const el = $('model-note');
+  // The older simulator's own model ('sim') has no chain, and its note
+  // already says what it is.
+  const sim = simulated && Boolean(model.chain);
+  el.textContent = sim ? SIMULATOR_NOTE : model.note;
+  // One line, cut short on a narrow stage: whole on hover.
+  el.title = sim ? SIMULATOR_WHY : model.note;
+}
 let commanding = false;             // one command in flight at a time, on purpose
 let lastLimits = null;
 let readOnly = false;
@@ -1090,7 +1114,7 @@ function renderTickInner(f) {
     const v = err === null && tcpWithheld
       ? { level: 'warn', text: 'no comparison: TCP withheld' }
       : toolKnown || err === null || err < 1.0
-      ? verdict(err)
+      ? verdict(err, simulated ? 'simulator' : 'controller')
       : { level: 'warn',
           text: `tool offset unknown — tip drawn to the flange (${err.toFixed(0)} mm)` };
     const badge = $('model-badge');
@@ -1113,7 +1137,7 @@ function lockModel(f) {
   // with the model the controller named, meshes included.
   if (++lockAttempts > 50 && !candidates.some((c) => c.n > 0)) {
     candidates = null;
-    $('model-note').textContent = model.note;
+    showModelNote();
     loadMeshes(model);
     return;
   }
@@ -1126,7 +1150,7 @@ function lockModel(f) {
     view.clearTrail();
     log(`kinematic model: ${model.label} (measured best fit)`);
   }
-  $('model-note').textContent = model.note;
+  showModelNote();
   loadMeshes(model);
   // The default camera is a guess; once the model is known and a pose is
   // on screen, frame the arm properly.
@@ -1137,7 +1161,9 @@ let meshData = null;        // the arm's own link meshes, as fetched
 let meshModel = null;
 
 function loadMeshes(m) {
-  if (!m.chain) return;                 // the simulator: a skeleton, on purpose
+  // The 'sim' model (the simulator of a gateway older than 0.1.0a17) has no
+  // chain: it stays a skeleton, on purpose.
+  if (!m.chain) return;
   const plain = () => {
     meshData = primitiveShell(m); meshModel = m; applyMeshes(); view.fit();
   };
@@ -1358,7 +1384,9 @@ async function loadMode({ quiet = false } = {}) {
     if (!quiet) {
       log(modeState
         ? `robot mode: ${modeState} (${modeSource || 'gateway'})`
-        : `robot mode unknown${modeSource ? ` — ${modeSource}` : ''}`);
+        // The gateway's reason begins "unknown: ...": say it once.
+        : `robot mode unknown${modeSource
+          ? ` — ${modeSource.replace(/^unknown:\s*/, '')}` : ''}`);
     }
   } catch (e) {
     const noEndpoint = e instanceof ApiError && e.status === 404;
@@ -1548,7 +1576,11 @@ async function boot() {
   try {
     const r = await api.robot();
     $('sc-robot-name').textContent = r.model || 'unknown robot';
-    log(`connected to ${r.model} (${r.software})`);
+    simulated = typeof r.os === 'string' && r.os.trim() === SIMULATOR_OS;
+    $('sc-simulator').hidden = !simulated;
+    log(simulated
+      ? `connected to the gateway’s simulator: ${r.model} (${r.software}). No robot is connected.`
+      : `connected to ${r.model} (${r.software})`);
     // The gateway names the arm (fws/arms.py); ask it, not a guess here.
     let aid = r.arm && r.arm.arm;
     if (!aid) {
@@ -1594,7 +1626,7 @@ async function boot() {
     } else {
       log(`cannot identify controller: ${e.message}`, 'err');
     }
-    $('model-note').textContent = model.note;
+    showModelNote();
   }
 
   try {

@@ -185,6 +185,9 @@ header {
 }
 .brand small { color: var(--faint); font-weight: 500; font-size: var(--fs-xs);
                text-transform: uppercase; letter-spacing: 0.08em; }
+/* Beside the brand, not in .robot-id: that is hidden on a narrow screen, and
+   this must show wherever the page does. */
+.sim-mark { text-transform: uppercase; letter-spacing: 0.08em; }
 
 .spacer { flex: 1; }
 
