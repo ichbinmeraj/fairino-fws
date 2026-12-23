@@ -395,14 +395,61 @@ export async function teach(root, api, log, toast) {
     </svg>`);
   }
 
+  // The list is read again under whoever is looking at it: a script writes
+  // a point, and every row below it moves down. The open row carries go to
+  // and delete, and a row that slides under the pointer takes a press
+  // meant for something else. So a read holds one row still: the open one
+  // if it is in view, else the first in view. Where it cannot (the list is
+  // shorter than its box, or that row is gone), a press on a row's buttons
+  // is not taken for a moment (below).
+  const SHIFT_GUARD_MS = 600;
+  let shiftedAt = -Infinity;
+  const rowInView = () => {
+    const box = root.querySelector('.teach-list').getBoundingClientRect();
+    const seen = (r) => {
+      const b = r.getBoundingClientRect();
+      return b.bottom > box.top && b.top < box.bottom;
+    };
+    const rows = [...root.querySelectorAll('#tp-rows tr[data-pt]')];
+    return rows.find((r) => r.dataset.pt === shown && seen(r))
+      || rows.find(seen) || null;
+  };
+  const pointNames = () => points.map((p) => p.name).join('\n');
+
+  // Events start reads too, so two can be on their way at once and answer
+  // in the wrong order: a slow one from before a point was written, after a
+  // quick one from after it. Only the newest read writes the list.
+  let pointsRead = 0;
+  // Why the last read of the points failed, or null when it did not. A
+  // read that fails is not "no points yet", and the list says which it is.
+  let pointsUnread = null;
   const refreshPoints = async () => {
+    const mine = ++pointsRead;
+    let got = [];
+    let failed = null;
     try {
-      points = (await api.get('/api/v1/poses')).poses || [];
+      got = (await api.get('/api/v1/poses')).poses || [];
     } catch (e) {
-      points = [];
-      log(`could not read poses: ${e.message}`, 'err');
+      failed = e.message;
+      if (mine === pointsRead) log(`could not read poses: ${e.message}`, 'err');
     }
+    if (mine !== pointsRead) return;
+    pointsUnread = failed;
+    const row = rowInView();
+    const held = row && { name: row.dataset.pt, top: row.getBoundingClientRect().top };
+    const before = pointNames();
+    points = got;
     renderPoints();
+    if (!held || before === pointNames()) return;  // no row to move, or none did
+    const now = [...root.querySelectorAll('#tp-rows tr[data-pt]')]
+      .find((r) => r.dataset.pt === held.name);
+    if (now) {
+      root.querySelector('.teach-list').scrollTop
+        += now.getBoundingClientRect().top - held.top;
+    }
+    if (!now || Math.abs(now.getBoundingClientRect().top - held.top) > 2) {
+      shiftedAt = performance.now();
+    }
   };
 
   const renderPoints = () => {
@@ -425,7 +472,14 @@ export async function teach(root, api, log, toast) {
         <button class="btn btn-sm btn-ghost" data-del="${esc(p.name)}">delete</button>
         </div>
       </td></tr>`).join('')
-      || '<tr><td ><span class="small faint">no points yet — jog the arm, name the pose, capture</span></td></tr>';
+      || (pointsUnread === null
+        ? '<tr><td ><span class="small faint">no points yet — jog the arm, name the pose, capture</span></td></tr>'
+        : `<tr><td><span class="small warn-text">the points could not be read: ${
+          esc(pointsUnread)}</span>
+          <button class="btn btn-sm btn-ghost" data-reread="1">read again</button></td></tr>`);
+    for (const b of root.querySelectorAll('[data-reread]')) {
+      b.onclick = () => refreshPoints();
+    }
     for (const b of root.querySelectorAll('[data-show]')) {
       b.onclick = () => {
         shown = shown === b.dataset.show ? null : b.dataset.show;
@@ -487,6 +541,18 @@ export async function teach(root, api, log, toast) {
       };
     }
   };
+  // A press in the first moments after the rows moved was aimed at what
+  // stood there before. Go to moves the arm, and delete asks nothing for a
+  // point that is not used. The press is not taken, and says so.
+  $id('#tp-rows').addEventListener('click', (e) => {
+    if (performance.now() - shiftedAt >= SHIFT_GUARD_MS) return;
+    if (!e.target.closest('.teach-pt-actions button')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    toast('The list changed as you pressed, so nothing was done. Press again.',
+          'warn');
+  }, true);
+
   // Move anything this browser still holds, then show what the gateway has.
   migrateLegacyPoints(api, log)
     .catch((e) => log(`could not migrate browser points: ${e.message}`, 'err'))
@@ -764,6 +830,8 @@ export async function teach(root, api, log, toast) {
   teach.refresh = () => {
     refreshPoints(); showFrames(); guide.refresh(); paths.refresh(); seq.refresh();
   };
+  // The points alone, for a change that arrives while this page is open.
+  teach.refreshPoints = refreshPoints;
 }
 
 export const TEACH_PANELS = { teach };

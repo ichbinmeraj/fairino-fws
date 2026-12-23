@@ -1715,6 +1715,19 @@ async function boot() {
   // TTL, which is exactly the failure mode the gateway watchdog handles.
 }
 
+/** Teach reads its points again while it is the page on screen; a hidden
+ * Teach reads them when it is opened. One read for a burst, since a script
+ * may write fifty points in a second. */
+let posesTimer = null;
+function pointsMayHaveChanged() {
+  const t = ALL_PANELS.teach;
+  const sec = document.querySelector('section[data-tab="teach"]');
+  if (t && t.refreshPoints && sec && !sec.hidden) {
+    clearTimeout(posesTimer);
+    posesTimer = setTimeout(() => t.refreshPoints(), 300);
+  }
+}
+
 /** React to a pushed gateway event.
  *
  * These are edges, not samples: each one happened once, just now. The
@@ -1724,6 +1737,21 @@ async function boot() {
  */
 function onGatewayEvent(e) {
   const kind = e.kind || '';
+  // A gap is never silent: the gateway counts the events it had to drop
+  // for a console that fell behind, and puts the count on the next event
+  // it sends, whatever that event is. So it is read here, before any
+  // handler below returns. What was dropped is not known. It may have been
+  // a point, so Teach reads its points again.
+  if (e.dropped) {
+    log(`${e.dropped} event(s) dropped — this console fell behind`, 'warn');
+    pointsMayHaveChanged();
+  }
+  // A taught point written, captured, renamed or deleted by anyone: a
+  // script, an agent, another console.
+  if (kind.startsWith('audit.poses.')) {
+    pointsMayHaveChanged();
+    return;
+  }
   if (kind === 'audit.watchdog.stop') {
     toast(`Watchdog STOPPED the arm — ${e.actor || 'a client'} `
           + `stopped renewing its lease`, 'err', true);
@@ -1792,10 +1820,6 @@ function onGatewayEvent(e) {
     toast(`Flight recorder saved ${e.file}`, '', false);
     log(`flight recorder dumped ${e.file}`, 'ok');
     return;
-  }
-  if (kind.startsWith('audit.') && e.dropped) {
-    // A gap is never silent: the gateway counts what it had to drop.
-    log(`${e.dropped} event(s) dropped — this console fell behind`, 'warn');
   }
 }
 

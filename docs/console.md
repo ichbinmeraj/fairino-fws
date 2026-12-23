@@ -78,7 +78,7 @@ attention is the one thing seen.
 
 | Page | What it binds to |
 |---|---|
-| **Teach** | capture live poses into a point store, generate literal-pose programs the gateway can pre-flight, read the controller's own taught points, move point tables whole, define tool and work object frames with current-TCP capture, and an honestly-labelled experimental drag-teach |
+| **Teach** | capture live poses into a point store, generate literal-pose programs the gateway can pre-flight, read the controller's own taught points, move point tables whole, define tool and work object frames with current-TCP capture, and an honestly-labelled experimental drag-teach. The point list follows a point written by a script or another console while the page is on screen |
 
 ### Setup
 

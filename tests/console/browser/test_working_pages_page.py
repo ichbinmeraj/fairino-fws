@@ -9,8 +9,10 @@ Skipped where Playwright or Chromium is missing, as the other files here.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -125,6 +127,32 @@ def _open(page, section, tab=None):
 def _sideways(page):
     return page.evaluate(
         "document.documentElement.scrollWidth > innerWidth + 1")
+
+
+POINT = {"joints": [0.0, -90.0, 90.0, -90.0, -90.0, 0.0],
+         "tcp": [500.0, 100.0, 300.0, 180.0, 0.0, 90.0],
+         "tool": 1, "wobj": 0, "overwrite": True}
+
+
+@contextlib.contextmanager
+def _a_point_from_elsewhere(base, name, client):
+    """A point written through the API, as a script would, and removed."""
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["config"], "client_id": client})["token"]
+    try:
+        _call(base, "PUT", f"/api/v1/poses/{name}", POINT, token)
+        yield
+    finally:
+        with contextlib.suppress(Exception):
+            _call(base, "DELETE", f"/api/v1/poses/{name}", token=token)
+        _call(base, "DELETE", "/api/v1/control", token=token)
+
+
+def _reads_of_the_points(page):
+    reads = []
+    page.on("request", lambda r: reads.append(r.url)
+            if r.method == "GET" and r.url.endswith("/api/v1/poses") else None)
+    return reads
 
 
 def test_teach_shows_two_long_names_whole_and_draws_the_sequence(page, taught):
@@ -308,6 +336,254 @@ def test_a_press_anywhere_on_a_program_row_shows_it(page):
         "(n) => document.getElementById('rl-name').value === n", arg=name,
         timeout=5000)
     assert "is-shown" in (row.get_attribute("class") or "")
+
+
+def test_teach_follows_a_point_written_while_it_is_on_screen(page, taught):
+    """A point from a script or another console appears without a reload,
+    and one that is deleted goes."""
+    _open(page, "teach")
+    page.wait_for_selector(f'[data-show="{LONG_A}"]')
+    base = page.gateway
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["config"], "client_id": "test-live"})["token"]
+    try:
+        _call(base, "PUT", "/api/v1/poses/written_by_a_script", {
+            "joints": [0.0, -90.0, 90.0, -90.0, -90.0, 0.0],
+            "tcp": [500.0, 100.0, 300.0, 180.0, 0.0, 90.0],
+            "tool": 1, "wobj": 0, "overwrite": True}, token)
+        page.wait_for_selector('[data-show="written_by_a_script"]',
+                               timeout=5000)
+        _call(base, "DELETE", "/api/v1/poses/written_by_a_script",
+              token=token)
+        page.wait_for_selector('[data-show="written_by_a_script"]',
+                               state="detached", timeout=5000)
+    finally:
+        _call(base, "DELETE", "/api/v1/control", token=token)
+
+
+def test_a_point_someone_is_reading_stays_put_when_the_list_is_read_again(
+        page, taught):
+    """Somebody has a point open far down the list and reads its numbers
+    while a script writes another one, with a name that sorts above it. The
+    list is read again under them. Their point stays open and stays where
+    it is on the screen: its buttons are go to and delete, and a row that
+    slides under the pointer takes a press meant for something else."""
+    _open(page, "teach")
+    page.wait_for_selector('[data-show="P30"]', state="attached")
+    if "is-shown" not in (page.get_attribute('tr[data-pt="P30"]', "class") or ""):
+        page.click('[data-show="P30"]')
+    page.locator('tr[data-pt="P30"]').scroll_into_view_if_needed()
+    assert page.evaluate("document.querySelector('.teach-list').scrollTop") > 0, (
+        "the list is not scrolled, so this would prove nothing")
+    top = ("Math.round(document.querySelector('tr[data-pt=\"P30\"]')"
+           ".getBoundingClientRect().top)")
+    before = page.evaluate(top)
+    with _a_point_from_elsewhere(page.gateway, "A_written_above", "test-open"):
+        page.wait_for_selector('[data-show="A_written_above"]',
+                               state="attached", timeout=5000)
+        assert "is-shown" in page.get_attribute('tr[data-pt="P30"]', "class"), (
+            "the point somebody was reading closed under them")
+        assert abs(page.evaluate(top) - before) <= 2, (
+            "the point somebody was reading moved under them")
+    # And when the point above is deleted again.
+    page.wait_for_selector('[data-show="A_written_above"]', state="detached",
+                           timeout=5000)
+    assert abs(page.evaluate(top) - before) <= 2
+
+
+@pytest.fixture
+def scripted(page):
+    """A second console on the same gateway whose event stream is the
+    test's to write: what arrives on /ws/events is what the test sends. So
+    an event can carry a count of dropped ones, fifty can come at once, and
+    a point written through the API reaches this console only when the test
+    says so."""
+    other = page.context.browser.new_page(
+        viewport={"width": 1440, "height": 900})
+    sockets = []
+    other.route_web_socket(re.compile(r"/ws/events"),
+                           lambda ws: sockets.append(ws))
+    try:
+        other.goto(f"{page.gateway}/console/")
+        other.wait_for_function(
+            "document.getElementById('sc-stream-text').textContent"
+            " === 'live'", timeout=15000)
+        deadline = time.time() + 5
+        while not sockets and time.time() < deadline:
+            other.wait_for_timeout(50)
+        assert sockets, "the console never opened its event stream"
+        other.gateway = page.gateway
+        other.say = lambda **event: sockets[-1].send(json.dumps(event))
+        yield other
+    finally:
+        other.close()
+
+
+def test_a_gap_in_the_events_is_said_whichever_event_carries_it(scripted):
+    """The gateway counts the events it had to drop for a console that fell
+    behind, and puts the count on the next event it sends, whatever that
+    event is. Here it rides on a fault clearing. That event has a handler of
+    its own, and the count was read only after every such handler had
+    returned, so the gap was said by luck."""
+    scripted.say(kind="fault.cleared", main=1, sub=113, dropped=7)
+    scripted.wait_for_function(
+        "document.getElementById('log').textContent.includes('7 event')",
+        timeout=5000)
+
+
+def test_after_a_gap_teach_reads_its_points_again(scripted, taught):
+    """What was dropped is not known. It may have been a point being
+    written, so Teach reads its points again after a gap."""
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    with _a_point_from_elsewhere(scripted.gateway, "written_in_the_gap",
+                                 "test-gap"):
+        # The point's own event never arrives here: this stream is the
+        # test's. All this console hears is that it missed something.
+        scripted.say(kind="telemetry.up", dropped=3)
+        scripted.wait_for_selector('[data-show="written_in_the_gap"]',
+                                   timeout=5000)
+
+
+def test_fifty_point_events_at_once_are_one_read(scripted, taught):
+    """A script may write fifty points in a second. Teach reads them once,
+    when the burst is over."""
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    reads = _reads_of_the_points(scripted)
+    scripted.wait_for_timeout(1200)
+    assert reads == [], "Teach reads its points while nothing happens"
+    for i in range(50):
+        scripted.say(kind="audit.poses.write", name=f"burst_{i}",
+                     actor="a script")
+    scripted.wait_for_timeout(1500)
+    assert len(reads) == 1, f"{len(reads)} reads of the points for one burst"
+
+
+def test_a_slow_older_answer_does_not_put_the_older_list_back(scripted, taught):
+    """Two reads of the points can answer in the wrong order. The first is
+    slow; a point is written; the second read answers at once and the page
+    shows the point. When the first answer comes in at last it holds the
+    list from before, and it must not replace the newer one."""
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    slow = []
+
+    def first_is_slow(route):
+        if slow:
+            route.continue_()
+        else:
+            # The gateway's answer as of now, kept back by the test.
+            slow.append((route, route.fetch()))
+
+    scripted.route(re.compile(r"/api/v1/poses$"), first_is_slow)
+    try:
+        scripted.say(kind="audit.poses.write", name="anything")
+        deadline = time.time() + 5
+        while not slow and time.time() < deadline:
+            scripted.wait_for_timeout(50)
+        assert slow, "the first read never started"
+        with _a_point_from_elsewhere(scripted.gateway, "written_second",
+                                     "test-order"):
+            scripted.say(kind="audit.poses.write", name="written_second")
+            scripted.wait_for_selector('[data-show="written_second"]',
+                                       timeout=5000)
+            route, older = slow[0]
+            route.fulfill(response=older)
+            scripted.wait_for_timeout(700)
+            assert scripted.locator('[data-show="written_second"]').count(), (
+                "the slow answer put the older list back")
+    finally:
+        scripted.unroute(re.compile(r"/api/v1/poses$"))
+
+
+def test_a_read_of_the_points_that_fails_does_not_say_there_are_none(
+        scripted, taught):
+    """A list that reads itself again can fail by itself: the gateway is
+    busy for a moment. That is not "no points yet". The page says the read
+    failed, and reads again when asked."""
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    rows = scripted.locator('#tp-rows tr[data-pt]').count()
+    busy = [True]
+
+    def busy_once(route):
+        if busy[0]:
+            route.fulfill(status=503, content_type="application/json",
+                          body='{"detail": "the point store is busy"}')
+        else:
+            route.continue_()
+
+    scripted.route(re.compile(r"/api/v1/poses$"), busy_once)
+    try:
+        scripted.say(kind="audit.poses.write", name="anything")
+        scripted.wait_for_function(
+            "!document.querySelector('#tp-rows tr[data-pt]')", timeout=5000)
+        said = scripted.locator('#tp-rows').inner_text()
+        assert "no points yet" not in said, said
+        assert "could not be read" in said, said
+        assert "the point store is busy" in said, said
+        busy[0] = False
+        scripted.click('#tp-rows [data-reread]')
+        scripted.wait_for_selector(f'[data-show="{LONG_A}"]', timeout=5000)
+        assert scripted.locator('#tp-rows tr[data-pt]').count() == rows
+    finally:
+        scripted.unroute(re.compile(r"/api/v1/poses$"))
+
+
+def test_a_press_right_after_the_rows_moved_is_not_taken(scripted, taught):
+    """Where the list cannot be held still (it is shorter than its box, so
+    there is nothing to scroll), a point written above moves every row
+    down. A press in the first moments after that was aimed at what stood
+    there before. Go to moves the arm and delete asks nothing for a point
+    that is not used, so such a press does nothing and says so. A press a
+    moment later is taken.
+
+    The point here is one a sequence uses, so the press that is taken ends
+    in the page's question and not in a delete."""
+    scripted.set_viewport_size({"width": 1440, "height": 3000})
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    assert scripted.evaluate(
+        "(() => { const b = document.querySelector('.teach-list');"
+        " return b.scrollHeight <= b.clientHeight + 1; })()"), (
+        "the list scrolls, so it can be held still and this proves nothing")
+    asked = []
+    scripted.on("request", lambda r: asked.append(r.url)
+                if "/api/v1/poses/P7/" in r.url else None)
+    scripted.click('[data-show="P7"]')
+    delete = scripted.locator('tr[data-pt="P7"] [data-del="P7"]')
+    delete.wait_for(state="visible")
+    top = delete.bounding_box()["y"]
+    with _a_point_from_elsewhere(scripted.gateway, "A_written_above",
+                                 "test-guard"):
+        scripted.say(kind="audit.poses.write", name="A_written_above")
+        # Pressed in the page, in the frame the row is seen to have moved:
+        # a press sent from here could arrive after the moment has passed.
+        scripted.evaluate(
+            """y => new Promise((done) => {
+              const look = () => {
+                const b = document.querySelector('[data-del="P7"]');
+                if (b && b.getBoundingClientRect().top > y + 10) {
+                  b.click(); done();
+                } else requestAnimationFrame(look);
+              };
+              look();
+            })""", top)
+        scripted.wait_for_function(
+            "document.getElementById('toasts').textContent"
+            ".includes('nothing was done')", timeout=3000)
+        scripted.wait_for_timeout(900)
+        assert asked == [], "the press was taken: the page asked about P7"
+        delete.click()
+        # The dialog is made the first time one is shown.
+        scripted.wait_for_function(
+            "(document.getElementById('dlg-title') || {}).textContent"
+            " === 'Delete P7?'", timeout=3000)
+        assert asked and asked[0].endswith("/api/v1/poses/P7/usage")
+        scripted.click("#dlg-cancel")
+    points = _call(scripted.gateway, "GET", "/api/v1/poses")["poses"]
+    assert "P7" in [p["name"] for p in points]
 
 
 def test_programs_is_three_columns_and_a_message_stays_off_run_and_stop(page):
