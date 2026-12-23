@@ -30,10 +30,17 @@ from pydantic import BaseModel, Field
 
 from . import zones as zones_mod
 from .access import full_access
-from .driver import RobotError
+from .driver import RobotError, background_calls
 from .zones import PathChecker, Verdict, Zone, ZoneError, ZoneStore
 
 PREFIX = "/api/v1"
+
+#: How long the monitor waits before it asks again a controller that could
+#: not be asked which arm this is: one that is off, still booting, or
+#: ignoring connects while a program runs. Until the arm is known the
+#: monitor sees nothing, so this is short; asked on every pass, five times
+#: a second, the question kept the fault poller off the controller link.
+MODEL_ASK_AGAIN_S = 2.0
 
 GATEWAY_LAYER = {
     "layer": "gateway",
@@ -90,6 +97,7 @@ class ZoneGuard:
         self._driver = get_driver
         self._telemetry = get_telemetry
         self._model_string: str | None = None
+        self._could_not_ask_at: float | None = None
         self._lock = threading.Lock()
         self.monitor_state: dict[str, Any] = {
             "running": False, "last_check": None, "inside": {}}
@@ -105,11 +113,39 @@ class ZoneGuard:
             try:
                 self._model_string = str(self._driver().version().hardware)
             except Exception:
+                self._could_not_ask_at = time.monotonic()
                 return None           # could not ask; do not cache a guess
         return zones_mod.body_for(self._model_string, **kw)
 
+    def _body_for_a_pass(self) -> zones_mod.Body | None:
+        """body() for the monitor, which nobody waits on.
+
+        Its one question to the controller, which arm this is, carries the
+        short background timeout (fws/driver.py, background_calls): with
+        the full call timeout it held the link for 2 s at a time while the
+        controller ignored connects, and the driver took the controller
+        for unreachable (the simulator, 23 Dec 2026). And one that could
+        not be asked is not asked on the next pass but when
+        MODEL_ASK_AGAIN_S have passed. A route asks whenever it is called,
+        because a person waits on it, and what it learns is used here at
+        once. So is what the start-up arm check learns (remember_model)."""
+        if (self._model_string is None and self._could_not_ask_at is not None
+                and time.monotonic() - self._could_not_ask_at
+                < MODEL_ASK_AGAIN_S):
+            return None
+        with background_calls():
+            return self.body()
+
+    def remember_model(self, model_string: str) -> None:
+        """The controller's model string, from a caller that has just read
+        it. The start-up arm check asks the controller the same question,
+        in the background and until it is answered (app._ask_which_arm);
+        with its answer kept here, the monitor has nothing to ask."""
+        self._model_string = str(model_string)
+
     def forget_model(self) -> None:
         self._model_string = None
+        self._could_not_ask_at = None
 
     @property
     def active(self) -> bool:
@@ -224,7 +260,8 @@ class ZoneGuard:
         if live is None:
             return
         joints, tcp = live
-        body = self.body() if zones else None
+        # Only the question is a background call. The stop below is not.
+        body = self._body_for_a_pass() if zones else None
         now_inside: dict[str, Any] = {}
         if body is not None:
             caps = body.capsules(joints, body.tool_offset(joints, tcp))

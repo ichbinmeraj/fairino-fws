@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+import types
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,9 +19,10 @@ from fastapi.testclient import TestClient
 from fws import app as app_mod
 from fws import config as config_mod
 from fws import driver as driver_mod
+from fws import zones_api
 
 
-def _build(fake, tmp_path):
+def _build(fake, tmp_path, **settings):
     """A gateway on the simulator: built, not started."""
     app_mod.create_app(config_mod.load(**{
         "robot.ip": fake.host,
@@ -29,6 +31,7 @@ def _build(fake, tmp_path):
         "robot.upload_port": fake.upload_port,
         "robot.download_port": fake.download_port,
         "server.data_dir": str(tmp_path),
+        **settings,
     }))
 
 
@@ -56,6 +59,43 @@ def _hold_the_link(driver, monkeypatch, method):
     monkeypatch.setattr(driver, "_rpc", Slow())
 
 
+def _timeouts_carried(driver, monkeypatch, method, on_thread=None,
+                      answered=lambda: True):
+    """The list that fills, from now on, with the timeout each `method` of
+    this driver carries: None for a call with none of its own, which gets
+    the driver's full one. With `on_thread`, that thread's calls only.
+    While `answered()` is false no `method` gets an answer, on any thread."""
+    carried = []
+    real = driver._rpc
+
+    class Noting:
+        def __getattr__(self, name):
+            fn = getattr(real, name)
+
+            def call(*a):
+                if name == method:
+                    if on_thread in (None, threading.get_ident()):
+                        carried.append(driver._transport.call_timeout)
+                    if not answered():
+                        raise TimeoutError("the controller does not answer")
+                return fn(*a)
+            return call
+
+    monkeypatch.setattr(driver, "_rpc", Noting())
+    return carried
+
+
+def _until(happened, timeout_s=5.0):
+    """Wait for it, `timeout_s` at most. Says whether it happened, and does
+    not ask again once it has: `happened` may be a step that is repeated."""
+    deadline = time.monotonic() + timeout_s
+    while not happened():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
 def _slow_calls_in(published):
     return [e["method"] for e in published if e["kind"] == "driver.slow_call"]
 
@@ -63,6 +103,10 @@ def _slow_calls_in(published):
 # A read the simulator answers and nothing in the gateway sends, so a slow
 # one is the test's own call and no loop's.
 ONLY_HERE = "GetSDKVersion"
+
+# A zone the simulator's arm is in, wherever it stands.
+ARM_IS_IN_IT = {"shape": "box", "center": [0, 0, 500],
+                "size": [4000, 4000, 4000]}
 
 
 class TestTheStateStreamNeverCallsTheRobotOnTheLoop:
@@ -242,20 +286,7 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
     def test_a_read_made_in_such_a_loop_carries_the_short_timeout(
             self, fake, tmp_path, monkeypatch):
         _build(fake, tmp_path)
-        carried = []
-        real = app_mod.driver._rpc
-
-        class Spy:
-            def __getattr__(self, name):
-                fn = getattr(real, name)
-
-                def call(*a):
-                    if name == ONLY_HERE:
-                        carried.append(app_mod.driver._transport.call_timeout)
-                    return fn(*a)
-                return call
-
-        monkeypatch.setattr(app_mod.driver, "_rpc", Spy())
+        carried = _timeouts_carried(app_mod.driver, monkeypatch, ONLY_HERE)
         app_mod._in_background(lambda done: app_mod.driver._call(ONLY_HERE),
                                threading.Event())
         # And only there: the same read by a caller someone waits on has no
@@ -263,21 +294,202 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
         app_mod.driver._call(ONLY_HERE)
         assert carried == [driver_mod.BACKGROUND_TIMEOUT_S, None]
 
+    def test_a_command_made_in_such_a_loop_carries_none(
+            self, fake, tmp_path, monkeypatch):
+        """Reads only. A command cut short after the controller acted would
+        be reported as failed when it happened (the note in the driver's
+        _call), so it keeps the driver's full timeout."""
+        _build(fake, tmp_path)
+        carried = _timeouts_carried(app_mod.driver, monkeypatch, "SetSpeed")
+        app_mod._in_background(lambda done: app_mod.driver.set_speed(20),
+                               threading.Event())
+        assert carried == [None]
+
+    def test_the_short_timeout_is_no_longer_than_the_fault_pollers(self):
+        """How long a background read may hold the link is measured on the
+        fault poller's read, which passes a timeout of its own: under a
+        second while the controller ignores connects
+        (tests/test_controller_ignores_connects.py). A loop with no timeout
+        of its own gets this one, so it must not be the longer of the two."""
+        assert driver_mod.BACKGROUND_TIMEOUT_S <= app_mod.ERROR_POLL_TIMEOUT_S
+
     def test_the_gateway_starts_its_loops_that_way(self, fake, tmp_path,
                                                    monkeypatch):
-        """All six, and not the backup scheduler: its own driver needs
-        minutes for a controller backup (the note where they are started)."""
+        """All six, and nothing else. Not the backup scheduler: its own
+        driver needs minutes for a controller backup (the note where they
+        are started). Not the zone monitor: the stop it may issue is no
+        background call, so only its question is marked (the next test)."""
         started = []
         monkeypatch.setattr(app_mod, "_in_background",
                             lambda loop, done: started.append(loop))
         _build(fake, tmp_path)
         with TestClient(app_mod.app):
-            deadline = time.monotonic() + 5.0
-            while len(started) < 6 and time.monotonic() < deadline:
-                time.sleep(0.01)
+            _until(lambda: len(started) >= 6)
         assert set(started) == {
             app_mod._error_poller, app_mod._recorder_sampler,
             app_mod._cross_checker, app_mod._gripper_monitor,
             app_mod.handguide.monitor_loop,
             app_mod.path_recorder.monitor_loop}
         assert len(started) == 6
+
+    def test_the_zone_monitor_asks_which_arm_this_is_that_way(
+            self, fake, tmp_path, monkeypatch):
+        """Which arm this is, is asked on every pass, five times a second,
+        until it has been answered once. With the full call timeout each
+        question held the link for 2 s while the controller ignored
+        connects, and after three the driver took the controller for
+        unreachable (the simulator, 23 Dec 2026)."""
+        # The gateway's own monitor is off, as in tests/test_zones_api.py.
+        # The pass is made here, on this thread, and only this thread's
+        # questions are looked at: the start-up check asks the same one.
+        _build(fake, tmp_path, **{"zones.monitor": False})
+        with TestClient(app_mod.app) as c:
+            guard = app_mod.zone_guard
+            r = c.put("/api/v1/zones/table", json={
+                "shape": "box", "center": [600, 0, -200],
+                "size": [800, 1200, 100]})
+            assert r.status_code == 200, r.text
+            carried = _timeouts_carried(
+                app_mod.driver, monkeypatch, "GetSoftwareVersion",
+                on_thread=threading.get_ident())
+
+            def a_pass_asked():
+                # A pass asks nothing before the first frame is in.
+                guard.monitor_once(lambda kind, **kw: None, lambda: {},
+                                   lambda action, **kw: None)
+                return carried
+            assert _until(a_pass_asked)
+            # And only there: asked for a route, where a person waits, the
+            # same question has no timeout of its own.
+            guard.forget_model()
+            guard.body()
+        assert carried == [driver_mod.BACKGROUND_TIMEOUT_S, None]
+
+
+class TestTheZoneMonitorDoesNotKeepAsking:
+    """Short as it is, the question on every pass was on the link 0.8 s of
+    each second while the controller ignored connects, and the fault
+    poller, which skips a tick when the driver is busy, did not get to ask
+    once in 9 s (the simulator, 23 Dec 2026). A question that could not be
+    asked is asked again when zones_api.MODEL_ASK_AGAIN_S have passed."""
+
+    SHORT = driver_mod.BACKGROUND_TIMEOUT_S
+
+    @pytest.fixture
+    def cell(self, fake, tmp_path, monkeypatch):
+        """A gateway started while its controller does not say which arm it
+        is, to anyone, until `link["up"]`: the start-up arm check could not
+        ask either. A zone the arm is in is stored, and the gateway's own
+        monitor is off.
+
+        `a_pass()` is one pass of the monitor, made on the test's thread.
+        `asked` fills with the timeout of each question that thread asks,
+        and `events` with what a pass publishes. The first question has
+        been asked, in vain."""
+        _build(fake, tmp_path, **{"zones.monitor": False})
+        cell = types.SimpleNamespace(
+            guard=app_mod.zone_guard, link={"up": False}, events=[])
+        cell.asked = _timeouts_carried(
+            app_mod.driver, monkeypatch, "GetSoftwareVersion",
+            on_thread=threading.get_ident(), answered=lambda: cell.link["up"])
+        cell.a_pass = lambda: cell.guard.monitor_once(
+            lambda kind, **kw: cell.events.append(kind), lambda: {},
+            lambda action, **kw: None)
+        with TestClient(app_mod.app) as c:
+            r = c.put("/api/v1/zones/cell", json=ARM_IS_IN_IT)
+            assert r.status_code == 200, r.text
+            # A pass asks nothing before the first frame is in.
+            assert _until(lambda: cell.a_pass() or cell.asked)
+            yield cell
+
+    def test_the_next_passes_do_not_ask(self, cell):
+        for _ in range(5):
+            cell.a_pass()
+        assert cell.asked == [self.SHORT]
+
+    def test_it_asks_again_when_the_wait_is_over(self, cell, monkeypatch):
+        monkeypatch.setattr(zones_api, "MODEL_ASK_AGAIN_S", 0.0)
+        cell.a_pass()
+        assert cell.asked == [self.SHORT, self.SHORT]
+        # Answered once, it is not asked again, wait or no wait.
+        cell.link["up"] = True
+        cell.a_pass()
+        cell.a_pass()
+        assert cell.asked == [self.SHORT] * 3
+        assert cell.events == ["zone.entered"]
+
+    def test_a_route_asks_during_the_wait_and_the_monitor_has_its_answer(
+            self, cell):
+        """A person waits on a route, so it asks whenever it is called, and
+        with no timeout of its own. What it learns is the monitor's at
+        once: the wait is for a question, not for the model."""
+        cell.guard.body()
+        assert cell.asked == [self.SHORT, None]
+        cell.link["up"] = True
+        assert cell.guard.body() is not None
+        cell.a_pass()
+        assert cell.asked == [self.SHORT, None, None]
+        assert cell.events == ["zone.entered"]
+
+    def test_forgetting_the_model_ends_the_wait(self, cell):
+        """create_app() does that: the next gateway's monitor asks on its
+        first pass, whatever the one before it was told."""
+        cell.guard.forget_model()
+        cell.a_pass()
+        assert cell.asked == [self.SHORT, self.SHORT]
+
+
+class TestTheArmCheckTellsTheZoneMonitor:
+    """The start-up arm check asks the controller which arm this is, in the
+    background and until it is answered (app._learn_arm). It tells the zone
+    guard, so a monitor whose first zone is stored while a program runs has
+    nothing to ask. Without that, a controller that ignored connects for
+    the whole run left the monitor blind until the run ended, in a gateway
+    that had known the arm since it started (the simulator, 23 Dec 2026)."""
+
+    SHORT = driver_mod.BACKGROUND_TIMEOUT_S
+
+    @pytest.fixture
+    def told(self, fake, tmp_path, monkeypatch):
+        """A gateway whose arm check has been answered, its own monitor
+        off. Then the run begins: from here on the controller does not say
+        which arm it is until `link["up"]`. `a_pass`, `asked` and `events`
+        as in the class above."""
+        _build(fake, tmp_path, **{"zones.monitor": False})
+        with TestClient(app_mod.app) as c:
+            told = types.SimpleNamespace(
+                guard=app_mod.zone_guard, link={"up": False}, events=[],
+                client=c)
+            assert _until(lambda: told.guard._model_string is not None), (
+                "the arm check did not tell the zone guard")
+            told.asked = _timeouts_carried(
+                app_mod.driver, monkeypatch, "GetSoftwareVersion",
+                on_thread=threading.get_ident(),
+                answered=lambda: told.link["up"])
+            told.a_pass = lambda: told.guard.monitor_once(
+                lambda kind, **kw: told.events.append(kind), lambda: {},
+                lambda action, **kw: None)
+            yield told
+
+    def test_a_zone_stored_during_a_run_is_watched_and_nothing_is_asked(
+            self, told):
+        r = told.client.put("/api/v1/zones/cell", json=ARM_IS_IN_IT)
+        assert r.status_code == 200, r.text
+        # A pass sees nothing before the first frame is in.
+        assert _until(lambda: told.a_pass() or told.events)
+        assert told.events == ["zone.entered"]
+        assert told.asked == []
+
+    def test_forgetting_the_model_forgets_what_it_was_told(self, told):
+        """create_app() forgets for the next gateway, whose controller may
+        be another arm. The next arm check tells the guard again."""
+        r = told.client.put("/api/v1/zones/cell", json=ARM_IS_IN_IT)
+        assert r.status_code == 200, r.text
+        told.guard.forget_model()
+        assert _until(lambda: told.a_pass() or told.asked)
+        assert (told.asked, told.events) == ([self.SHORT], [])
+        told.link["up"] = True
+        app_mod._learn_arm()
+        told.a_pass()
+        assert told.asked == [self.SHORT, self.SHORT]
+        assert told.events == ["zone.entered"]
