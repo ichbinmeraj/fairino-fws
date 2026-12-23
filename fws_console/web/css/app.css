@@ -1397,4 +1397,9 @@ tr.clickable:hover td { background: var(--hover, rgba(127,127,127,.08)); }
 /* failed: a filled square */
 .check-row.bad .check-mark { background: var(--danger); border-radius: 2px; }
 .check-row.bad b { color: var(--danger); }
+/* a note: a short dash with no colour. Nothing waits on it. */
+.check-row.note .check-mark::after {
+  content: ""; position: absolute; left: 3px; top: 6px; width: 8px; height: 2px;
+  background: var(--dim); border-radius: 1px;
+}
 .check-sub { padding: 0 0 6px 28px; }

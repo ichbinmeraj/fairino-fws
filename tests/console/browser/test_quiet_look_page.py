@@ -93,6 +93,24 @@ def test_a_section_opens_on_the_page_last_seen_there(page):
     page.click("#section-operate")
 
 
+def test_the_overview_lists_what_the_controller_page_marks_for_power_up(page):
+    """On the simulator the power-up setting has not been read and the
+    inputs that can start the arm are not reported. The Controller page marks
+    both. An overview that left them out would call them fine."""
+    page.evaluate("location.hash = 'overview'")
+    page.wait_for_function(
+        "document.querySelector('#ov-when')"
+        " && document.querySelector('#ov-when').textContent !== ''",
+        timeout=15000)
+    listed = page.eval_on_selector_all(
+        "#ov-list .check-row b", "els => els.map((e) => e.textContent.trim())")
+    assert "Loads a program at power-up" in listed
+    assert "Inputs that can start the arm" in listed
+    said = page.inner_text("#ov-list p")
+    assert said.startswith(f"{len(listed)} reading(s)")
+    page.evaluate("location.hash = 'operate'")
+
+
 def test_a_healthy_link_is_plain_text(page):
     page.click("#section-operate")
     colours = page.evaluate(

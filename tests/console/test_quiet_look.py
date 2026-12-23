@@ -177,6 +177,42 @@ class TestAttention:
         assert got["Robot software"] == "warn"
         assert got["Program heartbeat"] == "warn"
 
+    READS = ("/api/v1/system/firmware", "/api/v1/system/health",
+             "/api/v1/safety/heartbeat", "/api/v1/force/control",
+             "/api/v1/safety/controller-watchdog", "/api/v1/robot/power-up",
+             "/api/v1/system/updates'", "/api/v1/system/updates/packages",
+             "/api/v1/system/updates/install", "/api/v1/model")
+
+    @staticmethod
+    def _function(source: str, head: str) -> str:
+        i = source.index(head)
+        return source[i:source.index("\n}\n", i)]
+
+    def test_the_overview_reads_through_the_controller_pages_own_reader(self):
+        """The overview speaks of "every reading of the Controller page".
+        The power-up and upgrade rows are on that page (a program that loads
+        at power-up is its one red row), so both pages read through one
+        function and neither builds the rows from a list of its own."""
+        panels = (JS / "panels.js").read_text()
+        reader = self._function(panels, "async function controllerPageRows(")
+        for path in self.READS:
+            assert path in reader, path
+        assert "powerUpRows(powerUp)" in reader
+        assert "updateRows(updates, packages, install)" in reader
+        for page in ("async function controller(", "async function overview("):
+            body = self._function(panels, page)
+            assert "controllerPageRows(api" in body, page
+            assert "controllerRows(" not in body, page
+            assert "/api/v1/robot/power-up" not in body, page
+
+    def test_a_row_that_says_hover_for_the_list_has_the_list(self):
+        """A reading's detail can end "(hover for the list)". The Controller
+        page puts the list in the title; the overview shows the same words,
+        so it carries the same title."""
+        body = self._function((JS / "panels.js").read_text(),
+                              "async function overview(")
+        assert 'title="${esc(r.more)}"' in body
+
     def test_the_overview_says_what_it_does_not_cover(self):
         panels = (JS / "panels.js").read_text()
         i = panels.index("async function overview(")
@@ -203,6 +239,47 @@ class TestReleaseChecks:
         assert "if (!w || !w.count) return '';" in body
         shown = self.SRC[self.SRC.index("'Path check',"):]
         assert shown.index("writtenNotRun(path)") < shown.index("'Preview'")
+
+    def test_calls_written_but_not_run_are_a_note_not_an_open_check(self):
+        """An open line is one somebody has to close before a run. Nothing
+        waits on these calls: the gateway's `complete` and `safe_to_run` do
+        not read `written_not_run`. So the line is a note, in words too."""
+        i = self.SRC.index("const writtenNotRun = ")
+        body = self.SRC[i:self.SRC.index("const render = ", i)]
+        assert '<div class="check-row note">' in body
+        assert '<span class="sr-only">note:</span>' in body
+        assert "open:" not in body
+        assert "check-row warn" not in body
+
+    def test_a_note_line_has_its_own_mark_and_no_warning_colour(self):
+        mark = re.search(
+            r"\.check-row\.note \.check-mark(?:::after)? \{([^}]*)\}", CSS)
+        assert mark, "a note line needs a mark of its own"
+        assert "--warn" not in mark.group(1)
+        assert "--danger" not in mark.group(1)
+        name = re.search(r"\.check-row\.note b \{([^}]*)\}", CSS)
+        assert name is None or "--warn" not in name.group(1)
+
+    def _render(self) -> str:
+        i = self.SRC.index("const render = ")
+        return self.SRC[i:self.SRC.index("document.dispatchEvent", i)]
+
+    def test_what_a_check_found_stands_under_that_check(self):
+        """A target that cannot be reached, listed after the Approval line,
+        reads as a word about the approval. Each check's findings follow its
+        own line."""
+        body = self._render()
+        order = [body.index(mark) for mark in (
+            "'Lint'", "lint.findings", "'Path check'", "path.failures",
+            "path.unchecked_detail", "writtenNotRun(path)", "'Preview'",
+            "'Approval'")]
+        assert order == sorted(order)
+
+    def test_a_line_number_from_the_gateway_is_escaped_like_the_rest(self):
+        body = self._render()
+        assert "${f.line}" not in body and "${u.line}" not in body
+        assert body.count("esc(f.line)") == 2
+        assert "esc(u.line)" in body
 
     def test_a_check_line_says_its_state_in_words_too(self):
         """The mark is a shape and a colour; a screen reader gets the word."""

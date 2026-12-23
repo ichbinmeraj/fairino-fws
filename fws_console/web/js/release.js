@@ -171,17 +171,18 @@ export function releaseCard(host, api, log, toast) {
 
   // Calls the file holds but Lua never runs: written inside a string or a
   // block comment. The path check cannot vouch for what does not run, and a
-  // reader who sees the call in the source would think it does.
+  // reader who sees the call in the source would think it does. A note, not
+  // a check: nothing waits on it, so it never reads "open".
   const writtenNotRun = (path) => {
     const w = path && path.written_not_run;
     if (!w || !w.count) return '';
     const calls = (w.calls || []).slice(0, 6).map((c) =>
       `<div class="small check-sub">line ${esc(c.line)}: ${esc(c.call)}
          <span class="faint">inside a ${esc(c.inside)}</span></div>`).join('');
-    return `<div class="check-row warn">
+    return `<div class="check-row note">
        <i class="check-mark" aria-hidden="true"></i>
        <b>Written, not run</b>
-       <span class="sr-only">open:</span>
+       <span class="sr-only">note:</span>
        <span class="check-proof">${esc(w.count)} call(s) Lua does not run</span></div>
        ${calls}
        ${w.note ? `<div class="small faint check-sub">${esc(w.note)}</div>` : ''}`;
@@ -204,24 +205,24 @@ export function releaseCard(host, api, log, toast) {
       </div>
       ${check(lint ? lint.ok : null, 'Lint', lint
     ? `${lint.errors} error(s), ${lint.warnings} warning(s)` : 'not run')}
+      ${(lint && lint.findings || []).filter((f) => f.severity === 'error')
+    .slice(0, 6).map((f) => `<div class="small check-sub err-text">line ${
+      esc(f.line)}: ${esc(f.rule)} — ${esc(f.detail)}</div>`).join('')}
       ${check(path ? (path.failed ? false : (path.complete
     || r.unchecked_accepted ? true : null)) : null, 'Path check',
   path ? path.verdict : 'not run')}
+      ${(path && path.failures || []).slice(0, 6).map((f) =>
+    `<div class="small check-sub err-text">line ${esc(f.line)} ${esc(f.call)}: ${
+      esc((f.problems || []).join('; '))}</div>`).join('')}
+      ${(path && path.unchecked_detail || []).slice(0, 4).map((u) =>
+    `<div class="small dim check-sub">not checked${
+      u.line ? ` (line ${esc(u.line)})` : ''}: ${esc(u.why)}</div>`).join('')}
       ${writtenNotRun(path)}
       ${check(r.preview ? true : null, 'Preview', r.preview
     ? `watched by ${r.preview.by}` : 'nobody has confirmed watching it')}
       ${check(r.approval ? true : null, 'Approval', r.approval
     ? `by ${r.approval.by}${r.approval.note ? ` — ${r.approval.note}` : ''}`
     : (r.revoked ? `revoked by ${r.revoked.by}: ${r.revoked.reason}` : 'open'))}
-      ${(lint && lint.findings || []).filter((f) => f.severity === 'error')
-    .slice(0, 6).map((f) => `<div class="small check-sub err-text">line ${
-      f.line}: ${esc(f.rule)} — ${esc(f.detail)}</div>`).join('')}
-      ${(path && path.failures || []).slice(0, 6).map((f) =>
-    `<div class="small check-sub err-text">line ${f.line} ${esc(f.call)}: ${
-      esc((f.problems || []).join('; '))}</div>`).join('')}
-      ${(path && path.unchecked_detail || []).slice(0, 4).map((u) =>
-    `<div class="small dim check-sub">not checked${u.line ? ` (line ${u.line})` : ''}: ${
-      esc(u.why)}</div>`).join('')}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
         <button class="btn btn-sm btn-primary" id="rl-check" data-cmd="1">Run checks</button>
         <button class="btn btn-sm" id="rl-sim">Play preview</button>

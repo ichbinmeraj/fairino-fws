@@ -1432,7 +1432,7 @@ async function loadMode({ quiet = false } = {}) {
 
 /* ---------------------------------------------------------------- tabs */
 
-// Eighteen pages in six sections. The rail shows the sections; the pages of
+// The pages sit in six sections. The rail shows the sections; the pages of
 // the current one are the tabs above the page. Every page keeps its own id,
 // hash and panel, so a link to #audit still opens Audit.
 const SECTIONS = [

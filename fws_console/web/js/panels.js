@@ -941,6 +941,26 @@ async function capabilities(root, api, log, toast) {
 
 // --- Controller ----------------------------------------------------------
 
+/** Every reading of the Controller page, as rows. The Diagnose overview
+ * reads through this too, so it cannot call a reading fine that it never
+ * asked for. `powerUpQuery` is the Controller page's own slow read of the
+ * power-up setting; without it the report is the quick one. */
+async function controllerPageRows(api, powerUpQuery = '') {
+  const get = (path) => api.get(path).catch(() => null);
+  const [firmware, health, heartbeat, force, watchdog, powerUp, updates,
+    packages, install, model] = await Promise.all([
+    get('/api/v1/system/firmware'), get('/api/v1/system/health'),
+    get('/api/v1/safety/heartbeat'), get('/api/v1/force/control'),
+    get('/api/v1/safety/controller-watchdog'),
+    get(`/api/v1/robot/power-up${powerUpQuery}`),
+    get('/api/v1/system/updates'), get('/api/v1/system/updates/packages'),
+    get('/api/v1/system/updates/install'),
+    // A refused model is an answer too: the 404 says why (modelAnswer).
+    api.get('/api/v1/model').catch(modelAnswer)]);
+  return controllerRows({ firmware, health, heartbeat, force, watchdog, model })
+    .concat(powerUpRows(powerUp), updateRows(updates, packages, install));
+}
+
 async function controller(root, api, log) {
   root.innerHTML = card('Controller',
     '<div id="ctl-body" class="dim">reading…</div>',
@@ -955,20 +975,8 @@ async function controller(root, api, log) {
     + 'refused while a program runs.">read power-up setting</button>'
     + '<button class="btn btn-sm btn-ghost" id="ctl-refresh">'
     + '<svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>');
-  const get = (path) => api.get(path).catch(() => null);
   const refresh = async (powerUpQuery = '') => {
-    const [firmware, health, heartbeat, force, watchdog, powerUp, updates,
-      packages, install, model] = await Promise.all([
-      get('/api/v1/system/firmware'), get('/api/v1/system/health'),
-      get('/api/v1/safety/heartbeat'), get('/api/v1/force/control'),
-      get('/api/v1/safety/controller-watchdog'),
-      get(`/api/v1/robot/power-up${powerUpQuery}`),
-      get('/api/v1/system/updates'), get('/api/v1/system/updates/packages'),
-      get('/api/v1/system/updates/install'),
-      // A refused model is an answer too: the 404 says why (modelAnswer).
-      api.get('/api/v1/model').catch(modelAnswer)]);
-    const rows = controllerRows({ firmware, health, heartbeat, force, watchdog, model })
-      .concat(powerUpRows(powerUp), updateRows(updates, packages, install));
+    const rows = await controllerPageRows(api, powerUpQuery);
     const groups = [...new Set(rows.map((r) => r.group))];
     const body = root.querySelector('#ctl-body');
     body.className = 'grid cols-3';
@@ -1027,17 +1035,10 @@ async function overview(root, api, log) {
       ${card('Current fault', '<div id="ov-fault" class="dim">reading…</div>',
     '<span class="spacer"></span><a class="small" href="#faults">Faults and the code table</a>')}
     </div>`;
-  const get = (path) => api.get(path).catch(() => null);
   const refresh = async () => {
-    const [firmware, health, heartbeat, force, watchdog, model, fault] =
-      await Promise.all([
-        get('/api/v1/system/firmware'), get('/api/v1/system/health'),
-        get('/api/v1/safety/heartbeat'), get('/api/v1/force/control'),
-        get('/api/v1/safety/controller-watchdog'),
-        api.get('/api/v1/model').catch(modelAnswer),
-        currentFault(api).catch(() => null)]);
-    const rows = attentionRows(
-      controllerRows({ firmware, health, heartbeat, force, watchdog, model }));
+    const [all, fault] = await Promise.all([
+      controllerPageRows(api), currentFault(api).catch(() => null)]);
+    const rows = attentionRows(all);
     const list = root.querySelector('#ov-list');
     list.className = '';
     list.innerHTML = rows.length
@@ -1048,7 +1049,8 @@ async function overview(root, api, log) {
             <i class="check-mark" aria-hidden="true"></i>
             <b>${esc(r.label)}</b>
             <span class="check-proof">${esc(r.value)}</span></div>
-          ${r.detail ? `<div class="small dim check-sub">${esc(r.group)}: ${esc(r.detail)}</div>`
+          ${r.detail ? `<div class="small dim check-sub"${
+    r.more ? ` title="${esc(r.more)}"` : ''}>${esc(r.group)}: ${esc(r.detail)}</div>`
     : `<div class="small faint check-sub">${esc(r.group)}</div>`}`).join('')
       : '<p class="small dim" style="margin:0">Every reading of the Controller '
         + 'page arrived and none is a warning. This list covers those readings '
