@@ -20,10 +20,7 @@ import json
 import os
 import pathlib
 import re
-import socket
-import subprocess
 import sys
-import time
 
 import pytest
 
@@ -49,12 +46,6 @@ FORCE_503 = "the force reading in the last status frame is not a finite number"
 TORQUE_503 = "not a finite number"
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 @pytest.fixture(scope="module")
 def plan(tmp_path_factory):
     path = tmp_path_factory.mktemp("plan") / "plan.json"
@@ -63,31 +54,10 @@ def plan(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def gateway(tmp_path_factory, plan):
-    port = _free_port()
-    proc = subprocess.Popen(
-        [sys.executable, str(HERE / "poisoned_sim.py"), str(plan),
-         "--port", str(port)],
-        cwd=tmp_path_factory.mktemp("gateway"),
-        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    url = f"http://127.0.0.1:{port}"
-    try:
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                with socket.create_connection(("127.0.0.1", port), 0.5):
-                    break
-            except OSError:
-                time.sleep(0.3)
-        else:
-            pytest.fail("the simulator gateway did not start")
+def gateway(tmp_path_factory, plan, start_gateway):
+    command = [sys.executable, str(HERE / "poisoned_sim.py"), str(plan)]
+    with start_gateway(command, tmp_path_factory.mktemp("gateway")) as url:
         yield url
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
 
 
 @pytest.fixture(scope="module")

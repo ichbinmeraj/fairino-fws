@@ -22,11 +22,8 @@ Needs Playwright with Chromium, like test_boot.py.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
-import socket
-import subprocess
 import sys
 import time
 
@@ -60,37 +57,8 @@ SIMULATOR_WHY = ("The gateway\u2019s own simulator moves this same chain, so "
 AS_SENT = object()
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-@contextlib.contextmanager
-def _simulator(directory, *args: str):
-    """`fws-console --simulator` with these arguments; yields its address."""
-    port = _free_port()
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "fws_console.cli", "--simulator", *args,
-         "--port", str(port)],
-        cwd=directory, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    try:
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                with socket.create_connection(("127.0.0.1", port), 0.5):
-                    break
-            except OSError:
-                time.sleep(0.3)
-        else:
-            pytest.fail("the simulator gateway did not start")
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+#: `fws-console --simulator`; a test adds its own arguments.
+SIMULATOR = [sys.executable, "-m", "fws_console.cli", "--simulator"]
 
 
 @pytest.fixture(scope="module")
@@ -163,11 +131,12 @@ ARMS = [pytest.param(((), "fr5"), id="the default"),
 
 
 @pytest.fixture(scope="module", params=ARMS)
-def cell(request, tmp_path_factory):
+def cell(request, tmp_path_factory, start_gateway):
     """A simulator started with these arguments: (its address, the arm
     expected)."""
     args, arm = request.param
-    with _simulator(tmp_path_factory.mktemp(arm), *args) as url:
+    with start_gateway([*SIMULATOR, *args],
+                       tmp_path_factory.mktemp(arm)) as url:
         yield url, arm
 
 
@@ -292,8 +261,8 @@ def test_the_badge_for_a_controller_says_controller(as_a_controller):
 
 
 @pytest.fixture(scope="module")
-def gateway(tmp_path_factory):
-    with _simulator(tmp_path_factory.mktemp("other")) as url:
+def gateway(tmp_path_factory, start_gateway):
+    with start_gateway(SIMULATOR, tmp_path_factory.mktemp("other")) as url:
         yield url
 
 

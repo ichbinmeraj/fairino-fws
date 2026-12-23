@@ -12,10 +12,7 @@ as in that job, a browser that cannot start is a failure and not a skip.
 from __future__ import annotations
 
 import os
-import socket
-import subprocess
 import sys
-import time
 
 import pytest
 
@@ -29,39 +26,14 @@ except ImportError:
     pytest.skip("Playwright is not installed", allow_module_level=True)
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+SIMULATOR = [sys.executable, "-m", "fws_console.cli", "--simulator"]
 
 
 @pytest.fixture(scope="module")
-def gateway(tmp_path_factory):
-    port = _free_port()
+def gateway(tmp_path_factory, start_gateway):
     # In a scratch directory: the gateway writes its data files where it runs.
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "fws_console.cli", "--simulator",
-         "--port", str(port)],
-        cwd=tmp_path_factory.mktemp("gateway"),
-        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    url = f"http://127.0.0.1:{port}"
-    try:
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                with socket.create_connection(("127.0.0.1", port), 0.5):
-                    break
-            except OSError:
-                time.sleep(0.3)
-        else:
-            pytest.fail("the simulator gateway did not start")
+    with start_gateway(SIMULATOR, tmp_path_factory.mktemp("gateway")) as url:
         yield url
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
 
 
 @pytest.fixture(scope="module")

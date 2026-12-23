@@ -17,10 +17,7 @@ from __future__ import annotations
 
 import json
 import os
-import socket
-import subprocess
 import sys
-import time
 from urllib.parse import urlsplit
 
 import pytest
@@ -41,69 +38,45 @@ AXES = ["X", "Y", "Z", "RX", "RY", "RZ"]
 SETTINGS = [("0.5", 1), ("1", 15), ("5", 22), ("10", 30)]
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+SIMULATOR = [sys.executable, "-m", "fws_console.cli", "--simulator"]
 
 
 @pytest.fixture(scope="module")
-def page(tmp_path_factory):
+def page(tmp_path_factory, start_gateway):
     """The console on the simulator, with control taken and the arm on.
 
     `page.sent` holds every request that is not a read, as (method, path,
     body), except the lease's own keep-alive, which comes when it comes.
     """
-    port = _free_port()
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "fws_console.cli", "--simulator",
-         "--port", str(port)],
-        cwd=tmp_path_factory.mktemp("gateway"),
-        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    try:
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                with socket.create_connection(("127.0.0.1", port), 0.5):
-                    break
-            except OSError:
-                time.sleep(0.3)
-        else:
-            pytest.fail("the simulator gateway did not start")
-        with pw.sync_playwright() as p:
-            try:
-                browser = p.chromium.launch(
-                    executable_path=os.environ.get("FWS_CHROMIUM") or None)
-            except pw.Error as e:
-                if REQUIRED:
-                    raise
-                pytest.skip(f"no Chromium to launch: {e}")
-            pg = browser.new_page(viewport={"width": 1440, "height": 900})
-            pg.sent = []
-            pg.script_errors = []
-            pg.on("pageerror", lambda e: pg.script_errors.append(str(e)))
-
-            def note(request):
-                path = urlsplit(request.url).path
-                if request.method == "GET" or path.startswith("/api/v1/control"):
-                    return
-                body = request.post_data
-                pg.sent.append((request.method, path,
-                                json.loads(body) if body else None))
-
-            pg.on("request", note)
-            pg.goto(f"http://127.0.0.1:{port}/console/")
-            pg.wait_for_function(
-                "document.getElementById('sc-stream-text').textContent"
-                " === 'live'", timeout=15000)
-            yield pg
-            browser.close()
-    finally:
-        proc.terminate()
+    with (start_gateway(SIMULATOR, tmp_path_factory.mktemp("gateway")) as url,
+          pw.sync_playwright() as p):
         try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+            browser = p.chromium.launch(
+                executable_path=os.environ.get("FWS_CHROMIUM") or None)
+        except pw.Error as e:
+            if REQUIRED:
+                raise
+            pytest.skip(f"no Chromium to launch: {e}")
+        pg = browser.new_page(viewport={"width": 1440, "height": 900})
+        pg.sent = []
+        pg.script_errors = []
+        pg.on("pageerror", lambda e: pg.script_errors.append(str(e)))
+
+        def note(request):
+            path = urlsplit(request.url).path
+            if request.method == "GET" or path.startswith("/api/v1/control"):
+                return
+            body = request.post_data
+            pg.sent.append((request.method, path,
+                            json.loads(body) if body else None))
+
+        pg.on("request", note)
+        pg.goto(f"{url}/console/")
+        pg.wait_for_function(
+            "document.getElementById('sc-stream-text').textContent"
+            " === 'live'", timeout=15000)
+        yield pg
+        browser.close()
 
 
 def _buttons(page) -> list[str]:

@@ -71,6 +71,10 @@ The ones under `tests/console/browser/` open the page on the simulator in a
 real browser; they need Playwright with Chromium and are skipped without it
 (`pip install playwright && playwright install chromium`). CI runs them in a
 job of their own, where a browser that cannot start fails the job.
+A browser test starts its gateway with the `start_gateway` fixture
+(`tests/conftest.py`) and in no other way. That gateway runs
+as an installed one does, without the test run's own settings: a write needs
+control, and its files stay in the folder it was started in.
 
 ## Safety review
 

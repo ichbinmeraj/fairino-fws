@@ -17,10 +17,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import socket
-import subprocess
 import sys
-import time
 
 import pytest
 
@@ -47,39 +44,13 @@ LONG = {"state": "not_comparable", "trust": "checked",
 DECK_PX = 200
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 @pytest.fixture(scope="module")
-def gateway(tmp_path_factory):
+def gateway(tmp_path_factory, start_gateway):
     plan = tmp_path_factory.mktemp("plan") / "plan.json"
     plan.write_text(json.dumps({"ft": WIDE}), encoding="utf-8")
-    port = _free_port()
-    proc = subprocess.Popen(
-        [sys.executable, str(HERE / "poisoned_sim.py"), str(plan),
-         "--port", str(port)],
-        cwd=tmp_path_factory.mktemp("gateway"),
-        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    try:
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                with socket.create_connection(("127.0.0.1", port), 0.5):
-                    break
-            except OSError:
-                time.sleep(0.3)
-        else:
-            pytest.fail("the simulator gateway did not start")
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+    command = [sys.executable, str(HERE / "poisoned_sim.py"), str(plan)]
+    with start_gateway(command, tmp_path_factory.mktemp("gateway")) as url:
+        yield url
 
 
 @pytest.fixture(scope="module")
