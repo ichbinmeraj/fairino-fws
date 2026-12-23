@@ -345,8 +345,8 @@ section[data-tab] { max-width: 1460px; margin: 0 auto; }
 .card > h2 .small, .card > h2 a { text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); }
 
 .grid { display: grid; gap: 14px; }
-.cols-3 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
-.cols-2 { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 24px; }
+.cols-3 { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+.cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 24px; }
 
 
 /* ---------------------------------------------------------------- buttons */
@@ -1227,7 +1227,17 @@ section[data-tab="setup"] details > summary { cursor: pointer; color: var(--dim)
 }
 
 @media (max-width: 860px) {
-  #app { grid-template: "header" auto "strip" auto "rail" auto "subtabs" auto "main" 1fr / 1fr; }
+  /* minmax(0, 1fr), not 1fr: a 1fr track grows to its widest child, and the
+     rail and the page grids made the page wider than a phone, which pushed
+     Stop past the right edge. */
+  #app { grid-template: "header" auto "strip" auto "rail" auto "subtabs" auto "main" 1fr / minmax(0, 1fr); }
+  header { min-width: 0; }
+  #btn-palette kbd { display: none; }          /* no Ctrl key on a phone */
+  /* Pages with a fixed two-column grid stack on a phone. */
+  main .grid[style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }
+  main .grid > * { min-width: 0; }
+  /* A wide table scrolls inside its card instead of widening the page. */
+  main .card table { display: block; overflow-x: auto; }
   nav.rail {
     flex-direction: row; overflow-x: auto;
     border-right: none; border-bottom: 1px solid var(--line);

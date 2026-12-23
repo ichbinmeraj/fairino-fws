@@ -348,18 +348,71 @@ lease.onChange = (state, info) => {
     dropIdleCard();
     ring.classList.remove('lost');
     $('lease-arc').style.strokeDashoffset = String(ARC_LEN);
-    $('lease-title').textContent = 'Observing';
-    $('lease-sub').textContent = 'no control held';
-    setStatus('sc-lease', '', 'observe');
+    reflectHolder();
   }
   syncControls();
 };
 
+/* Who holds control when this console does not. Without it the card said
+ * "no control held" over a lease that a closed tab still held for up to its
+ * TTL, and Take control answered with "'motion' is already held (held by
+ * console-x1y2z3)". */
+let otherHolder = null;     // { client_id, expires_in_s, at } or null
+
+function reflectHolder() {
+  if (lease.held) return;
+  const btn = $('btn-lease');
+  if (otherHolder) {
+    const left = Math.max(0, Math.round(otherHolder.expires_in_s
+      - (Date.now() - otherHolder.at) / 1000));
+    $('lease-title').textContent = 'Held by another client';
+    $('lease-sub').textContent = `${otherHolder.client_id} · free in ${left} s `
+      + 'unless it renews';
+    setStatus('sc-lease', 'warn', 'other');
+    if (btn.lastChild.textContent !== 'Ask for control') btn.lastChild.textContent = 'Ask for control';
+    btn.title = 'Asks the client in control to release it. If that page was '
+      + 'closed, control frees by itself when the countdown ends.';
+  } else {
+    $('lease-title').textContent = 'Observing';
+    $('lease-sub').textContent = 'no control held';
+    setStatus('sc-lease', '', 'observe');
+    if (btn.lastChild.textContent !== 'Take control') btn.lastChild.textContent = 'Take control';
+    btn.title = '';
+  }
+}
+
+async function loadHolder() {
+  if (lease.held) { otherHolder = null; return; }
+  try {
+    const c = await api.get('/api/v1/control');
+    const h = c && c.holders ? Object.values(c.holders).find(Boolean) : null;
+    otherHolder = h && h.client_id !== lease.clientId
+      ? { client_id: h.client_id, expires_in_s: h.expires_in_s ?? 0, at: Date.now() }
+      : null;
+  } catch { otherHolder = null; }
+  reflectHolder();
+}
+setInterval(() => { if (!lease.held) loadHolder(); }, 3000);
+setInterval(() => { if (!lease.held && otherHolder) reflectHolder(); }, 1000);
+
 $('btn-lease').onclick = async () => {
   if (lease.held) {
     await run('released control', () => lease.release());
-  } else {
-    await run('took control', () => lease.acquire());
+    return;
+  }
+  try {
+    await lease.acquire();
+    log('took control');
+  } catch (e) {
+    await loadHolder();
+    const msg = otherHolder
+      ? `${otherHolder.client_id} has control. If it is another console, it `
+        + 'now shows that you asked. If that page was closed, control frees '
+        + 'by itself in '
+        + `${Math.max(0, Math.round(otherHolder.expires_in_s))} s.`
+      : `Could not take control: ${e.message}`;
+    log(msg, 'warn');
+    toast(msg, 'warn');
   }
 };
 
@@ -394,15 +447,26 @@ const enableSwitch = $('switch-enable');
 
 enableSwitch.onclick = () => {
   const next = enableSwitch.getAttribute('aria-checked') !== 'true';
+  const modeBefore = modeState;
   run(next ? 'enabled arm' : 'disabled arm', () => api.enable(next))
     .then((r) => {
       // The gateway's enable path sends Mode(manual) BEFORE RobotEnable, so
       // even a failed command may already have switched the mode — re-read
       // it either way rather than keep showing a mode the robot left.
-      loadMode({ quiet: true });
+      loadMode({ quiet: true, settle: true });
       if (r === RUN_FAILED) return;
       enabledState = next;
       reflectEnable();
+      // Said out loud: an operator who picked AUTO, then switched power on,
+      // was left in MANUAL with no word, and the controller ignores a
+      // program start in MANUAL without an error.
+      if (modeBefore === 'auto' && r && r.mode === 'manual') {
+        const msg = `Arm power ${next ? 'on' : 'off'}: the controller is in `
+          + 'MANUAL now (the gateway switches power through manual). Choose '
+          + 'AUTO again before you run a program.';
+        log(msg, 'warn');
+        toast(msg, 'warn');
+      }
     });
 };
 
@@ -442,7 +506,7 @@ for (const b of modeSeg.querySelectorAll('button')) {
         if (r === RUN_FAILED) return;
         modeState = next;                      // optimistic; the re-read confirms
         reflectMode();
-        loadMode({ quiet: true });
+        loadMode({ quiet: true, settle: true });
       });
   };
 }
@@ -998,7 +1062,12 @@ function syncScrim() {
   scrim.hidden = (s === 'live' || s === '') && !jointsUnknown;
   scrim.textContent = s === 'stale' ? 'TELEMETRY STALE — values frozen'
     : s === 'robot-stale' ? 'ROBOT DATA OLD — the gateway is repeating its last frame'
-    : s === 'no-robot' ? 'ROBOT LINK DOWN — values frozen'
+    : s === 'no-robot' ? (lastJoints
+      ? 'ROBOT LINK DOWN — values frozen'
+      // Nothing was ever read: there is nothing frozen to warn about, and
+      // the person setting up needs to know where to look.
+      : 'NO ROBOT YET — the gateway cannot reach the controller. Check the '
+        + 'cable and the address given with --robot-ip.')
     : s === 'offline' ? 'GATEWAY OFFLINE — values frozen'
     : jointsUnknown ? 'POSITION UNKNOWN — the robot sent joint positions that '
       + 'are not numbers; the arm drawn is its last good pose'
@@ -1123,7 +1192,10 @@ function renderTickInner(f) {
 
   const now = performance.now();
   if (now - rateAt > 1000) {
-    $('stream-rate').textContent = `${(frames * 1000 / (now - rateAt)).toFixed(1)} Hz`;
+    // The rate of robot frames: with the link down the gateway still sends
+    // its status at 10 Hz, and "10.0 Hz" over "0 frames" read as a live arm.
+    $('stream-rate').textContent = f.connected === false ? '— Hz'
+      : `${(frames * 1000 / (now - rateAt)).toFixed(1)} Hz`;
     frames = 0; rateAt = now;
   }
 
@@ -1376,7 +1448,7 @@ function renderTcp(f) {
 function renderStreamHealth(f) {
   const el = $('kv-stream-line');
   el.textContent =
-    `${f.frames} frames · ${f.bad_checksum} bad · prog ${f.program_state}`;
+    `${f.frames} frames · ${f.bad_checksum} bad · prog ${f.program_state ?? '—'}`;
   el.style.color = f.bad_checksum > 0 ? 'var(--danger)' : '';
 }
 
@@ -1415,9 +1487,18 @@ function rereadToolFrame() {
  * observe the controller's mode answers {mode: null, source: …}; an older
  * gateway without the endpoint 404s. Both land in the same honest Unknown —
  * the toggle never invents a default. */
-async function loadMode({ quiet = false } = {}) {
+async function loadMode({ quiet = false, settle = false } = {}) {
   try {
-    const m = await api.mode();
+    let m = await api.mode();
+    // Right after a mode change the status frame can still carry the old
+    // mode for a frame or two, and the gateway says so with agrees: false.
+    // Read again before believing it: shown at once, the old value put the
+    // switch back on MANUAL over an arm in AUTO, and a press on MANUAL was
+    // then skipped as "already there".
+    for (let i = 0; settle && m && m.agrees === false && i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      m = await api.mode();
+    }
     modeState = m && (m.mode === 'auto' || m.mode === 'manual') ? m.mode : null;
     modeSource = (m && m.source) || '';
     if (!quiet) {
