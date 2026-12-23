@@ -21,6 +21,32 @@
   has no route, no console page and no test. The console lists them on
   Diagnose › Capabilities and the docs under
   [Reference](docs/reference-and-deployment.md#not-covered).
+- End effectors: one record per tool on the flange
+  (`/api/v1/cell/end-effectors/{name}`) with its tool point, its mass and
+  centre of gravity, a shape, its signals and named actions, and its force
+  sensor settings. The tool point and the payload stay in the cell model's
+  own sections and the record points at them. See `docs/end-effectors.md`.
+- "Mount this tool" (`POST /cell/end-effectors/{name}/mount`) writes the
+  payload, then the tool point, then the force sensor's payload and
+  reference frame to the controller, with the config lease, a confirmation
+  and a reason. If a step fails, the answer lists what the controller
+  already took. It moves nothing, switches no signal and does not zero a
+  sensor. Run on the simulator only so far; the calls are the ones the
+  setup and force routes already send.
+- Zones: a mounted end effector's shape (up to eight capsules and boxes in
+  the flange frame) takes the place of the one tool capsule in the zone
+  check. A box is checked as capsules that enclose it. When the
+  controller's active tool point is not the mounted record's, the shape and
+  the plain capsule are both checked.
+- A library of 19 tools used on FAIRINO arms, from their data sheets
+  (`GET /cell/end-effectors/library`): FAIRINO's force sensor, grippers by
+  Jodell, DH-Robotics, OnRobot, Robotiq and SCHUNK, vacuum grippers, and
+  the OnRobot Sander. Each number names the document it was read from; a
+  value no data sheet gave is empty and must be filled in. The numbers were
+  read from the documents' extracted text and not measured on a tool.
+- Console: Setup › End effectors, with the library, the record's form and
+  "Mount this tool". The mounted tool's shape is drawn on the arm in the 3D
+  view.
 
 ### Changed
 - Tests: the suite runs on four cores (`pytest -n 4`), in CI and in the

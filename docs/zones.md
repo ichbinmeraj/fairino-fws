@@ -89,7 +89,9 @@ and new shapes are recorded with it.
    link's frame and placed by the measured kinematic chain (`fws/model.py`).
    The tool is a capsule from the flange to the TCP with radius
    `zones.tool_radius_mm`; the TCP offset is recovered from the same
-   telemetry frame as the joints.
+   telemetry frame as the joints. When an [end effector](end-effectors.md)
+   with a shape is mounted, its capsules and boxes take the place of that
+   one capsule.
 2. **The path, not just the target.** A joint jog is followed in joint
    space. A Cartesian jog or an absolute move is followed along the
    straight TCP line, solved in joint space step by step. Between samples
@@ -147,7 +149,9 @@ model string is not recognised.
   `joints` or a `pose`, with `path` `joint`, `linear` or `point`. It moves
   nothing.
 - `GET /api/v1/zones/status` gives the live clearance to every zone, the
-  closest link, and the body's capsules for drawing.
+  closest link, and the body's capsules for drawing. With a mounted end
+  effector that has a shape, `tool` holds the shape in the base frame and
+  whether the controller's active tool point is that record's.
 - The monitor publishes `zone.entered` and `zone.left` on `/ws/events` when
   the live arm crosses a zone, whatever moved it. With
   `zones.stop_on_entry = true` it also issues the gateway's functional stop

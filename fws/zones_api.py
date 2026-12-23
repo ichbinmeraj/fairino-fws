@@ -21,6 +21,7 @@ source. `GET /zones` reports both and says which is which; see docs/zones.md.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import threading
 import time
 from typing import Any
@@ -28,6 +29,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import Field
 
+from . import end_effectors as ee_mod
 from . import zones as zones_mod
 from .access import full_access
 from .driver import RobotError, background_calls
@@ -92,8 +94,9 @@ class ZoneGuard:
     """
 
     def __init__(self, store: ZoneStore, get_settings, get_driver,
-                 get_telemetry) -> None:
+                 get_telemetry, get_cell=None) -> None:
         self.store = store
+        self._cell = get_cell
         self._settings = get_settings
         self._driver = get_driver
         self._telemetry = get_telemetry
@@ -104,19 +107,44 @@ class ZoneGuard:
             "running": False, "last_check": None, "inside": {}}
 
     # -- what arm is this ---------------------------------------------------
+    def tool_shape(self) -> ee_mod.ToolShape | None:
+        """The mounted end effector's shape, from the cell model. None
+        when nothing is mounted, the mounted record has no shape, or the
+        cell model cannot be read: the check then uses its plain capsule,
+        as it did before there were shapes."""
+        if self._cell is None:
+            return None
+        try:
+            store = self._cell()
+            mounted = store.mounted()
+            if not mounted:
+                return None
+            entry = store.get("end_effectors", mounted["name"])
+            tool = None
+            with contextlib.suppress(Exception):
+                tool = store.get("tools", entry.get("tool"))
+            return ee_mod.tool_shape(mounted["name"], entry, tool)
+        except Exception:
+            return None
+
     def body(self) -> zones_mod.Body | None:
         z = self._settings().zones
         kw = {"padding_mm": z.body_padding_mm,
               "tool_radius_mm": z.tool_radius_mm}
         if z.model != "auto":
-            return zones_mod.body_for(z.model, **kw)
-        if self._model_string is None:
-            try:
-                self._model_string = str(self._driver().version().hardware)
-            except Exception:
-                self._could_not_ask_at = time.monotonic()
-                return None           # could not ask; do not cache a guess
-        return zones_mod.body_for(self._model_string, **kw)
+            body = zones_mod.body_for(z.model, **kw)
+        else:
+            if self._model_string is None:
+                try:
+                    self._model_string = str(
+                        self._driver().version().hardware)
+                except Exception:
+                    self._could_not_ask_at = time.monotonic()
+                    return None       # could not ask; do not cache a guess
+            body = zones_mod.body_for(self._model_string, **kw)
+        shape = self.tool_shape() if body is not None else None
+        return body if shape is None else dataclasses.replace(
+            body, tool_shape=shape)
 
     def _body_for_a_pass(self) -> zones_mod.Body | None:
         """body() for the monitor, which nobody waits on.
@@ -406,6 +434,7 @@ def build(get_guard, get_settings, get_driver, get_control,
             "monitor": {k: v for k, v in guard.monitor_state.items()
                         if k != "joints"},
             "readings": None, "capsules": None, "inside": [],
+            "tool": None,
         }
         if body is None or live is None:
             out["why_unknown"] = ("no body geometry for this robot model"
@@ -413,7 +442,23 @@ def build(get_guard, get_settings, get_driver, get_control,
                                   "no fresh joint angles from the controller")
             return out
         joints, tcp = live
-        caps = body.capsules(joints, body.tool_offset(joints, tcp))
+        offset = body.tool_offset(joints, tcp)
+        caps = body.capsules(joints, offset)
+        if body.tool_shape is not None:
+            matches = body.tool_shape.matches(offset)
+            out["tool"] = {
+                "end_effector": body.tool_shape.name,
+                "frame": "robot base",
+                "shape": body.tool_drawing(joints),
+                "matches_active_tool": matches,
+                "note": None if matches is not False else (
+                    f"the controller's active tool point is not the one "
+                    f"of the mounted end effector "
+                    f"{body.tool_shape.name!r}. Both the shape and the "
+                    f"plain capsule to the live tool point are checked "
+                    f"until they agree: mount the tool that is on the "
+                    f"flange"),
+            }
         zones = [z for z in guard.store.list() if z.enabled]
         readings = zones_mod.evaluate(
             zones, caps, margin_mm=get_settings().zones.margin_mm,

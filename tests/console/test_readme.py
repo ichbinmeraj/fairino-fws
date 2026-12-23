@@ -39,7 +39,7 @@ def test_the_reader_of_the_rail_finds_six_sections_and_their_pages():
     assert rail["Operate"] == ["Operate"]
     assert rail["Programs"] == ["Programs", "Templates"]
     assert rail["Diagnose"][0] == "Overview" and rail["Diagnose"][-1] == "Audit"
-    assert sum(len(pages) for pages in rail.values()) == 20
+    assert sum(len(pages) for pages in rail.values()) == 21
 
 
 def test_the_page_names_every_section_and_exactly_its_pages():

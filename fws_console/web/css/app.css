@@ -1581,6 +1581,37 @@ tr.is-shown { box-shadow: inset 2px 0 0 var(--text); }
   .setup-nav button { flex: 1 1 150px; }
 }
 
+/* ---------------------------------------------------------- end effectors
+   The saved tools on the left, one tool's record in the middle, what the
+   robot holds now on the right: the Setup page's three columns. */
+.ee-page { grid-template-columns: 300px minmax(0, 1fr) 320px; }
+.ee-h {
+  font-size: var(--fs-sm); font-weight: 500; margin: 18px 0 6px;
+  padding-top: 12px; border-top: 1px solid var(--line);
+}
+.ee-h .small { font-weight: 400; margin-left: 6px; }
+.ee-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.ee-row.is-open { box-shadow: inset 2px 0 0 var(--text); padding-left: 10px; }
+.ee-row-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ee-row .field-row { margin: 8px 0 0; flex-wrap: wrap; }
+.ee-piece {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  padding: 8px 0; border-top: 1px solid var(--line);
+}
+.ee-piece b { min-width: 84px; font-weight: 500; }
+.ee-piece-group { display: inline-flex; align-items: center; gap: 4px; }
+.ee-piece input { width: 68px; }
+.ee-more { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.ee-more > summary { cursor: pointer; font-size: var(--fs-sm); font-weight: 500; }
+.ee-src, .ee-plan { margin: 6px 0; padding-left: 18px; }
+.ee-plan li { margin: 6px 0; }
+@media (max-width: 1250px) {
+  .ee-page { grid-template-columns: 280px minmax(0, 1fr); }
+}
+@media (max-width: 860px) {
+  .ee-page { grid-template-columns: 1fr; }
+}
+
 /* ------------------------------------------------------------------ teach
    The points on the left, the path they make in the middle, teaching by
    hand on the right. */

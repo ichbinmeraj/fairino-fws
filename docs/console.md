@@ -94,6 +94,7 @@ robot's status data holds none.
 | Page | What it binds to |
 |---|---|
 | **Setup** | guided tool-point teaching (touch one pointer from four directions, see the fit after every point), tool direction, three-point work frames and payload from a parts list; everything is solved and stored by the gateway's cell model, and writing an entry to the controller is a separate, confirmed step that reports whether it could be read back |
+| **End effectors** | one record per tool on the flange: tool point, mass and centre of gravity, a shape of capsules and boxes for the zone check, signals and actions, force sensor settings; a library of known tools with the source of every number; "Mount this tool" writes the record to the controller in one confirmed step and reports each write, and the mounted tool's shape is drawn on the arm in the 3D view. See [End effectors](end-effectors.md) |
 | **Config** | robot state, velocity, flange pose, tool and work frames, active frames, joint torques, gripper, payload, global speed, motion queue, IK pre-flight, point tables |
 
 ### Diagnose

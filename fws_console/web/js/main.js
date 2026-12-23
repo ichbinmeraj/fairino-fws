@@ -15,6 +15,7 @@ import { WB_PANELS } from './workbench.js';
 import { TEACH_PANELS } from './teach.js';
 import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
+import { EE_PANELS } from './endeffectors.js';
 import { sanderCard } from './sander.js';
 import { initCallouts } from './callouts.js';
 import { currentFault } from './faultinfo.js';
@@ -1539,7 +1540,9 @@ const SECTIONS = [
   ['programs', 'Programs', 'i-program', [
     ['programs', 'Programs'], ['templates', 'Templates']]],
   ['teach', 'Teach', 'i-teach', [['teach', 'Teach']]],
-  ['setup', 'Setup', 'i-setup', [['setup', 'Setup'], ['config', 'Config']]],
+  ['setup', 'Setup', 'i-setup', [
+    ['setup', 'Setup'], ['endeffectors', 'End effectors'],
+    ['config', 'Config']]],
   ['diagnose', 'Diagnose', 'i-diagnose', [
     ['overview', 'Overview'], ['faults', 'Faults'], ['io', 'I/O'],
     ['force', 'Force'], ['drives', 'Drives'],
@@ -1560,7 +1563,7 @@ const lastInSection = Object.fromEntries(
 
 const ALL_PANELS = {
   ...PANELS, ...DEV_PANELS, ...WB_PANELS, ...TEACH_PANELS, ...SETUP_PANELS,
-  ...TEMPLATE_PANELS,
+  ...TEMPLATE_PANELS, ...EE_PANELS,
 };
 
 const loaded = new Set(['operate']);
@@ -2077,6 +2080,7 @@ const PLACES = [
   ['setup', 'Payload: what the arm carries', 'mass weight centre of gravity load'],
   ['setup', 'Tool point (TCP)', 'tool frame offset tcp calibrate'],
   ['setup', 'Work frame', 'user frame workpiece coordinate wobj'],
+  ['endeffectors', 'Mount a tool', 'end effector gripper sander tool change shape library'],
   ['config', 'Robot state and frame slots', 'velocity flange pose'],
   ['overview', 'What needs attention', 'warnings health check'],
   ['faults', 'Faults and the code table', 'error alarm code look up'],
