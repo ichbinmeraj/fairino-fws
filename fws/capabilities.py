@@ -89,6 +89,44 @@ class Capability:
         return self.state == AVAILABLE
 
 
+#: A sweep ends itself once the controller has not answered its calls for
+#: this long in a row, from the start of the first that failed to the end of
+#: the latest. It is 33 calls on the one controller link, and what it did
+#: not ask is asked when it is needed. Longer than the FR20's stall of about
+#: 1.22 s every 15 s, during which calls to the controller wait (16 Dec
+#: 2026, not understood yet). Shorter than two calls with the short
+#: background timeout while the controller takes no connects, which were
+#: 0.8 s each on the simulator.
+SWEEP_GIVES_UP_AFTER_S = 1.5
+
+
+class _Sweep:
+    """One sweep while it runs: what it read of the fault state at its
+    start, and for how long its calls have gone unanswered in a row. A
+    probe FWS did not send is neither: it leaves the run as it is."""
+
+    def __init__(self) -> None:
+        #: True, False, or None when it could not be read.
+        self.faulted: bool | None = None
+        self._since: float | None = None
+        self._until = 0.0
+
+    def answered(self) -> None:
+        """Any answer ends the run: a value, an error code, a fault, also
+        an answer that could not be read. The controller is there."""
+        self._since = None
+
+    def unanswered(self, started: float) -> None:
+        """A call that began at `started` and got no answer."""
+        if self._since is None:
+            self._since = started
+        self._until = time.monotonic()
+
+    @property
+    def unanswered_for_s(self) -> float:
+        return 0.0 if self._since is None else self._until - self._since
+
+
 @dataclass
 class Capabilities:
     """Probed once at startup, cached, refreshable on demand."""
@@ -104,25 +142,39 @@ class Capabilities:
     # on 29 of 32 features and /robot/state lost its program field for hours).
     REPROBE_INTERVAL_S = 15.0
 
-    def _is_faulted(self) -> bool:
-        """True if the controller is in a fault state right now.
+    def _fault_state(self, sweep: _Sweep | None = None) -> bool | None:
+        """True if the controller is in a fault right now, False if it says
+        it is not, None if that could not be read: it may be one.
 
-        Best-effort: if the fault code cannot be read (or the driver does not
-        expose it, as in unit stubs) assume not faulted and fall back to the
-        plain error-code classification."""
-        try:
-            main, sub = self.driver.error_code()
-            return bool(main) or bool(sub)
-        except Exception:
+        A driver with no error_code() at all (unit stubs) reads as not
+        faulted, and the plain error-code classification applies."""
+        read = getattr(self.driver, "error_code", None)
+        if read is None:
             return False
+        started = time.monotonic()
+        try:
+            main, sub = read()
+        except Unreadable:
+            # An answer, though not one to read.
+            return None
+        except TransportError:
+            if sweep is not None:
+                sweep.unanswered(started)
+            return None
+        except Exception:
+            return None
+        return bool(main) or bool(sub)
 
     def _probe_one(self, feature: str, method: str, args: tuple,
-                   faulted: bool | None = None) -> Capability:
+                   sweep: _Sweep | None = None) -> Capability:
         """Probe one getter, classified into AVAILABLE/ABSENT/UNKNOWN.
 
-        `faulted` may be passed by probe() so the whole sweep shares one fault
-        read; left None (e.g. from require()'s re-probe) it is read on demand.
+        probe() passes its `sweep`, so the whole sweep shares one fault
+        read; without it (require()'s re-probe) the fault state is read on
+        demand.
         """
+        tally = sweep or _Sweep()
+        started = time.monotonic()
         try:
             result = self.driver._call(method, *args)
         except ControllerFault as e:
@@ -130,15 +182,18 @@ class Capabilities:
             # lacks it. That holds regardless of fault state, so it stays
             # ABSENT -- a truly missing method faults here, it does not return
             # an error code below.
+            tally.answered()
             return Capability(feature, method, ABSENT,
                               str(e).split(": ", 1)[-1][:90])
         except Unreadable as e:
             # It answered and the answer could not be read; says nothing
             # about the firmware either.
+            tally.answered()
             return Capability(feature, method, UNKNOWN,
                               f"could not read the answer: {e.why[:80]}")
         except TransportError as e:
             # No answer; says nothing about the firmware.
+            tally.unanswered(started)
             return Capability(feature, method, UNKNOWN,
                               f"could not ask: {str(e).split(': ', 1)[-1][:80]}")
         except RobotError as e:
@@ -146,6 +201,7 @@ class Capabilities:
             # controller's); must not read as a firmware limitation.
             return Capability(feature, method, UNKNOWN,
                               f"FWS did not send this probe: {str(e)[:80]}")
+        tally.answered()
 
         code: int | None = None
         if isinstance(result, list) and result:
@@ -168,12 +224,17 @@ class Capabilities:
         # "absent" from "suppressed by the fault" -- record UNKNOWN so a later
         # re-probe settles it, and so require() never tells the operator their
         # firmware is too old when it is merely faulted.
-        if faulted is None:
-            faulted = self._is_faulted()
+        faulted = sweep.faulted if sweep is not None else self._fault_state()
         if faulted:
             return Capability(feature, method, UNKNOWN,
                               f"returned error {code} while the controller was "
                               f"faulted -- inconclusive; re-probe once cleared")
+        if faulted is None:
+            # A state nobody could read may be a fault: the same doubt.
+            return Capability(feature, method, UNKNOWN,
+                              f"returned error {code}, and whether the "
+                              f"controller was faulted could not be read -- "
+                              f"inconclusive")
         return Capability(feature, method, ABSENT, f"returned error {code}")
 
     def probe(self, done: threading.Event | None = None
@@ -186,6 +247,10 @@ class Capabilities:
         this sweep is kept: the map and its time stay as they were, and that
         map is what comes back. Half a sweep kept as the map would say the
         rest was never probed.
+
+        A sweep also ends itself, once its calls have gone unanswered in a
+        row for SWEEP_GIVES_UP_AFTER_S. That sweep is kept: what it did not
+        ask is UNKNOWN and says so, and has() and require() ask again.
         """
         def ended() -> bool:
             return done is not None and done.is_set()
@@ -194,11 +259,18 @@ class Capabilities:
         if not ended():
             # One fault read for the whole sweep: a probe that runs mid-fault
             # must not poison the cache with false "absent" verdicts.
-            faulted = self._is_faulted()
+            sweep = _Sweep()
+            sweep.faulted = self._fault_state(sweep)
             for f, m, a in PROBES:
                 if ended():
                     break
-                found[f] = self._probe_one(f, m, a, faulted)
+                silent = sweep.unanswered_for_s
+                if silent >= SWEEP_GIVES_UP_AFTER_S:
+                    found[f] = Capability(
+                        f, m, UNKNOWN, f"not asked: the controller had not "
+                                       f"answered for {silent:.1f} s")
+                    continue
+                found[f] = self._probe_one(f, m, a, sweep)
         with self._lock:
             if ended():
                 return dict(self._map)

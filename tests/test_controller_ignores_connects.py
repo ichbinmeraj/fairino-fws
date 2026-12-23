@@ -28,6 +28,11 @@ from fws.testing import FakeController
 from fws.testing.syn_drop import SynDropProxy
 
 STATE_READ_LIMIT_S = 0.2
+#: How long a background read may hold the link behind a controller that
+#: ignores connects. It holds it for 0.8 s (two attempts of 0.4 s), and a
+#: call with the full timeout for 2.0 s. With busy threads in the test
+#: process a hold of 0.8 s was measured at up to 1.23 s (23 Dec 2026).
+HELD_BRIEFLY_S = 1.5
 
 
 def _wait(pred, timeout=5.0):
@@ -252,7 +257,7 @@ class TestWhileTheControllerIgnoresConnects:
         for method in ("GetRobotErrorCode", "GetGripperCurPosition",
                        "GetActualJointPosDegree", "GetActualTCPPose"):
             m = app_mod.driver.slow_calls["by_method"].get(method)
-            assert m is None or m["worst_s"] < 1.0, (method, m)
+            assert m is None or m["worst_s"] < HELD_BRIEFLY_S, (method, m)
 
     def test_health_counts_the_stalls(self, cell):
         fake, c = cell
@@ -281,3 +286,73 @@ class TestWhileTheControllerIgnoresConnects:
                      and app_mod._errors["at"] > ended, 5.0)
         r = c.get("/api/v1/robot/state").json()
         assert r["fault"]["faulted"] is False
+
+
+# ------------------------------------------- a gateway started during a run
+@pytest.fixture
+def started_during_a_run(tmp_path):
+    """A gateway started while the program already runs: the controller
+    ignores its connects from the first call on (the simulator of
+    3.8.5.1)."""
+    with FakeController.for_release(
+            "v3.8.5.1", jog_start_latency_s=0.05,
+            transfer_port_delay_s=0.05) as fake:
+        time.sleep(0.15)
+        fake.state.program_state = 2
+        with SynDropProxy(fake.rpc_port,
+                          lambda: fake.state.program_state == 2) as door:
+            time.sleep(0.05)
+            app_mod.create_app(config_mod.load(**{
+                "robot.ip": fake.host,
+                "robot.rpc_port": door.port,
+                "robot.telemetry_port": fake.stream_port,
+                "robot.upload_port": fake.upload_port,
+                "robot.download_port": fake.download_port,
+                "server.data_dir": str(tmp_path),
+            }))
+            with TestClient(app_mod.app) as c:
+                yield fake, c
+                fake.state.program_state = 1
+
+
+def _feature(c, group, leaf):
+    return c.get("/api/v1/capabilities").json()["groups"][group][leaf]
+
+
+class TestAGatewayStartedDuringARun:
+    """The start-up sweep is 33 calls in a row on the one controller link,
+    and here none of them is answered. With the full call timeout the
+    first three held the link for 2 s each; the driver then took the
+    controller for unreachable, and that ended the sweep. It asks with the
+    short background timeout now. A call that fails with that one is not
+    counted, so the sweep ends itself
+    (capabilities.SWEEP_GIVES_UP_AFTER_S): two calls of 0.8 s."""
+
+    def test_the_sweep_ends_itself_and_holds_the_link_briefly(
+            self, started_during_a_run):
+        _fake, c = started_during_a_run
+        assert _wait(lambda: app_mod.capabilities.probed_at is not None, 10.0)
+        caps = c.get("/api/v1/capabilities").json()
+        assert caps["unknown"] == caps["total"] == 32
+        # The one probe it made, and one it did not get to.
+        asked = caps["groups"]["gripper"]["position"]
+        assert asked["detail"].startswith("could not ask"), asked
+        left = caps["groups"]["identity"]["controller_ip"]
+        assert left["detail"].startswith("not asked"), left
+        d = app_mod.driver
+        for method, m in d.slow_calls["by_method"].items():
+            assert m["worst_s"] < HELD_BRIEFLY_S, (method, m)
+        assert d._offline_until == 0.0, "taken for unreachable"
+
+    def test_what_it_did_not_ask_is_asked_when_a_route_needs_it(
+            self, started_during_a_run):
+        fake, c = started_during_a_run
+        assert _wait(lambda: app_mod.capabilities.probed_at is not None, 10.0)
+        assert _feature(c, "identity", "install_angle")["state"] == "unknown"
+        fake.state.program_state = 1
+        ended = time.time()
+        assert _wait(lambda: app_mod._errors.get("ok")
+                     and app_mod._errors["at"] > ended, 5.0)
+        # GET /robot shows the mounting when the controller has that read.
+        assert c.get("/api/v1/robot").status_code == 200
+        assert _feature(c, "identity", "install_angle")["state"] == "available"

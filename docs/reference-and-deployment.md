@@ -126,6 +126,17 @@ unreachable robot still serves health and the capability report), is cached,
 and is refreshable on demand. Every probe is a getter with no side effects —
 nothing that moves the arm or changes configuration.
 
+A sweep is 33 calls in a row on the one controller link: one read of the
+fault state and 32 probes. Nobody waits on the sweep at startup, so it asks
+with the short background timeout (0.4 s), and a probe the controller answers
+later than that is `unknown` until a route needs it. A sweep ends itself once
+its calls have gone unanswered in a row for 1.5 s, counted from the start of
+the first that failed to the end of the latest; any answer ends that run, also
+an error code and an answer that cannot be read. What it did not ask is
+`unknown`, with the detail `not asked: the controller had not answered for
+1.6 s`. A sweep asked for with `POST /api/v1/capabilities/refresh` keeps the
+full call timeout and ends itself by the same rule.
+
 Each feature is reported in one of three states:
 
 | State | Meaning |
@@ -138,7 +149,9 @@ Each feature is reported in one of three states:
     The distinction is load-bearing. A probe that cannot reach the controller,
     or that returns an error while the controller is **faulted** (many getters
     answer `error 14` purely because of a fault; the identical call succeeds
-    once it clears), is recorded as `unknown` — never `absent`. `require()`
+    once it clears), is recorded as `unknown` — never `absent`. The same holds
+    when the fault state itself could not be read: it may be a fault, so an
+    error code is `unknown` then too. `require()`
     re-probes on `unknown` rather than telling an operator their firmware is
     too old when it is merely unreachable or faulted. Treat `unknown` as "ask
     again", not "unsupported": check the link and
