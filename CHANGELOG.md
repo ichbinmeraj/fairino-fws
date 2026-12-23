@@ -197,6 +197,20 @@
 
 ### Fixed
 
+- The controller log of a fault is no longer lost to the gateway's own
+  limit on log fetches. The fetcher allows one fetch in 15 s. A second fault
+  within those seconds, or the retry after a fault was reset quickly, was
+  refused by that limit and never tried again, and `GET /errors/logs` said
+  it was waiting for the fault to clear when the fault had cleared. Such a
+  fetch is now tried again when the limit allows: twice at most, only when
+  that is within 30 s, and not while a program runs, because what the
+  download does to a running program has not been measured. A fault that
+  was reset while its first fetch was still on its way gets its retry too,
+  after the same question about a running program.
+  When the gateway stops trying, the note says so and asks for a fetch by
+  hand, and a fetch by hand ends that note. The refusals shown for a
+  fault's log no longer end with "the upload was still rejected", which is
+  true only where a rejected upload asked for the log.
 - Console: the notice shown after a force-limit fault stays readable on a
   narrow screen. Its paragraph and four buttons shared one row, and at
   820 px the paragraph was a column about 150 px wide and 620 px tall. The

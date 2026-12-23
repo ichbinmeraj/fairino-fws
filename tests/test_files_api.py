@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import time
 import typing
 
 import pytest
@@ -709,6 +710,71 @@ class TestLogFetchDoesNotParkWorkers:
             mod.download = original
             for t in threads:
                 t.join(timeout=5)
+
+
+class TestTheFetcherSaysWhenItsLimitOpens:
+    """A caller that wants to try again by itself (the log kept for a
+    fault) has to know two things a text cannot tell it: whether the
+    refusal was this gateway's own limit, and for how long."""
+
+    class D:
+        ip, port, upload_port, download_port = "127.0.0.1", 1, 2, 3
+
+    def _fetcher(self, monkeypatch, download=None, **kw):
+        import fws.lua_verdict as mod
+        monkeypatch.setattr(mod, "download", download or (
+            lambda *_a, **_kw: {"content": b"archive"}))
+        return mod.LogFetcher(lambda: self.D(), **kw)
+
+    def test_inside_the_fifteen_seconds_it_names_the_rest_of_them(
+            self, monkeypatch):
+        f = self._fetcher(monkeypatch, min_interval_s=15.0)
+        assert f.fetch_or_wait(covering_since=0.0) == (b"archive", "fetched", None)
+        blob, why, wait = f.fetch_or_wait(covering_since=time.monotonic())
+        assert blob is None and "next fetch is allowed" in why
+        assert 14.0 < wait <= 15.0
+
+    def test_at_the_ceiling_it_names_the_time_until_a_fetch_leaves_the_window(
+            self, monkeypatch):
+        f = self._fetcher(monkeypatch, min_interval_s=0, budget=1,
+                          window_s=600.0)
+        f.fetch_or_wait(covering_since=0.0)
+        blob, why, wait = f.fetch_or_wait(covering_since=time.monotonic())
+        assert blob is None and "ceiling" in why
+        assert 590.0 < wait <= 600.0
+
+    def test_a_download_that_failed_is_not_the_limits_doing(self, monkeypatch):
+        def refused(*_a, **_kw):
+            raise OSError("error 14")
+        f = self._fetcher(monkeypatch, download=refused, min_interval_s=0)
+        blob, why, wait = f.fetch_or_wait(covering_since=0.0)
+        assert blob is None and "could not be fetched" in why
+        assert wait is None
+
+    def test_switched_off_is_nothing_to_wait_for(self, monkeypatch):
+        f = self._fetcher(monkeypatch, enabled=False)
+        assert f.fetch_or_wait(covering_since=0.0)[2] is None
+
+    def test_the_two_value_answer_is_unchanged(self, monkeypatch):
+        f = self._fetcher(monkeypatch, min_interval_s=15.0)
+        assert f.fetch(covering_since=0.0) == (b"archive", "fetched")
+        blob, why = f.fetch(covering_since=time.monotonic())
+        assert blob is None and "wedged the controller" in why
+
+    def test_a_fetcher_that_serves_no_upload_does_not_speak_of_one(
+            self, monkeypatch):
+        """The log kept for a fault shows the refusal to the person at the
+        cell. "The upload was still rejected" is true where a rejected
+        upload asked for the log, and nowhere else."""
+        mine = self._fetcher(monkeypatch, min_interval_s=0, budget=1,
+                             for_upload=False)
+        mine.fetch_or_wait(covering_since=0.0)
+        why = mine.fetch_or_wait(covering_since=time.monotonic())[1]
+        assert "ceiling" in why and "upload" not in why
+        theirs = self._fetcher(monkeypatch, min_interval_s=0, budget=1)
+        theirs.fetch_or_wait(covering_since=0.0)
+        assert "the upload was still rejected" in theirs.fetch_or_wait(
+            covering_since=time.monotonic())[1]
 
 
 class TestControllerListing:

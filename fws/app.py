@@ -407,17 +407,46 @@ bus = EventBus()
 edges = EdgeDetector(bus)
 #: The program heartbeat's writer, while the app runs (fws/heartbeat.py).
 _heartbeat: dict[str, typing.Any] = {"ticker": None}
+#: The limit on fetching the controller log for faults: one fetch in this
+#: many seconds, and this many in the window. Repeated file-transfer load
+#: wedged the controller once, so they are not settings.
+FAULT_LOG_MIN_INTERVAL_S = 15.0
+FAULT_LOG_BUDGET = 4
+FAULT_LOG_WINDOW_S = 600.0
+
+
+def _fault_log_hold() -> str | None:
+    """A reason not to start a retry of a fault's log fetch now, or None.
+
+    What the download does to a running program has not been measured (the
+    scheduled backup waits for the same reason). The first fetch comes
+    seconds after the fault. A retry comes later, when somebody may have
+    started the program again. The status stream answers and the
+    controller is not asked. A paused program holds nothing: a fault often
+    leaves it paused, which is when the log is wanted."""
+    frame = telemetry.snapshot()
+    if not frame.get("fresh"):
+        return ("the status stream could not say whether a program was "
+                "running")
+    if frame.get("program_state") == 2 or frame.get("raw_program_state") == 2:
+        return "a program was running"
+    return None
+
+
 def _new_fault_evidence() -> FaultEvidence:
     """The controller log kept per fault, with its own rate-limited
     fetcher (the transfer slot keeps it off every other transfer)."""
     from .lua_verdict import LogFetcher
-    fetcher = LogFetcher(lambda: driver, min_interval_s=15.0, budget=4,
-                         window_s=600.0)
+    fetcher = LogFetcher(lambda: driver,
+                         min_interval_s=FAULT_LOG_MIN_INTERVAL_S,
+                         budget=FAULT_LOG_BUDGET, window_s=FAULT_LOG_WINDOW_S,
+                         for_upload=False)
     fl = settings.fault_logs
-    return FaultEvidence(settings.server.data_dir,
-                         lambda since: fetcher.fetch(covering_since=since),
-                         delay_s=fl.delay_s, keep=fl.keep,
-                         enabled=fl.fetch_on_fault)
+    return FaultEvidence(
+        settings.server.data_dir,
+        lambda since: fetcher.fetch_or_wait(covering_since=since),
+        delay_s=fl.delay_s, keep=fl.keep, enabled=fl.fetch_on_fault,
+        hold=_fault_log_hold)
 
 
 fault_evidence = _new_fault_evidence()
