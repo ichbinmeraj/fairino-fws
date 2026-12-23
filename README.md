@@ -65,6 +65,20 @@ curl -s localhost:8000/api/v1/system/support | jq .this_controller
 
 The interactive API is at <http://127.0.0.1:8000/docs>.
 
+For a browser in place of `curl`, start the same gateway with its console:
+
+```bash
+fws-console --simulator         # then open http://localhost:8000/console/
+```
+
+![The console's Operate tab on the simulator: an FR5 drawn in 3D with its orange joint rings, the jog pad, joint angles with limit headroom, joint torque, wrist force and the activity log](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/img/console-operate.png)
+
+Live telemetry, a 3D view that draws the arm in its real shape, jogging,
+programs, teaching, I/O, force and faults, served by the gateway itself with
+no build step and no CDN
+([the console](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/console.md)).
+Its Stop button is a functional stop, not an emergency stop.
+
 ## On a real robot, read-only first
 
 ```bash
@@ -116,6 +130,10 @@ robot.
   where safe, directly callable through a gated invoker.
 - **A control lock** — motion / config / program domains held by lease with a
   heartbeat and a disconnect watchdog.
+- **An operator console** — `fws-console` is the same gateway with a browser
+  console at `/console/`: every panel an operator or a developer needs, and
+  eleven FR arms drawn in their real shape. `fws` alone serves the API and
+  no page.
 
 ## Which Fairino tool do I want?
 
@@ -288,8 +306,8 @@ no hardware:
 ```bash
 pip install -e ".[dev]"
 pytest -q            # no robot required
-ruff check fws tests
-fws --simulator
+ruff check fws fws_console tools tests
+fws-console --simulator
 ```
 
 See [`CONTRIBUTING.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/CONTRIBUTING.md).

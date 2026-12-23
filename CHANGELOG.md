@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- The operator console ships in this package. It was the separate package
+  `fairino-fws-console` up to its 0.1.0a5, and it moves here with its
+  history. `pip install fairino-fws` installs two commands: `fws`, the
+  gateway alone, and `fws-console`, the same gateway with the console at
+  `/console/`. `fws` serves no page and nothing in the gateway imports the
+  console, so a cell that runs `fws` runs what it ran before. The wheel
+  grows from about 0.7 MB to about 3.2 MB, most of it the bodies of the
+  eleven arms the console draws.
+  ([docs/console.md](docs/console.md))
+- Upgrading an install that has `fairino-fws-console`: remove that package
+  first (`pip uninstall fairino-fws-console`), then upgrade this one. Both
+  install the same files and pip does not know it. Removing the old package
+  after the upgrade takes the console's page with it, and
+  `pip install --force-reinstall --no-deps fairino-fws` puts the page back.
+  `fws-console` prints both commands at start when it finds one of the old
+  releases installed.
+
 ### Changed
 
 - An audit record is plain data from the moment it is made, the same in

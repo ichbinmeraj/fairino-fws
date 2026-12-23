@@ -20,3 +20,23 @@ Its build tooling reads that SDK's published source to extract factual
 interface information (method names and argument order as transmitted on the
 wire). Such facts about an interface are not themselves copyrightable
 expression. No SDK source is included in this distribution.
+
+------------------------------------------------------------------------------
+
+The operator console (fws_console) includes simplified 3D link meshes for the
+FAIRINO FR3, FR3-WMS, FR3-WML, FR3-C, FR5, FR5-C, FR5-WML (fr5l), FR10, FR16,
+FR20 and FR30 (fws_console/web/models/*.json), derived from the visual meshes
+in FAIR-INNOVATION's fairino_gazebo repository
+(https://github.com/FAIR-INNOVATION/fairino_gazebo, commit 4dd54d3). Each of
+that repository's packages declares <license>Apache-2.0</license> in its
+package.xml; the repository carries no separate licence file. The meshes were
+welded, decimated, moved into the console's link frames and rounded to whole
+millimetres by tools/make_arm_meshes.py, and each link keeps the colour of
+its main material; geometry otherwise unchanged.
+
+The orange ring on each joint end cap is not part of FAIRINO's meshes, which
+carry no such part and no orange. It is added by tools/make_arm_meshes.py:
+its position is derived from the shape of each joint housing, and its colour,
+like the metal grey of the tool flange and the white given to the few links
+those files colour tan, was matched by eye to FAIRINO's published product
+picture. No part of that picture is included.

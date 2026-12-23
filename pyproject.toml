@@ -11,7 +11,7 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-keywords = ["fairino", "frcobot", "fr5", "fr20", "robot", "cobot", "robotics", "firmware", "rest", "websocket", "gateway", "mcp"]
+keywords = ["fairino", "frcobot", "fr5", "fr20", "robot", "cobot", "robotics", "firmware", "rest", "websocket", "gateway", "console", "mcp"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Manufacturing",
@@ -59,11 +59,19 @@ dev = [
 
 [project.scripts]
 fws = "fws.cli:main"
+# The same gateway with the operator console mounted at /console/.
+fws-console = "fws_console.cli:main"
 fws-mcp = "fws.mcp_server:main"
 
 
+# fws is the gateway. fws_console is the operator console: a static page and
+# the hook that mounts it. The page is plain ES modules with no bundler, no
+# framework and no CDN, because a robot cell may have no route to the
+# internet, so it adds no dependency. Hatchling packages every file under a
+# listed directory, the page and the arm models included. examples/ is
+# deliberately NOT packaged.
 [tool.hatch.build.targets.wheel]
-packages = ["fws"]   # examples/ is deliberately NOT packaged
+packages = ["fws", "fws_console"]
 
 [tool.ruff]
 line-length = 88

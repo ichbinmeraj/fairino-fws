@@ -8,7 +8,7 @@ guide is mostly about how to change it safely.
 ```bash
 pip install -e ".[dev]"
 pytest -q                       # runs entirely against the simulator, no robot
-ruff check fws tools tests      # must be clean
+ruff check fws fws_console tools tests      # must be clean
 mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py fws/finite.py
 ```
 
@@ -28,6 +28,49 @@ fws --simulator
 If a change fixes a bug, add the test that would have caught it. If a change
 makes the simulator diverge from the real controller, say so in its docstring —
 a test double is only worth having if it is honest about where it is wrong.
+
+## The console
+
+`fws_console/` is the operator console: a static page and the hook that
+mounts it on the gateway (`fws-console`). Nothing under `fws/` imports it.
+
+**No build step, no framework, no CDN, no runtime dependencies.** The
+browser code is plain ES modules under `fws_console/web/`, served directly
+by the gateway. A robot cell is often air-gapped, so every byte the console
+needs ships inside the Python wheel. A pull request that adds npm, a bundler
+or a `<script src="https://…">` will not be merged. If a feature genuinely
+needs a build, that is a deliberate, discussed change to this rule, not a
+default.
+
+```bash
+fws-console --simulator         # http://localhost:8000/console/
+```
+
+Edit a file under `fws_console/web/` and refresh: the gateway serves the
+page `no-cache`, so a plain refresh always gets the change.
+
+- `js/main.js` is the shell: telemetry binding, lease, jog, tabs, palette,
+  keyboard model.
+- `js/panels.js` and `js/devpanels.js` are the operator and developer
+  panels. Each is a function that renders into its `<section>` and gets
+  `(root, api, log, toast)`.
+- `js/view3d.js` and `js/stage-worker.js` draw the arm. The **drag feel is
+  frozen**: it was settled over many iterations. Optimise the renderer
+  freely, but do not change how a drag behaves.
+- `js/ui.js` has dialogs, the command palette and skeletons. Use `dialog()`
+  or `confirmGateway()`, never `window.confirm` or `prompt`.
+- `css/app.css` is one design system. Sizes come from the `--fs-*` tokens,
+  and text colours are measured against both themes: a test derives the
+  WCAG ratios again, so a colour that dips below AA fails.
+
+Any value from a gateway answer that goes into `innerHTML` must pass through
+`esc()`. Free text belongs in `log()` or `toast()`, which use `textContent`.
+
+The tests under `tests/console/` read the page's files and hold these rules.
+The ones under `tests/console/browser/` open the page on the simulator in a
+real browser; they need Playwright with Chromium and are skipped without it
+(`pip install playwright && playwright install chromium`). CI runs them in a
+job of their own, where a browser that cannot start fails the job.
 
 ## Safety review
 

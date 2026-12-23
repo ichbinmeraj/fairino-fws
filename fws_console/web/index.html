@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FWS Console</title>
+<link rel="stylesheet" href="css/app.css">
+<script>
+  // Resolve the stored theme before first paint so there is no flash.
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('fws-theme'); } catch (e) {}
+    if (t === 'system' || !t) {
+      t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      // dark-first: with no stored choice we stay dark unless the OS says light
+    }
+    if (t === 'light') document.documentElement.dataset.theme = 'light';
+  })();
+</script>
+</head>
+<body>
+
+<!-- Inline icon set: stroke follows currentColor everywhere. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="i-operate"><circle cx="8.5" cy="8.5" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8.5" cy="8.5" r="2" fill="currentColor"/><path d="M8.5 2.3v2.4M8.5 12.3v2.4M2.3 8.5h2.4M12.3 8.5h2.4" stroke="currentColor" stroke-width="1.5"/></g>
+    <g id="i-fault"><path d="M8.5 2 15.6 14.5H1.4Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8.5 6.5v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8.5" cy="12.2" r="0.9" fill="currentColor"/></g>
+    <g id="i-program"><path d="M5.5 3.5h4.8l2.7 2.7v7.3h-7.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 3.7V6.5h2.8M7 9h3.5M7 11.2h3.5" stroke="currentColor" stroke-width="1.3"/></g>
+    <g id="i-io"><path d="M3 5.5h5M3 11.5h5M9.5 5.5h4.5M12 11.5h2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10.5" cy="11.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6.7" cy="5.5" r="1.6" fill="var(--surface)" stroke="currentColor" stroke-width="1.4"/></g>
+    <g id="i-force"><path d="M8.5 14V5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M5.2 8 8.5 3.8 11.8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 14h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></g>
+    <g id="i-caps"><rect x="2.6" y="2.6" width="5" height="5" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="9.4" y="2.6" width="5" height="5" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.6" y="9.4" width="5" height="5" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 12l1.5 1.5 2.7-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="i-audit"><circle cx="8.5" cy="8.5" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 5v3.8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></g>
+    <g id="i-stop"><rect x="4.4" y="4.4" width="8.2" height="8.2" rx="1.4" fill="currentColor"/></g>
+    <g id="i-run"><path d="M5.5 3.8v9.4l8-4.7Z" fill="currentColor"/></g>
+    <g id="i-pause"><path d="M5.6 4h2.2v9H5.6ZM9.8 4H12v9H9.8Z" fill="currentColor"/></g>
+    <g id="i-reset"><path d="M13.2 8.5a4.7 4.7 0 1 1-1.6-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.6 2.6v2.8h-2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="i-theme"><circle cx="8.5" cy="8.5" r="5.7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 2.8a5.7 5.7 0 0 0 0 11.4Z" fill="currentColor"/></g>
+    <g id="i-fit"><path d="M2.8 6V2.8H6M11 2.8h3.2V6M14.2 11v3.2H11M6 14.2H2.8V11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></g>
+    <g id="i-fit-exit"><path d="M6 2.8V6H2.8M11 2.8V6h3.2M14.2 11H11v3.2M2.8 11H6v3.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></g>
+    <g id="i-eye"><path d="M1.8 8.5S4.3 4.2 8.5 4.2s6.7 4.3 6.7 4.3-2.5 4.3-6.7 4.3S1.8 8.5 1.8 8.5Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8.5" cy="8.5" r="2" fill="currentColor"/></g>
+    <g id="i-lock"><rect x="3.6" y="7.4" width="9.8" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.8 7.4V5.6a2.7 2.7 0 0 1 5.4 0v1.8" fill="none" stroke="currentColor" stroke-width="1.4"/></g>
+    <g id="i-key"><circle cx="5.8" cy="8.5" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 8.5h5.4M12 8.5v2.6M14.4 8.5v1.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></g>
+    <g id="i-upload"><path d="M8.5 11V3.6M5.4 6.4l3.1-3 3.1 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 13.6h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></g>
+    <g id="i-api"><path d="M6.2 4 3 8.5 6.2 13M10.8 4 14 8.5 10.8 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="i-develop"><path d="M5.4 5.2 2.6 8.5l2.8 3.3M11.6 5.2l2.8 3.3-2.8 3.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.6 3.6 7.4 13.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></g>
+    <g id="i-teach"><circle cx="8.5" cy="8.5" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8.5" cy="8.5" r="1.7" fill="currentColor"/><path d="M8.5 1.4v2.4M8.5 13.2v2.4M1.4 8.5h2.4M13.2 8.5h2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></g>
+    <g id="i-setup"><path d="M4 13.2V3.6M4 13.2h9.6M4 13.2l5.2-5.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="11.4" cy="5.6" r="1.9" fill="currentColor"/></g>
+    <g id="i-cmd"><rect x="2.4" y="3.4" width="12.2" height="10.2" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 7l2 1.6L5 10.2M8.6 10.8h3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="i-lua"><circle cx="8.5" cy="8.5" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="11" cy="6" r="1.5" fill="currentColor"/></g>
+    <g id="i-files"><path d="M2.8 5.2a1.4 1.4 0 0 1 1.4-1.4h2.6l1.4 1.6h4.6a1.4 1.4 0 0 1 1.4 1.4v5.6a1.4 1.4 0 0 1-1.4 1.4H4.2a1.4 1.4 0 0 1-1.4-1.4Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></g>
+    <g id="i-system"><rect x="3" y="3" width="11" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="6" y="6" width="5" height="5" rx="1" fill="currentColor"/><path d="M8.5 1.6v1.4M8.5 14v1.4M1.6 8.5h1.4M14 8.5h1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></g>
+    <g id="i-config"><path d="M8.5 2.6v2M8.5 12.4v2M2.6 8.5h2M12.4 8.5h2M4.3 4.3l1.4 1.4M11.3 11.3l1.4 1.4M12.7 4.3l-1.4 1.4M5.7 11.3l-1.4 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8.5" cy="8.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.4"/></g>
+    <g id="i-inbox"><path d="M2.8 9.5 4.6 3.8h7.8l1.8 5.7v3.7H2.8Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M2.8 9.5h3.4a2.3 2.3 0 0 0 4.6 0h3.4" fill="none" stroke="currentColor" stroke-width="1.4"/></g>
+  </defs>
+</svg>
+
+<a href="#main" class="skip-link">Skip to panel</a>
+
+<div id="app">
+  <header>
+    <span class="brand">FWS <small>Console</small></span>
+    <span class="tag warn sim-mark" id="sc-simulator" hidden
+          title="The gateway says this is its own simulator: no robot is connected.">simulator</span>
+
+    <span class="robot-id" id="sc-robot"><b id="sc-robot-name">connecting…</b></span>
+
+    <div id="status-cluster" role="status" aria-live="polite">
+      <span class="ann" id="sc-stream"><i class="dot"></i><label>LINK</label><span id="sc-stream-text">—</span></span>
+      <span class="ann" id="sc-lease"><i class="dot"></i><label>CTRL</label><span id="sc-lease-text">observe</span></span>
+      <span class="ann" id="sc-enable"><i class="dot"></i><label>POWER</label><b id="sc-enable-text">—</b></span>
+      <span class="ann" id="sc-mode"><i class="dot"></i><label>MODE</label><b id="sc-mode-text">—</b></span>
+      <span class="ann" id="sc-fault"><i class="dot"></i><label>FAULT</label><span id="sc-fault-text">none</span></span>
+    </div>
+
+    <span class="spacer"></span>
+
+    <button class="btn btn-danger" id="btn-stop" disabled
+            title="Functional stop — NOT an emergency stop (Esc)">
+      <svg viewBox="0 0 17 17"><use href="#i-stop"/></svg>Stop
+    </button>
+  </header>
+
+  <div id="status-strip"></div>
+
+  <nav class="rail" id="tabs" role="tablist"></nav>
+
+  <main id="main">
+    <div class="banner danger" id="fault-banner" role="alert">
+      <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
+      <span class="fault-banner-body">
+        <span id="fault-banner-text"><b>Controller fault.</b></span>
+        <span id="fault-banner-todo" class="small"></span>
+      </span>
+      <span class="spacer"></span>
+      <button class="btn btn-sm" id="fault-banner-reset">Reset faults</button>
+    </div>
+
+    <div class="banner warn" id="reading-banner" role="status" aria-live="polite">
+      <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
+      <span id="reading-banner-text" class="small"></span>
+    </div>
+
+    <div class="banner warn" id="force-banner" role="status">
+      <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
+      <span id="force-banner-text" class="small"></span>
+      <span class="spacer"></span>
+      <button class="btn btn-sm" id="force-banner-restarted" hidden>Controller was restarted</button>
+      <button class="btn btn-sm" id="force-banner-allow" hidden>Allow one verify run</button>
+      <button class="btn btn-sm" id="force-banner-verified" hidden>Verify passed</button>
+      <button class="btn btn-sm" id="force-banner-off">Switch force control off</button>
+    </div>
+
+    <!-- Operate: a fixed instrument panel — stage, controls, deck -------- -->
+    <section data-tab="operate" class="cockpit">
+      <div class="zone stage-zone">
+        <canvas id="view-back" aria-hidden="true"></canvas>
+        <canvas id="view-gl" aria-hidden="true"></canvas>
+        <canvas id="view" aria-label="3D robot view" role="img"></canvas>
+        <div id="stage-scrim" hidden></div>
+        <div class="stage-overlay">
+          <div class="stage-top">
+            <span class="tag" id="model-badge">no comparison yet</span>
+            <span class="tag" id="zones-chip" hidden></span>
+            <span class="stage-note" id="model-note"></span>
+            <span class="spacer"></span>
+            <div class="stage-tools">
+              <span class="seg" id="seg-view" role="group" aria-label="Viewpoint">
+                <button data-view="iso" aria-pressed="true">ISO</button>
+                <button data-view="front" aria-pressed="false">FRONT</button>
+                <button data-view="back" aria-pressed="false">BACK</button>
+                <button data-view="left" aria-pressed="false">LEFT</button>
+                <button data-view="right" aria-pressed="false">RIGHT</button>
+                <button data-view="top" aria-pressed="false">TOP</button>
+              </span>
+              <button class="btn" id="btn-zones" aria-pressed="false"
+                      title="Zones: tables, columns and walls the arm must stay out of">Zones</button>
+              <button class="btn" id="btn-view-fit" title="Fullscreen 3D view"
+                      aria-pressed="false">
+                <svg viewBox="0 0 17 17"><use href="#i-fit"/></svg></button>
+              <button class="btn" id="btn-trail" title="Clear TCP trail">
+                <svg viewBox="0 0 17 17"><use href="#i-reset"/></svg></button>
+            </div>
+          </div>
+          <div class="stage-bottom">
+            <div class="readout" id="ro-tcp">
+              <label>TCP mm · deg</label>
+              <div class="readout-row" id="ro-tcp-pos">—</div>
+              <div class="readout-row dim" id="ro-tcp-rot">—</div>
+            </div>
+            <span class="spacer"></span>
+            <span class="stage-note">drag to orbit · right-drag to pan · wheel zooms to the cursor · double-click to centre</span>
+          </div>
+        </div>
+        <aside id="zones-drawer" class="zones-drawer" hidden
+               aria-label="Zones">
+          <header>
+            <h2>Zones</h2>
+            <button class="btn btn-sm" data-act="body" aria-pressed="false"
+                    title="Draw the capsules the gateway checks with">Show body</button>
+            <button class="btn btn-ghost btn-sm" data-act="close"
+                    aria-label="Close zones">✕</button>
+          </header>
+          <div data-z="head"></div>
+          <div class="z-add">
+            <span>Add</span>
+            <button class="btn btn-sm" data-act="add" data-preset="table">Table</button>
+            <button class="btn btn-sm" data-act="add" data-preset="column">Column</button>
+            <button class="btn btn-sm" data-act="add" data-preset="wall">Wall</button>
+            <button class="btn btn-sm" data-act="add" data-preset="floor">Floor</button>
+            <button class="btn btn-sm" data-act="add" data-preset="box">Box</button>
+            <button class="btn btn-sm" data-act="add" data-preset="cell">Stay-inside box</button>
+          </div>
+          <div data-z="list"></div>
+          <div data-z="editor" class="z-editor" hidden></div>
+        </aside>
+      </div>
+
+      <div class="zone side-zone">
+        <div class="panel">
+          <h2>Master</h2>
+          <div class="lease-card">
+            <div class="lease-ring" id="lease-ring">
+              <svg width="44" height="44" viewBox="0 0 44 44">
+                <circle class="track" cx="22" cy="22" r="19"/>
+                <circle class="arc" cx="22" cy="22" r="19" id="lease-arc"/>
+              </svg>
+            </div>
+            <div class="lease-body">
+              <b id="lease-title">Observing</b>
+              <span id="lease-sub">no control held</span>
+            </div>
+            <button class="btn btn-primary" id="btn-lease">
+              <svg viewBox="0 0 17 17"><use href="#i-key"/></svg>Take control
+            </button>
+          </div>
+          <div class="field-row" style="margin:12px 0 0">
+            <label for="switch-enable">Arm power</label>
+            <button class="switch" role="switch" aria-checked="false"
+                    id="switch-enable" disabled></button>
+            <b class="small" id="enable-label">Unknown</b>
+            <span class="spacer"></span>
+            <button class="btn btn-sm" id="btn-reset" disabled>
+              <svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>Reset faults
+            </button>
+          </div>
+          <div class="field-row" style="margin:10px 0 0">
+            <label id="mode-legend">Mode</label>
+            <span class="seg" id="seg-mode" role="group" aria-labelledby="mode-legend">
+              <button data-cmd="1" data-mode="auto" aria-pressed="false" disabled>AUTO</button>
+              <button data-cmd="1" data-mode="manual" aria-pressed="false" disabled>MANUAL</button>
+            </span>
+            <b class="small" id="mode-label">Unknown</b>
+          </div>
+          <div class="small faint" style="margin-top:8px">
+            Stop is a functional stop, not an emergency stop.</div>
+        </div>
+
+        <div class="panel" id="sander-card" hidden></div>
+
+        <div class="panel jog-panel">
+          <h2>Jog
+            <span class="spacer"></span>
+            <span class="seg" id="seg-step" role="group" aria-label="Step size"></span>
+          </h2>
+          <div class="small dim" id="jog-hint"
+               style="margin:-4px 0 8px">Take control to enable jogging.</div>
+          <div class="field-row" style="margin-top:0">
+            <label for="in-vel">Velocity</label>
+            <input type="range" id="in-vel" min="1" max="30" value="15" step="1">
+            <b class="small num" id="vel-label" style="width:38px;text-align:right">15%</b>
+          </div>
+          <div id="jogpad"></div>
+          <div id="jog-note" class="small" aria-live="polite"
+               style="min-height:16px;margin-top:6px"></div>
+          <h2 style="margin-top:12px">Cartesian <span class="dim" style="text-transform:none;letter-spacing:0">mm / deg</span></h2>
+          <div id="jogpad-lin"></div>
+        </div>
+      </div>
+
+      <div class="zone deck-zone">
+        <div class="panel deck-panel">
+          <h2>Joints <span class="dim" style="text-transform:none;letter-spacing:0">deg · headroom</span></h2>
+          <div id="deck-joints" class="deck-joints"></div>
+        </div>
+        <div class="panel deck-panel" style="flex:1.4">
+          <h2>Joint torque <span class="dim" style="text-transform:none;letter-spacing:0">Nm · 60 s</span>
+            <span class="spacer"></span><span class="small dim num" id="stream-rate"></span></h2>
+          <div class="spark-grid" id="sparks"></div>
+          <p class="small dim deck-note" id="torque-none" hidden></p>
+        </div>
+        <div class="panel deck-panel">
+          <h2>Wrist F/T <span class="dim" style="text-transform:none;letter-spacing:0">N · Nm</span>
+            <span class="spacer"></span><span class="tag warn" id="ft-trust" hidden
+              title="Read from where Fairino's manual puts the force block. Not yet confirmed on this robot software, so no safety check uses it.">unconfirmed</span></h2>
+          <div id="deck-ft" class="deck-joints"></div>
+          <p class="small dim deck-note" id="ft-none" hidden></p>
+          <p class="small deck-note" id="ft-drift" hidden></p>
+        </div>
+        <div class="panel deck-panel" style="flex:1.2">
+          <h2>Activity
+            <span class="spacer"></span>
+            <span class="small faint" id="kv-stream-line"></span></h2>
+          <div id="log"></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-tab="faults" hidden></section>
+    <section data-tab="develop" hidden></section>
+    <section data-tab="teach" hidden></section>
+    <section data-tab="templates" hidden></section>
+    <section data-tab="setup" hidden></section>
+    <section data-tab="config" hidden></section>
+    <section data-tab="commands" hidden></section>
+    <section data-tab="lua" hidden></section>
+    <section data-tab="api" hidden></section>
+    <section data-tab="files" hidden></section>
+    <section data-tab="system" hidden></section>
+    <section data-tab="programs" hidden></section>
+    <section data-tab="io" hidden></section>
+    <section data-tab="force" hidden></section>
+    <section data-tab="controller" hidden></section>
+    <section data-tab="capabilities" hidden></section>
+    <section data-tab="audit" hidden></section>
+  </main>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

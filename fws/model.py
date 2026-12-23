@@ -15,8 +15,8 @@ worse, and the residual above is the evidence.
 
 WHAT IT IS NOT. The visual geometry here is a set of primitives derived from
 the link lengths so a viewer shows a recognisable arm. It is a stand-in, not
-the real shell: the actual meshes are FAIR-INNOVATION's collision meshes and
-ship with `fairino-fws-console`. `?visuals=none` omits them entirely, which
+the real shell: the console (fws_console, in this package) draws that from
+FAIRINO's own meshes. `?visuals=none` omits the primitives entirely, which
 is what you want for anything that computes rather than draws.
 """
 from __future__ import annotations
@@ -173,7 +173,7 @@ def flange_point(arm: Arm, fr: list[tuple[Mat3, Vec3]]) -> Vec3:
 
 #: How each built-in chain was checked on the arm it was measured on.
 _CHECKED_ON: dict[str, str] = {
-    "fr5": ("fairino-fws-console renders from these same numbers and "
+    "fr5": ("the console renders from these same numbers and "
             "compares its forward kinematics against the "
             "controller-reported TCP on every frame, holding 0.00 mm on "
             "that arm"),
@@ -215,7 +215,8 @@ MODEL_INFO: dict[str, Any] = {
     "note": ("Structure follows the vendor's fr5v6 URDF; the lengths are the "
              "controller's own and are measurably better than the published "
              "ones. Visual geometry in the URDF is a primitive stand-in, not "
-             "the real shell -- the meshes ship with fairino-fws-console."),
+             "the real shell -- the console draws that from FAIRINO's "
+             "meshes."),
     **built_in_words("fr5"),
 }
 
@@ -302,8 +303,8 @@ def urdf(*, name: str = "fr5", visuals: str = "primitives",
         origin,
         "<!-- Visual geometry is a primitive stand-in derived from the link "
         "lengths, NOT the real shell. -->",
-        "<!-- Collision meshes for the FR5 ship with fairino-fws-console. "
-        "Use visuals=none for pure kinematics. -->",
+        "<!-- The console (fws-console) draws the real shell from "
+        "FAIRINO's meshes. Use visuals=none for pure kinematics. -->",
     ]
     if limits_from:
         out.append(f"<!-- Joint limits: {escape(limits_from)} -->")

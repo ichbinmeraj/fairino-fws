@@ -3,9 +3,10 @@
 > FWS (Fairino Web Services) is an open-source (Apache-2.0) REST + WebSocket
 > gateway for Fairino FR-series collaborative robots (FR3, FR5, FR10, FR16,
 > FR20, FR30). It lets any language drive a Fairino cobot over HTTP, ships a
-> full simulator (`fws --simulator`), a dependency-free Python client, a test
-> harness for CI, firmware-aware call shapes, program validation, and
-> prompt-to-program drafting. Install: `pip install --pre fairino-fws`.
+> full simulator (`fws --simulator`), an operator console in the browser
+> (`fws-console`), a dependency-free Python client, a test harness for CI,
+> firmware-aware call shapes, program validation, and prompt-to-program
+> drafting. Install: `pip install --pre fairino-fws`.
 
 Rules for assistants: develop against the simulator first; talk to FWS, never
 to the controller directly; treat lease and confirmation refusals as answers,
@@ -21,6 +22,7 @@ FWS is independent and not affiliated with Fairino / FAIR Innovation.
 
 ## Guides
 
+- [The console](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/console.md): An operator console for the gateway, served by the gateway itself, in any browser: live telemetry, a 3D view that draws the real arm, jogging, programs, I/O, force readout, fault decoding and the audit trail.
 - [Moving the arm](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/motion.md): Every way FWS can command motion, and the guard each one carries.
 - [Program templates](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/templates.md): One checked program per job type, filled in by a form.
 - [Signals, Modbus & the gripper](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/io.md): A handling cell is wired, not typed.
