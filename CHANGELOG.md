@@ -169,6 +169,22 @@
   whose code arrives after the gateway has ended is not recorded by that
   gateway; before, it was recorded only if a poll happened to be out at
   that moment.
+- The end of a fault poller's turn is left once its gateway has ended.
+  Every turn ends by reading the stream's state, handing it to the edge
+  detector and tying the status frame to the firmware. A turn could still
+  get there after its gateway had ended: when its call had waited for a
+  busy driver and given up, or when the gateway ended while its answer was
+  being handled. The edge detector and the event bus are one per process,
+  and a status reader that was closed keeps its last state. So in a
+  process that had built another gateway by then, the old controller's
+  program state would reach the edges the new gateway uses, and a
+  `program.state` event would be published for a change the new gateway's
+  controller never made. This was not seen to happen: a full run of this
+  project's suite did not reach it once. An answer that came in time is
+  still handled to the end. A gateway that ends in the middle of a
+  poller's turn no longer gets that turn's stream and program edges;
+  before, it got them only if a turn happened to be under way at that
+  moment.
 
 ## [0.1.0a16] — 2026-12-22
 
