@@ -2,6 +2,112 @@
 
 ## [Unreleased]
 
+## [0.1.0a18] — 2026-12-23
+
+One package, and a console laid out for the work. The operator console
+ships in `fairino-fws`, with a quiet look and six sections. Under it, a
+stop tries every step, a command is sent once, the path check lists every
+move Lua would make, and text from outside does not become code. The
+sections below this summary are the full record. 0.1.0a17 was not
+published, so this release also carries everything listed under it.
+
+### Highlights
+
+**One package**
+- `pip install --pre fairino-fws` installs the gateway and the operator
+  console. `fws` is the gateway alone; `fws-console` is the same gateway
+  with the console at `/console/`. The console was the separate package
+  `fairino-fws-console`.
+- Nothing in the gateway imports the console and `fws` serves no page, so a
+  cell that runs `fws` runs what it ran before.
+
+**A console laid out for the work**
+- Colour means trouble. A healthy status is plain text, a warning is amber
+  and a fault is red. Stop is the one filled red button, always top right.
+- Six sections in place of a list of eighteen pages: Operate, Programs,
+  Teach, Setup, Diagnose and Developer. Every page keeps its address.
+- Programs, Teach and Setup are laid out for the work done on them. The arm
+  in the 3D view carries each joint's angle and its room to the nearer
+  limit. A Diagnose overview lists what needs attention, worst first.
+- Teach follows its points: one written by a script, an agent or another
+  console appears without a reload.
+
+**A stop tries every step, and a command is sent once**
+- A stop went past the errors the driver raises about a controller, and no
+  others. Any other error ended it at the step that raised it: with a safe
+  output value that is not a number in the settings, the program and the
+  arm were never told to stop. Now what a step raises is that step's
+  result, and the next step runs.
+- Python's XML-RPC client sends a request a second time when its connection
+  drops before the answer is back. With a relay in front of the simulator
+  that passes a request on and loses the answer, `StartJOG` and
+  `ProgramRun` were each carried out twice. Now only a read and a stop are
+  sent a second time. Every other command is sent once, and its error says
+  whether it is known that the controller carried it out. No Fairino
+  controller was seen dropping a connection like this.
+- An answer from the controller that cannot be read is a 503 with the
+  reason. It was a 500, and it ended the capability sweep at start-up.
+- The loops nobody waits on ask with the short background timeout: the
+  zone monitor, the start-up capability sweep, the hand-guide monitor and
+  the position cross-check. With a controller that does not answer, each
+  held the one controller link for 2 s at a time, and a stop could wait
+  behind it that long. Measured on the simulator; no robot was measured.
+
+**The path check lists every move Lua would make**
+- The check read a program line by line. Run in Lua 5.1, Lua 5.4 and
+  LuaJIT 2.1, 17 of 26 small programs made a move that was not in the
+  check's list, and each of those reports said `complete: true`. A move
+  hidden like this started without the check of limits, floor and zones.
+- The text is cut into Lua's tokens now, and the tests hold the check to
+  what Lua 5.1 to 5.4 and LuaJIT 2.1 did, with 2,000 programs put together
+  at random in each. What no reader of the text can follow is reported as
+  unchecked. A call inside a string or a block comment is no target.
+- Nothing here was measured on a controller, and which Lua a controller
+  runs is not documented.
+
+**Text from outside does not become code**
+- A pose's note with a line break in it put a line of code into the program
+  the gateway writes for that pose. Nothing ran by this alone: a person
+  uploads and starts that program. One function writes every comment now,
+  as one line of printable ASCII.
+- A name that ends in a line break is refused. A number that is not finite
+  is refused where it comes in: in a request, in `fws.toml` and in
+  `io.json`.
+
+**Evidence that is kept**
+- The controller's log of a fault is no longer lost to the gateway's own
+  limit on log fetches.
+- Writing an audit record cannot break the command it describes. With a
+  detail JSON cannot carry, a stop was sent and its answer was a 500. No
+  call in the gateway passes such a detail today.
+
+**When you upgrade**
+- With `fairino-fws-console` installed, remove it first
+  (`pip uninstall fairino-fws-console`), then upgrade. Both packages install
+  the same files and pip does not know it.
+- A program with a move the path check cannot follow reports `partial` and
+  `safe_to_run: false` where it was clean before. A release of it needs
+  `accept_unchecked` and a note. `POST /api/v1/execution/run` starts it as
+  before.
+- A move commented out with a block comment over several lines, or written
+  in a string, is no target any more. A run that was refused because such a
+  move could not be reached is not refused for that now.
+- A program the gateway writes carries a `?` for a line break or a letter
+  outside ASCII in a note, so the hash of such a program changes. A program
+  of names and notes that were one line of printable ASCII is byte for byte
+  the file it was.
+- `NaN` or an infinity as the `ttl_s` of a lease is a 422. A config file
+  with one does not start, and `fws --check` exits 2. A name that ends in a
+  line break is a 422; what was stored under such a name is still loaded
+  and can be listed, read and deleted.
+- A command is not sent a second time when its connection drops. Its error
+  says what is known: "It was not sent." or "It is not known whether the
+  controller carried it out."
+- A scheduled backup waits while a program runs or the program state cannot
+  be read. `status.skipped` in `GET /api/v1/backups` says why.
+- `pip install -e ".[dev]"` brings `lupa`, which the tests use to run real
+  Lua. The gateway does not need it.
+
 ### Added
 
 - The operator console ships in this package. It was the separate package
@@ -623,6 +729,8 @@
   reader: the preview took such a number before as well.
 
 ## [0.1.0a17] — 2026-12-23
+
+Not published. Everything in this section shipped first in 0.1.0a18.
 
 This release is about numbers. A number that is not a number is neither
 sent to the controller nor passed on from it, a program is checked for the
