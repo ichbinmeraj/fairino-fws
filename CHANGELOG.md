@@ -73,6 +73,29 @@
   unreachable; an answer that stops coming is still a call that timed out,
   and counts. No Fairino controller was seen answering like this: the
   cases were made with a socket that sends such bytes.
+- A command is put to the controller once. Python's XML-RPC client sends a
+  request a second time when its connection drops before the answer is back
+  (the far end closes without answering, or resets). The driver did not
+  change that, and it dials anew for every call, so a connection that drops
+  is one the controller accepted, and the first request may have been
+  carried out. With a relay in front of the simulator that passes a request
+  on and loses the answer, `SetSpeed`, `RobotEnable`, `StartJOG` and
+  `ProgramRun` were each carried out twice, and when the second answer came
+  through the caller saw no sign of it. The start of a software upgrade
+  (`POST /system/updates/install`) was sent the same way. Now a read and a
+  stop are sent a second time, once, and nothing else is: `ProgramStop`,
+  `ImmStopJOG`, `StopMotion`, the safe outputs and the stop steps for
+  hand-guiding and path recording. Every other command is sent once, and
+  its error says what is known: "It was not sent." when no connection could
+  be opened, and "It is not known whether the controller carried it out."
+  after that, also when no answer came in time. What a read is goes by the
+  command registry where it lists the call (`IsInDragTeach` is one,
+  `GetTPDStartPose` is not) and by the name `Get...` for the controller
+  calls it does not list. A socket kept from the call before is closed
+  before the next call dials: whether the controller says that it closes
+  its end is not on record, and a command written into a socket it had
+  closed went nowhere. No Fairino controller was seen dropping a connection
+  between taking a command and answering it.
 
 ## [0.1.0a17] — 2026-12-23
 
