@@ -18,8 +18,8 @@ from fws import app as app_mod
 from fws import config as config_mod
 
 
-@pytest.fixture
-def client(fake, tmp_path):
+def _build(fake, tmp_path):
+    """A gateway on the simulator: built, not started."""
     app_mod.create_app(config_mod.load(**{
         "robot.ip": fake.host,
         "robot.rpc_port": fake.rpc_port,
@@ -28,8 +28,39 @@ def client(fake, tmp_path):
         "robot.download_port": fake.download_port,
         "server.data_dir": str(tmp_path),
     }))
+
+
+@pytest.fixture
+def client(fake, tmp_path):
+    _build(fake, tmp_path)
     with TestClient(app_mod.app) as c:
         yield c
+
+
+def _hold_the_link(driver, monkeypatch, method):
+    """From now on `method` holds this driver's link for 0.6 s."""
+    real = driver._rpc
+
+    class Slow:
+        def __getattr__(self, name):
+            fn = getattr(real, name)
+
+            def call(*a):
+                if name == method:
+                    time.sleep(0.6)
+                return fn(*a)
+            return call
+
+    monkeypatch.setattr(driver, "_rpc", Slow())
+
+
+def _slow_calls_in(published):
+    return [e["method"] for e in published if e["kind"] == "driver.slow_call"]
+
+
+# A read the simulator answers and nothing in the gateway sends, so a slow
+# one is the test's own call and no loop's.
+ONLY_HERE = "GetSDKVersion"
 
 
 class TestTheStateStreamNeverCallsTheRobotOnTheLoop:
@@ -143,3 +174,50 @@ class TestSlowControllerCallsAreNamed:
         assert seen and seen[-1][0] == "GetSoftwareVersion"
         d = client.get("/api/v1/system/health").json()
         assert "GetSoftwareVersion" in d["slow_controller_calls"]["by_method"]
+
+    def test_it_is_an_event_while_its_gateway_is_up(self, client,
+                                                    monkeypatch):
+        published = []
+        monkeypatch.setattr(app_mod.bus, "on_publish", published.append)
+        _hold_the_link(app_mod.driver, monkeypatch, ONLY_HERE)
+        app_mod.driver._call(ONLY_HERE)
+        assert ONLY_HERE in _slow_calls_in(published)
+
+    def test_a_call_that_ends_under_the_next_gateway_is_no_event(
+            self, fake, tmp_path, monkeypatch):
+        """The events are the process's: what is published reaches the
+        listeners of the gateway the process holds now and is written into
+        its history. A call can end after the next gateway is built. In this
+        suite a fault poll that was waiting out dropped connects when its
+        test ended was reported during the next test, on that test's
+        gateway (once in a full run, 23 Dec 2026). The driver still counts
+        the call."""
+        _build(fake, tmp_path)
+        with TestClient(app_mod.app):
+            earlier = app_mod.driver
+        _build(fake, tmp_path)
+        published = []
+        monkeypatch.setattr(app_mod.bus, "on_publish", published.append)
+        _hold_the_link(earlier, monkeypatch, ONLY_HERE)
+        earlier._call(ONLY_HERE)
+        assert earlier.slow_calls["by_method"][ONLY_HERE]["count"] == 1
+        assert ONLY_HERE not in _slow_calls_in(published)
+
+    def test_a_slow_stop_as_the_gateway_goes_away_is_an_event(
+            self, fake, tmp_path, monkeypatch):
+        """The stop on shutdown is sent after the run's own flag is set. A
+        report that looked at that flag would lose the one slow call a
+        reader of the history most wants named. So the report goes by the
+        gateway the process holds, and this run's gateway is still that."""
+        _build(fake, tmp_path)
+        app_mod.control._leases.clear()
+        published = []
+        monkeypatch.setattr(app_mod.bus, "on_publish", published.append)
+        try:
+            with TestClient(app_mod.app):
+                app_mod.control.acquire("panel", ["motion"])
+                _hold_the_link(app_mod.driver, monkeypatch, "StopMotion")
+        finally:
+            app_mod.control._leases.clear()
+        assert ("StopMotion", ()) in fake.calls
+        assert "StopMotion" in _slow_calls_in(published)
