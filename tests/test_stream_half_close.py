@@ -54,11 +54,31 @@ def _frame(sock, size=657) -> bytes:
 
 
 class TestTheFake:
-    def test_a_half_closed_client_gets_nothing(self, fake398):
+    def test_a_half_closed_client_gets_nothing(self, fake398, monkeypatch):
+        """The fake waits long here for the hang-up. With the 0.1 s it
+        ships with, the test was also about how soon this client got from
+        its connect() to its shutdown() on a busy machine: it failed once
+        in 120 runs with three busy threads in the process (22 Dec 2026).
+        The wait ends when the hang-up arrives, so the test is no slower."""
+        monkeypatch.setattr(fake_controller, "HANG_UP_WAIT_S", 5.0)
         s = socket.create_connection((fake398.host, fake398.stream_port))
         s.shutdown(socket.SHUT_WR)
-        assert _read(s) == b""
+        s.settimeout(3.0)
+        assert s.recv(4096) == b""      # ended: neither a frame nor silence
         s.close()
+
+    def test_the_fake_as_shipped_waits_before_its_first_frame(self, fake398):
+        """The two tests of a client that hangs up set the wait themselves,
+        so neither holds the 0.1 s the fake ships with. This one does: a
+        client that only listens gets its first frame no sooner. A lower
+        bound, so a busy machine cannot fail it."""
+        t0 = time.monotonic()
+        s = socket.create_connection((fake398.host, fake398.stream_port))
+        s.settimeout(3.0)
+        _frame(s)
+        waited = time.monotonic() - t0
+        s.close()
+        assert waited >= 0.09, f"the first frame came after {waited:.3f} s"
 
     def test_the_hang_up_may_come_a_moment_after_the_connection(
             self, fake398, monkeypatch):
