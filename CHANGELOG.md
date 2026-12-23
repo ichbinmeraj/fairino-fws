@@ -20,6 +20,30 @@
   `pip install --force-reinstall --no-deps fairino-fws` puts the page back.
   `fws-console` prints both commands at start when it finds one of the old
   releases installed.
+- Console: joint callouts on the arm. Each joint shows its angle and its
+  room to the nearer limit at the joint in the 3D view. A box turns amber
+  under 20° of room and red under 5°, the same thresholds as the bars in the
+  Joints deck. A joint whose limit has not been read says "limit unknown".
+  The Callouts button on the stage switches them off. They only read the
+  newest frame; the Joints deck carries the same numbers for a screen
+  reader.
+- Console: a Diagnose overview. The first page of the Diagnose section lists
+  what needs attention: the current fault, then every reading of the
+  Controller page that is bad, a warning, or did not arrive, worst first.
+  Both pages read through one function, so the overview cannot call a
+  reading fine that it did not ask for: the power-up and upgrade rows are in
+  the list too. It says that it covers those readings only, not the cell.
+  No answer about the fault state is shown as unknown, never as "no fault".
+- Console: calls written but not run, on the Release card. When the path
+  check reports `written_not_run` (calls inside a string or a block comment,
+  which Lua does not run), the card lists them under the path result with
+  their lines. The line is a note, not an open check: nothing waits on it.
+  With a gateway that does not send the field nothing changes.
+- Console: a search button in the header opens the command palette (Ctrl K
+  as before).
+- Console: Geist and Geist Mono ship in the wheel (`fws_console/web/fonts/`,
+  SIL Open Font License 1.1, see NOTICE). Nothing is fetched; the system
+  fonts remain the fallback.
 
 ### Changed
 
@@ -115,6 +139,32 @@
   the run was refused. It is not refused for that now. Why is under Fixed.
 - `pip install -e ".[dev]"` brings `lupa`, which the tests use to ask real
   Lua what a program runs. The gateway does not need it.
+- The console gets a quiet look. No route is new and every page keeps its
+  address, so a link to `#audit` still opens Audit.
+  - Colour means trouble. A healthy status cell in the header is plain text
+    with no lamp; a warning is amber with a diamond and a fault red with a
+    square. An ordinary tag, a switched-on switch, the lease ring and the
+    headroom bars are neutral. The primary button is the brightest neutral,
+    not blue. Green is left for a passed check. Stop is the one filled red
+    button, always top right.
+  - Six sections in place of a list of eighteen pages. The rail shows
+    Operate, Programs, Teach, Setup, Diagnose and Developer. A section's
+    pages are tabs above the page, and a section opens on the page last
+    seen there. `g` then `1`–`6` jumps to a section.
+  - One jog pad at a time. Joint and Cartesian share one pad, step and
+    speed, so the pad no longer runs off a 1440 × 900 screen. Jog buttons
+    are 44 px.
+  - The fault band under the header carries the code as one filled block
+    and takes its own row above the Operate zones, so the deck stays on
+    screen while a fault is latched. The Diagnose entry on the rail carries
+    a red mark for as long.
+  - Release checks read as one line each: mark, name, evidence. Open is an
+    amber ring, failed a red square, done a tick, and each line says its
+    state in words for a screen reader. What a check found stands under
+    that check: a target that cannot be reached is listed under Path check,
+    where it used to follow the Approval line.
+  - Neutral graphite grounds in both themes, 6 px corners, zones on Operate
+    that meet on hairlines.
 
 ### Fixed
 

@@ -40,3 +40,11 @@ its position is derived from the shape of each joint housing, and its colour,
 like the metal grey of the tool flange and the white given to the few links
 those files colour tan, was matched by eye to FAIRINO's published product
 picture. No part of that picture is included.
+
+------------------------------------------------------------------------------
+
+The operator console includes the Geist and Geist Mono typefaces
+(fws_console/web/fonts/*.woff2), Copyright (c) 2023 Vercel, in collaboration
+with basement.studio, licensed under the SIL Open Font License, Version 1.1.
+The licence text is in fws_console/web/fonts/OFL.txt. The files are the
+variable fonts from the geist package, version 1.10.0, unchanged.
