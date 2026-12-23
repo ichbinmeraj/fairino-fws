@@ -25,6 +25,7 @@ What counts as evidence:
 from __future__ import annotations
 
 import math
+import threading
 import time
 import xmlrpc.client
 
@@ -583,14 +584,22 @@ class TestItNeverHoldsUpAStop:
         assert set(carried) == {driver_mod.BACKGROUND_TIMEOUT_S}
 
     def test_it_does_not_wait_for_the_link(self, unconfirmed, monkeypatch):
+        """The turn is taken on this thread, and only what this thread asks
+        of the link is the check's own. This gateway is a whole one: its
+        start-up reads (the arm model's comparison, the capability probe)
+        run on a thread of their own and wait for the link as any call
+        does. Counted in, they failed this test by chance: 12 of 80 runs
+        with eight test processes at work."""
         fake = unconfirmed.fake
         _load(fake)
         lock = app_mod.driver._lock
         waits = []
         acquire = lock.acquire
+        here = threading.get_ident()
 
         def noting(*, priority=False, timeout=None):
-            waits.append(timeout)
+            if threading.get_ident() == here:
+                waits.append(timeout)
             return acquire(priority=priority, timeout=timeout)
 
         monkeypatch.setattr(lock, "acquire", noting)
