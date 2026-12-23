@@ -78,12 +78,34 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
 [tool.mypy]
 python_version = "3.11"
 warn_unused_configs = true
+warn_redundant_casts = true
+# Errors are reported in the files the command names and nowhere else; a
+# module they import is read for its types only. Without this the answer
+# depended on the checkout. mypy says nothing about an imported module that
+# lies under a directory on the interpreter's path, where CI's editable
+# install puts the checkout, and it reported the same module in a git
+# worktree that the installed package did not point at.
+follow_imports = "silent"
 
-# Type-checked only where it reaches the wire.
+# Type-checked only where it reaches the wire. These are the flags of
+# `--strict` in mypy 2.5, written out: `strict = true` here turned them on
+# for every module, not only for the ones listed. tests/test_type_check_scope.py
+# holds both to what they say.
 [[tool.mypy.overrides]]
 module = ["fws.protocol.*", "fws.driver", "fws.telemetry", "fws.files",
           "fws.firmware"]
-strict = true
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+warn_unused_ignores = true
+warn_return_any = true
+implicit_reexport = false
+strict_equality = true
+extra_checks = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
