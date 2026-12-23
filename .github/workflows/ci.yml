@@ -61,9 +61,10 @@ jobs:
       - name: ruff
         run: ruff check fws tools tests
       - name: mypy (protocol layer only)
-        # Type-checked where it reaches the wire, and where it decides how
-        # far the status frame can be trusted.
-        run: mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py
+        # The protocol layer and what it loads from the rest of the package.
+        # A test holds this list to what tools/check_protocol_imports.py
+        # finds.
+        run: mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py fws/finite.py
 
   guards:
     name: safety and licence guards
@@ -84,14 +85,11 @@ jobs:
           echo "OK: no vendored SDK source"
 
       - name: Protocol layer has no third-party imports
-        # The wire layer must stay usable without a web framework.
-        run: |
-          if grep -rnE '^\s*(import|from)\s+(fastapi|pydantic|uvicorn|starlette)' \
-              fws/protocol fws/driver.py fws/telemetry.py fws/files.py \
-              fws/firmware.py; then
-            echo "::error::protocol layer must depend only on the stdlib"; exit 1
-          fi
-          echo "OK: protocol layer is stdlib-only"
+        # The wire layer must stay usable with nothing installed but Python.
+        # A grep cannot do this: it has to follow what the layer's files
+        # import from the rest of the package, and to know the standard
+        # library from everything else. See tools/check_protocol_imports.py.
+        run: python tools/check_protocol_imports.py
 
       - name: Nothing claims to be an emergency stop
         # A grep cannot do this: disclaimers must be allowed, negations wrap

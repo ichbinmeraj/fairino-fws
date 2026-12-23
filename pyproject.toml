@@ -88,14 +88,15 @@ warn_redundant_casts = true
 # worktree that the installed package did not point at.
 follow_imports = "silent"
 
-# Type-checked only where it reaches the wire, and where it decides how far
-# the status frame can be trusted. These are the flags of `--strict` in
-# mypy 2.5, written out: `strict = true` here turned them on for every
-# module, not only for the ones listed. tests/test_type_check_scope.py holds
-# both to what they say.
+# Type-checked strictly: the protocol layer and what it loads from the rest
+# of the package. These are the flags of `--strict` in mypy 2.5, written
+# out: `strict = true` here turned them on for every module, not only for
+# the ones listed. tests/test_type_check_scope.py holds both to what they
+# say, and holds the list to what the layer loads.
 [[tool.mypy.overrides]]
 module = ["fws.protocol.*", "fws.driver", "fws.telemetry", "fws.files",
-          "fws.firmware", "fws.frames", "fws.trust"]
+          "fws.firmware", "fws.frames", "fws.trust", "fws.access",
+          "fws.finite"]
 disallow_any_generics = true
 disallow_subclassing_any = true
 disallow_untyped_calls = true
