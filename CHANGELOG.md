@@ -112,6 +112,22 @@
 - The simulator's `stop()` returns on a simulator that was never started.
   It asked the XML-RPC server to leave a loop that had never begun, and
   waited for that for good.
+- `POST /api/v1/invoke/{name}` sends the numbers of a list in the type the
+  controller takes. A list argument went out as the caller wrote it, and a
+  whole number in JSON is an integer. An FR20 on 3.9.8 answered
+  `GetForwardKin` and `GetInverseKinRef` with
+  `fault -501: Value of type INT supplied where type DOUBLE was expected`
+  as soon as one number of a joint list or a pose was whole (four calls,
+  23 Dec 2026), and the gateway answered 502. A browser cannot write
+  `68.0`, so such a caller had no way through. FAIRINO's SDK coerces these
+  lists before it sends them, and the gateway now does the same: 54
+  commands have a list it sends as doubles or as integers, or a value it
+  takes out of one (`fws/protocol/wire_elements.py`, read from the 24
+  tagged SDK releases; `wire_elements` in `GET /api/v1/invoke/{name}`). A
+  value that is not a number is refused with 422 before anything is sent,
+  naming the element. Lists the SDK assembles value by value still go out
+  as written. The simulator's `GetForwardKin` and `GetInverseKinRef` now
+  refuse an integer as the arm did.
 
 ## [0.1.0a16] — 2026-12-22
 

@@ -328,6 +328,15 @@ class TestCatalogue:
                            "read"}
         assert "exact, never minimum" in d["arity"]
 
+    def test_the_policy_says_how_numbers_go_out(self, h):
+        """A caller cannot see the type of a JSON number on the wire, so the
+        rule is published where the other rules are."""
+        d = h.client.get(f"{BASE}/policy").json()
+        assert "wire_elements" in d["numbers"]
+        assert "as written" in d["numbers"]
+        entry = h.client.get(f"{BASE}/GetInverseKinRef").json()
+        assert entry["wire_elements"] == ["", "[float]", "[float]"]
+
     def test_an_unknown_command_is_404(self, h):
         assert h.client.get(f"{BASE}/NoSuchThing").status_code == 404
         assert h.post("NoSuchThing").status_code == 404
@@ -400,3 +409,28 @@ class TestTheStopClassOnlyContainsStops:
         from fws.invoke import requirements
         for n in ("ImmStopJOG", "StopMotion", "ProgramStop"):
             assert requirements(COMMANDS[n]) == (None, False), n
+
+
+class TestNumbersInAListOfDoubles:
+    """JSON has one number type; the controller's command channel has two.
+    The cases themselves are in tests/test_invoke_numbers.py; this is the
+    one that goes the whole way: HTTP, the invoker, XML-RPC, and a fake
+    controller that refuses an integer here as an FR20 on 3.9.8 did."""
+
+    READY = (0.0, -90.0, 90.0, -90.0, -90.0, 0.0)
+
+    def test_whole_numbers_in_the_reference_joints_are_solved(self, h):
+        pose = h.post("GetForwardKin", [list(self.READY)]).json()["result"][1:7]
+        r = h.post("GetInverseKinRef", [0, pose, [0, -90, 90, -90, -90, 0]])
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["result"][0] == 0
+        assert body["result"][1:7] == pytest.approx(list(self.READY), abs=0.01)
+        assert all(type(v) is float for v in body["args_sent"][2])
+
+    def test_a_word_in_the_list_never_reaches_the_controller(self, h):
+        r = h.post("GetInverseKinRef",
+                   [0, [0.0] * 6, [0, -90, "ninety", -90, -90, 0]])
+        assert r.status_code == 422
+        assert "element 2" in r.json()["detail"]
+
