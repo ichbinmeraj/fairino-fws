@@ -712,3 +712,64 @@ class TestASweepEndsWithItsApp:
         assert stub.calls == [] and stub.fault_reads == 0
         assert asked_for_the_arm == []
         assert "features available" not in capsys.readouterr().out
+
+
+class TestNotCovered:
+    """What the gateway does not handle is said, and said truthfully."""
+    AREAS = ("conveyor tracking", "external axes", "welding", "vision",
+             "palletizing")
+
+    def test_the_answer_lists_the_five_areas(self):
+        got = caps_mod.not_covered()
+        assert tuple(e["area"] for e in got) == self.AREAS
+        for e in got:
+            assert e["in_fws"] == "no route, no console page and no test"
+
+    def test_the_counts_are_the_command_tables_own(self):
+        from fws.protocol.commands import COMMANDS
+        got = {e["area"]: e for e in caps_mod.not_covered()}
+        assert got["conveyor tracking"]["commands_in_table"] == sum(
+            1 for n, c in COMMANDS.items()
+            if n.startswith("Conveyor") and c.kind == "simple") > 0
+        assert got["external axes"]["commands_in_table"] > 0
+        assert got["welding"]["commands_in_table"] > 0
+        for area in ("vision", "palletizing"):
+            assert got[area]["commands_in_table"] == 0
+            assert "none of the controller's calls" in (
+                got[area]["through_the_command_route"])
+
+    def test_a_welding_pattern_does_not_count_other_calls(self):
+        """`Arc` anywhere in a name would count SetSearchArc-like calls;
+        the pattern is anchored where the word is short."""
+        import re
+
+        from fws.protocol.commands import COMMANDS
+        pattern = next(e["commands"] for e in caps_mod.NOT_COVERED
+                       if e["area"] == "welding")
+        for name in COMMANDS:
+            if re.search(pattern, name):
+                assert re.search(
+                    r"ARC|Arc|Weld|Weave|WireSearch|LaserSeam", name), name
+                assert not name.startswith(("Move", "Get")) or re.search(
+                    r"Weld|Weave|Wire|Laser|Seam", name), name
+
+    def test_no_route_of_the_gateway_is_for_one_of_them(self):
+        import fws.app as app_mod
+        paths = " ".join(app_mod.app.openapi()["paths"]).lower()
+        assert "/api/v1/capabilities" in paths
+        for word in ("conveyor", "weld", "extaxis", "external-ax", "pallet",
+                     "vision", "camera"):
+            assert word not in paths, word
+
+    def test_the_capabilities_answer_carries_the_list(self):
+        d = _caps([0]).as_dict()
+        assert tuple(e["area"] for e in d["not_covered"]) == self.AREAS
+
+    def test_the_docs_name_every_area(self):
+        import pathlib
+        page = (pathlib.Path(__file__).resolve().parents[1] / "docs"
+                / "reference-and-deployment.md").read_text().lower()
+        section = page[page.index("### not covered"):
+                       page.index("### firmware: which release")]
+        for area in self.AREAS:
+            assert f"| {area} |" in section, area

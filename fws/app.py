@@ -96,6 +96,7 @@ from .records import RecordStore
 from .records_api import build as build_records_api
 from .release_api import build as build_release_api
 from .runners import AbortRegistry
+from .safety_settings import build as build_safety_settings_api
 from .sanding import STORE_FILENAME as SANDING_FILENAME
 from .sanding import SandingStore
 from .sanding_api import UI_PATH as SANDING_UI_PATH
@@ -2494,6 +2495,8 @@ _status_router = build_status_api(
     lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
     _audit)
 app.include_router(_status_router)
+app.include_router(build_safety_settings_api(
+    lambda: driver, lambda **kw: _status_router.read_watchdog(**kw)))
 app.include_router(build_programs_api(
     lambda: driver, lambda: settings, lambda: capabilities,
     lambda: control, _audit, lambda: _motion_guard(),

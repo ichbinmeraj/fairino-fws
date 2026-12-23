@@ -473,6 +473,53 @@ The last three apply only once the field is trusted
 (`[safety] refuse_motion_on_mode_mismatch`). A stop, a disable and a mode
 change are never refused by this guard.
 
+## The controller's own safety settings, read-only
+
+The settings that protect people at the cell live on the controller, and a
+person sets them there. `GET /api/v1/safety/settings` shows what the
+controller will say about them. It sends reads only, has no `PUT`, and needs
+no lease. The console shows the same on **Diagnose › Controller**, in the
+card "Safety settings on the controller".
+
+Every item is in one of three states, and they are kept apart:
+
+| State | Meaning |
+|---|---|
+| `reported` | The controller answered, and this is its answer. |
+| `not_reported` | The controller has no read for it on this robot software, or the gateway does not ask. Look where the item's `where` says. |
+| `could_not_read` | The call did not get through or could not be read. Not a fact about the setting: ask again. |
+
+What is read, each with a call the gateway already sent before this route
+existed:
+
+| Item | Read with | Notes |
+|---|---|---|
+| Joint soft limits | `GetJointSoftLimitDeg` | minimum and maximum per joint, in degrees |
+| Mounting | `GetRobotInstallAngle` | the tilt and rotation the controller was told; a wrong value weakens collision detection and hand guiding |
+| Inputs set to a reduced mode or E-stop | `GetDIConfig` | which configurable inputs (CI0 to CI7) carry a reduced mode, safe speed or an external E-stop. The vendor's SDK sends this call from robot software 3.9.4; a controller that does not answer it is `not_reported` |
+| Stop on lost communication | `GetRobotStopOnComDisc` | the same reading as `GET /api/v1/safety/controller-watchdog` |
+
+What is always `not_reported`, because there is no call to read it:
+
+| Item | Why |
+|---|---|
+| Collision level | `SetAnticollision` sets it; no call reads it back |
+| What the arm does after a collision | `SetCollisionStrategy` sets it; no call reads it back |
+| Reduced-mode speed limits | `SetVelReducePara` (robot software 3.9.4 and later) sets the safe speed parameters; no call reads them back |
+| E-stop and protective stop types | no call in the gateway's command table |
+| Safety walls and interference zones | no call in the gateway's command table; the gateway's [zones](zones.md) are a separate layer |
+| Output states on a safety stop | no call in the gateway's command table |
+| Safety parameter checksum | the vendor's SDK has `GetSafetyParamsCheckSum` from robot software 3.9.9; the gateway does not send it yet |
+
+For these, read the controller's own web interface at the robot and write
+the values down with the cell's records.
+
+!!! warning "A reading, not a guarantee"
+    A value here is what the controller answered, not proof of what it
+    enforces, and none of it is a safety function. The route was tested on
+    the simulator. The cell's safety rests on its risk assessment and its
+    wired safety devices.
+
 ## When the gateway itself goes away
 
 | What happens | What stops the cell |
