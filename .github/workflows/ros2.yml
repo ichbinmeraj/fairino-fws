@@ -28,9 +28,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces that pull request's run in
+# progress. Every other run (a push to master, a run started by hand) is in a
+# group of its own, so it is neither cancelled nor held back by the next one:
+# each commit on master gets a finished run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   conversion:
