@@ -17,8 +17,8 @@ differences so your code does not have to:
 - **594 controller commands** catalogued with their wire shapes, browsable
   over the API.
 - **Measured on real arms**: an FR5 on 3.8.5.1 and an FR20 on 3.8.1.1 and
-  3.9.8. More than 2,300 tests run against a simulator that reproduces what
-  those controllers really do.
+  3.9.8. More than 5,000 tests run with no robot; the ones that need a
+  controller get a simulator that reproduces what those controllers really do.
 - **Every FR arm as data**: link lengths, masses and inertia for twelve
   models with their sources, a URDF for each without a robot, and a startup
   check that says whether the model agrees with your controller
@@ -296,7 +296,7 @@ reviewed commit; [`VERSIONING.md`](https://github.com/ichbinmeraj/fairino-fws/bl
 additive (any release) and which are breaking (changelog + CI classification).
 The WebSocket streams, which OpenAPI cannot describe, are documented in
 [`WEBSOCKETS.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/WEBSOCKETS.md). Pin an exact alpha while pre-1.0:
-`fairino-fws==0.1.0a17`.
+`fairino-fws==0.1.0a18`.
 
 ## Development
 
