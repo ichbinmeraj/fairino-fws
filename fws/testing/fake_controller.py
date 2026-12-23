@@ -22,7 +22,8 @@ the FR5 by default; fws/testing/kinematics.py): the chain from fws/model.py,
 the flange, and the active tool. GetForwardKin and GetActualTCPPose answer
 for the active tool, GetActualToolFlangePose for the flange, and the joint
 ranges are that arm's. Where its inverse can differ from a controller's is
-said in that module.
+said in that module; the one measured case is LOOSER than the arm: it solves
+a target far from its seed that the FR20 answered with a non-zero code.
 
 It is stricter than the real controller in validating argument counts, and
 weaker in that its Lua compiler only recognises a call that is a whole

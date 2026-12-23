@@ -21,6 +21,18 @@ WHERE IT DIVERGES FROM A CONTROLLER (say so here when you find more):
   * A wrist singularity (J5 at 0) is solved, J6 kept at the reference. The
     controller can refuse a motion through there as a fault (group 10,
     singular pose); the simulator does not.
+  * It solves however far the answer is from the reference. The
+    controller's solver does not: on the FR20 (3.9.8, 20 Dec 2026)
+    GetInverseKinRef answered a non-zero code for a side-face sanding pose
+    from the level-pad joints, where this module answers in the same
+    configuration with J6 turned 184 degrees (tests/test_simulator_arm.py
+    pins it). How far the controller goes is not measured, so no limit is
+    guessed here; until it is, the simulator is LOOSER than the arm for a
+    target far from its seed.
+  * Which point the inverse solves for follows the active tool
+    (FakeController's RobotState.solve, the one place the fake applies
+    it). A note from 17 Dec says the 3.9.8 inverse solves for the flange
+    while GetForwardKin gives the tool point; not yet confirmed.
   * Agreeing with this arm proves nothing about a real one: it is the same
     chain the gateway checks against. fws.model says so in its verdict.
 """

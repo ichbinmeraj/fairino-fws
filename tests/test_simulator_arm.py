@@ -114,6 +114,25 @@ def _limits(fake):
     return RobotDriver(fake.host, port=fake.rpc_port).joint_limits()
 
 
+def test_known_divergence_a_target_far_from_its_seed():
+    """KNOWN DIVERGENCE, not a wish: the FR20 (3.9.8, 20 Dec 2026, tool 1
+    = (0, 0, 128)) answered GetInverseKinRef for this side-face pose from
+    the level-pad joints with a non-zero code (which one was not recorded).
+    The simulator solves it in the seed's own configuration with J6 turned
+    184 degrees, the joints a second seed found on the arm. So the chain is
+    right and the controller's solver stays nearer its seed. When the
+    measured rows say how near, this test changes to expect error 112."""
+    sim = kinematics.arm("fr20")
+    tool = [0.0, 0.0, 128.0, 0.0, 0.0, 0.0]
+    pose = [1189.84, 881.46, 119.69, -91.39, 39.45, 88.71]
+    seed = [42.78, -141.74, -79.68, -45.80, 91.12, 44.10]
+    got = sim.inverse(pose, seed, tool)
+    assert got == pytest.approx(
+        [37.11, -167.77, -25.52, -165.35, 127.50, -139.72], abs=0.02)
+    assert sim.configuration(got) == sim.configuration(seed) == 5
+    assert abs(got[5] - seed[5]) == pytest.approx(183.8, abs=0.1)
+
+
 def test_an_fr20_names_itself_and_reports_its_own_ranges():
     fake = FakeController(arm="fr20")
     fake.start()
