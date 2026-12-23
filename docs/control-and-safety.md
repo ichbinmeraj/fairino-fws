@@ -370,13 +370,34 @@ How a field becomes `confirmed`:
   the controller does not answer within the short background timeout
   (0.4 s) is skipped: it is neither a match nor a mismatch, and the next
   turn asks again.
+- **Joint torque**, where nothing has confirmed it on this robot software
+  (over CNDE, and in the 657-byte frame): three matches with the
+  controller's answer to `GetJointTorques(1)`. The gateway asks every
+  `cross_check_s` while the reading is unconfirmed, no program runs and the
+  arm is still, under the same rules as the position cross-check. Two
+  readings of a joint agree within 1 N·m or 10 %, whichever is larger. A
+  match counts only when a joint carries at least 5 N·m: six numbers near
+  zero agree with six numbers near zero in any unit, sign and order. The
+  stream is read before and after the controller answers, and if its own two
+  readings differ by more than that tolerance the turn is skipped, so noise
+  cannot contradict a reading that is right. Once the reading is confirmed,
+  contradicted or was checked on site, the controller is not asked.
+
+  No vendor SDK release sends `GetJointTorques`. It answered in N·m on robot
+  software 3.8.1.1 and 3.8.5.1, on site; whether a later robot software
+  answers it is not known. A controller that answers with a fault is not
+  asked again while the gateway runs, and then only a person can confirm
+  the reading. `GET /api/v1/sensors/joint_torques` says which of these
+  applies in `trust_note`, and what the last turn said in `last_comparison`.
 - **E-stop state**: only a person can exercise it. After the supervised test,
   record it with `POST /api/v1/telemetry/trust/estop/attest`.
 
 Three disagreements in a row make a field `contradicted`, even one checked on
 site, so a firmware update that moves a field is noticed. Evidence is in
-`telemetry_trust.json` in `server.data_dir`; `GET /api/v1/telemetry/layout`
-shows it. For a frame length with no layout, nothing is parsed, jogs are
+`telemetry_trust.json` in `server.data_dir`, and for the CNDE source in
+`cnde_trust.json`, where what the comparisons have shown is kept for one
+robot software and dropped when the controller reports another;
+`GET /api/v1/telemetry/layout` shows it. For a frame length with no layout, nothing is parsed, jogs are
 refused, and `GET /api/v1/telemetry/raw` serves the frames for analysis with
 `tools/frame_diff.py`.
 

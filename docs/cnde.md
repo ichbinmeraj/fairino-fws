@@ -124,7 +124,7 @@ On the FR20 (robot software 3.9.8, QX V3.9.35), on 17 Dec 2026, with the arm sti
 - `program_state` came through, which the 657-byte 8083 frame does not offer in a form FWS can trust.
 - `cur_lua_file_name` arrived cut at 20 characters, the same as 8083.
 
-The force block and joint torque have not been compared yet. On CNDE they start as `documented`: shown under a name of their own, `ft_unconfirmed` and `joint_torque_unconfirmed`, and used by no guard. A person attests the force block with `POST /api/v1/telemetry/trust/ft/attest` after seeing the reading follow a push on the tool, and the joint torque with `POST /api/v1/telemetry/trust/joint_torque/attest` after seeing it follow the arm. The attestation is kept in `cnde_trust.json` in the data directory.
+The force block and joint torque have not been compared yet. On CNDE they start as `documented`: shown under a name of their own, `ft_unconfirmed` and `joint_torque_unconfirmed`, and used by no guard. A person attests the force block with `POST /api/v1/telemetry/trust/ft/attest` after seeing the reading follow a push on the tool. Joint torque is confirmed by the gateway itself: three matches with the controller's answer to `GetJointTorques(1)` while the arm is still and a joint carries load ([Trusted status](control-and-safety.md#trusted-status)). Where the controller does not answer that call, a person attests it with `POST /api/v1/telemetry/trust/joint_torque/attest` after seeing it follow the arm. Attestations, and what the comparisons have shown, are kept in `cnde_trust.json` in the data directory.
 
 Until then:
 

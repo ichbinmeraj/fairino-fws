@@ -15,7 +15,7 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from . import force_zero, frames
+from . import force_zero, frames, torque_check
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -26,6 +26,7 @@ from .protocol.lua_bridge import (
     FORCE_RPC_ONLY,
     REFUSE_TO_GENERATE,
 )
+from .trust import MATCHES_TO_CONFIRM
 
 router = APIRouter(prefix="/api/v1", tags=["force"])
 
@@ -133,7 +134,7 @@ def _withheld(snap: dict[str, Any], what: str) -> JSONResponse:
 
 def build(get_driver, get_telemetry, get_control, audit,
           get_records=None, get_force_state=None,
-          get_data_dir=None) -> APIRouter:
+          get_data_dir=None, get_torque_comparison=None) -> APIRouter:
     """Resolve dependencies at call time so create_app can rebind them."""
 
     def _lock(domain: str, token: str | None) -> None:
@@ -242,6 +243,16 @@ def build(get_driver, get_telemetry, get_control, audit,
         return force_zero.drift(force_zero.load(get_data_dir()), joints, ft,
                                 still, trust)
 
+    def _matched(snap: dict[str, Any]) -> bool:
+        """True when the gateway's own comparisons confirmed joint torque.
+        A person's attestation confirms it too, and is no cross-check
+        against the controller's call."""
+        evidence = get_telemetry().trust.evidence(snap.get("frame_len"))
+        kept = (evidence.get("compared") if snap.get("source") == "cnde"
+                else evidence.get("keys")) or {}
+        return int((kept.get("joint_torque") or {}).get("matches", 0)) >= (
+            MATCHES_TO_CONFIRM)
+
     @router.get("/sensors/joint_torques")
     def joint_torques():
         """Per-joint torque in N·m from the status stream: the drives' own
@@ -283,21 +294,31 @@ def build(get_driver, get_telemetry, get_control, audit,
             source = "CNDE actual_joint_torque (TCP 20005)"
             where = ("sent by the controller under the name "
                      "actual_joint_torque")
+        comparison = (get_torque_comparison() if get_torque_comparison
+                      else {"comparing": False, "unanswered": None,
+                            "last": None})
         return {
             "trust": trust,
             "trust_note": (
                 None if trust == "confirmed" else
                 f"{where}; not yet confirmed on this robot software, so "
-                f"nothing relies on it. Confirm with POST "
-                f"/api/v1/telemetry/trust/joint_torque/attest once someone "
-                f"at the cell has seen it follow the arm: joints 2 and 3 "
-                f"carry the arm's weight, so their reading changes with the "
-                f"pose"),
+                f"nothing relies on it. "
+                + torque_check.how_it_is_confirmed(
+                    comparing=comparison["comparing"],
+                    unanswered=comparison["unanswered"])),
+            # While it is unconfirmed: what the last turn of the comparison
+            # said, in the gateway's own words.
+            "last_comparison": (None if trust == "confirmed"
+                                else comparison["last"]),
             "joint_torque_nm": {f"j{i + 1}": t[i] for i in range(6)},
             "source": source,
-            # Only where it was: the FR5's 433-byte frame, on site.
-            "cross_checked_against": ("GetJointTorques(1)"
-                                      if level == frames.CHECKED else None),
+            # On site for the FR5's 433-byte frame; by the gateway's own
+            # comparison where that confirmed the reading.
+            "cross_checked_against": (
+                "GetJointTorques(1)"
+                if level == frames.CHECKED
+                or (level == frames.CONFIRMED and _matched(snap))
+                else None),
         }
 
     # -------------------------------------------------------------- setup
