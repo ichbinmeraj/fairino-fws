@@ -132,6 +132,7 @@ export async function teach(root, api, log, toast) {
             <span class="spacer"></span>
             <span class="small faint" id="tp-map-note"></span></h2>
           <div id="tp-map"></div>
+          <p class="small faint" id="tp-map-says" style="margin:8px 0 0"></p>
         </div>
         <div class="card" id="tp-sequences"></div>
       </div>
@@ -291,6 +292,9 @@ export async function teach(root, api, log, toast) {
   $id('#tp-goto-switch').onclick = switchGoto;
   let seqSteps = [];
   let shown = null;         // the point whose actions are open
+  // The sequence card draws once while it is being made, so what drawMap
+  // reads is declared before it.
+  let mapDrawn = null;      // the drawing on the page now
   const seq = sequenceCard($id('#tp-sequences'), api, log, toast,
     () => points.map((p) => p.name),
     (steps) => { seqSteps = steps; drawMap(); });
@@ -299,8 +303,9 @@ export async function teach(root, api, log, toast) {
    * (X right, Z up), both to one scale, in the base frame. Every taught
    * point is a dot; the sequence on screen is the line through its moves,
    * numbered in the order the arm takes them; the ring is the tool now.
-   * It is a drawing of the numbers, not a check: nothing here knows what
-   * is in the way. */
+   * It is a drawing of the numbers, not a check, and the card says so on
+   * the page: the line is straight strokes between targets, which is not
+   * how a joint move or an arc travels, and nothing here knows the cell. */
   let mapQueued = false;
   const drawMapSoon = () => {
     if (mapQueued) return;
@@ -319,12 +324,27 @@ export async function teach(root, api, log, toast) {
     }
     const all = points.map((p) => p.tcp);
     if (live) all.push(live.tcp);
+    // Targets, not moves: an arc is one move through two of them.
     $id('#tp-map-note').textContent = route.length
-      ? `${route.length} move${route.length === 1 ? '' : 's'} of the sequence on screen`
+      ? `${route.length} target${route.length === 1 ? '' : 's'} of the sequence on screen`
       : (points.length ? 'no sequence on screen: points only' : '');
+    $id('#tp-map-says').textContent = !points.length ? ''
+      : route.length > 1
+        ? 'The line joins the targets in order with straight strokes. It is '
+          + 'not the path the tool takes (a joint move or an arc curves), '
+          + 'and nothing here knows what is in the way.'
+        : 'A drawing of the taught numbers: nothing here knows what is in the way.';
+    // The same drawing is not put on the page again. Every dot carries its
+    // point's name for the pointer, and a dot replaced under the pointer
+    // several times a second never shows it.
+    const put = (html) => {
+      if (html === mapDrawn) return;
+      mapDrawn = html;
+      host.innerHTML = html;
+    };
     if (!all.length) {
-      host.innerHTML = '<div class="small faint teach-map-empty">Capture a '
-        + 'point and it is drawn here, from above and from the side.</div>';
+      put('<div class="small faint teach-map-empty">Capture a '
+        + 'point and it is drawn here, from above and from the side.</div>');
       return;
     }
     const W = 640, H = 300, PAD = 26, GAP = 28;
@@ -364,13 +384,13 @@ export async function teach(root, api, log, toast) {
       return g;
     };
     const nice = [10, 20, 50, 100, 200, 500, 1000].find((v) => v * scale >= 40) || 1000;
-    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img"
+    put(`<svg viewBox="0 0 ${W} ${H}" role="img"
         aria-label="Taught points and the sequence, from above and from the side">
       ${pane(0, y0, y1, 1, 'From above · X right, Y up')}
       ${pane(paneW + GAP, z0, z1, 2, 'From the side · X right, Z up')}
       <path class="tm-scale" d="M2 ${H - 8}h${(nice * scale).toFixed(1)}"/>
       <text class="tm-label" x="${(nice * scale + 10).toFixed(1)}" y="${H - 4}">${nice} mm · + is the base · ring is the tool now</text>
-    </svg>`;
+    </svg>`);
   }
 
   const refreshPoints = async () => {

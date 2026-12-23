@@ -9,7 +9,7 @@ import { ApiError } from './api.js';
 import { attentionRows, controllerRows, modelAnswer } from './controller.js';
 import { powerUpRows, updateRows } from './updates.js';
 import { currentFault, faultHtml } from './faultinfo.js';
-import { faultLogDetailHtml, faultLogsHtml } from './faultlogs.js';
+import { faultLogDetailHtml, faultLogNotes, faultLogsHtml } from './faultlogs.js';
 import { ioNamesCard, releaseCard } from './release.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
 
@@ -1046,8 +1046,8 @@ async function overview(root, api, log) {
     <div class="card">
       <h2>Recent faults
         <span class="spacer"></span>
-        <span class="small faint">newest first, with the controller's
-          log kept for each</span></h2>
+        <span class="small faint">the faults a controller log was kept
+          for, newest first</span></h2>
       <div id="ov-recent" class="dim">reading…</div>
     </div>
       </div>
@@ -1086,7 +1086,9 @@ async function overview(root, api, log) {
     const logs = (r && r.logs) || [];
     if (!r || !logs.length) { el.innerHTML = faultLogsHtml(r); return; }
     const known = await meaningOf();
-    el.innerHTML = `<div class="scroll ov-recent"><table>
+    // A fault whose log is still waiting has no row. Said first, or the
+    // first row reads as the newest fault.
+    el.innerHTML = `${faultLogNotes(r)}<div class="scroll ov-recent"><table>
       <thead><tr><th style="text-align:left">Fault</th>
         <th style="text-align:left">Meaning</th>
         <th style="text-align:left">When</th><th>Log</th></tr></thead>

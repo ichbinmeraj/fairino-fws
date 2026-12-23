@@ -13,13 +13,12 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const when = (t) => (t ? new Date(t * 1000).toLocaleString() : '?');
 
-/** The list of kept logs. `r` is GET /errors/logs, or null when this
- * gateway does not serve it. Pure, for tests. */
-export function faultLogsHtml(r) {
-  if (!r) {
-    return '<div class="small faint">This gateway does not keep the '
-      + "controller's log yet. Update fairino-fws.</div>";
-  }
+/** What no row of kept logs can say: a log that is still waiting to be
+ * fetched, and fetching switched off. `r` is GET /errors/logs or null. A
+ * page that draws a table of its own puts this above it, or its first row
+ * reads as the newest fault when a newer one has no log yet. Pure. */
+export function faultLogNotes(r) {
+  if (!r) return '';
   const p = r.fetch && r.fetch.pending;
   const pending = p
     ? `<div class="small warn-text">Log for fault ${esc(p.fault)} not fetched yet: `
@@ -30,12 +29,23 @@ export function faultLogsHtml(r) {
     ? '<div class="small faint">Fetching after a fault is switched off '
       + '([fault_logs] fetch_on_fault).</div>'
     : '';
+  return pending + off;
+}
+
+/** The list of kept logs. `r` is GET /errors/logs, or null when this
+ * gateway does not serve it. Pure, for tests. */
+export function faultLogsHtml(r) {
+  if (!r) {
+    return '<div class="small faint">This gateway does not keep the '
+      + "controller's log yet. Update fairino-fws.</div>";
+  }
+  const notes = faultLogNotes(r);
   const logs = r.logs || [];
   if (!logs.length) {
-    return `${pending}${off}<div class="small faint">No controller log kept yet. `
+    return `${notes}<div class="small faint">No controller log kept yet. `
       + 'One is fetched a few seconds after each fault.</div>';
   }
-  return pending + off + '<table><tbody>' + logs.map((l) => `
+  return notes + '<table><tbody>' + logs.map((l) => `
     <tr data-log="${esc(l.id)}" class="clickable" title="Show the lines">
       <td class="mono">${esc(l.fault || 'manual')}</td>
       <td style="text-align:left" class="small">${esc(when(l.fault_at))}

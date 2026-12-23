@@ -174,16 +174,19 @@
     checks scroll. From 1750 px the source stands beside the checks.
   - Teach is three columns: the points, the path, and teaching by hand. The
     path is drawn flat, from above and from the side to one scale, with the
-    sequence on screen as the line through its moves. It is a drawing of
-    the taught numbers and knows nothing of what is in the way. A point's
-    joints, full pose and actions open under its row.
+    sequence on screen as the line through its targets. The card says on
+    the page what the drawing is not: the line is straight strokes between
+    targets, not the path the tool takes, and nothing in it knows what is
+    in the way. A point's joints, full pose and actions open under its row.
   - Setup shows payload, tool point and work frame one at a time, picked
     from a list of the three in the order to set them up, with what the
     controller holds now beside each.
   - The Diagnose overview lists recent faults: code, meaning from the fault
     table, when, and how many lines of the controller's log were kept. A
-    code the table does not hold is shown without a meaning. A warning on
-    the overview wears the header's amber diamond.
+    code the table does not hold is shown without a meaning. The list holds
+    the faults a log was kept for, so a fault whose log is still waiting to
+    be fetched is named above it, with the reason. A warning on the
+    overview wears the header's amber diamond.
   - A name is never cut. A program or point name too long for its column
     breaks onto a second line, so `…_start` and `…_end` stay two names.
   - Messages appear bottom right, and on Operate in the stage's top left.

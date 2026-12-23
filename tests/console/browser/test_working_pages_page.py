@@ -141,8 +141,34 @@ def test_teach_shows_two_long_names_whole_and_draws_the_sequence(page, taught):
     page.select_option("#sq-pick", "long_names")
     page.wait_for_selector("#tp-map .tm-route")
     assert page.locator("#tp-map .tm-route").count() == 2
-    assert "3 moves" in page.inner_text("#tp-map-note")
+    assert "3 targets" in page.inner_text("#tp-map-note")
     assert not _sideways(page)
+
+
+def test_the_drawing_says_on_the_page_what_it_is_not(page, taught):
+    """The line joins the targets with straight strokes. A joint move and an
+    arc do not travel that way, and nothing in the drawing knows the cell.
+    The card says both to the person looking at it, not only to whoever
+    reads the code."""
+    _open(page, "teach")
+    page.select_option("#sq-pick", "long_names")
+    page.wait_for_selector("#tp-map .tm-route")
+    said = " ".join(page.inner_text(".teach-map").split())
+    assert "not the path the tool takes" in said
+    assert "nothing here knows what is in the way" in said
+
+
+def test_the_drawing_is_left_alone_while_nothing_changes(page, taught):
+    """Each dot carries its point's name for the pointer. A drawing that is
+    built anew for every frame of an arm standing still takes the dot away
+    from under the pointer before its name can show."""
+    _open(page, "teach")
+    page.wait_for_selector("#tp-map svg")
+    same = page.evaluate(
+        "async () => { const a = document.querySelector('#tp-map svg');"
+        " await new Promise((r) => setTimeout(r, 1500));"
+        " return a === document.querySelector('#tp-map svg'); }")
+    assert same
 
 
 def test_a_point_opens_its_numbers_and_actions_under_its_row(page, taught):
@@ -190,8 +216,12 @@ def test_programs_is_three_columns_and_a_message_stays_off_run_and_stop(page):
 def test_setup_shows_one_step_at_a_time(page):
     _open(page, "setup", "setup")
     page.wait_for_selector("#su-steps")
+    # What is drawn, not what is marked hidden: a display rule of the page's
+    # own beats the hidden attribute, and all three cards would show.
     shown = "[...document.querySelectorAll('.setup-stage > [data-step]')]" \
-            ".filter(c => !c.hidden).map(c => c.dataset.step)"
+            ".filter(c => getComputedStyle(c).display !== 'none'" \
+            " && c.getBoundingClientRect().height > 0)" \
+            ".map(c => c.dataset.step)"
     assert page.evaluate(shown) == ["payload"]
     page.click('#su-steps [data-step="frame"]')
     assert page.evaluate(shown) == ["frame"]
@@ -210,6 +240,38 @@ def test_the_overview_has_recent_faults_and_claims_none_it_was_not_given(page):
     text = page.inner_text("#ov-recent")
     assert "No controller log kept yet" in text
     assert page.locator("#ov-recent tr").count() == 0
+
+
+def test_the_overview_says_when_the_newest_faults_log_is_still_waiting(page):
+    """The table lists kept logs. The newest fault may have none yet: the
+    controller refused the fetch, or the gateway's own limit on fetches held
+    it back. Without the note the table's first row reads as the last fault."""
+    answer = {
+        "logs": [
+            {"id": "20261223T143522Z_1-113", "fault": "1/113",
+             "fault_at": 1798036522.0, "fetched_at": 1798036527.0,
+             "reason": None, "recording": None, "bytes": 512, "lines": 10},
+            {"id": "20261223T143453Z_1-22", "fault": "1/22",
+             "fault_at": 1798036493.0, "fetched_at": 1798036498.0,
+             "reason": None, "recording": None, "bytes": 498, "lines": 8}],
+        "fetch": {"enabled": True, "delay_s": 5.0, "keep": 20, "pending": {
+            "fault": "1/25", "waiting_for": "the fault to clear",
+            "last_refusal": "the controller log was fetched 11s ago; the "
+                            "next fetch is allowed in 4s."}}}
+    page.route("**/api/v1/errors/logs", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(answer)))
+    try:
+        _open(page, "diagnose", "overview")
+        page.click("#ov-refresh")
+        page.wait_for_selector("#ov-recent tbody tr")
+        text = " ".join(page.inner_text("#ov-recent").split())
+        assert page.locator("#ov-recent tbody tr").count() == 2
+        assert "Log for fault 1/25 not fetched yet" in text
+        assert "fetched 11s ago" in text
+        # The note stands before the table, where the newest row would be.
+        assert text.index("1/25") < text.index("1/113")
+    finally:
+        page.unroute("**/api/v1/errors/logs")
 
 
 def test_no_working_page_pushes_sideways_on_a_small_screen(page, taught):

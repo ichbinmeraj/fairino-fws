@@ -1571,6 +1571,8 @@ tr.is-shown .teach-pt-more { display: block; }
   background: var(--warn); transform: rotate(45deg);
 }
 .ov-recent { max-height: calc(100dvh - 330px); min-height: 200px; }
+/* A log that is still waiting is said above the table, with room to read. */
+#ov-recent > .small { margin: 0 0 10px; }
 #prog-runparts h2 {
   display: flex; align-items: center; gap: 8px;
   font-size: var(--fs-2xs); font-weight: 500; color: var(--faint);
