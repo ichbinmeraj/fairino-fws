@@ -142,6 +142,21 @@ lost_var = 20
 period_s = 0.5
 timeout_ms = 3000
 
+[mqtt]
+# Publish state, faults and events to an MQTT broker (docs/mqtt.md). Off by
+# default. Publish only: the gateway subscribes to nothing, so no command can
+# reach the robot through the broker. Topics: <topic_prefix>/<robot_id>/...
+# enabled = true
+# robot_id = "fr20-room6"       # this robot's own topic level
+# topic_prefix = "plant/hall2"  # the same on every robot of the fleet
+# host = "127.0.0.1"            # any other machine needs the lines below
+# tls = true
+# ca_file = "/etc/fws/broker-ca.pem"
+# username = "fr20-room6"
+# password_file = "/etc/fws/mqtt-password"
+# state_period_s = 1.0
+# events = ["fault", "program"] # leave out to publish every event
+
 [fault_logs]
 # After each fault, fetch the controller's own log (rblog.tar.gz) and keep it
 # in data_dir/fault_logs with the lines that name a fault or an error. A read.

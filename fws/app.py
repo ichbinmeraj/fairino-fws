@@ -37,6 +37,7 @@ from . import config as config_mod
 from . import faults as faults_mod
 from . import frames, logsafe, lua_api, stopping, torque_check
 from . import heartbeat as heartbeat_mod
+from . import mqtt as mqtt_mod
 from . import release as release_mod
 from .access import full_access, set_full_access
 from .auth import KeyStore, is_open_path, register_open_path
@@ -106,7 +107,7 @@ from .signals import SignalIO, SignalStore
 from .snapshots import SnapshotError, SnapshotStore
 from .snapshots_api import build as build_snapshots_api
 from .snapshots_api import program_state, take_snapshot
-from .status import motion_refusal
+from .status import motion_refusal, robot_status
 from .status_api import build as build_status_api
 from .stopping import confirm_outputs, safe_stop
 from .system_api import build as build_system_api
@@ -202,6 +203,15 @@ async def _lifespan(_: FastAPI):
             settings.heartbeat.period_s)
         ticker.start()
     _heartbeat["ticker"] = ticker
+    # Off unless [mqtt] enabled. A thread of its own that reads the event
+    # bus as any subscriber does and asks the controller nothing.
+    publisher = None
+    if settings.mqtt.enabled:
+        publisher = mqtt_mod.Publisher(
+            settings.mqtt, bus, state=_mqtt_state, fault=_mqtt_fault,
+            info=_mqtt_info)
+        publisher.start()
+    _mqtt["publisher"] = publisher
     # Nobody waits on the start-up sweep either, so it asks as the loops
     # below do. A sweep a person asks for (POST /capabilities/refresh) does
     # not go through here and keeps the full timeout.
@@ -237,6 +247,11 @@ async def _lifespan(_: FastAPI):
             ticker.stop()
         _heartbeat["ticker"] = None
         _stop_on_shutdown()
+        # After the stop, so its record is among the last things said, and
+        # never ahead of it: the wait for the broker is bounded.
+        if publisher is not None:
+            publisher.stop()
+        _mqtt["publisher"] = None
         control.close()
         reader.close()
         evidence.drop_pending()
@@ -1218,6 +1233,44 @@ def _motion_guard() -> None:
 
 
 _errors: dict = {"main": 0, "sub": 0, "ok": False, "at": None}
+#: The MQTT publisher, while the app runs with [mqtt] enabled (fws/mqtt.py).
+_mqtt: dict[str, typing.Any] = {"publisher": None}
+
+
+def _mqtt_state() -> dict:
+    """The `state` message: what GET /robot/status says, made flat. Read
+    from the status stream; the controller is not asked."""
+    return mqtt_mod.state_message(robot_status(
+        telemetry.snapshot(), last_set_mode=driver.last_set_mode,
+        safe_outputs=settings.safety.safe_outputs))
+
+
+def _mqtt_fault() -> dict:
+    """The `fault` message, from the fault poller's last answer. `checked_at`
+    is when the controller last answered; it is left out of the comparison
+    that decides whether the message is sent again."""
+    e = dict(_errors)
+    if not e.get("ok"):
+        return {"known": False, "faulted": None, "main": None, "sub": None,
+                "text": None, "resettable": None, "what_to_do": None,
+                "why": "the controller has not answered the fault poll"}
+    main, sub = int(e.get("main") or 0), int(e.get("sub") or 0)
+    if not (main or sub):
+        return {"known": True, "faulted": False, "main": 0, "sub": 0,
+                "text": None, "resettable": None, "what_to_do": None}
+    d = faults_mod.describe_fault(main, sub)
+    return {"known": True, "faulted": True, "main": main, "sub": sub,
+            "text": faults_mod.summary(main, sub),
+            "resettable": d["resettable"], "what_to_do": d["what_to_do"]}
+
+
+def _mqtt_info() -> dict:
+    """What the `status` message says about this gateway when it comes
+    online. Only what is already known: no call is made for it."""
+    return {"gateway": app.version,
+            "robot_software": getattr(driver, "software", None),
+            "telemetry_source": telemetry.snapshot().get("source", "8083"),
+            "read_only": settings.server.read_only}
 # The poller's own call: short, so a controller that ignores connects
 # (3.9.8 during runs) holds the one connection well under a second, and a
 # stop queued behind it waits that long at most, not the 5 s call timeout.
@@ -1509,6 +1562,8 @@ def health():
         "records": rec,
         "backups": {"scheduled": settings.backup.enabled, **bk},
         "events": bus.health(),
+        "mqtt": (_mqtt["publisher"].health() if _mqtt["publisher"]
+                 else {"enabled": False}),
         "recorder": recorder.health(),
         "warnings": warnings,
         "checks_not_run": not_checked,

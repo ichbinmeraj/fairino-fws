@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+- An MQTT publisher, off by default (`[mqtt]`, [docs/mqtt.md](docs/mqtt.md)).
+  The gateway publishes the robot's state, its latched fault and every event
+  to one broker, under topics that are the same for every robot:
+  `<topic_prefix>/<robot_id>/status`, `state`, `fault` and `event/<kind>`.
+  `status` carries a last will, so a broker says when a gateway is gone.
+  Publish only: the client cannot subscribe, so no command reaches a robot
+  through the broker. A broker on another machine needs TLS and credentials,
+  and a broker at a public address is refused unless a setting allows it.
+  A broker that is slow or away costs events (the oldest first, counted),
+  never a robot command. No new dependency. Tested against the amqtt broker
+  with the simulator; not yet against Mosquitto, and not with a real arm
+  behind the gateway.
+
 ## [0.1.0a20] — 2026-12-23
 
 The console after a second walk through it as the people who use it.
