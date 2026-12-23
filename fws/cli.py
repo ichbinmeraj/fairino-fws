@@ -27,10 +27,13 @@ def _version_line() -> str:
         return "fws 0.0.0+dev"
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(prog: str = "fws",
+                 description: str = "REST + WebSocket gateway for Fairino "
+                                    "collaborative robots.",
+                 ) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="fws",
-        description="REST + WebSocket gateway for Fairino collaborative robots.",
+        prog=prog,
+        description=description,
         epilog="FWS is not a safety device. No endpoint is an emergency stop. "
                "See SAFETY.md.",
     )
@@ -212,6 +215,8 @@ def main(
     argv: list[str] | None = None,
     *,
     configure_app: Callable[[FastAPI, Settings], None] | None = None,
+    prog: str = "fws",
+    description: str | None = None,
 ) -> int:
     """Run the gateway.
 
@@ -224,7 +229,8 @@ def main(
     Its correctness is the caller's business; the gateway does not inspect
     what gets mounted.
     """
-    args = build_parser().parse_args(argv)
+    args = (build_parser(prog, description) if description
+            else build_parser(prog)).parse_args(argv)
     # Reference data: printed and done, before any config is read or any
     # simulator started. A broken config must not stand in the way.
     if args.check_urdf or args.urdf or args.arms:

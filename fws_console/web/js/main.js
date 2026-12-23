@@ -1,6 +1,7 @@
 // Console shell: theme, navigation, status, control lease, jogging, charts.
 
 import { Api, ApiError, Lease } from './api.js';
+import { forPeople } from './words.js';
 import { Events, Stream } from './stream.js';
 import { View3D } from './view3d.js';
 import {
@@ -132,7 +133,7 @@ function toast(msg, kind = '', sticky = false) {
   const host = $('toasts');
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
-  el.textContent = msg;
+  el.textContent = forPeople(msg);
   el.onclick = () => el.remove();
   host.append(el);
   while (host.childElementCount > 5) host.firstElementChild.remove();
@@ -232,7 +233,7 @@ function log(msg, kind = '') {
   t.textContent = new Date().toLocaleTimeString();
   const body = document.createElement('span');
   body.className = kind;
-  body.textContent = msg;
+  body.textContent = forPeople(msg);
   line.append(t, body);
   el.prepend(line);
   while (el.childElementCount > 300) el.lastElementChild.remove();
@@ -991,6 +992,12 @@ const callouts = initCallouts({
   visible: () => !operateSection.hidden,
   clearTop: () => document.querySelector('.stage-top').offsetHeight + 12,
 });
+// On a phone the six boxes cover the whole arm: there they start hidden,
+// one press away.
+if (matchMedia('(max-width: 860px)').matches) {
+  callouts.set(false);
+  $('btn-callouts').setAttribute('aria-pressed', 'false');
+}
 $('btn-callouts').onclick = () => {
   callouts.set(!callouts.shown);
   $('btn-callouts').setAttribute('aria-pressed', String(callouts.shown));
@@ -1502,11 +1509,11 @@ async function loadMode({ quiet = false, settle = false } = {}) {
     modeState = m && (m.mode === 'auto' || m.mode === 'manual') ? m.mode : null;
     modeSource = (m && m.source) || '';
     if (!quiet) {
+      // The first line a person reads. The gateway's reason why the mode is
+      // not known runs to forty words; it stays on the switch's tooltip.
       log(modeState
         ? `robot mode: ${modeState} (${modeSource || 'gateway'})`
-        // The gateway's reason begins "unknown: ...": say it once.
-        : `robot mode unknown${modeSource
-          ? ` — ${modeSource.replace(/^unknown:\s*/, '')}` : ''}`);
+        : 'Mode not known yet: choose AUTO or MANUAL in the Master card.');
     }
   } catch (e) {
     const noEndpoint = e instanceof ApiError && e.status === 404;
@@ -1834,8 +1841,17 @@ function onGatewayEvent(e) {
     return;
   }
   if (kind === 'audit.watchdog.stop') {
-    toast(`Watchdog STOPPED the arm — ${e.actor || 'a client'} `
-          + `stopped renewing its lease`, 'err', true);
+    // A closed tab's lease runs out with the arm at rest. A red card that
+    // stays, saying the arm was STOPPED, then alarmed every console in the
+    // room over nothing; it stays for when something was moving.
+    const still = Date.now() - lastMoveAt > 3000 && !programBusy();
+    if (still) {
+      toast(`Control held by ${e.actor || 'a client'} ran out. The gateway `
+            + 'ran its stop routine; the arm was already still.', 'warn');
+    } else {
+      toast(`Watchdog STOPPED the arm — ${e.actor || 'a client'} `
+            + `stopped renewing its lease`, 'err', true);
+    }
     log(`watchdog stop (${e.actor || 'unknown'}: ${e.reason || 'lapsed'})`,
         'err');
     return;

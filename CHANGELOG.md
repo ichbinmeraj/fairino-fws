@@ -28,6 +28,43 @@
   instead of "null".
 - `fws-console`: a browser that opens the gateway's address is sent to the
   console. Other clients still get the JSON descriptor at `GET /`.
+- Messages in the console name the button to press, not the route to call.
+  "Switch to AUTO with PUT /api/v1/robot/mode" now reads "Switch to AUTO
+  with the Mode switch on Operate". The gateway's JSON keeps the routes.
+- On a laptop or tablet screen the jog pad fits without scrolling, so the
+  wrist buttons are on screen next to the arm.
+- When the mode is not known yet, the page says to choose AUTO or MANUAL in
+  the Master card.
+- On a phone the joint callouts start hidden, and on a wider screen they sit
+  beside the arm instead of over it.
+- A watchdog stop with the arm already still says so, instead of reading
+  like the arm was stopped mid-move.
+- Programs: an empty controller list says why it can be empty, and offers
+  the programs uploaded to this gateway.
+- Faults: a code with no advice yet says to note the code and the program
+  line instead of leaving the cell blank.
+- Diagnose overview: findings are grouped into "Needs action", "Check once"
+  and "For information", and long lists fold.
+- Templates: the MoveL banner says why MoveL is off and how to turn it on.
+  An empty pose field links to Teach.
+- Setup: payload, tool and frame slots say they are slots on the robot, and
+  list the slots this cell already uses.
+- Teach: Capture and point delete wait for control like the other buttons.
+- Controller and Updates: "Path" is now "Upgrade path", and lists say they
+  can be tapped.
+
+### Gateway
+
+- When the controller answers none of the start-up questions, the gateway
+  prints one line that says to check power, cabling and the address given
+  with `--robot-ip`.
+- A request to a route that does not exist answers with a pointer to
+  `/openapi.json` and `/docs`.
+- `fws-console --help` names `fws-console` and says the console is at
+  `/console/`.
+- `fws.client`: a refused call without control says to wrap it in
+  `with fws.control("<domain>"):`.
+- README: the state sample matches what the simulator sends.
 
 ## [0.1.0a18] — 2026-12-23
 

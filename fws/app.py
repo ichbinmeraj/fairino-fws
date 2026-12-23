@@ -295,6 +295,12 @@ async def _say_why(request: Request, exc: StarletteHTTPException):
         refusal_log.warning("%s %s -> %s: %s", request.method,
                             request.url.path, exc.status_code,
                             logsafe.redact(str(exc.detail)))
+    if exc.status_code == 404 and exc.detail == "Not Found":
+        # No route matched (a route's own 404 carries its reason). Say where
+        # the routes are, instead of a bare "Not Found".
+        exc = StarletteHTTPException(
+            404, "Not Found: no route here. GET /openapi.json lists every "
+                 "route, and /docs shows them.", headers=exc.headers)
     return await http_exception_handler(request, exc)
 
 
@@ -761,6 +767,16 @@ def _safe_probe(done: threading.Event | None = None) -> None:
                  f"are missing)" if unknown else "")
         print(f"[capabilities] {n}/{len(found)} features available on "
               f"this controller{extra}", flush=True)
+        if found and unknown == len(found):
+            # Nothing at all could be asked: the person who just typed the
+            # address needs that said plainly, not as 32 unknown features.
+            r = settings.robot
+            print(f"[robot] the controller at {r.ip}:{r.rpc_port} answered "
+                  "none of the gateway's questions. "
+                  "Check that it is on and cabled, and the address given "
+                  "with --robot-ip (192.168.57.2 on the user LAN port, "
+                  "192.168.58.2 on the teach port). The gateway keeps "
+                  "trying; the console shows when it connects.", flush=True)
     except Exception as e:
         print(f"[capabilities] probe failed: {e}", flush=True)
     _learn_arm(done)

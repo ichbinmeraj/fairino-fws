@@ -1,3 +1,4 @@
+import { forPeople } from './words.js';
 // Shared UI primitives: modal dialogs, the command palette, skeletons.
 //
 // Why these exist rather than the browser's own:
@@ -114,7 +115,7 @@ export function confirmGateway(message, { title = 'Confirm', danger = true,
                                           confirmLabel = 'Send anyway' } = {}) {
   return dialog({
     title,
-    body: `<p class="dlg-quote">${esc(message)}</p>`,
+    body: `<p class="dlg-quote">${esc(forPeople(message))}</p>`,
     confirmLabel, danger,
   });
 }

@@ -44,6 +44,9 @@ function fieldHtml(f, value, poses) {
       options.push(`<option value="${esc(v)}" selected>${esc(v)} (not stored)</option>`);
     }
     input = `<select id="${id}" data-field="${esc(f.name)}">${options.join('')}</select>`;
+    // A pose is made on Teach; with none chosen, say where.
+    if (!v) input += ` <a class="small" href="#teach">${names.length
+      ? 'or teach a new one' : 'Teach a pose first'}</a>`;
   } else if (f.kind === 'choice') {
     input = `<select id="${id}" data-field="${esc(f.name)}">${
       f.choices.map((c) =>
@@ -356,9 +359,14 @@ async function templates(root, api, log, toast) {
       $('tpl-summary').insertAdjacentHTML('afterend', `
         <div class="banner warn" style="margin:10px 0 0">
           <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
-          <span class="small">Straight moves are switched off on this gateway
-          (features.enable_movel), so templates that use them will not pass
-          their checks yet.</span></div>`);
+          <span class="small">Straight moves are switched off on this gateway,
+          so templates that use them will not pass their checks yet. They are
+          off by default because MoveL once made an unintended 300 mm move on
+          robot software 3.8.5.1. To turn them on, set
+          <code>enable_movel = true</code> under <code>[features]</code> in
+          fws.toml (or <code>FWS_FEATURES__ENABLE_MOVEL=true</code>), restart
+          the gateway, and try the program on the simulator first. The FWS
+          docs, Motion page, section Absolute moves, say more.</span></div>`);
     }
   } catch (e) {
     const missing = e instanceof ApiError && e.status === 404;

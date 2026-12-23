@@ -107,7 +107,7 @@ export function controllerRows({ firmware, health, heartbeat, force,
       misfit.length ? 'bad' : unknown.length ? 'warn' : 'ok',
       [misfit.length ? `Do not fit: ${misfit.map((c) => c.method).join(', ')}.` : '',
         unknown.length ? `${unknown.length} not known for this firmware `
-          + '(hover for the list).' : '',
+          + '(tap for the list).' : '',
       ].filter(Boolean).join(' '),
       unknown.map((c) => c.method).join(', '));
   } else {

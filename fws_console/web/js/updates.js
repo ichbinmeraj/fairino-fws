@@ -97,7 +97,7 @@ export function updateRows(u, packages, install) {
   add(G, 'Target', u.target, '',
     u.newest_known && u.newest_known !== u.target
       ? `Newest release FWS knows: ${u.newest_known}.` : '');
-  add(G, 'Path', steps.length ? steps.join(' then ') : 'nothing to do',
+  add(G, 'Upgrade path', steps.length ? steps.join(' then ') : 'nothing to do',
     steps.length ? 'warn' : 'ok', path.why || '');
   const changes = Array.isArray(path.changes_on_the_way) ? path.changes_on_the_way : [];
   if (changes.length) {
@@ -105,7 +105,7 @@ export function updateRows(u, packages, install) {
       .filter(Boolean).join(' ');
     add(G, 'Changes on the way', `${changes.length} releases`, 'warn',
       `What changes for FWS in ${changes.map((r) => r.version).join(', ')} `
-      + '(hover for the list).',
+      + '(tap for the list).',
       changes.map((r) => `${r.version}: ${text(r)}`).join('\n'));
   }
   (u.before_upgrade || []).forEach((c, i) =>

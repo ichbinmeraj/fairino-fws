@@ -100,7 +100,7 @@ export async function teach(root, api, log, toast) {
             has no per-point write</span></h2>
         <div class="field-row" style="margin-top:0">
           <input id="tp-name" placeholder="point name" style="flex:1;min-width:0" class="mono">
-          <button class="btn btn-primary btn-sm" id="tp-capture">Capture pose</button>
+          <button class="btn btn-primary btn-sm" id="tp-capture" data-cmd="1">Capture pose</button>
         </div>
         <div class="small dim mono teach-live" id="tp-live">waiting for telemetry…</div>
         <div class="scroll teach-list"><table>
@@ -469,7 +469,7 @@ export async function teach(root, api, log, toast) {
         <button class="btn btn-sm btn-ghost" data-cmd="1" data-sethome="${esc(p.name)}">${
           p.name === homePose ? 'home ✓' : 'set home'}</button>
         <button class="btn btn-sm btn-ghost" data-lua="${i}">lua</button>
-        <button class="btn btn-sm btn-ghost" data-del="${esc(p.name)}">delete</button>
+        <button class="btn btn-sm btn-ghost" data-cmd="1" data-del="${esc(p.name)}">delete</button>
         </div>
       </td></tr>`).join('')
       || (pointsUnread === null
