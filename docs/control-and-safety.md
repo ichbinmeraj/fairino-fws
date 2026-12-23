@@ -308,6 +308,40 @@ frames that arrived after the stop was issued. The stop answer carries
 `null` is never rounded up. The lease watchdog writes the same result into its
 `watchdog.stop` audit event.
 
+## A command is sent once
+
+Every call to the controller dials a new connection. If that connection
+drops before the answer is back, nobody can tell from the gateway whether
+the controller took the request and carried it out. Python's XML-RPC client
+sends the request a second time when that happens. The gateway lets it do so
+for a read and for a stop, and for nothing else: a jog step or a program
+start sent twice is a second command.
+
+- **A command is sent once.** When its connection drops, or no answer comes
+  within `robot.rpc_timeout_s`, the route answers `503` and the message ends
+  with "It is not known whether the controller carried it out." Read the
+  state back before you send it again.
+- **When no connection could be opened** nothing went out, and the message
+  ends with "It was not sent."
+- **A read is asked a second time, once.** Asking changes nothing on the
+  controller.
+- **A stop is sent a second time, once:** `ProgramStop`, `ImmStopJOG`,
+  `StopMotion`, the safe outputs, and the stop steps for hand-guiding and
+  path recording. Each leaves the cell as it would after arriving once.
+
+What a read is goes by the command registry for the calls it lists:
+`IsInDragTeach` is a read there, and `GetTPDStartPose` is classed as a
+command and sent once. A controller call the registry does not list is a
+read when it is named `Get...`, as `GetProgramState` is, and a command
+otherwise. The start of a software upgrade goes to the front of the queue as
+a stop does; it is a command and is sent once.
+
+No Fairino controller was seen dropping a connection between taking a
+command and answering it. The tests make it happen with a relay in front of
+the simulator that passes a request on and loses the answer. With the
+library's second send the simulator carried out `SetSpeed`, `RobotEnable`,
+`StartJOG` and `ProgramRun` twice each.
+
 ## Trusted status
 
 `GET /api/v1/robot/status` reports mode, E-stop state, faults, motion, I/O and

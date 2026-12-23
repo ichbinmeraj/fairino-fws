@@ -150,6 +150,24 @@ MOTION_CALLS = frozenset(
 CONFIG_CALLS = frozenset(
     c.wire_name for c in COMMANDS.values()
     if c.kind == "simple" and c.danger == "config") - MOTION_CALLS
+# What the command table says a call does, by the name it has on the wire.
+_DOES: dict[str, set[str]] = {}
+for _c in COMMANDS.values():
+    if _c.wire_name:
+        _DOES.setdefault(_c.wire_name, set()).add(_c.danger)
+del _c
+
+
+def is_read(method: str) -> bool:
+    """Whether a call only asks. The command table says so for the calls it
+    knows, whatever they are named: IsInDragTeach is a read, GetTPDStartPose
+    is not. Of the calls it does not know, the ones named Get*: getters the
+    vendor's SDK never wrapped, such as GetProgramState. Anything else is
+    taken for a command."""
+    known = _DOES.get(method)
+    if known:
+        return known == {"read"}
+    return method.startswith("Get")
 
 # How often a failed firmware read is retried.
 FIRMWARE_RETRY_S = 15.0
@@ -274,6 +292,9 @@ class _Connection(http.client.HTTPConnection):
     connect_timeout_s = CONNECT_TIMEOUT_S
     connect_attempts = CONNECT_ATTEMPTS
     stalls: ConnectStalls | None = None
+    #: Called when a socket to the controller is open. Until then nothing
+    #: of the request has been sent.
+    on_open: Any = None
 
     def connect(self) -> None:
         last: OSError | None = None
@@ -299,6 +320,8 @@ class _Connection(http.client.HTTPConnection):
             if attempt > 1 and self.stalls is not None:
                 self.stalls.note("recovered", attempt,
                                  time.monotonic() - started)
+            if self.on_open is not None:
+                self.on_open()
             return
         if self.stalls is not None:
             self.stalls.note("failed", attempts, time.monotonic() - started)
@@ -317,14 +340,25 @@ class _Transport(xmlrpc.client.Transport):
         super().__init__()
         self._timeout = timeout
         self.call_timeout: float | None = None   # set under the driver lock
+        # Whether this call may be put a second time (see request). Set
+        # under the driver lock, like the timeout.
+        self.ask_again = False
+        # Whether a connection was opened for the call in hand, at its
+        # first try or at its second. Until one is, nothing has been sent.
+        # Reset under the driver lock at the start of every call.
+        self.opened = False
         self._connect_timeout_s = connect_timeout_s
         self._connect_attempts = connect_attempts
         self._stalls = stalls
 
     def make_connection(self, host: Any) -> http.client.HTTPConnection:
-        # As the base class does, but with our connection class. It keeps
-        # one connection object; the controller closes the socket after
-        # every reply, so in practice each call dials again.
+        # As the base class does, but with our connection class, and every
+        # call dials anew. The base class keeps one connection object and,
+        # with it, a socket the server left open. The controller closes its
+        # end after every reply. Whether it says so (HTTP/1.0, or
+        # "Connection: close") is not on record, and if it does not, the
+        # library keeps the socket and writes the next request into it,
+        # where it goes nowhere. So a kept socket is closed here first.
         cached = self._connection
         if cached and host == cached[0] and isinstance(cached[1], _Connection):
             conn = cached[1]
@@ -337,10 +371,26 @@ class _Transport(xmlrpc.client.Transport):
         conn.connect_timeout_s = self._connect_timeout_s
         conn.connect_attempts = self._connect_attempts
         conn.stalls = self._stalls
-        if conn.sock is not None:
-            with contextlib.suppress(OSError):
-                conn.sock.settimeout(conn.timeout)
+        conn.close()
+        conn.on_open = self._note_open
         return conn
+
+    def _note_open(self) -> None:
+        self.opened = True
+
+    def request(self, host: Any, handler: str, request_body: Any,
+                verbose: bool = False) -> Any:
+        # The library puts a request a second time when the connection
+        # drops after the first (RemoteDisconnected, ECONNRESET,
+        # ECONNABORTED, EPIPE). That is meant for a kept connection that
+        # has gone cold, where the first was never taken. Every call here
+        # dials anew, so a connection that drops belongs to a controller
+        # that accepted it and may have taken the request and carried it
+        # out: a second send is a second command. Only what may be asked
+        # twice is: a read, and a stop.
+        if self.ask_again:
+            return super().request(host, handler, request_body, verbose)
+        return self.single_request(host, handler, request_body, verbose)
 
     def parse_response(self, response: Any) -> Any:
         # The library reads an answer with an XML parser and a table of
@@ -422,7 +472,8 @@ class RobotDriver:
     def _call(self, method: str, *args: Any,
               allow_refused: bool = False, priority: bool = False,
               lock_wait_s: Any = _DEFAULT_WAIT,
-              timeout_s: float | None = None) -> Any:
+              timeout_s: float | None = None,
+              ask_again: bool = False) -> Any:
         """Send one command. allow_refused is a keyword-only escape hatch
         for the single route (shutdown) that legitimately needs a refused
         command.
@@ -433,6 +484,12 @@ class RobotDriver:
         wait at all, None = wait forever); the default uses the driver's.
         timeout_s shortens this one call's socket timeout, for background
         reads that must never hold the connection long.
+
+        A command is put to the controller once. If its connection drops it
+        is not sent a second time, because the first may have been carried
+        out. A read is asked again, once. ask_again=True says the same of
+        this call: it is for stop_call, whose calls make the cell safer
+        however often they arrive.
         """
         if not full_access() and (method in FORBIDDEN
                                   or method.startswith("system.")):
@@ -503,6 +560,11 @@ class RobotDriver:
             timeout_s = getattr(_background, "timeout_s", None)
         held_from = time.monotonic()
         self._transport.call_timeout = timeout_s
+        # A read changes nothing by being asked twice, and a stop is sent
+        # again as a person would send it. Any other command is put once,
+        # the one that goes to the front of the queue included.
+        self._transport.ask_again = ask_again or is_read(method)
+        self._transport.opened = False
         try:
             try:
                 result = getattr(self._rpc, method)(*args)
@@ -517,14 +579,21 @@ class RobotDriver:
                 # Includes socket.timeout, ConnectionRefusedError and
                 # ConnectionResetError, all OSError subclasses.
                 failed_at = time.monotonic()
+                # What became of a command, as far as it can be told from
+                # here: with no connection opened nothing was sent, and
+                # after that nobody knows.
+                said = f"{method}: transport error: {e}"
+                if not is_read(method):
+                    said += (". It is not known whether the controller "
+                             "carried it out." if self._transport.opened
+                             else ". It was not sent.")
                 # A call given a shortened timeout (a background read) is
                 # not evidence that the controller is gone: on 3.9.8 it
                 # ignores connects for seconds during a run. Counting those
                 # tripped the breaker and refused pause, resume and loads
                 # mid-run. Only full-timeout failures count.
                 if timeout_s is not None:
-                    raise TransportError(
-                        f"{method}: transport error: {e}") from e
+                    raise TransportError(said) from e
                 if failed_at - self._last_transport_failure > FAILURE_WINDOW_S:
                     self._consecutive_transport_failures = 0
                 self._last_transport_failure = failed_at
@@ -537,8 +606,7 @@ class RobotDriver:
                     # different firmware (that is what an upgrade looks
                     # like from here). Read the version again.
                     self.software, self.firmware = None, None
-                raise TransportError(
-                    f"{method}: transport error: {e}") from e
+                raise TransportError(said) from e
             except (http.client.HTTPException, xmlrpc.client.Error) as e:
                 # An answer came and could not be read: an HTTP status that
                 # is not 200, or a body the library could not make a value
@@ -548,7 +616,7 @@ class RobotDriver:
                 why = _why_unreadable(e)
                 raise Unreadable(
                     f"{method}: the answer could not be read ({why})."
-                    + ("" if method.startswith("Get") else
+                    + ("" if is_read(method) else
                        " It is not known whether the controller carried it "
                        "out."), why) from e
             self._consecutive_transport_failures = 0
@@ -636,8 +704,12 @@ class RobotDriver:
         Only for calls that make the cell safer (safe outputs, ProgramStop,
         StopMotion, ImmStopJOG). Anything else sent this way would jump the
         queue for no reason and starve the stop it is supposed to serve.
+
+        If the connection drops, such a call is sent a second time, as a
+        read is and as no other command is. So it is also only for calls
+        that do no harm by arriving twice.
         """
-        return self._call(method, *args, priority=True)
+        return self._call(method, *args, priority=True, ask_again=True)
 
     @staticmethod
     def _ok(result: Any, method: str) -> list[Any]:
