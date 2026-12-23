@@ -41,19 +41,19 @@ controller, which is also how ABB's RWS works. See driver.move_l.
 from __future__ import annotations
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from .access import full_access
 from .driver import RobotError
+from .finite_model import FiniteModel
 
 PREFIX = "/api/v1"
 
 
-class MoveRequest(BaseModel):
+class MoveRequest(FiniteModel):
     # NaN and the infinities are not numbers to move to. Python reads them
-    # from a request body, so they are refused here, before the solve.
-    model_config = ConfigDict(allow_inf_nan=False)
-
+    # from a request body, so they are refused here, before the solve, as
+    # in every model of the gateway (fws/finite_model.py).
     pose: list[float] = Field(
         description="target TCP: x, y, z, rx, ry, rz -- mm and degrees")
     # Bounded here because it is about MEANING, not magnitude: these are the

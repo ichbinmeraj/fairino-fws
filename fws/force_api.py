@@ -13,12 +13,13 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import force_zero, frames
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
+from .finite_model import FiniteModel
 from .protocol.lua_bridge import (
     ARGUMENT_ORDER_CONFLICTS,
     FORCE_LUA_ONLY,
@@ -29,7 +30,7 @@ from .protocol.lua_bridge import (
 router = APIRouter(prefix="/api/v1", tags=["force"])
 
 
-class PayloadRequest(BaseModel):
+class PayloadRequest(FiniteModel):
     """Payload below the force sensor.
 
     Distinct from the robot payload at PUT /robot/payload: this feeds the
@@ -47,11 +48,11 @@ class PayloadRequest(BaseModel):
                     "wrong, and force readings gate collision detection")
 
 
-class ZeroRequest(BaseModel):
+class ZeroRequest(FiniteModel):
     confirm: bool = Field(default=False)
 
 
-class ReferenceRequest(BaseModel):
+class ReferenceRequest(FiniteModel):
     """Which frame force readings and force-control axes are expressed in."""
 
     frame: Literal["tool", "base"] = Field(
@@ -64,7 +65,7 @@ class ReferenceRequest(BaseModel):
                     "for one frame pushes along the wrong axis in the other")
 
 
-class ActivateRequest(BaseModel):
+class ActivateRequest(FiniteModel):
     state: int = Field(ge=0, le=1, description="0 = off, 1 = on")
     confirm: bool = Field(default=False)
 
@@ -83,14 +84,14 @@ WRITE_ACTIVATES = ("On the FR20 (robot software 3.8.1.1) writing a tool slot "
                    "not documented by Fairino.")
 
 
-class ForceOffRequest(BaseModel):
+class ForceOffRequest(FiniteModel):
     confirm: bool = Field(
         default=False,
         description="required: this replaces the loaded program with a "
                     "one-line program and runs it")
 
 
-class RestartedRequest(BaseModel):
+class RestartedRequest(FiniteModel):
     """A person's statement that the controller was power-cycled."""
 
     confirm: bool = Field(
@@ -102,13 +103,13 @@ class RestartedRequest(BaseModel):
         description="who restarted it and when, for the audit log")
 
 
-class BlockRequest(BaseModel):
+class BlockRequest(FiniteModel):
     confirm: bool = Field(default=False)
     note: str = Field(min_length=3, max_length=500,
                       description="why, for the audit log")
 
 
-class AllowOnceRequest(BaseModel):
+class AllowOnceRequest(FiniteModel):
     program: str = Field(min_length=1, max_length=100,
                          description="the verify program, as named on the "
                                      "controller (e.g. ft_verify_movel.lua)")

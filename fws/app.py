@@ -19,6 +19,7 @@ from fastapi import (
     FastAPI,
     Header,
     HTTPException,
+    Query,
     Request,
     WebSocket,
     WebSocketDisconnect,
@@ -27,7 +28,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field, FiniteFloat
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import capabilities as caps_mod
@@ -62,6 +63,7 @@ from .fault_evidence import FaultEvidence
 from .files_api import build as build_files_api
 from .finite import dumps as json_dumps
 from .finite import finite, without_non_finite
+from .finite_model import FiniteModel
 from .firmware_api import build as build_firmware_api
 from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
@@ -1112,10 +1114,9 @@ def _error_poller(done: threading.Event):
 
 
 # ---------------------------------------------------------------- models
-class JogRequest(BaseModel):
-    # Not lifted by full_access: infinity is not a distance or a speed.
-    model_config = ConfigDict(allow_inf_nan=False)
-
+class JogRequest(FiniteModel):
+    # No NaN and no infinity, as in every model here, and full_access does
+    # not lift that: infinity is not a distance or a speed.
     joint: int = Field(ge=1, le=6)
     # Bounded because the handler is truthy: without ge/le, a client sending
     # the plausible-looking -1 would be silently accepted and jog POSITIVE.
@@ -1129,7 +1130,7 @@ class JogRequest(BaseModel):
                        description="percent; bounded by limits.jog_max_vel_pct")
 
 
-class EnableRequest(BaseModel):
+class EnableRequest(FiniteModel):
     enable: bool
     confirm: bool = Field(default=False, description="must be true to enable")
     mode: str = Field(
@@ -1184,6 +1185,12 @@ def health():
             f"the signal map ({SIGNALS_FILENAME}) could not be read "
             f"({signals.load_error}). No signal is named, and none of its "
             f"safe values is driven on a stop")
+    not_used = gripper.stored_error()
+    if not_used:
+        warnings.append(
+            f"the gripper definition in {SIGNALS_FILENAME} is not used "
+            f"({not_used}). The gripper reads as not configured until it is "
+            f"set again with PUT /api/v1/gripper/config")
     if not settings.safety.safe_outputs and not signals.safe_signals():
         warnings.append(
             "no safe outputs are configured ([safety] safe_outputs): a stop "
@@ -1415,7 +1422,7 @@ async def _read_only_middleware(request: Request, call_next):
 
 
 # ------------------------------------------------------------- control lock
-class AcquireRequest(BaseModel):
+class AcquireRequest(FiniteModel):
     client_id: str = Field(min_length=1, max_length=120)
     domains: list[str] = Field(default_factory=lambda: ["motion"])
     ttl_s: float = Field(
@@ -1494,7 +1501,7 @@ def control_acquire(req: AcquireRequest, request: Request):
 
 @app.post("/api/v1/control/heartbeat")
 def control_heartbeat(x_fws_control_token: str | None = Header(default=None),
-                      ttl_s: float = 30.0):
+                      ttl_s: float = Query(default=30.0, allow_inf_nan=False)):
     lease = control.renew(x_fws_control_token or "", ttl_s)
     if lease is None:
         raise HTTPException(404, "no lease for that token; it may have lapsed")
@@ -1631,10 +1638,8 @@ def jog(req: JogRequest,
             "zones": zone_verdict.as_dict() if zone_verdict else None}
 
 
-class LinearJogRequest(BaseModel):
+class LinearJogRequest(FiniteModel):
     # Same as JogRequest: infinity is not a distance or a speed.
-    model_config = ConfigDict(allow_inf_nan=False)
-
     axis: int = Field(ge=1, le=6, description="1-3 = X/Y/Z, 4-6 = RX/RY/RZ")
     # Same bound and reason as JogRequest.direction.
     direction: int = Field(ge=0, le=1, description="1 = positive, 0 = negative")
@@ -1764,7 +1769,7 @@ def heartbeat_status():
     }
 
 
-class FaultLogRequest(BaseModel):
+class FaultLogRequest(FiniteModel):
     reason: str = Field(min_length=3, max_length=300,
                         description="why, for the audit log")
 
@@ -2002,7 +2007,7 @@ def stop():
 
 
 @app.post("/api/v1/motion/preview")
-def preview(joints: list[float]):
+def preview(joints: list[FiniteFloat]):
     """Forward kinematics: TCP pose for a given joint configuration."""
     try:
         return {"tcp": driver.forward_kin(joints)}
@@ -2036,6 +2041,31 @@ def _ws_key(ws: WebSocket) -> tuple[str | None, str | None]:
     return key, subprotocol
 
 
+#: What /ws/state pushes unless asked: the 8083 push rate.
+STATE_STREAM_DEFAULT_HZ = 10.0
+
+
+def _stream_period_s(asked: str | None, top_hz: float) -> float:
+    """The pause between two frames of /ws/state for `?hz=` as it was written.
+
+    `?hz=N` asks for a faster push, from 1 Hz up to `top_hz`
+    (server.state_stream_max_hz). What is no rate reads as the default, and
+    NaN is one of those. It is named here because the clamp does not catch
+    it: NaN is neither under the floor nor over the cap, so `min(max(...))`
+    hands it on as it came. A pause of NaN seconds raises in the event loop
+    (uvloop, and asyncio from Python 3.13), which ends the stream after its
+    first frame; asyncio before 3.13 takes it and ends the pause when any
+    other timer of the loop is due. An infinity has a side and is clamped
+    like any number."""
+    try:
+        hz = float(asked or STATE_STREAM_DEFAULT_HZ)
+    except ValueError:
+        hz = STATE_STREAM_DEFAULT_HZ
+    if math.isnan(hz):
+        hz = STATE_STREAM_DEFAULT_HZ
+    return 1.0 / min(max(hz, 1.0), top_hz)
+
+
 @app.websocket("/ws/state")
 async def ws_state(ws: WebSocket):
     # HTTP auth middleware does not run for WebSocket scopes, so enforce the key
@@ -2045,13 +2075,8 @@ async def ws_state(ws: WebSocket):
         await ws.close(code=1008)   # policy violation
         return
     await ws.accept(subprotocol=subprotocol)
-    # ?hz=N asks for a faster push; capped by server.state_stream_max_hz.
-    # The default stays 10 Hz, the 8083 push rate.
-    try:
-        hz = float(ws.query_params.get("hz") or 10.0)
-    except ValueError:
-        hz = 10.0
-    period_s = 1.0 / min(max(hz, 1.0), settings.server.state_stream_max_hz)
+    period_s = _stream_period_s(ws.query_params.get("hz"),
+                                settings.server.state_stream_max_hz)
     # The soft limits come from the controller. Reading them here, on the
     # event loop, blocked EVERY request (POST /motion/stop included) for as
     # long as the driver lock was held by another call, ten times a second

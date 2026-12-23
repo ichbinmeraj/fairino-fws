@@ -35,6 +35,15 @@ NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 STORE_FILENAME = "poses.json"
 
 
+#: The numbers a pose may carry for its tool and for its workpiece frame,
+#: first and last. FAIRINO's SDK documents 0 to 14 for both in a motion
+#: command (Python SDK v2.3.2, C++ SDK v4.0.2). The first of the two
+#: numbers the tool frames that `SetToolCoord` defines 1 to 15, so 15 is
+#: taken for a tool. Whether a controller moves on tool 15 is not measured.
+TOOL_NUMBERS = (0, 15)
+WOBJ_NUMBERS = (0, 14)
+
+
 class PoseError(ValueError):
     """A refusal with a reason the caller can show a human."""
 

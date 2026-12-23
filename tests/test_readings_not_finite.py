@@ -442,20 +442,6 @@ def sends(fake, monkeypatch):
     return plan
 
 
-@pytest.fixture
-def asked(fake, monkeypatch):
-    """Every command the simulator is asked for, known to it or not."""
-    names: list[str] = []
-    inner = fake._rpc._dispatch
-
-    def dispatch(method, params):
-        names.append(method)
-        return inner(method, params)
-
-    monkeypatch.setattr(fake._rpc, "_dispatch", dispatch)
-    return names
-
-
 def _gateway(fake, tmp_path, **extra):
     app_mod.create_app(config_mod.load(**{
         "robot.ip": fake.host,

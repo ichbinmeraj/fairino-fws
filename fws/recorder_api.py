@@ -14,12 +14,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from .finite_model import FiniteModel
 
 PREFIX = "/api/v1"
 
 
-class StartBody(BaseModel):
+class StartBody(FiniteModel):
     name: str = Field(min_length=1, max_length=64,
                       description="letters, digits, dot, dash, underscore")
 

@@ -20,7 +20,7 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import handguide as hg
 from . import heartbeat, programs_api, workflow
@@ -31,6 +31,7 @@ from .control_api import last_speed, remember_speed
 from .driver import RobotError
 from .faults import summary
 from .files import TransferError, upload_lua
+from .finite_model import FiniteModel
 from .lua_lint import fatal, lint_text
 from .poses import PoseError
 from .telemetry import FRESH_S
@@ -43,7 +44,7 @@ REPLAY_PROGRAM = "fws_replay.lua"
 MIN_REPLAY_GLOBAL_PCT = 10
 
 
-class StartBody(BaseModel):
+class StartBody(FiniteModel):
     name: str | None = Field(
         default=None, max_length=24,
         description="path name; left out, the next free path_NNN is used")
@@ -53,7 +54,7 @@ class StartBody(BaseModel):
         default=False, description="record over a path of the same name")
 
 
-class ReplayBody(BaseModel):
+class ReplayBody(FiniteModel):
     speed: float = Field(
         default=25.0, gt=0, le=100,
         description="percent of the speed the hand moved at; 100 replays "

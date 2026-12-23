@@ -60,7 +60,13 @@ One JSON file, `io.json` in `server.data_dir`, served at
 The map refuses a mix-up when it is saved and again when the file is loaded:
 two names on one address, one name twice, an index the controller does not
 have, an input marked writable, a Modbus signal on a device `fws.toml` does
-not name, or a writable signal on a read-only device.
+not name, or a writable signal on a read-only device. A `scale`, `offset`,
+`min`, `max` or `safe_value` that is `NaN` or an infinity is refused the
+same way: `NaN` is neither under a minimum nor over a maximum, so a limit
+that holds one limits nothing. A file that fails on loading is not used.
+No signal is named, none of its safe values is driven on a stop, and
+`GET /api/v1/system/health` warns with the reason until the file is put
+right.
 
 Each controller signal also carries `lua`, the call a controller program uses
 for it (`GetDI(3,0)`, `SetToolDO(0,{value},0,0)`). A program generator takes
@@ -193,6 +199,14 @@ device, so a gripper behind a Modbus box is the same definition.
 The gripper itself is set up on the pendant. `gripped_band` is the range
 of jaw positions, in percent, that means a part is between the jaws.
 Without it a grip cannot be confirmed.
+
+A stored definition that fails its checks is not used, whether an older
+gateway stored it or the file was edited by hand: an unknown key, say, or
+a condition with `NaN` in it. The gripper then reads as not configured, so
+nothing opens or closes and no grip is confirmed.
+`GET /api/v1/gripper/config` names the place and the reason in
+`stored_error`, and `GET /api/v1/system/health` warns until the definition
+is set again with `PUT /api/v1/gripper/config`.
 
 `POST /api/v1/gripper/close` and `POST /api/v1/gripper/open` take
 `{"confirm": true}` and the `motion` lease. Opening needs the confirmation as

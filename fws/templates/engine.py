@@ -35,7 +35,7 @@ from ..driver import RobotError
 from ..lua_lint import ERROR as LINT_ERROR
 from ..lua_lint import counts_checked_against, lint_text
 from ..pathcheck import validate as validate_path
-from ..poses import PoseError
+from ..poses import TOOL_NUMBERS, WOBJ_NUMBERS, PoseError
 from ..protocol.lua_firmware import LUA_FIRMWARE
 from . import lua as lua_writer
 
@@ -176,7 +176,8 @@ def _number(f: Field, value: Any) -> float | int:
         raise TemplateError(f"{f.label}: needs a number")
     try:
         v = float(value)
-    except ValueError:
+    except (ValueError, OverflowError):   # text that is no number; a whole
+        # number no double holds, which a client can write with 400 digits
         raise TemplateError(f"{f.label}: needs a number") from None
     if not math.isfinite(v):
         raise TemplateError(f"{f.label}: needs a number")
@@ -199,11 +200,46 @@ def _six(label: str, values: Any) -> list[float]:
         raise TemplateError(f"{label}: needs six numbers")
     out = []
     for v in values:
-        if isinstance(v, bool) or not isinstance(v, int | float) \
-                or not math.isfinite(v):
+        number = None
+        if isinstance(v, int | float) and not isinstance(v, bool):
+            try:
+                number = float(v)
+            except OverflowError:         # a whole number no double holds
+                number = None
+        if number is None or not math.isfinite(number):
             raise TemplateError(f"{label}: needs six numbers")
-        out.append(float(v))
+        out.append(number)
     return out
+
+
+#: What a pose given as numbers may carry under each key: what a stored
+#: pose may, so one pose is as good written one way as the other.
+POSE_NUMBERS = {"tool": TOOL_NUMBERS, "wobj": WOBJ_NUMBERS}
+
+
+def _number_of(label: str, key: str, value: Any) -> int:
+    """The tool or the frame number of a pose that is given as numbers: 1,
+    1.0, "1" and true (as 1) are read as they always were.
+
+    int() would cut 1.5 to 1, and it raises on NaN, an infinity and text
+    that is no number. Nothing that reads a form catches what int() raises,
+    so each of those would be answered 500."""
+    number = None
+    whole = isinstance(value, float) and value.is_integer()
+    if isinstance(value, int) or whole:          # a bool is one: true is 1
+        number = int(value)
+    elif isinstance(value, str):
+        try:
+            number = int(value)
+        except ValueError:
+            number = None
+    if number is None:
+        raise TemplateError(f"{label}: its {key} needs a whole number")
+    first, last = POSE_NUMBERS[key]
+    if not first <= number <= last:
+        raise TemplateError(
+            f"{label}: its {key} must be {first} to {last}")
+    return number
 
 
 def resolve_pose(label: str, value: Any, poses: Any) -> dict[str, Any]:
@@ -227,7 +263,7 @@ def resolve_pose(label: str, value: Any, poses: Any) -> dict[str, Any]:
             out["joints"] = _six(f"{label} joints", value["joints"])
         for key in ("tool", "wobj"):
             if value.get(key) is not None:
-                out[key] = int(value[key])
+                out[key] = _number_of(label, key, value[key])
         return out
     raise TemplateError(f"{label}: give the name of a stored pose, or "
                         f'{{"tcp": [x, y, z, rx, ry, rz]}}')

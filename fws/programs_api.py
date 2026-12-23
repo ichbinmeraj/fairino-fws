@@ -16,13 +16,14 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import support_matrix
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
 from .files import TransferError, delete_lua, download_lua, upload_lua
+from .finite_model import FiniteModel
 from .pathcheck import validate as validate_path
 
 router = APIRouter(prefix="/api/v1", tags=["programs"])
@@ -150,12 +151,12 @@ def run_on_controller(d, *, expect_running: bool = True,
         f"under this program, and check the pendant before trying again."))
 
 
-class UploadRequest(BaseModel):
+class UploadRequest(FiniteModel):
     content: str = Field(description="Lua source")
     overwrite: bool = Field(default=False)
 
 
-class SelectRequest(BaseModel):
+class SelectRequest(FiniteModel):
     """Choose the program to run, and optionally start it in one call."""
 
     start: bool = Field(default=False, description="also run it immediately")
@@ -165,7 +166,7 @@ class SelectRequest(BaseModel):
                     "motion")
 
 
-class RunRequest(BaseModel):
+class RunRequest(FiniteModel):
     confirm: bool = Field(
         default=False,
         description="required: a program can command unbounded motion")

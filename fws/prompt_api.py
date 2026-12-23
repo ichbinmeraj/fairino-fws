@@ -35,12 +35,13 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import heartbeat
 from .control import LeaseRefused
 from .driver import RobotError
 from .files import TransferError, upload_lua
+from .finite_model import FiniteModel
 from .llm import LLMError, chat_json, read_token
 from .programs_api import MAX_PROGRAM_BYTES, program_index
 from .prompt_store import DraftError, DraftStore
@@ -205,13 +206,13 @@ _DRY = ("true (default): process outputs are not switched and speed is "
         "program, which needs every process output in [safety] safe_outputs")
 
 
-class PromptRequest(BaseModel):
+class PromptRequest(FiniteModel):
     prompt: str = Field(min_length=3,
                         description="what the program should do, in plain words")
     dry_run: bool = Field(default=True, description=_DRY)
 
 
-class HandRequest(BaseModel):
+class HandRequest(FiniteModel):
     answer: dict[str, Any] = Field(
         description="a template answer or a flat plan, in the same shape the "
                     "model answers with")
@@ -222,7 +223,7 @@ class HandRequest(BaseModel):
     dry_run: bool = Field(default=True, description=_DRY)
 
 
-class DeployRequest(BaseModel):
+class DeployRequest(FiniteModel):
     name: str = Field(description="program name on the controller, ending in "
                                   ".lua")
     overwrite: bool = False

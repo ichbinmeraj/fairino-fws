@@ -15,12 +15,13 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import handguide as hg
 from . import sequences
 from .control import LeaseRefused
 from .driver import RobotError, full_access
+from .finite_model import FiniteModel
 from .poses import Pose, PoseError
 from .telemetry import FRESH_S
 
@@ -28,14 +29,14 @@ PREFIX = "/api/v1"
 POINT_PREFIX = "hg"
 
 
-class EnterBody(BaseModel):
+class EnterBody(FiniteModel):
     confirm: bool = Field(
         default=False,
         description="required: a person must be at the arm before it goes "
                     "compliant")
 
 
-class PointBody(BaseModel):
+class PointBody(FiniteModel):
     name: str | None = Field(
         default=None, max_length=64,
         description="pose name; left out, the next free hg_NNN is used")

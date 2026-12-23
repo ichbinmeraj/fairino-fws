@@ -18,16 +18,17 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import firmware as fw
 from . import support_matrix as sm
 from . import update_install as ui
 from .control import LeaseRefused
 from .driver import RobotError
+from .finite_model import FiniteModel
 
 
-class InstallRequest(BaseModel):
+class InstallRequest(FiniteModel):
     package: str = Field(description="a package staged with "
                                      "PUT /system/updates/packages/{name}")
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$",

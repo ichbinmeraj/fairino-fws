@@ -99,7 +99,9 @@ guards and `GET /robot/status` always see the newest one. What a client sees
 is set separately:
 
 - `/ws/state` pushes 10 times a second unless the client asks for more with
-  `?hz=N`, up to `server.state_stream_max_hz`.
+  `?hz=N`, up to `server.state_stream_max_hz`. A rate under 1 is 1, and one
+  over the cap is the cap. What is no rate (`abc`, `NaN`) reads as not
+  asked.
 - The flight recorder samples at `server.recorder_hz`.
 
 On the FR20's Raspberry Pi (robot software 3.9.8) an 8 ms period gives

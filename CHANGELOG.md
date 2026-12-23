@@ -10,6 +10,35 @@
   the infinities as `null`. A detail JSON cannot carry (a set, a path, an
   exception) is kept as its text; it used to stay in memory as the object
   it was. `AuditLog.record()` returns the plain record.
+- A number that is not finite is refused where it comes in: `NaN`,
+  `Infinity`, `1e999`, and the texts `"nan"` and `"inf"` where a number is
+  asked for. The reasons are under Fixed. This is what changes for a client
+  or a site that had one:
+  - `ttl_s` of a lease. An infinity was a long lease like any other and was
+    cut to 600 s, with `ttl_clamped` in the answer of `POST
+    /api/v1/control`. `NaN` on `POST /api/v1/control/heartbeat` renewed the
+    lease for 600 s, the longest there is. Both are a 422 now. A number
+    above 600 is cut to 600 as before.
+  - `POST /api/v1/motion/preview` answers a joint that is not finite with
+    the list every route's 422 carries (`loc`, `msg`). The answer was the
+    driver's sentence.
+  - A step of a sequence. `"ms": 1.5` was stored as 1 and `"speed": true`
+    as 1 percent. Both are refused; a whole number is `2`, `2.0` or `"2"`.
+  - A pose given as numbers in a template or a plan takes the `tool` and
+    the `wobj` a stored pose takes, 0 to 15 and 0 to 14. Any whole number
+    was taken.
+  - `fws.toml` and the `FWS_` variables. TOML has `nan` and `inf` as
+    numbers, and the gateway started with them. It now names the key and
+    does not start, and `fws --check` exits 2.
+  - `io.json`. A signal map with one in `scale`, `offset`, `min`, `max` or
+    `safe_value` is not loaded, like any map that fails its checks: no
+    signal is named, none of its safe values is driven on a stop, and
+    health says why. A gripper definition with one in a condition is not
+    used. A browser cannot write such a file through the gateway, because
+    it sends `null` for these; a client that sends the token `NaN` could,
+    and so can an editor.
+  - `/ws/state?hz=` is not refused: a WebSocket has no 422 to give. `NaN`
+    reads as no rate asked, and an infinity is the cap, as before.
 
 ### Fixed
 
@@ -63,7 +92,7 @@
   does not answer, and nothing else. Any other error ended the stop at the
   step that raised it. The safe outputs are the first step: with a safe
   value that is NaN or an infinity in `[safety] safe_outputs`, which the
-  settings do not refuse yet, the program and the arm were never told to
+  settings took, the program and the arm were never told to
   stop, `POST /api/v1/motion/stop` answered 500, and the watchdog of a
   lapsed lease stopped nothing. Now what a step raises is that step's
   result and the next step runs. That holds for each safe output, for
@@ -167,6 +196,58 @@
   simulator of 3.8.5.1, faulted, with every answer held back for 1.22 s
   from that read on, `frames.flange_pose` came out `absent` with the short
   timeout alone and is `unknown` with this.
+- A number from outside is read where it comes in. Python's JSON reader
+  takes `NaN`, `Infinity` and `1e999`, and a field that asks for a number
+  takes those and the texts `"nan"` and `"inf"`. Whether one got through
+  was left to each route, and to how its check happened to be written:
+  `max(5, min(600, ttl))` makes 600 of NaN, `min(max(hz, 1), cap)` hands it
+  on, and `z < floor` is false for every `z`. Now every model of the gateway
+  refuses them, 113 in all: the request bodies, the settings, the signal
+  map and the gripper definition. So do the three URL parameters that are
+  numbers. `tests/test_numbers_from_outside.py` reads the routes from the
+  OpenAPI document and the settings from their model and tries every number
+  it finds, so a route or a setting that is added is checked without being
+  listed. A field that takes any JSON value cannot be read that way: there
+  are nine, and each has to be named there with the test that covers it.
+- A limit of NaN limited nothing. NaN is neither under a minimum nor over a
+  maximum, and two places took one for a limit. The settings: with
+  `z_floor_mm = nan` under `[limits]`, the path check passed a target at
+  Z 50 mm that it fails with a floor of 100, and reported the program safe
+  to run. The signal map: with `"max": NaN` on an analog output, a write
+  of 90 went out to the simulator where the same write with `"max": 50` is
+  refused; the controller's own 0 to 100 percent still held. A gripper
+  condition took NaN as well, and a `gripped_when` with one never held and
+  never said why. All three are refused now, the signal map and the
+  gripper definition both when they are saved and when the file is loaded,
+  and a signal refuses a value that is not finite before it looks at its
+  limits.
+- A stored gripper definition that is not used says so. A definition in
+  `io.json` that failed its checks read as no gripper, and nothing said
+  why. `GET /api/v1/gripper/config` now carries the place and the reason
+  in `stored_error`, and `GET /api/v1/system/health` warns until the
+  definition is set again.
+- A sequence step with a bad number is a 422 with the step named.
+  `PUT /api/v1/sequences/{name}` answered 500 for `"ms": null`,
+  `"ms": "abc"` and `"ms": NaN`, for the same in the other whole numbers of
+  a step, and for `"speed": "abc"`. A counter's `value` is held within
+  2^53 either way: past that, a number in the program no longer counts in
+  ones.
+- A whole number too large for a double is a 422. JSON as Python reads it
+  makes a whole number of 400 digits an integer, and making a double of
+  one raises. That answered 500 in a field of a template, in a pose given
+  as numbers, in a hand-written answer for a draft, and in an argument of
+  a raw call (`POST /api/v1/commands/{name}`,
+  `POST /api/v1/invoke/{name}`). The `tool` and the `wobj` of a pose given
+  as numbers answered 500 for `NaN`, an infinity and text, and `1.5` there
+  was cut to 1.
+- `/ws/state?hz=NaN` gets the default rate. NaN passed the clamp between
+  1 Hz and the cap, so the pause between two frames was NaN seconds. uvloop,
+  which this package's dependencies install on Linux, refuses such a
+  pause, and so does asyncio from Python 3.13: the stream ended after its
+  first frame, with a traceback in the log for every try (seen on 3.11
+  with uvloop and on 3.13). asyncio's own loop before 3.13 takes the pause
+  and ends it when any other timer is due, or at once when none is. `NaN`
+  is what a page writes for 0/0.
 
 ## [0.1.0a17] — 2026-12-23
 

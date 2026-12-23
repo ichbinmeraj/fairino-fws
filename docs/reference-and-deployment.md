@@ -90,6 +90,24 @@ route, the driver refuses the same before anything is sent, with full
 access too, because this is a rule of the protocol and not a guard. The
 stop path is not checked: its arguments are the gateway's own.
 
+A number is also read where it comes in, before anything is asked of the
+controller. No request body, URL parameter or header may hold `NaN`, an
+infinity, a number too large to be one (`1e999`), or one of those written as
+text (`"nan"`, `"inf"`): the route answers 422 and names the place. Nine
+places take free-form data and read their numbers themselves, to the same
+answer: the arguments of a raw call (two routes), the fields of a template
+(build and deploy), the steps of a plan, a hand-written answer for a draft,
+the gripper definition, the signal map and the steps of a sequence. Only the
+draft differs in form: its answer is a draft that failed, with no program
+and the reason in `checks`. A WebSocket has no 422 to give, so `?hz=NaN` on
+`/ws/state` reads as no rate asked. A setting is held to the same rule: TOML
+has `nan` and `inf` as numbers, and with one of them in `fws.toml` or in an
+`FWS_` variable the gateway names the key and does not start.
+`tests/test_numbers_from_outside.py` reads the routes from the OpenAPI
+document and the settings from their model. A route or a setting that is
+added is checked without being listed, and a new place that takes free-form
+data fails that test until it is named with the test that covers it.
+
 The other direction has the same rule. A reading from the controller that
 holds NaN or an infinity is not passed on as a number, and no answer of any
 route holds the tokens `NaN` or `Infinity`: see

@@ -25,7 +25,7 @@ from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .backup import (
     BackupError,
@@ -35,6 +35,7 @@ from .backup import (
 from .control import LeaseRefused
 from .driver import RobotDriver, RobotError
 from .files import TransferError, upload_lua
+from .finite_model import FiniteModel
 from .programs_api import program_index
 from .snapshots import (
     BUNDLES,
@@ -55,7 +56,7 @@ PROGRAM_STATE = {1: "stopped", 2: "running", 3: "paused"}
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,99}\.(lua|db)$")
 
 
-class TakeBody(BaseModel):
+class TakeBody(FiniteModel):
     reason: str = Field(default="manual", max_length=200)
     while_running: bool = Field(
         default=False,
@@ -68,11 +69,11 @@ class TakeBody(BaseModel):
         description="store a new copy even when nothing changed")
 
 
-class PinBody(BaseModel):
+class PinBody(FiniteModel):
     pinned: bool = True
 
 
-class PlanBody(BaseModel):
+class PlanBody(FiniteModel):
     programs: list[str] = Field(default_factory=list, max_length=500)
     point_tables: list[str] = Field(default_factory=list, max_length=100)
     everything: bool = Field(
@@ -80,7 +81,7 @@ class PlanBody(BaseModel):
         description="every program and point table in the backup")
 
 
-class RestoreBody(BaseModel):
+class RestoreBody(FiniteModel):
     plan_id: str = Field(min_length=8, max_length=64)
     approval_code: str = Field(
         min_length=6, max_length=6,

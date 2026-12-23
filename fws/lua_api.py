@@ -8,10 +8,11 @@ it. Availability on a given controller is a runtime question.
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import firmware as fw
 from . import support_matrix
+from .finite_model import FiniteModel
 from .lua_lint import counts_checked_against, fatal, lint_text
 from .protocol.lua_bridge import (
     ARGUMENT_ORDER_CONFLICTS,
@@ -192,7 +193,7 @@ def bridge():
             "lua_only": lua_only(), "rpc_only": rpc_only()}
 
 
-class LintRequest(BaseModel):
+class LintRequest(FiniteModel):
     source: str = Field(
         description="the Lua program text to check",
         max_length=512 * 1024)

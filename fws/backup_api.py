@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .access import full_access
 from .backup import (
@@ -22,11 +22,12 @@ from .backup import (
 )
 from .control import LeaseRefused
 from .driver import RobotError
+from .finite_model import FiniteModel
 
 router = APIRouter(prefix="/api/v1", tags=["backup"])
 
 
-class PointTableRestore(BaseModel):
+class PointTableRestore(FiniteModel):
     content_base64: str = Field(description="the .db file, base64-encoded")
     confirm: bool = Field(
         default=False,

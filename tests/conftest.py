@@ -109,6 +109,23 @@ def fake():
 
 
 @pytest.fixture
+def asked(fake, monkeypatch):
+    """Every command the simulator is asked for from here on, in order,
+    known to it or not. `fake.calls` holds only what the simulator records
+    for a test to read, and that leaves out most reads: "this was not sent"
+    said of one of those would pass whatever was sent."""
+    names: list[str] = []
+    inner = fake._rpc._dispatch
+
+    def dispatch(method, params):
+        names.append(method)
+        return inner(method, params)
+
+    monkeypatch.setattr(fake._rpc, "_dispatch", dispatch)
+    return names
+
+
+@pytest.fixture
 def driver(fake):
     return RobotDriver(fake.host, timeout=3.0, port=fake.rpc_port,
                        upload_port=fake.upload_port,

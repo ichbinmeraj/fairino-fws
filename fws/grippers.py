@@ -43,9 +43,10 @@ import threading
 import time
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from .driver import RobotError
+from .finite_model import FiniteModel
 from .modbus import ModbusError
 from .signals import NAME_RE, SignalError, SignalIO, SignalStore
 
@@ -57,16 +58,16 @@ FAIRINO_NOTE = ("the controller's gripper commands are documented, not "
                 "hardware")
 
 
-class Action(BaseModel):
-    model_config = {"extra": "forbid"}
+class Action(FiniteModel):
+    model_config = ConfigDict(extra="forbid")
     signal: str = Field(pattern=NAME_RE)
     value: float
 
 
-class Condition(BaseModel):
+class Condition(FiniteModel):
     """True when the signal equals `value`, or lies within min..max."""
 
-    model_config = {"extra": "forbid"}
+    model_config = ConfigDict(extra="forbid")
     signal: str = Field(pattern=NAME_RE)
     value: float | None = None
     min: float | None = None
@@ -87,8 +88,8 @@ class Condition(BaseModel):
                 and (self.max is None or reading <= self.max))
 
 
-class GripperConfig(BaseModel):
-    model_config = {"extra": "forbid"}
+class GripperConfig(FiniteModel):
+    model_config = ConfigDict(extra="forbid")
 
     type: Literal["none", "fairino", "signals"] = "none"
     name: str = Field(default="", max_length=60)
@@ -138,6 +139,13 @@ class GripperConfig(BaseModel):
         return names
 
 
+def _first(e: ValidationError) -> str:
+    """The first thing a definition failed on: the place, then the reason."""
+    first = e.errors()[0]
+    where = ".".join(str(p) for p in first["loc"])
+    return f"{where + ': ' if where else ''}{first['msg']}"
+
+
 class Gripper:
     def __init__(self, store: SignalStore, io: SignalIO, get_driver,
                  publish=None, audit=None):
@@ -163,16 +171,28 @@ class Gripper:
         except ValidationError:
             return GripperConfig()
 
+    def stored_error(self) -> str | None:
+        """Why the stored definition is not used. None when it is used, and
+        when there is none.
+
+        `config()` reads a definition that fails its checks as no gripper.
+        That is the safe reading and it says nothing; this is what health
+        and the config route say it with."""
+        raw = self.store.section(SECTION)
+        if not raw:
+            return None
+        try:
+            GripperConfig.model_validate(raw)
+        except ValidationError as e:
+            return _first(e)
+        return None
+
     def validate(self, raw: Any) -> GripperConfig:
         """Parse a definition and check it against the signal map."""
         try:
             cfg = GripperConfig.model_validate(raw)
         except ValidationError as e:
-            first = e.errors()[0]
-            where = ".".join(str(p) for p in first["loc"])
-            raise SignalError(f"invalid gripper: "
-                              f"{where + ': ' if where else ''}"
-                              f"{first['msg']}", 422) from e
+            raise SignalError(f"invalid gripper: {_first(e)}", 422) from e
         if cfg.type != "signals":
             return cfg
         for action in (*cfg.close, *cfg.open):

@@ -38,6 +38,7 @@ straight-line family has not been proven on these robots yet.
 from __future__ import annotations
 
 import hashlib
+import math
 import pathlib
 import re
 import time
@@ -55,6 +56,10 @@ MAX_DEPTH = 3
 STEP_KINDS = ("move", "arc", "wait", "wait_input", "output", "repeat", "end",
               "counter", "pause", "comment")
 COUNTER_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
+#: The largest whole number a Lua 5.1 number counts in ones: it is a double.
+#: Which Lua the controller runs is not documented, so the programs are
+#: written for 5.1, and a counter is kept to what 5.1 holds exactly.
+COUNTER_TOP = 2 ** 53
 LUA_KEYWORDS = frozenset((
     "and", "break", "do", "else", "elseif", "end", "false", "for", "function",
     "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then",
@@ -153,15 +158,70 @@ def _pose_name(raw: Any, where: str) -> str:
     return name
 
 
+def _shown(value: Any) -> str:
+    """What the client wrote, short enough for one line of a refusal."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    text = repr(value)
+    return text if len(text) <= 40 else text[:37] + "..."
+
+
+def _number(raw: dict[str, Any], key: str, where: str) -> float:
+    """A number as the client wrote it: a JSON number, or the text of one.
+
+    NaN and the infinities are numbers to float(), and each is refused here
+    by name. The range checks below would refuse them too, but only because
+    each happens to be written as "not inside": one written as "outside"
+    would let NaN through, since NaN is neither."""
+    value = raw[key]
+    number = None
+    if isinstance(value, int | float | str) and not isinstance(value, bool):
+        try:
+            number = float(value)
+        except (ValueError, OverflowError):      # 'abc'; a 400-digit integer
+            number = None
+    if number is None or not math.isfinite(number):
+        raise SequenceError(
+            f"{where}: {key} must be a number, not {_shown(value)}")
+    return number
+
+
+def _whole(raw: dict[str, Any], key: str, default: int, where: str) -> int:
+    """A whole number as the client wrote it, or `default` when the step has
+    no such key. 5, 5.0, "5" and true (as 1) are read as they always were.
+
+    A fraction is refused: int() would cut 1.5 to 1 and 0.9 to 0, and the
+    step would do something its author did not write. So is everything
+    int() raises on (NaN, an infinity, null, text that is no number): the
+    route catches a SequenceError and nothing else, so each of those would
+    be answered 500."""
+    if key not in raw:
+        return default
+    value = raw[key]
+    if isinstance(value, int):                   # a bool is one: true is 1
+        return int(value)
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            pass
+    raise SequenceError(
+        f"{where}: {key} must be a whole number, not {_shown(value)}")
+
+
 def _speed_and_blend(raw: dict[str, Any], step: dict[str, Any], where: str,
                      blend_top: float, blend_unit: str) -> None:
     if raw.get("speed") is not None:
-        speed = float(raw["speed"])
+        speed = _number(raw, "speed", where)
         if not 0 < speed <= 100:
             raise SequenceError(f"{where}: speed must be 0-100 percent")
         step["speed"] = speed
     if raw.get("blend") is not None:
-        blend = float(raw["blend"])
+        blend = _number(raw, "blend", where)
         if not 0 <= blend <= blend_top:
             raise SequenceError(
                 f"{where}: blend must be 0-{blend_top:g} {blend_unit}")
@@ -172,7 +232,7 @@ def _channel(raw: dict[str, Any], where: str, what: str) -> tuple[str, int]:
     target = raw.get("target", "box")
     if target not in ("box", "tool"):
         raise SequenceError(f"{where}: target must be box or tool")
-    index = int(raw.get("index", -1))
+    index = _whole(raw, "index", -1, where)
     top = 15 if target == "box" else 1
     if not 0 <= index <= top:
         raise SequenceError(f"{where}: {target} {what} index must be 0-{top}")
@@ -205,16 +265,16 @@ def validate_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "to": _pose_name(raw.get("to"), where)}
             _speed_and_blend(raw, step, where, 1000, "mm")
         elif kind == "wait":
-            ms = int(raw.get("ms", 0))
+            ms = _whole(raw, "ms", 0, where)
             if not 0 < ms <= 600000:
                 raise SequenceError(f"{where}: wait must be 1-600000 ms")
             step = {"kind": "wait", "ms": ms}
         elif kind == "wait_input":
             target, index = _channel(raw, where, "input")
-            value = int(raw.get("value", -1))
+            value = _whole(raw, "value", -1, where)
             if value not in (0, 1):
                 raise SequenceError(f"{where}: input value must be 0 or 1")
-            timeout = int(raw.get("timeout_ms", 0))
+            timeout = _whole(raw, "timeout_ms", 0, where)
             # No "wait for ever": a program stuck on a dead sensor with the
             # tool running is worse than one that stops and says why.
             if not 0 < timeout <= 600000:
@@ -225,13 +285,13 @@ def validate_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "value": value, "timeout_ms": timeout}
         elif kind == "output":
             target, index = _channel(raw, where, "output")
-            value = int(raw.get("value", -1))
+            value = _whole(raw, "value", -1, where)
             if value not in (0, 1):
                 raise SequenceError(f"{where}: output value must be 0 or 1")
             step = {"kind": "output", "target": target, "index": index,
                     "value": value}
         elif kind == "repeat":
-            count = int(raw.get("count", 0))
+            count = _whole(raw, "count", 0, where)
             if not 1 <= count <= 100000:
                 raise SequenceError(f"{where}: count must be 1-100000")
             depth += 1
@@ -253,8 +313,14 @@ def validate_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
             op = raw.get("op", "add")
             if op not in ("set", "add"):
                 raise SequenceError(f"{where}: op must be set or add")
+            value = _whole(raw, "value", 1, where)
+            if abs(value) > COUNTER_TOP:
+                raise SequenceError(
+                    f"{where}: value must be between -{COUNTER_TOP} and "
+                    f"{COUNTER_TOP}; past that a number in the program no "
+                    f"longer counts in ones")
             step = {"kind": "counter", "name": name, "op": op,
-                    "value": int(raw.get("value", 1))}
+                    "value": value}
         elif kind == "pause":
             step = {"kind": "pause"}
         elif kind == "comment":

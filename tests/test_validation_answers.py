@@ -33,20 +33,6 @@ def client(fake):
         yield c
 
 
-@pytest.fixture
-def asked(fake, monkeypatch):
-    """Every command the simulator is asked for, known to it or not."""
-    names: list[str] = []
-    inner = fake._rpc._dispatch
-
-    def dispatch(method, params):
-        names.append(method)
-        return inner(method, params)
-
-    monkeypatch.setattr(fake._rpc, "_dispatch", dispatch)
-    return names
-
-
 def _jog(client, step: str):
     app_mod.control._leases.clear()
     token = client.post("/api/v1/control",
@@ -94,15 +80,26 @@ class TestTheAnswerCanBeWritten:
 
 class TestWhatTheDriverRefused:
     def test_a_preview_of_joints_that_are_not_numbers(self, client, asked):
-        """The route has no model to refuse it, so the driver does, and the
-        answer is the caller's mistake, not a missing controller."""
+        """The joints of a preview are read where they come in, like the
+        numbers of every other body: the answer is the usual list, with the
+        number quoted as text, and the controller is asked nothing."""
         asked.clear()
         r = client.post("/api/v1/motion/preview",
                         content="[0.5, -90.5, NaN, -90.5, -90.5, 0.5]",
                         headers=JSON)
         assert r.status_code == 422, r.text
-        assert "not a finite number" in r.json()["detail"]
+        (error,) = r.json()["detail"]
+        assert error["loc"] == ["body", 2]
+        assert error["type"] == "finite_number" and error["input"] == "nan"
         assert "GetForwardKin" not in asked
+
+    def test_a_preview_of_joints_that_are_numbers_is_asked(self, client,
+                                                           asked):
+        asked.clear()
+        r = client.post("/api/v1/motion/preview",
+                        json=[0.5, -90.5, 90.5, -90.5, -90.5, 0.5])
+        assert r.status_code == 200, r.text
+        assert "GetForwardKin" in asked
 
     def test_one_that_escapes_a_route_is_a_422_too(self):
         handler = app_mod.app.exception_handlers[Unsendable]

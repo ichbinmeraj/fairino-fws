@@ -63,6 +63,13 @@ Things to know:
   [release check](#the-release-record) says so for the robot software it runs on
   ([measured counts](firmware-support.md#lua-argument-counts)).
 - A wait for an input always has a timeout. A wait for ever is not offered.
+- **A number in a step is read as it is written.** `index`, `value`, `ms`,
+  `timeout_ms` and `count` are whole numbers: `2`, `2.0` and `"2"` are two,
+  and `2.5` is refused, not cut to 2. `speed` and `blend` take a fraction.
+  `NaN`, an infinity, text that is no number, or `true` for a speed is
+  refused with 422 and the step named. A counter's `value` stays within
+  ±9007199254740992 (2^53): past that a number in the program no longer
+  counts in ones.
 - `step_mode: true` adds `Pause(0)` after every move.
 
 ## Single step

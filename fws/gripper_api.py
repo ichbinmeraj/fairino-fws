@@ -37,11 +37,12 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
+from .finite_model import FiniteModel
 from .modbus import ModbusError
 from .signals import SignalError
 
@@ -54,14 +55,14 @@ VEL_MIN, VEL_MAX = 1, 100          # percent
 FORCE_MIN, FORCE_MAX = 1, 100      # percent
 
 
-class ActivateRequest(BaseModel):
+class ActivateRequest(FiniteModel):
     index: int = Field(default=1, ge=1, le=8, description="gripper number")
     action: int = Field(default=1, ge=0, le=1,
                         description="1 = activate/reset, 0 = deactivate")
     confirm: bool = Field(default=False)
 
 
-class GripperRequest(BaseModel):
+class GripperRequest(FiniteModel):
     index: int = Field(default=1, ge=1, le=8)
     position: int = Field(ge=POS_MIN, le=POS_MAX,
                           description="percent closed: 0 open, 100 closed")
@@ -74,14 +75,14 @@ class GripperRequest(BaseModel):
         description="must be true: a gripper closes on whatever is in it")
 
 
-class OpenCloseRequest(BaseModel):
+class OpenCloseRequest(FiniteModel):
     confirm: bool = Field(
         default=False,
         description="must be true: closing grips whatever is between the "
                     "jaws, opening drops whatever is held")
 
 
-class GripperConfigRequest(BaseModel):
+class GripperConfigRequest(FiniteModel):
     gripper: dict[str, Any] = Field(
         description="the definition; see fws/grippers.py GripperConfig. "
                     '{"type": "none"} removes it')
@@ -199,10 +200,16 @@ def build(get_driver, get_capabilities, get_control, audit,
 
     @router.get("/gripper/config")
     def gripper_config():
+        """The gripper definition in use.
+
+        `stored_error` is null unless a definition is stored and fails its
+        checks. Such a definition is not used: `gripper` then shows no
+        gripper, and `stored_error` names the place and the reason."""
         g = get_gripper()
         return {"revision": g.store.revision,
                 "gripper": g.config().model_dump(mode="json"),
-                "missing_signals": g.missing_signals()}
+                "missing_signals": g.missing_signals(),
+                "stored_error": g.stored_error()}
 
     @router.put("/gripper/config")
     def set_gripper_config(

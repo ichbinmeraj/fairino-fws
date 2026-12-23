@@ -678,3 +678,55 @@ class TestApprovalByAPerson:
         r = client.post("/api/v1/execution/run", json={"confirm": True},
                         headers=OTHER)
         assert r.status_code == 409
+
+
+#: As a client can write them. The last is a whole number of 401 digits:
+#: too large for a double.
+NOT_FINITE = ("NaN", "Infinity", "-Infinity", "1e999", '"nan"', '"inf"',
+              "1" + "0" * 400)
+
+
+class TestAHandWrittenAnswerWithANumberThatIsNotFinite:
+    """`answer` takes any JSON value, so no model refuses NaN or an infinity
+    in it. The engine does, and the draft has no program. A model's answer
+    goes the same way. These tests are named in
+    tests/test_numbers_from_outside.py."""
+
+    @staticmethod
+    def _post(client, answer, token):
+        return client.post(
+            "/api/v1/prompt/drafts",
+            content=json.dumps({"answer": answer}).replace('"__n__"', token),
+            headers={"content-type": "application/json"})
+
+    @pytest.mark.parametrize("token", NOT_FINITE)
+    @pytest.mark.parametrize("where", ("tool", "speed_pct", "pose", "ms"))
+    def test_in_a_plan(self, cell, where, token):
+        steps = [dict(s) for s in PLAN["steps"]]
+        answer = {**PLAN, "steps": steps}
+        if where == "tool":
+            answer["tool"] = "__n__"
+        elif where == "pose":
+            steps[0]["pose"] = ["__n__", 0, 400, *ORI]
+        elif where == "ms":
+            steps[2]["ms"] = "__n__"
+        else:
+            steps[0][where] = "__n__"
+        d = self._post(cell(), answer, token).json()
+        assert d["state"] == "failed" and d["lua"] is None, d["checks"]
+        assert d["sha256"] is None
+
+    @pytest.mark.parametrize("token", NOT_FINITE)
+    @pytest.mark.parametrize("field", ("fan_width_mm", "tool", "spray_do"))
+    def test_in_a_template(self, cell, field, token):
+        answer = {**PAINT, "params": {**PAINT["params"], field: "__n__"}}
+        d = self._post(cell(), answer, token).json()
+        assert d["state"] == "failed" and d["lua"] is None, d["checks"]
+        assert d["checks"][0]["text"].endswith(": needs a number")
+
+    def test_both_answers_give_a_program_without_it(self, cell):
+        client = cell()
+        for answer in (PLAN, PAINT):
+            d = client.post("/api/v1/prompt/drafts",
+                            json={"answer": answer}).json()
+            assert d["state"] == "ready" and d["lua"], d["checks"]

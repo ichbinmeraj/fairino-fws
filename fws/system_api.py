@@ -14,11 +14,12 @@ import socket
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
+from .finite_model import FiniteModel
 
 router = APIRouter(prefix="/api/v1/system", tags=["system"])
 
@@ -44,7 +45,7 @@ CLAIMED_WHEN_HEALTHY: tuple[tuple[int, str], ...] = (
 )
 
 
-class ShutdownRequest(BaseModel):
+class ShutdownRequest(FiniteModel):
     confirm: bool = Field(
         default=False,
         description="required: this is one-way, the controller cannot be "

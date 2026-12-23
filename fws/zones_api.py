@@ -26,11 +26,12 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import zones as zones_mod
 from .access import full_access
 from .driver import RobotError, background_calls
+from .finite_model import FiniteModel
 from .zones import PathChecker, Verdict, Zone, ZoneError, ZoneStore
 
 PREFIX = "/api/v1"
@@ -303,7 +304,7 @@ class ZoneGuard:
 
 
 # ------------------------------------------------------------------ models
-class ZoneBody(BaseModel):
+class ZoneBody(FiniteModel):
     shape: str = Field(description="box | cylinder | plane")
     kind: str = Field(default="keep_out", description="keep_out | keep_in")
     scope: str = Field(default="arm",
@@ -334,7 +335,7 @@ class ZoneBody(BaseModel):
         description="why; required to replace, disable or delete a zone")
 
 
-class CheckBody(BaseModel):
+class CheckBody(FiniteModel):
     joints: list[float] | None = Field(
         default=None, description="target joint angles, degrees")
     pose: list[float] | None = Field(

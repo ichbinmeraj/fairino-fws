@@ -30,18 +30,19 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .access import full_access
 from .control import LeaseRefused
 from .driver import ControllerFault, RobotError, TransportError
+from .finite_model import FiniteModel
 from .modbus import TABLES, ModbusError
 from .signals import SignalError, validate_signals
 
 PREFIX = "/api/v1"
 
 
-class SignalMapRequest(BaseModel):
+class SignalMapRequest(FiniteModel):
     signals: list[dict[str, Any]] = Field(max_length=400)
     revision: int | None = Field(
         default=None,
@@ -53,7 +54,7 @@ class SignalMapRequest(BaseModel):
     confirm: bool = Field(default=False)
 
 
-class SignalWriteRequest(BaseModel):
+class SignalWriteRequest(FiniteModel):
     value: float
     confirm: bool = Field(
         default=False,

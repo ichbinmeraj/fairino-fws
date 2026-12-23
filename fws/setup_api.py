@@ -45,7 +45,7 @@ import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import firmware as fw
 from . import setup_math as sm
@@ -54,6 +54,7 @@ from .access import full_access
 from .cell import ARMS, SCHEMA, CellError, CellStore, arm_from_hardware
 from .control import LeaseRefused
 from .driver import RobotError
+from .finite_model import FiniteModel
 
 PREFIX = "/api/v1"
 
@@ -72,7 +73,7 @@ Section = Literal["tools", "frames", "payloads"]
 Six = list[float]
 
 
-class _Change(BaseModel):
+class _Change(FiniteModel):
     slot: int | None = Field(
         default=None, description="controller slot this entry is meant for")
     note: str = Field(default="", max_length=500)
@@ -82,7 +83,7 @@ class _Change(BaseModel):
     overwrite: bool = Field(default=False)
 
 
-class ToolPoints(BaseModel):
+class ToolPoints(FiniteModel):
     points: list[Six] = Field(
         description="flange poses from GET /setup/flange, each with the "
                     "tool tip on the same fixed point")
@@ -110,7 +111,7 @@ class ToolBody(_Change):
         default=None, description="name of a payload in the cell model")
 
 
-class FramePoints(BaseModel):
+class FramePoints(FiniteModel):
     origin: Six
     x_point: Six
     xy_point: Six
@@ -125,14 +126,14 @@ class FrameBody(_Change):
     teach: FramePoints | None = None
 
 
-class Part(BaseModel):
+class Part(FiniteModel):
     name: str = Field(max_length=64)
     mass_kg: float = Field(gt=0, le=50)
     cog_mm: list[float] = Field(default=[0.0, 0.0, 0.0],
                                 min_length=3, max_length=3)
 
 
-class PayloadParts(BaseModel):
+class PayloadParts(FiniteModel):
     parts: list[Part] = Field(min_length=1, max_length=20)
 
 
@@ -143,12 +144,12 @@ class PayloadBody(_Change):
     parts: list[Part] | None = Field(default=None, max_length=20)
 
 
-class ApplyBody(BaseModel):
+class ApplyBody(FiniteModel):
     confirm: bool = Field(default=False)
     reason: str = Field(min_length=3, max_length=300)
 
 
-class RobotBody(BaseModel):
+class RobotBody(FiniteModel):
     name: str | None = Field(default=None, max_length=64)
     model: str | None = Field(default=None, pattern=r"^fr\d{1,2}$",
                               description="fr5, fr20, ...")

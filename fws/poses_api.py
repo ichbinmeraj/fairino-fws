@@ -24,11 +24,12 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .control import LeaseRefused
 from .driver import RobotError
-from .poses import Pose, PoseError, PoseStore
+from .finite_model import FiniteModel
+from .poses import TOOL_NUMBERS, WOBJ_NUMBERS, Pose, PoseError, PoseStore
 
 PREFIX = "/api/v1"
 
@@ -57,16 +58,16 @@ def _movej(p: Pose, speed: float) -> str:
     return call
 
 
-class PoseBody(BaseModel):
+class PoseBody(FiniteModel):
     joints: list[float] = Field(description="six joint angles, degrees")
     tcp: list[float] = Field(description="six TCP values, mm and degrees")
-    tool: int = Field(default=0, ge=0, le=15)
-    wobj: int = Field(default=0, ge=0, le=14)
+    tool: int = Field(default=0, ge=TOOL_NUMBERS[0], le=TOOL_NUMBERS[1])
+    wobj: int = Field(default=0, ge=WOBJ_NUMBERS[0], le=WOBJ_NUMBERS[1])
     note: str = Field(default="", max_length=500)
     overwrite: bool = Field(default=False)
 
 
-class CaptureBody(BaseModel):
+class CaptureBody(FiniteModel):
     note: str = Field(default="", max_length=500)
     overwrite: bool = Field(default=False)
     tool: int | None = Field(
@@ -76,11 +77,11 @@ class CaptureBody(BaseModel):
     wobj: int | None = Field(default=None)
 
 
-class RenameBody(BaseModel):
+class RenameBody(FiniteModel):
     to: str
 
 
-class ProgramBody(BaseModel):
+class ProgramBody(FiniteModel):
     poses: list[str] = Field(min_length=1,
                              description="pose names, in order of travel")
     speed: float = Field(default=20.0, gt=0, le=100,

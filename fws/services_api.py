@@ -11,10 +11,11 @@ from __future__ import annotations
 import base64
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .access import full_access
 from .control import LeaseRefused
+from .finite_model import FiniteModel
 from .services import (
     ServiceAuthError,
     ServiceError,
@@ -34,7 +35,7 @@ router = APIRouter(prefix="/api/v1", tags=["controller-services"])
 _SHELL_METACHARS = frozenset(";|&$`\n\r<>(){}\\")
 
 
-class ShellRequest(BaseModel):
+class ShellRequest(FiniteModel):
     command: str = Field(description="the command line to run on the "
                          "controller's root shell")
     confirm: bool = Field(default=False,
@@ -42,7 +43,7 @@ class ShellRequest(BaseModel):
                                       "controller")
 
 
-class RestartRequest(BaseModel):
+class RestartRequest(FiniteModel):
     confirm: bool = Field(default=False)
     i_understand_the_arm_may_move_or_stop: bool = Field(
         default=False,
@@ -50,7 +51,7 @@ class RestartRequest(BaseModel):
                     "is doing")
 
 
-class RebootRequest(BaseModel):
+class RebootRequest(FiniteModel):
     confirm: bool = Field(default=False)
     i_have_physical_or_switched_power: bool = Field(
         default=False,
@@ -58,7 +59,7 @@ class RebootRequest(BaseModel):
                     "come back on its own")
 
 
-class FtpWriteRequest(BaseModel):
+class FtpWriteRequest(FiniteModel):
     path: str = Field(description="path under the controller's file root, or "
                       "an absolute path")
     content_base64: str = Field(description="file contents, base64-encoded")
