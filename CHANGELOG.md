@@ -32,6 +32,16 @@
   `GET /api/v1/lua/functions/{name}` (`argument_counts`), the table in
   `docs/firmware-support.md`, and `lua_argument_counts` in
   `docs/data/fairino-firmware.json`.
+- `not_finite` and `not_finite_frames` say when a reading was withheld
+  because a number in it was NaN or an infinity (see Fixed). `not_finite`
+  names the readings withheld in the newest frame (`joints`, `tcp`,
+  `joint_torque`, `ft`, and on CNDE `status.<name>` and
+  `dynamics.<name>`), and is `[]` when all is well. `not_finite_frames`
+  counts the frames so far that withheld one, and only grows. Both are in
+  `GET /api/v1/robot/state`, `GET /api/v1/robot/status` and every
+  `/ws/state` frame; `GET /api/v1/state` and `GET /api/v1/sanding/force`
+  have the names, `GET /api/v1/system/health` has the count, and the count
+  is the metric `fws_telemetry_not_finite_frames_total`.
 
 ### Changed
 
@@ -62,6 +72,12 @@
   33 arguments is a warning that the count depends on the robot software;
   it was an error for 30. `ARITY_RULES` is gone: the counts are in
   `fws.support_matrix.LUA_CALLS`.
+- The spreadsheet export of a recording
+  (`GET /api/v1/recordings/{name}?format=csv`) has the same columns in
+  every file and every row. A reading that is not in a frame leaves its six
+  cells empty; it used to become one column of its own (`ft` or
+  `joint_torque` beside or in place of `ft1`..`ft6`). There is a new last
+  column, `not_finite`, with the readings withheld in that row.
 
 ### Fixed
 
@@ -141,6 +157,52 @@
 - A request body that fails validation is answered 422 when it holds `NaN`
   or an infinity. FastAPI's answer quotes the input, could not be written as
   JSON, and became a 500 with no reason. The number is now quoted as text.
+- A reading that is not a number is not passed on. A status frame can carry
+  NaN where a number belongs: an FR20's did, in all six numbers of its
+  force block, at a fault (robot software 3.8.1.1, 16 Dec 2026, five times
+  that evening, for 1 to 13 frames each time). The gateway handed such a
+  reading on as it came. With that frame on the simulator,
+  `GET /api/v1/robot/state` and `GET /api/v1/sensors/force` answered 500,
+  and every `/ws/state` frame held the token `NaN`, which a strict JSON
+  parser, a browser's among them, refuses. With NaN in the joint positions
+  instead, eight read routes answered 500, and what compares numbers was
+  wrong without saying so, because every comparison with NaN is false: a
+  jog passed the motion guard and the soft-limit check and was sent, a
+  stop's standstill check answered "confirmed", the position cross-check
+  counted the frame as agreeing with the controller, and the force drift
+  check answered "ok".
+
+  The readers now hand on a reading only when every number in it is finite.
+  Otherwise it is `null` under every name it has, as a reading whose place
+  in the frame is not trusted already was, and `not_finite` names it (see
+  Added). The other readings of that frame stand. From there:
+  - jogs, moves and program starts are refused with 409 and the reason
+    when the joint positions are withheld; a stop is never refused, and
+    its `confirmed` is `null`;
+  - the position cross-check has nothing to compare and does not ask the
+    controller, and an answer of the controller that is not finite counts
+    neither for nor against the frame;
+  - `GET /api/v1/sensors/force` and `GET /api/v1/sensors/joint_torques`
+    answer 503 with the reason and `not_finite` in the body;
+  - the drift check says `unknown`, and the sanding force report says
+    `absent` with the reason.
+
+  Only NaN and the two infinities are withheld; a number too large to be
+  true is still passed on. The gateway stops nothing on its own because of
+  such a reading. Bytes it does not show (a place in the frame that is not
+  confirmed on this firmware, or known to hold something else) are not
+  named, whatever they decode to.
+- Nothing the gateway writes as JSON holds `NaN` or `Infinity`. Answers,
+  `/ws/state`, `/ws/events`, the event stream, the audit trail and the
+  recordings write `null` for such a number, wherever it came from: a
+  controller's answer to a read can hold one as well, and then
+  `POST /api/v1/invoke/{name}` answered 500.
+- The flight recorder keeps a frame whose joint positions were withheld. It
+  dropped every frame without joint positions, which is right before the
+  first frame and wrong for the rows a recording is for.
+- The spreadsheet export of a recording no longer fails when a reading
+  comes or goes during the recording. The header was the first row's, and
+  a later row with other columns ended the export with a 500.
 - `fws --simulator` stops what it started on every way out of
   `fws.cli.main()`. With `--check` or `--print-config`, with settings that
   do not load, and with a start the safety check refuses, the call returned

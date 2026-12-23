@@ -78,8 +78,16 @@ own 8083 frame (~10 Hz). Every message is a JSON object with the same shape:
 | `error_main`, `error_sub` | int | latched fault codes, 0 when clear |
 | `limits` | [lo, hi][6] | joint soft limits with the gateway's margin |
 | `frames`, `bad_checksum` | int | frames parsed / dropped as corrupt |
+| `not_finite` | string[] | readings withheld in this frame because a number in them was NaN or an infinity; `[]` when all is well |
+| `not_finite_frames` | int | frames so far that withheld a reading; it only grows |
 | `ts` | float \| null | the frame's own timestamp; `null` before the first frame |
 | `age_s` | float \| null | how old that frame is at send time |
+
+A reading is `null` when the gateway has no number to show for it: before the
+first frame, where its place in the frame is not trusted on this firmware, and
+when a number in it was NaN or an infinity. Only the last case is named in
+`not_finite`. A frame never holds the tokens `NaN` or `Infinity`. See
+[A reading that is not a number](control-and-safety.md#a-reading-that-is-not-a-number).
 
 The message is built by *spreading* the parsed frame, so it is a **superset**
 of what `GET /api/v1/state` returns — never a subset. A field present over REST
@@ -336,10 +344,17 @@ of shop-floor analysis is still a spreadsheet. Its six-element vectors are
 flattened to numbered columns, giving this header order:
 
 ```
-ts, j1..j6, tcp1..tcp6, ft1..ft6, torque1..torque6, error_main, error_sub, program_state
+ts, j1..j6, tcp1..tcp6, ft1..ft6, torque1..torque6, error_main, error_sub, program_state, not_finite
 ```
 
-Everything else in a frame stays in the JSONL only.
+Every row has these columns. A reading that is not in a frame (not trusted on
+this firmware, or withheld because a number in it was NaN or an infinity)
+leaves its six cells empty, and `not_finite` names the readings withheld in
+that row, separated by spaces. Everything else in a frame stays in the JSONL
+only.
+
+A frame whose joint positions were withheld is recorded like any other: it is
+one of the rows a recording is for.
 
 !!! note "Recording is diagnostics; it never takes the gateway down"
     The recorder samples the telemetry *snapshot* rather than tapping the stream
@@ -379,6 +394,7 @@ without translation.
 | `fws_telemetry_connected` | gauge | 1 when the 8083 stream is up |
 | `fws_telemetry_frames_total` | counter | frames parsed from the stream |
 | `fws_telemetry_bad_checksum_total` | counter | frames dropped as corrupt |
+| `fws_telemetry_not_finite_frames_total` | counter | frames with a reading withheld because a number in it was NaN or an infinity |
 | `fws_telemetry_age_seconds` | gauge | age of the newest frame (only once a frame exists) |
 | `fws_robot_faulted` | gauge | 1 when a fault is latched |
 | `fws_robot_error_code` | gauge | the latched main fault code, 0 if none |

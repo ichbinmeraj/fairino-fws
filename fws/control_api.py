@@ -337,6 +337,12 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             "force_torque_unconfirmed": snap.get("ft_unconfirmed"),
             "force_torque_trust": (snap.get("trust") or {}).get("ft"),
             "joint_torque_nm": snap.get("joint_torque"),
+            # Readings withheld because a number in them is NaN or an
+            # infinity (fws/finite.py): why a value above is null although
+            # its place in the frame is trusted. Names as in the stream:
+            # joints, tcp, joint_torque, ft, and on CNDE status.<name> and
+            # dynamics.<name>.
+            "not_finite": list(snap.get("not_finite") or []),
             # 20-byte fixed field, so it truncates. Enough to notice the loaded
             # program changed; `program.name` below is authoritative
             # (GetLoadedProgram).
@@ -347,6 +353,10 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                 "stale": age is None or age > 1.0,
                 "frames": snap.get("frames", 0),
                 "bad_checksum": snap.get("bad_checksum", 0),
+                # Frames so far in which a reading was withheld as not
+                # finite. It only grows: a reader that looks between two
+                # frames can still tell that one was bad.
+                "not_finite_frames": snap.get("not_finite_frames", 0),
             },
             "fault": {
                 "main": main, "sub": sub,

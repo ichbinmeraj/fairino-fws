@@ -35,12 +35,22 @@ own 8083 frame. Every message is a JSON object with the same shape:
 | `error_main`, `error_sub` | int | latched fault codes, 0 when clear |
 | `limits` | [lo, hi][6] | joint soft limits with the gateway's margin |
 | `frames`, `bad_checksum` | int | frames parsed / dropped as corrupt |
+| `not_finite` | string[] | readings withheld in this frame because a number in them was NaN or an infinity; `[]` when all is well |
+| `not_finite_frames` | int | frames so far that withheld a reading; it only grows |
 | `ts` | float \| null | the frame's own timestamp; `null` before the first frame |
 | `age_s` | float \| null | how old that frame is at send time |
 
 Use `age_s` rather than diffing values to tell a fresh frame from a stale
 repeat: a parked arm sends identical frames, so equal values do not mean the
 stream stopped.
+
+A reading is `null` when the gateway has no number to show for it: before the
+first frame, where its place in the frame is not trusted on this firmware, and
+when a number in it was NaN or an infinity. Only the last case is named in
+`not_finite` (`joints`, `tcp`, `joint_torque`, `ft`, and on CNDE
+`status.<name>` and `dynamics.<name>`). A frame never holds the tokens `NaN`
+or `Infinity`, so any JSON parser reads it. See
+[A reading that is not a number](docs/control-and-safety.md#a-reading-that-is-not-a-number).
 
 The message is built by *spreading* the parsed frame, so it is a superset of
 what `GET /api/v1/state` returns — never a subset. A field that exists over
