@@ -210,7 +210,10 @@ async def _lifespan(_: FastAPI):
                          daemon=True).start()
     threading.Thread(target=_backup_scheduler, args=(done,),
                      daemon=True).start()
-    # The zone monitor ends with the app too, on the same flag.
+    # The zone monitor ends with the app too, on the same flag. It is not
+    # run through _in_background: the stop it may issue is no background
+    # call. The one question it may have for the controller is marked
+    # where it is asked (fws/zones_api.py, _body_for_a_pass).
     threading.Thread(
         target=lambda: zone_guard.monitor_loop(
             bus.publish, _stop_all,
@@ -786,6 +789,12 @@ def _ask_which_arm(done: threading.Event | None) -> tuple[str | None, bool]:
 
     version = drv.version()
     hw = version.hardware
+    # The zone guard needs the same answer, and with it the zone monitor
+    # asks nothing (fws/zones_api.py). The guard is the process's and asks
+    # the driver the process holds, so it is told what that driver's
+    # controller said, and nothing once this gateway has stopped.
+    if drv is driver and not (done is not None and done.is_set()):
+        zone_guard.remember_model(hw)
     aid = arms_mod.arm_id(hw)
     if aid not in model_mod.BUILT_IN and model_mod.arm_for(hw) is not None:
         return None, True                # fitted earlier in this process
