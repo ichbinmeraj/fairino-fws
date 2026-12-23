@@ -226,7 +226,7 @@ def test_an_fr20_names_itself_and_reports_its_own_ranges():
 
 def test_the_fr20_ranges_are_the_ones_its_controller_reports():
     """GetJointSoftLimitDeg on an FR20 at 3.9.8, 23 Dec 2026: the ranges the
-    seven refusals above were made by."""
+    five range refusals above were made by."""
     assert [list(r) for r in kinematics.arm("fr20").limits] == [
         [-175, 175], [-265, 85], [-160, 160],
         [-265, 85], [-175, 175], [-175, 175]]

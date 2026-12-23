@@ -270,9 +270,12 @@ def main(
                 "name": "sim_machine", "host": sim_device.host,
                 "port": sim_device.port, "read_only": False}]
         print(SIM_BANNER)
-        chain = ("measured chain" if sim_arm.measured
+        # Named from the started simulator, not from --arm, so the line
+        # cannot name an arm other than the one moving.
+        moving = simulator.arm
+        chain = ("measured chain" if moving.measured
                  else "published lengths, not measured")
-        print(f"  simulator        {sim_arm.label} ({chain}); --arm picks "
+        print(f"  simulator        {moving.label} ({chain}); --arm picks "
               f"another")
 
     try:
