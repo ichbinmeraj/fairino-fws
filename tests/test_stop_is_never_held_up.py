@@ -615,15 +615,27 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
                 on_thread=threading.get_ident())
 
             def a_pass_asked():
-                # A pass asks nothing before the first frame is in.
+                # The start-up arm check asks the same question on its own
+                # thread and tells the guard the answer (remember_model);
+                # with it a pass has nothing to ask. Which of the two is
+                # first is not decided here. On a slow runner the check
+                # was, and this test waited for a question nobody asked. So
+                # the answer is forgotten before each try. A pass asks
+                # nothing before the first frame is in.
+                guard.forget_model()
                 guard.monitor_once(lambda kind, **kw: None, lambda: {},
                                    lambda action, **kw: None)
                 return carried
             assert _until(a_pass_asked)
+            assert carried == [driver_mod.BACKGROUND_TIMEOUT_S]
+
             # And only there: asked for a route, where a person waits, the
             # same question has no timeout of its own.
-            guard.forget_model()
-            guard.body()
+            def a_route_asked():
+                guard.forget_model()
+                guard.body()
+                return len(carried) > 1
+            assert _until(a_route_asked)
         assert carried == [driver_mod.BACKGROUND_TIMEOUT_S, None]
 
     def test_the_backup_schedule_asks_whether_a_program_runs_that_way(
