@@ -661,7 +661,7 @@ class TestASanderOnTheToolFlange:
                 fake.state.tool_do[1] = 1
                 fake.calls.clear()
                 d = c.post("/api/v1/motion/stop").json()
-                assert fake.calls[0] == ("SetToolDO", (1, 0))
+                assert _first_command(fake) == ("SetToolDO", (1, 0))
                 assert d["outputs_confirmed"] is True
                 row = c.get(STATUS).json()["safe_outputs"][0]
                 assert (row["kind"], row["value"], row["safe"]) == (
