@@ -437,6 +437,8 @@ class RobotDriver:
         # None means not read yet (or not readable), never "assume the usual
         # one": see fws/firmware.py for what is and is not sent then.
         self.software: str | None = None
+        #: The controller's own model string, from the same reply.
+        self.hardware: str | None = None
         self.firmware: fw.FirmwareVersion | None = None
         self.trust_unlisted_firmware = trust_unlisted_firmware
         self._firmware_tried = 0.0
@@ -658,6 +660,7 @@ class RobotDriver:
         if (isinstance(result, list) and len(result) >= 3 and result[0] == 0
                 and isinstance(result[2], str)):
             self.software = result[2]
+            self.hardware = result[1] if isinstance(result[1], str) else None
             self.firmware = fw.FirmwareVersion.parse(result[2])
 
     def detect_firmware(self, *, force: bool = False,
