@@ -212,6 +212,8 @@ def test_the_plot_draws_and_its_file_holds_the_weight(page):
     rows = [ln.split(",") for ln in lines[1:]]
     assert len(rows) > 50 and all(len(r) == 11 for r in rows)
     assert min(float(r[4]) for r in rows) == pytest.approx(-2 * G, abs=0.01)
-    events = [r[10] for r in rows if r[10]]
+    # Two things that happened between one reading and the next share
+    # that reading's cell.
+    events = [e for r in rows for e in r[10].split("; ") if e]
     assert "zeroed" in events and "weight checked" in events
     assert got.value.suggested_filename.startswith("force-")
