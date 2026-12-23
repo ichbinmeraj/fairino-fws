@@ -38,6 +38,41 @@
   project's test suite it happened once in a full run, and no test was
   seen to fail from it. The driver's own count, `slow_controller_calls` in
   `GET /api/v1/system/health`, keeps every call.
+- A stop tries every step, whatever one of them fails with. The stop
+  routine caught what the driver raises about a controller that refuses or
+  does not answer, and nothing else. Any other error ended the stop at the
+  step that raised it. The safe outputs are the first step: with a safe
+  value that is NaN or an infinity in `[safety] safe_outputs`, which the
+  settings do not refuse yet, the program and the arm were never told to
+  stop, `POST /api/v1/motion/stop` answered 500, and the watchdog of a
+  lapsed lease stopped nothing. Now what a step raises is that step's
+  result and the next step runs. That holds for each safe output, for
+  reading the program state and for `ProgramStop`, for `ImmStopJOG` and
+  `StopMotion`, for telling the path runners, and for a tool on a network
+  of its own whose thread cannot be started. A safe value that is not a
+  finite number is not sent (an analog one was, as `<double>nan</double>`):
+  its entry says so, and the readback says there is nothing to compare a
+  reading with. An error nobody foresaw is reported with its kind, as in
+  `error: RuntimeError: ...`, by the routine's own steps and by the steps
+  other parts of the gateway add to it. What the answer reads back after
+  the commands are out cannot fail it either: if the status stream cannot
+  be read, `confirmed` and `outputs_confirmed` are `null`, both stop routes
+  answer 200, and the watchdog still writes its `watchdog.stop` record.
+- An answer from the controller that cannot be read is a transport error.
+  An answer cut short or not XML, XML that is no XML-RPC answer, an XML-RPC
+  answer whose pieces do not fit, and an HTTP status other than 200 left
+  the driver as the error of whichever library met them (`ExpatError`,
+  `ResponseError`, `ValueError`, `IndexError`, `TypeError`,
+  `ProtocolError`). Routes are written for the driver's two errors, so they
+  answered 500, and the start-up capability sweep gave up at the first one.
+  These are now `Unreadable`, a `TransportError`: a route answers 503 with
+  the reason, the sweep marks that one feature `unknown` with "could not
+  read the answer" and goes on, and for a call that is not a read the
+  message says that it is not known whether the controller carried it out.
+  An unreadable answer does not count toward treating the controller as
+  unreachable; an answer that stops coming is still a call that timed out,
+  and counts. No Fairino controller was seen answering like this: the
+  cases were made with a socket that sends such bytes.
 
 ## [0.1.0a17] — 2026-12-23
 

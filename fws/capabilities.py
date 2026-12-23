@@ -13,7 +13,13 @@ import time
 from dataclasses import dataclass, field
 
 from . import firmware as fw
-from .driver import ControllerFault, RobotDriver, RobotError, TransportError
+from .driver import (
+    ControllerFault,
+    RobotDriver,
+    RobotError,
+    TransportError,
+    Unreadable,
+)
 
 #: The controller answered and said yes.
 AVAILABLE = "available"
@@ -126,6 +132,11 @@ class Capabilities:
             # an error code below.
             return Capability(feature, method, ABSENT,
                               str(e).split(": ", 1)[-1][:90])
+        except Unreadable as e:
+            # It answered and the answer could not be read; says nothing
+            # about the firmware either.
+            return Capability(feature, method, UNKNOWN,
+                              f"could not read the answer: {e.why[:80]}")
         except TransportError as e:
             # No answer; says nothing about the firmware.
             return Capability(feature, method, UNKNOWN,

@@ -25,7 +25,13 @@ THE ORDER IS THE POINT.
    the program is stopped closes that gap for the price of one call per output.
 
 Every step runs even if an earlier one fails: a controller that refuses one
-call may honour the next. Every wire call goes through RobotDriver.stop_call,
+call may honour the next. That holds whatever a step fails with. The driver
+reports a controller that refuses or does not answer in its own two errors,
+and for a long time those were the only ones caught here; anything else (a
+safe value that is not a number, an error nobody foresaw in the code a step
+runs through) ended the stop at that step, with the arm not yet told to
+stop. Now each step is on its own: what it raises becomes its result, and
+the next step runs. Every wire call goes through RobotDriver.stop_call,
 which skips the circuit breaker and goes to the front of the driver's lock
 queue.
 
@@ -42,16 +48,34 @@ import time
 from typing import Any
 
 from .driver import RobotError
+from .finite import finite
 
 NO_SAFE_OUTPUTS = (
     "no safe outputs are configured ([safety] safe_outputs is empty), so this "
     "stop did not touch the spray gun or any other tool output")
 
 
+def _error(e: Exception) -> str:
+    """What a step that failed reports. The driver says what happened in its
+    own words; anything else was not foreseen, so its kind is named too."""
+    if isinstance(e, (RobotError, OSError)):
+        return f"error: {e}"
+    return f"error: {type(e).__name__}: {e}"
+
+
 def _drive_outputs(driver, safe_outputs) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for out in safe_outputs:
         label = out.name or f"{out.kind} output {out.index}"
+        if not finite(out.safe_value):
+            # No output can be set to it, and a stop is not checked for
+            # numbers XML-RPC cannot carry (see RobotDriver._call), so it is
+            # held back here. It costs this output and nothing else.
+            results.append({
+                "output": label, "commanded": None,
+                "result": f"error: not sent -- its safe value is "
+                          f"{out.safe_value}, which is not a finite number"})
+            continue
         try:
             if out.kind == "digital":
                 driver.set_safe_digital(out.index, int(out.safe_value))
@@ -61,9 +85,9 @@ def _drive_outputs(driver, safe_outputs) -> list[dict[str, Any]]:
                 driver.set_safe_analog(out.index, out.safe_value)
             results.append({"output": label, "commanded": out.safe_value,
                             "result": "ok"})
-        except (RobotError, OSError) as e:
+        except Exception as e:          # one output never costs the rest
             results.append({"output": label, "commanded": out.safe_value,
-                            "result": f"error: {e}"})
+                            "result": _error(e)})
     return results
 
 
@@ -89,15 +113,15 @@ def _stop_program_if_running(driver) -> str:
     try:
         rtn = driver.stop_call("GetProgramState")
         code = rtn[1] if isinstance(rtn, list) and len(rtn) > 1 else None
-    except (RobotError, OSError):
+    except Exception:                   # whatever it was: cannot tell
         code = None
     if code == 1:
         return "not running"
     try:
         driver.program_stop()
         return "ok"
-    except (RobotError, OSError) as e:
-        return f"error: {e}"
+    except Exception as e:
+        return _error(e)
 
 
 #: Steps other parts of the gateway add to every stop that halts motion,
@@ -115,8 +139,9 @@ FIRST_ON_STOP: list[tuple[str, Any]] = []
 FIRST_ON_STOP_WAIT_S = 1.0
 
 
-def _start_first() -> list[tuple[str, threading.Thread, dict[str, Any]]]:
-    started = []
+def _start_first() -> list[tuple[str, threading.Thread | None,
+                                 dict[str, Any]]]:
+    started: list[tuple[str, threading.Thread | None, dict[str, Any]]] = []
     for name, hook in list(FIRST_ON_STOP):
         box: dict[str, Any] = {}
 
@@ -124,10 +149,18 @@ def _start_first() -> list[tuple[str, threading.Thread, dict[str, Any]]]:
             try:
                 box["outcome"] = hook()
             except Exception as e:      # a hook must never break a stop
-                box["outcome"] = f"error: {e}"
+                box["outcome"] = _error(e)
 
-        t = threading.Thread(target=run, name=f"stop-{name}", daemon=True)
-        t.start()
+        try:
+            t = threading.Thread(target=run, name=f"stop-{name}", daemon=True)
+            t.start()
+        except Exception as e:
+            # A process that is out of threads cannot start one. That costs
+            # this tool its stop command and nothing else: the controller's
+            # steps need no thread.
+            box["outcome"] = _error(e)
+            started.append((name, None, box))
+            continue
         started.append((name, t, box))
     return started
 
@@ -135,8 +168,9 @@ def _start_first() -> list[tuple[str, threading.Thread, dict[str, Any]]]:
 def _collect_first(started, results: dict[str, Any]) -> None:
     deadline = time.monotonic() + FIRST_ON_STOP_WAIT_S
     for name, t, box in started:
-        t.join(max(0.0, deadline - time.monotonic()))
-        if t.is_alive():
+        if t is not None:
+            t.join(max(0.0, deadline - time.monotonic()))
+        if t is not None and t.is_alive():
             results[name] = (f"error: no answer within "
                              f"{FIRST_ON_STOP_WAIT_S:g} s")
         elif box.get("outcome") is not None:
@@ -176,16 +210,20 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
         try:
             fn()
             results[name] = "ok"
-        except (RobotError, OSError) as e:
-            results[name] = f"error: {e}"
+        except Exception as e:          # the next step still runs
+            results[name] = _error(e)
 
     if abortables is not None and motion:
-        reached = abortables.request_abort_all()
-        failed_aborts = abortables.failed_last_call
-        results["runners"] = (
-            f"{reached} aborted" if not failed_aborts
-            else f"{reached} aborted, {failed_aborts} FAILED to abort -- "
-                 f"use the physical stop")
+        try:
+            reached = abortables.request_abort_all()
+            failed_aborts = abortables.failed_last_call
+            results["runners"] = (
+                f"{reached} aborted" if not failed_aborts
+                else f"{reached} aborted, {failed_aborts} FAILED to abort -- "
+                     f"use the physical stop")
+        except Exception as e:          # the outputs below are still driven
+            results["runners"] = (f"{_error(e)} -- the path runners could "
+                                  f"not be told; use the physical stop")
 
     results["safe_outputs_after_program_stop"] = _drive_outputs(
         driver, safe_outputs)
@@ -203,7 +241,7 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
             try:
                 outcome = hook(driver)
             except Exception as e:      # a hook must never break a stop
-                outcome = f"error: {e}"
+                outcome = _error(e)
             if outcome is not None:
                 results[name] = outcome
 
@@ -238,7 +276,20 @@ def confirm_outputs(telemetry, safe_outputs, sent_at: float, *,
     frame shows it is NOT at the safe value) or None (cannot tell: no fresh
     frame, or the field's position is not trusted on this firmware). None is
     never rounded up to True. Runs after the stop commands, never before.
+
+    Never raises. This is a report inside the answer to a stop that has been
+    sent, and inside the watchdog's audit line: if reading it back fails,
+    `confirmed` is None and `why` says what failed.
     """
+    try:
+        return _confirm_outputs(telemetry, safe_outputs, sent_at, timeout_s)
+    except Exception as e:
+        return {"confirmed": None, "outputs": [],
+                "why": f"the readback failed: {type(e).__name__}: {e}"}
+
+
+def _confirm_outputs(telemetry, safe_outputs, sent_at: float,
+                     timeout_s: float) -> dict[str, Any]:
     from . import frames  # late: keeps this module importable on its own
 
     if not safe_outputs:
@@ -274,6 +325,11 @@ def _read_back(snap, out, new: bool, frames) -> dict[str, Any]:
     # `_safe`: whether the value read is the safe one, whatever its trust.
     row: dict[str, Any] = {"output": label, "expected": out.safe_value,
                            "read": None, "confirmed": None, "_safe": None}
+    if not finite(out.safe_value):
+        row["expected"] = None
+        row["why"] = ("its safe value is not a finite number, so there is "
+                      "nothing to compare a reading with")
+        return row
     if not new:
         row["why"] = "no status frame arrived after the stop was issued"
         return row

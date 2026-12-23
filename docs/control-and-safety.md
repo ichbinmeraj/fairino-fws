@@ -231,6 +231,12 @@ one failed:
 5. The safe outputs again: between step 1 and step 2 the program could have
    set them back.
 
+A step that fails is one entry in `results` and `failed`, and the next step
+runs, whatever it failed with: a controller that refuses, a call that gets
+no answer or an answer that cannot be read, or an error in the gateway
+itself that nobody foresaw. A safe output whose configured value is not a
+finite number is not sent, and its entry says so.
+
 With `safe_outputs` empty the response carries a `warning` and health warns:
 the stop then halts the program and motion and leaves every tool output as it
 is. A safe output is commanded, never confirmed: this firmware cannot read
@@ -278,7 +284,8 @@ The response reports whether the arm was seen to come to rest, read from the
   telemetry frames inside the confirmation window,
 - `false` — new frames kept showing motion until the window closed,
 - `null` — unknown: the stream is down, the newest frame is older than 0.3 s,
-  or no new frame arrived. Frozen values are never read as standstill.
+  no new frame arrived, or reading the stream failed. Frozen values are
+  never read as standstill.
 
 !!! warning "Confirmation is a check, not an interlock"
     The stop is dispatched first; confirmation only observes the telemetry
