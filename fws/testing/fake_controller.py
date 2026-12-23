@@ -262,6 +262,23 @@ class RobotState:
     ft_payload_cog: list[float] = field(
         default_factory=lambda: [0.0, 0.0, 0.0])
     ft_active: bool = True
+    # What FT_SetZero took as zero, and a weight hung on the tool (kg).
+    ft_bias: list[float] = field(
+        default_factory=lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    ft_hung_kg: float = 0.0
+
+    def ft_reading(self) -> list[float]:
+        """The force reading as the controller reports it: what set_force
+        put there, plus a hung weight, less what FT_SetZero took as zero.
+
+        Not a model of a sensor. A hung weight pulls along -Z of the
+        reading whatever the wrist's pose or the reference frame, with no
+        torque and no noise, and the sensor payload changes nothing. On a
+        real arm the weight's direction turns with the wrist in the tool
+        frame."""
+        raw = list(self.ft)
+        raw[2] -= self.ft_hung_kg * 9.80665
+        return [r - b for r, b in zip(raw, self.ft_bias, strict=True)]
     # Newton-metres, as GetJointTorques reports them. The 8083 frame carries
     # these x1000; see Telemetry.TORQUE_SCALE.
     joint_speed: list[float] = field(
@@ -704,6 +721,12 @@ class FakeController:
         with self._lock:
             self.state.ft = vals
 
+    def hang_weight(self, mass_kg: float) -> None:
+        """Hang a weight on the tool (0 takes it off). See
+        RobotState.ft_reading for how little of a sensor this models."""
+        with self._lock:
+            self.state.ft_hung_kg = float(mass_kg)
+
     def set_input(self, kind: str, index: int, value: float) -> None:
         """Set an input as the wiring would: kind is "di", "ai", "tool_di"
         or "tool_ai". Analog values are percent, 0-100."""
@@ -1052,7 +1075,7 @@ class FakeController:
             if not a:
                 raise Fault(-502, "Format string requests 1 items from array, "
                                   "but array has only 0 items.")
-            return ok(*self.state.ft)
+            return ok(*self.state.ft_reading())
 
         def FT_GetForceTorqueOrigin(*a):
             """Answers error 3 at every arity: there is no uncompensated force
@@ -1069,6 +1092,11 @@ class FakeController:
 
         def FT_SetZero(state):
             self._record("FT_SetZero", state)
+            # 1 takes the present reading as zero, 0 removes the zero.
+            cur = self.state.ft_reading()
+            self.state.ft_bias = (
+                [b + c for b, c in zip(self.state.ft_bias, cur, strict=True)]
+                if int(state) else [0.0] * 6)
             return 0
 
         def GetForceSensorPayload():
@@ -1631,7 +1659,7 @@ class FakeController:
         struct.pack_into("<6d", buf, TORQUE_OFF,
                          *[t * TORQUE_SCALE
                            for t in self.state.joint_torque])
-        struct.pack_into("<6d", buf, FT_OFF, *self.state.ft)
+        struct.pack_into("<6d", buf, FT_OFF, *self.state.ft_reading())
         # The rest of the documented status fields (fws/frames.py). A fake
         # that left them at zero would let a reader that never looks at them
         # pass every test.
@@ -1803,7 +1831,7 @@ class FakeController:
             "std_DI_box": ("UINT8", di & 0xFF),
             "cfg_DI_tool": ("UINT8", sum(1 << i for i, v in st.tool_di.items()
                                          if v and i in (0, 1))),
-            "ft_sensor_data": ("DOUBLE_6", list(st.ft)),
+            "ft_sensor_data": ("DOUBLE_6", st.ft_reading()),
             "ft_sensor_active": ("UINT8", 1 if st.ft_active else 0),
             # The vendor's field name for the physical E-stop state.
             "emergency_stop": ("UINT8", 1 if st.estop else 0),
@@ -1831,7 +1859,7 @@ class FakeController:
             "actual_joint_temp": ("DOUBLE_6", [30.0] * 6),
             "joint_driver_torque": ("DOUBLE_6", list(st.joint_torque)),
             "actual_TCP_vel": ("DOUBLE_6", [0.0] * 6),
-            "actual_TCP_force": ("DOUBLE_6", list(st.ft)),
+            "actual_TCP_force": ("DOUBLE_6", st.ft_reading()),
             "ft_sensor_raw_data": ("DOUBLE_6", list(st.ft)),
             "target_joint_pos": ("DOUBLE_6", list(st.joints)),
             "target_joint_vel": ("DOUBLE_6", [0.0] * 6),

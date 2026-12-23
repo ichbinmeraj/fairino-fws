@@ -6,10 +6,12 @@
 // wish it returned.
 
 import { ApiError } from './api.js';
+import { commission } from './commission.js';
 import { attentionRows, controllerRows, modelAnswer } from './controller.js';
 import { drives } from './drives.js';
 import { powerUpRows, updateRows } from './updates.js';
 import { currentFault, faultHtml } from './faultinfo.js';
+import { forceLog, forcePlot } from './forceplot.js';
 import { faultLogDetailHtml, faultLogNotes, faultLogsHtml } from './faultlogs.js';
 import { ioNamesCard, releaseCard } from './release.js';
 import { notCoveredHtml, safetyHtml } from './safety.js';
@@ -655,6 +657,18 @@ async function io(root, api, log, toast) {
 async function force(root, api, log, toast) {
   root.innerHTML = `
     <div class="grid cols-3">
+      <div class="card" style="grid-column:1/-1">
+        <h2>Commission the sensor
+          <span class="spacer"></span>
+          <span class="small faint">five steps, in this order</span></h2>
+        <div id="f-commission">${skeleton(5)}</div>
+      </div>
+      <div class="card" style="grid-column:1/-1">
+        <h2>Force over time
+          <span class="spacer"></span>
+          <span class="small faint">the last ten minutes, as this page received them</span></h2>
+        <div id="f-plot"></div>
+      </div>
       ${card('Wrist force / torque', `<table><tbody id="f-now"></tbody></table>
         <div class="small faint" id="f-what" style="margin-top:10px"></div>`)}
       ${card('Sensor', `<div class="mono" id="f-cfg">loading…</div>
@@ -667,7 +681,7 @@ async function force(root, api, log, toast) {
           Zeroing takes the current load as the new reference. Do it with the
           tool unloaded, or the reading will lie by exactly that much.</div>`)}
       ${card('Payload', `<div id="f-pay"></div>`)}
-      <div class="card" style="grid-column:1/-1">
+      <div class="card" style="grid-column:1/-1" id="f-frame-card">
         <h2>Sensor frame
           <span class="spacer"></span>
           <span class="small faint">where the sensor sits, and which axes its numbers use</span></h2>
@@ -696,14 +710,29 @@ async function force(root, api, log, toast) {
     } catch (e) { root.querySelector('#f-now').innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
   };
   await refreshFt();
-  force.refresh = refreshFt;
+
+  const plot = forcePlot(root.querySelector('#f-plot'), { log, saveBlob });
+  // The step's own controls are on the Sensor frame card: bring it into
+  // view with the part asked for in front.
+  const goTo = (id) => {
+    const cardEl = root.querySelector('#f-frame-card');
+    const target = id === 'mount' ? cardEl.querySelector('details') : null;
+    if (target) target.open = true;
+    cardEl.scrollIntoView({ block: 'start' });
+    const first = cardEl.querySelector(id === 'mount' ? '#ff-slot' : '#ff-ref button');
+    if (first) first.focus({ preventScroll: true });
+  };
+  const refreshSteps = () => commission(root.querySelector('#f-commission'), api, log, toast,
+    { plotLog: forceLog, goTo, changed: refreshFt });
+  await refreshSteps();
+  force.refresh = () => { refreshFt(); plot.draw(); };
 
   try {
     const c = await api.get('/api/v1/force/config');
     root.querySelector('#f-cfg').innerHTML = sensorConfigHtml(c);
   } catch (e) { root.querySelector('#f-cfg').textContent = e.message; }
 
-  await sensorFrame(root.querySelector('#f-frame'), api, log, toast);
+  await sensorFrame(root.querySelector('#f-frame'), api, log, toast, refreshSteps);
 
   try {
     const p = await api.get('/api/v1/force/payload');
@@ -798,7 +827,7 @@ function sensorConfigHtml(c) {
  * Two settings that are easy to mix up, and neither can be read back from
  * the controller, so this shows what the gateway itself last wrote. With no
  * teach pendant at the cell this card is the only place to set them. */
-async function sensorFrame(host, api, log, toast) {
+async function sensorFrame(host, api, log, toast, changed) {
   let f;
   try {
     f = await api.get('/api/v1/force/frame');
@@ -878,7 +907,8 @@ async function sensorFrame(host, api, log, toast) {
       try {
         await api.put('/api/v1/force/reference', { frame, confirm: true });
         log(`force reference frame: ${frame}`, 'ok');
-        sensorFrame(host, api, log, toast);
+        sensorFrame(host, api, log, toast, changed);
+        if (changed) changed();
       } catch (e) { fail(log, toast, `reference frame: ${e.message}`); }
     };
   });
@@ -931,7 +961,8 @@ async function sensorFrame(host, api, log, toast) {
         toast(`Slot ${slot} (sensor) is the active tool`, 'warn', true);
       }
     }
-    sensorFrame(host, api, log, toast);
+    sensorFrame(host, api, log, toast, changed);
+    if (changed) changed();
   };
 }
 
