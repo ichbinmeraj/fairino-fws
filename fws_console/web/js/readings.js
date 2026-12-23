@@ -13,6 +13,15 @@
 // then, and the card's note asked for `frame_len`, which only 8083 has.
 import { withheldIn } from './withheld.js';
 
+/** A number with `digits` decimals. A reading that rounds to zero is
+ * shown as zero: `(-0.004).toFixed(2)` is "-0.00", which reads like a small
+ * push the other way. What is not a finite number is a dash. */
+export function fixed(v, digits) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  const s = v.toFixed(digits);
+  return Number(s) === 0 ? s.replace('-', '') : s;
+}
+
 /** True once a status frame has been read from the robot, on either
  * source. 8083 names the frame's length; CNDE has no length and names its
  * layout from the first frame on. */

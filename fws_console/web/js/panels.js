@@ -7,6 +7,7 @@
 
 import { ApiError } from './api.js';
 import { attentionRows, controllerRows, modelAnswer } from './controller.js';
+import { drives } from './drives.js';
 import { powerUpRows, updateRows } from './updates.js';
 import { currentFault, faultHtml } from './faultinfo.js';
 import { faultLogDetailHtml, faultLogNotes, faultLogsHtml } from './faultlogs.js';
@@ -1241,5 +1242,6 @@ async function audit(root, api, log, toast) {
 }
 
 export const PANELS = {
-  overview, faults, programs, io, force, capabilities, controller, audit,
+  overview, faults, programs, io, force, drives, capabilities, controller,
+  audit,
 };

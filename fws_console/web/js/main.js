@@ -25,7 +25,7 @@ import {
   ALLOW_CONFIRM, driftLine, forceBanner, OFF_CONFIRM, RESTART_CONFIRM, VERIFIED_CONFIRM,
 } from './forcectl.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
-import { robotSeen, torqueShown } from './readings.js';
+import { fixed, robotSeen, torqueShown } from './readings.js';
 import {
   closePalette, dialog, esc, openPalette, paletteOpen, registerPalette,
   shortcutsSheet,
@@ -1378,9 +1378,9 @@ function renderJoints(f) {
   }
   callouts.update(j, lastLimits);
   j.forEach((angle, i) => {
-    $(`jt-a-${i}`).textContent = angle.toFixed(2);
+    $(`jt-a-${i}`).textContent = fixed(angle, 2);
     const v = $(`jog-val-${i + 1}`);
-    if (v) v.textContent = angle.toFixed(2);
+    if (v) v.textContent = fixed(angle, 2);
 
     const lim = lastLimits && lastLimits[i];
     if (lim) {
@@ -1401,12 +1401,12 @@ function renderTcp(f) {
   if (f.tcp) {
     const [x, y, z, rx, ry, rz] = f.tcp;
     $('ro-tcp-pos').textContent =
-      `X ${x.toFixed(1).padStart(7)}  Y ${y.toFixed(1).padStart(7)}  Z ${z.toFixed(1).padStart(7)}`;
+      `X ${fixed(x, 1).padStart(7)}  Y ${fixed(y, 1).padStart(7)}  Z ${fixed(z, 1).padStart(7)}`;
     $('ro-tcp-rot').textContent =
-      `R ${rx.toFixed(1).padStart(7)}  P ${ry.toFixed(1).padStart(7)}  W ${rz.toFixed(1).padStart(7)}`;
+      `R ${fixed(rx, 1).padStart(7)}  P ${fixed(ry, 1).padStart(7)}  W ${fixed(rz, 1).padStart(7)}`;
     f.tcp.forEach((p, i) => {
       const lv = $(`lin-val-${i}`);
-      if (lv) lv.textContent = p.toFixed(1);
+      if (lv) lv.textContent = fixed(p, 1);
     });
   } else if (withheldIn(f).includes('tcp')) {
     $('ro-tcp-pos').textContent = 'X —  Y —  Z —  (withheld: not numbers)';
@@ -1448,7 +1448,7 @@ function renderTcp(f) {
           <b id="ft-${i}">—</b>
         </div>`).join('');
     }
-    ft.forEach((q, i) => { $(`ft-${i}`).textContent = q.toFixed(2); });
+    ft.forEach((q, i) => { $(`ft-${i}`).textContent = fixed(q, 2); });
   }
 }
 
@@ -1541,7 +1541,7 @@ const SECTIONS = [
   ['setup', 'Setup', 'i-setup', [['setup', 'Setup'], ['config', 'Config']]],
   ['diagnose', 'Diagnose', 'i-diagnose', [
     ['overview', 'Overview'], ['faults', 'Faults'], ['io', 'I/O'],
-    ['force', 'Force'],
+    ['force', 'Force'], ['drives', 'Drives'],
     ['controller', 'Controller'], ['capabilities', 'Capabilities'],
     ['audit', 'Audit']]],
   ['developer', 'Developer', 'i-develop', [

@@ -82,7 +82,7 @@ Besides positions, torque and the force sensor, FWS asks CNDE for what the arm i
 | `target_joint_torque` | `target_joint_torque` | target joint torques |
 | `target_tcp` | `target_TCP_pos` | where the controller is driving the tool |
 
-The names and types come from the vendor SDKs. The units are the SDK's and have not yet been compared on a real arm, so no guard reads these values. A release that lacks a name refuses it: FWS drops that name, lists it in `refused_fields`, and reports `null` for it.
+The names and types come from the vendor SDKs. The units are the SDK's and have not yet been compared on a real arm, so no guard reads these values. The console's Drives page (Diagnose) shows joint speed, motor current and drive temperature per joint, beside joint torque. A release that lacks a name refuses it: FWS drops that name, lists it in `refused_fields`, and reports `null` for it.
 
 Seen on the FR20 with robot software 3.9.8 (18 Dec 2026, arm at rest):
 
