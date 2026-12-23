@@ -119,6 +119,38 @@ class TestInverse:
         assert flipped[2] < 0
         assert _apart(sim.forward(flipped), pose)[0] < 0.01
 
+    def test_the_reference_configuration_is_kept(self):
+        """Solving near the current joints keeps the arm's configuration
+        (shoulder, elbow and wrist side), even where another branch is
+        nearer by joint distance: the ready pose faces -x, so a target at
+        +x is reached by turning J1 most of a turn."""
+        sim = k.arm("fr5")
+        tool = [0, 0, 50, 0, 0, 0]
+        got = sim.inverse([450, 50, 300, 180, 0, 0], READY, tool)
+        assert sim.configuration(got) == sim.configuration(READY)
+        assert got[0] > 170
+
+    def test_another_configuration_when_the_reference_one_leaves_a_range(
+            self):
+        """A little further round, J1 in the ready pose's configuration
+        would be past 175 degrees; the nearest other configuration answers."""
+        sim = k.arm("fr5")
+        tool = [0, 0, 50, 0, 0, 0]
+        pose = [450, 100, 300, 180, 0, 0]
+        got = sim.inverse(pose, READY, tool)
+        assert sim.configuration(got) != sim.configuration(READY)
+        assert _apart(sim.forward(got, tool), pose)[0] < 0.01
+
+    def test_a_line_in_front_of_the_ready_pose_stays_on_one_branch(self):
+        sim = k.arm("fr5")
+        tool = [0, 0, 50, 0, 0, 0]
+        before = None
+        for y in range(-250, 251, 25):
+            q = sim.inverse([-450, y, 300, 180, 0, 0], READY, tool)
+            if before is not None:
+                assert max(abs(a - b) for a, b in zip(q, before, strict=True)) < 10
+            before = q
+
     def test_whole_turns_go_to_the_side_of_the_reference(self):
         """J6 runs +-360 on the FR5: 170 and -190 are the same angle, and
         the answer takes the one nearer the reference."""

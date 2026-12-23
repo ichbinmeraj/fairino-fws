@@ -245,10 +245,29 @@ class SimArm:
     # -- inverse ----------------------------------------------------------
     def solutions(self, flange_pose, j6_singular: float = 0.0
                   ) -> list[list[float]]:
+        """Every joint set that puts the flange at `flange_pose`; see
+        configurations()."""
+        return [q for _, q in self.configurations(flange_pose, j6_singular)]
+
+    def configuration(self, joints) -> int | None:
+        """Which of the eight arm configurations (0-7: shoulder, wrist and
+        elbow side, as the configurations() loops number them) a joint set
+        is in. None when it is none of them (it does not land)."""
+        q = [float(v) for v in joints]
+        for cfg, cand in self.configurations(self.flange(q), j6_singular=q[5]):
+            if all(abs((a - b + 180.0) % 360.0 - 180.0) < 1e-3
+                   for a, b in zip(cand, q, strict=True)):
+                return cfg
+        return None
+
+    def configurations(self, flange_pose, j6_singular: float = 0.0
+                       ) -> list[tuple[int, list[float]]]:
         """Every joint set (degrees, each in (-180, 180]) that puts the
         flange at `flange_pose`, up to eight. Empty when out of reach. At
         the wrist singularity (J5 at 0) every J6 has a solution; the ones
-        returned have J6 at `j6_singular`.
+        returned have J6 at `j6_singular`. Each comes with its
+        configuration number: bit 2 the shoulder side, bit 1 the wrist
+        side (the sign of J5), bit 0 the elbow side (the sign of J3).
 
         Closed form for the FR structure (the six-axis layout with parallel
         shoulder, elbow and wrist-1 axes), each candidate then checked
@@ -269,7 +288,7 @@ class SimArm:
             return []
         phi = math.acos(min(1.0, d4 / rho)) if rho > 0 else 0.0
         psi = math.atan2(py, px)
-        out: list[list[float]] = []
+        out: list[tuple[int, list[float]]] = []
         for s1 in (1.0, -1.0):
             q1 = psi + s1 * phi + math.pi / 2
             c1, sn1 = math.cos(q1), math.sin(q1)
@@ -310,7 +329,8 @@ class SimArm:
                     q = [math.degrees(_wrap(v))
                          for v in (q1, q2, q3, q4, q5, q6)]
                     if self._lands(q, target, t):
-                        out.append(q)
+                        cfg = ((s1 < 0) << 2) | ((s5 < 0) << 1) | (s3 < 0)
+                        out.append((cfg, q))
         return out
 
     def _lands(self, q, target, t) -> bool:
@@ -336,14 +356,18 @@ class SimArm:
         return out
 
     def inverse(self, pose, reference=None, tool=None) -> list[float]:
-        """Tool-point pose -> joint angles (degrees), the solution nearest
-        `reference` (all zeros when None) within the joint ranges.
+        """Tool-point pose -> joint angles (degrees): the solution in the
+        same arm configuration as `reference` (all zeros when None), each
+        joint moved by whole turns to the side of the reference, within the
+        joint ranges.
 
-        That is GetInverseKinRef, and GetInverseKin(config=-1) with the
-        current joints as the reference. Nearest means the smallest sum of
-        squared joint differences; how the controller ranks branches is not
-        published, so a pose with two near-equal branches can come out on
-        the other one there. Raises Unreachable (error 112) when no joint
+        That is GetInverseKinRef, and GetInverseKin(config=-1), which the
+        SDK describes as solving near the current joints. Keeping the
+        reference's configuration is what keeps a straight line on one
+        branch until it meets a singularity. When that configuration has no
+        solution inside the ranges, the nearest other one (least sum of
+        squared joint differences) is the answer; what the controller does
+        there is not published. Raises Unreachable (error 112) when no joint
         set reaches the pose, OutsideJointRanges (also 112) when every one
         that does leaves a range.
 
@@ -357,7 +381,7 @@ class SimArm:
         target = [float(v) for v in pose]
         if tool is not None and any(tool):
             target = _sm.compose(target, _sm.invert(list(tool)[:6]))
-        raw = self.solutions(target, j6_singular=ref[5])
+        raw = self.configurations(target, j6_singular=ref[5])
         want = _pose_to_t(target)
         at = [want[0][3], want[1][3], want[2][3]]
         if not raw:
@@ -370,16 +394,20 @@ class SimArm:
                 f"would be {dist:.1f} mm from the base, {where} (reach "
                 f"{self.reach_mm:.0f} mm)")
         fixed = []
-        for q in raw:
+        for cfg, q in raw:
             n = self._nearest_in_range(q, ref)
             if n is not None and self._lands(n, at, want):
-                fixed.append(n)
+                fixed.append((cfg, n))
         if not fixed:
             raise OutsideJointRanges(
                 f"that pose is within the {self.label}'s reach, but every "
                 f"joint set for it leaves a joint range ({self.limits_from})")
-        best = min(fixed, key=lambda q: sum((a - b) ** 2
-                                            for a, b in zip(q, ref, strict=False)))
+        mine = self.configuration(ref)
+        same = [q for cfg, q in fixed if cfg == mine]
+
+        def far(q):
+            return sum((a - b) ** 2 for a, b in zip(q, ref, strict=True))
+        best = min(same or [q for _, q in fixed], key=far)
         return [round(v, 4) + 0.0 for v in best]
 
 
