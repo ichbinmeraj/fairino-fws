@@ -31,8 +31,10 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "GetInverseKinRef": ("3",), "GetTPDStartPose": ("1",),
     "GetGripperCurPosition": ("0",),
     "GetJointSoftLimitDeg": ("1",),
-    # The joint torque comparison (fws/torque_check.py). No vendor SDK
-    # release sends it; it answered on robot software 3.8.1.1 and 3.8.5.1.
+    # The joint torque comparison (fws/torque_check.py). The vendor's
+    # Python SDK for robot software 3.7.6 to 4.0.2 does not send it (in
+    # the newest, the function of that name reads the status data); the
+    # controller answered it on robot software 3.8.1.1 and 3.8.5.1.
     "GetJointTorques": ("1",),
     "GetLoadedProgram": ("0",),
     "GetMotionQueueLength": ("0",), "GetProgramState": ("0",),

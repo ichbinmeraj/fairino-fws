@@ -9,8 +9,9 @@ gateway itself: it asks the controller over RPC while the arm is still and
 counts the matches. This does the same for joint torque.
 
 The question is GetJointTorques(1). It answered in N·m on robot software
-3.8.1.1 and 3.8.5.1, on site; no vendor SDK release sends it, and whether a
-3.9 controller answers it is not known. So a controller that does not know
+3.8.1.1 and 3.8.5.1, on site; the vendor's Python SDK for robot software
+3.7.6 to 4.0.2 does not send it, and whether a 3.9 controller answers it is
+not known. So a controller that does not know
 the call is asked once, and then only a person can confirm the reading.
 
 What counts as evidence:
