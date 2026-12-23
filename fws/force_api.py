@@ -15,7 +15,7 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from . import force_zero, frames, torque_check
+from . import force_commission, force_zero, frames, torque_check
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -69,6 +69,21 @@ class ReferenceRequest(FiniteModel):
 class ActivateRequest(FiniteModel):
     state: int = Field(ge=0, le=1, description="0 = off, 1 = on")
     confirm: bool = Field(default=False)
+
+
+class VerifyRequest(FiniteModel):
+    """A known weight hung on the tool, and the reading before and after."""
+
+    known_mass_kg: float = Field(
+        gt=0, le=50, description="the mass of the weight, in kg")
+    before: list[float] = Field(
+        min_length=3, max_length=3,
+        description="[fx, fy, fz] in N from GET /sensors/force just before "
+                    "the weight was hung, arm still")
+    after: list[float] | None = Field(
+        default=None, min_length=3, max_length=3,
+        description="[fx, fy, fz] in N with the weight hanging. Left out, "
+                    "the gateway takes the live reading now")
 
 
 #: How long the off program gets to run and end.
@@ -456,6 +471,26 @@ def build(get_driver, get_telemetry, get_control, audit,
             return r[1:]
         return None
 
+    def _sensor_frames() -> list[dict[str, Any]]:
+        """The tool slots this gateway wrote as sensor frames, by slot."""
+        sensors: dict[int, dict[str, Any]] = {}
+        typed: set[int] = set()
+        for e in _history("frames.tool"):
+            d = e.get("data") or {}
+            slot = d.get("frame_id")
+            if slot is None or int(slot) in typed:
+                continue
+            typed.add(int(slot))   # newest write wins: a slot later
+            if d.get("frame_type") == 1:  # rewritten as a tool is not a sensor
+                off = d.get("offset") or [0] * 6
+                sensors[int(slot)] = {
+                    "slot": int(slot), "offset": off,
+                    "mount_angle_deg": off[5] if len(off) > 5 else None,
+                    "install": "external" if d.get("install") == 1
+                    else "robot end",
+                    "written_at": e["ts"], "written_by": e.get("actor")}
+        return sorted(sensors.values(), key=lambda r: r["slot"])
+
     @router.get("/force/frame")
     def force_frame():
         """Where the force sensor sits and which axes its numbers use.
@@ -484,26 +519,11 @@ def build(get_driver, get_telemetry, get_control, audit,
                 "the controller has no command to read this back, and this "
                 "gateway has not set it. The SDK examples run with the tool "
                 "frame; set it here once so it is known")
-        sensors: dict[int, dict[str, Any]] = {}
-        typed: set[int] = set()
-        for e in _history("frames.tool"):
-            d = e.get("data") or {}
-            slot = d.get("frame_id")
-            if slot is None or int(slot) in typed:
-                continue
-            typed.add(int(slot))   # newest write wins: a slot later
-            if d.get("frame_type") == 1:  # rewritten as a tool is not a sensor
-                off = d.get("offset") or [0] * 6
-                sensors[int(slot)] = {
-                    "slot": int(slot), "offset": off,
-                    "mount_angle_deg": off[5] if len(off) > 5 else None,
-                    "install": "external" if d.get("install") == 1
-                    else "robot end",
-                    "written_at": e["ts"], "written_by": e.get("actor")}
+        sensors = _sensor_frames()
         active = _read("GetActualTCPNum", 0)
         return {
             "reference": reference,
-            "sensor_frames": sorted(sensors.values(), key=lambda r: r["slot"]),
+            "sensor_frames": sensors,
             "sensor_frames_note": (
                 "from this gateway's record of PUT /frames/tool with "
                 "frame_type 1. A sensor frame set on the teach pendant or "
@@ -542,6 +562,78 @@ def build(get_driver, get_telemetry, get_control, audit,
                 "note": "readings from GET /sensors/force now use this "
                         "frame; re-zero with the tool free if you compare "
                         "against values taken before"}
+
+    # ------------------------------------------------------- commissioning
+    def _commissioning() -> dict[str, Any]:
+        sensors = _sensor_frames()
+        mount = None
+        if sensors:
+            newest = max(sensors, key=lambda r: r["written_at"])
+            mount = {**newest, "at": newest["written_at"]}
+        reference = None
+        for e in _history("force.reference", 1):
+            reference = {"frame": (e.get("data") or {}).get("frame"),
+                         "at": e["ts"]}
+        payload = None
+        for e in _history("force.payload", 1):
+            d = e.get("data") or {}
+            payload = {"mass_kg": d.get("mass_kg"), "cog_mm": d.get("cog_mm"),
+                       "at": e["ts"]}
+        zero = verify = None
+        if get_data_dir is not None:
+            zero = force_zero.load(get_data_dir())
+            verify = force_commission.load(get_data_dir())
+        return force_commission.summary(
+            mount=mount, reference=reference, payload=payload, zero=zero,
+            verify=verify)
+
+    @router.get("/force/commissioning")
+    def commissioning():
+        """How far the force sensor's setup has come: five steps in order
+        (mount, frame, payload, zero, verify with a known weight), which one
+        is next, and the sensor's settings as one record under `sensor`.
+
+        A step that was done before an earlier step was done again reads
+        `redo`. Answered from this gateway's own record; nothing is asked of
+        the controller."""
+        return _commissioning()
+
+    @router.post("/force/commissioning/verify")
+    def commissioning_verify(
+            req: VerifyRequest,
+            x_fws_control_token: str | None = Header(default=None)):
+        """Check the sensor against a known weight and keep the result.
+
+        Take a reading with the tool free, hang the weight, wait until it
+        hangs still, then send both. The change in the reading is compared
+        with the weight. Sends nothing to the controller; the result is
+        kept as the last step of GET /force/commissioning."""
+        if get_data_dir is None:
+            raise HTTPException(503, "commissioning is not wired here")
+        _lock("config", x_fws_control_token)
+        joints, ft, trust, still = _live()
+        if not still:
+            raise HTTPException(409, "the arm is moving or a program runs: "
+                                     "check the weight with the arm still")
+        after = req.after
+        if after is None:
+            if ft is None:
+                raise HTTPException(503, "no force data in the telemetry "
+                                         "stream")
+            after = list(ft[:3])
+        check = force_commission.check_weight(req.known_mass_kg, req.before,
+                                              after)
+        holder = get_control().held_by("config")
+        actor = holder.client_id if holder else "anonymous"
+        try:
+            rec = force_commission.record(get_data_dir(), check, joints,
+                                          trust, actor)
+        except OSError as e:
+            raise HTTPException(503, f"the result could not be kept: {e}") from e
+        audit("force.verify", known_mass_kg=req.known_mass_kg,
+              measured_n=check["measured_n"], verdict=check["verdict"],
+              actor=actor)
+        return {**rec, "commissioning": _commissioning()}
 
     # ------------------------------------------------- leftover force control
     def _software() -> str | None:

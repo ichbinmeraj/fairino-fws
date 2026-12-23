@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Added
+- Console, Diagnose › Force: **Commission the sensor**. The five steps of a
+  force sensor's setup on one card, in the order they have to be done:
+  where it sits, the frame its numbers use, what hangs below it, the zero
+  with the tool free, and a check with a known weight. Each step shows what
+  is on record for it, and a step done before an earlier one was done again
+  reads "do again". The payload can now be set from the page.
+- Console, Diagnose › Force: **Force over time**. The last ten minutes of
+  the wrist reading as the page received them, one axis at a time with
+  numbers on the axis, the zero and the weight check marked, and a CSV of
+  every axis.
+- `GET /api/v1/force/commissioning`: the five steps, which is next, and the
+  sensor's settings as one record. `POST /api/v1/force/commissioning/verify`
+  compares the change in the reading with a known weight and keeps the
+  result. It sends nothing to the controller. It passes within the larger
+  of 0.5 N and 5 % of the weight; those limits were chosen, not measured on
+  a sensor.
+
+### Changed
+- Simulator: `FT_SetZero` takes the present reading as zero, and a test can
+  hang a weight on the tool (`FakeController.hang_weight`). The weight pulls
+  along -Z of the reading whatever the pose, with no torque and no noise.
+
 ## [0.1.0a20] — 2026-12-23
 
 The console after a second walk through it as the people who use it.

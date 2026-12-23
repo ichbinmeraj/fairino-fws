@@ -135,6 +135,78 @@ hardware string, or from `PUT /api/v1/cell/robot` when that does not say.
 The controller's own load identification routine is **not** wrapped here: it
 moves the arm, and it has not been run on the firmware this project uses.
 
+## Commission the force sensor
+
+A wrist force sensor is ready for force work when five things are true, in
+this order. Each one was a route already; `GET /api/v1/force/commissioning`
+says how far the setup has come, and the console's **Diagnose › Force** page
+walks through it.
+
+| Step | What it is | Route |
+|---|---|---|
+| 1. mount | where the sensor sits: a tool slot written as a sensor | `PUT /api/v1/frames/tool/{slot}` with `frame_type: 1` |
+| 2. frame | whether its numbers use the tool's axes or the base's | `PUT /api/v1/force/reference` |
+| 3. payload | everything fixed below the sensor: mass and centre | `PUT /api/v1/force/payload` |
+| 4. zero | with the tool mounted, hanging free, and the arm still | `POST /api/v1/force/zero` |
+| 5. verify | hang a weight you have weighed; the reading must change by it | `POST /api/v1/force/commissioning/verify` |
+
+```json
+GET /api/v1/force/commissioning
+{
+  "complete": false,
+  "next": "zero",
+  "steps": [
+    {"id": "mount", "state": "done", "at": 1798063200.1, "...": "..."},
+    {"id": "frame", "state": "done", "...": "..."},
+    {"id": "payload", "state": "done", "...": "..."},
+    {"id": "zero", "state": "redo",
+     "detail": "done before the step \"Tell it what hangs below it\" was done again, so it no longer stands"},
+    {"id": "verify", "state": "redo", "...": "..."}
+  ],
+  "sensor": {
+    "mount": {"slot": 10, "offset": [0, 0, 35.5, 0, 0, 0],
+              "mount_angle_deg": 0, "install": "robot end"},
+    "reference_frame": "tool",
+    "payload_kg": 1.25, "payload_cog_mm": [0, 0, 40],
+    "zero": {"at": 1798063100.0, "joints": [0, -90, 90, -90, -90, 0]},
+    "verify": null
+  }
+}
+```
+
+A step reads `todo`, `done`, `redo` or, for the check, `failed`. `redo`
+means it was done before an earlier step was done again: a new payload makes
+the zero old, and a new zero makes the check old. `sensor` is the sensor's
+settings as one record with nothing about the steps in it, so that a tool's
+own record can carry it.
+
+The controller cannot report the sensor's mounting or its frame, so the
+answer comes from this gateway's own record of what it wrote. A step done on
+the teach pendant or in the vendor's web app does not show here.
+
+**The weight check.** Take a reading with the tool free
+(`GET /api/v1/sensors/force`), hang the weight, wait until it hangs still,
+and send the reading from before. Leave `after` out and the gateway takes
+the live reading itself:
+
+```json
+POST /api/v1/force/commissioning/verify
+{"known_mass_kg": 2.0, "before": [0.02, -0.01, 0.04]}
+```
+
+The length of the change is compared with the weight (mass × 9.80665), so it
+does not matter which way the sensor points or which frame is set. It passes
+within the larger of 0.5 N and 5 % of the weight; those limits were chosen,
+not measured on a sensor. A change below a fifth of the weight is answered
+`no_change`: the sensor did not see the weight at all, which is a different
+fault from an inaccurate one. The check is refused while the arm moves or a
+program runs. It sends nothing to the controller, and it needs control like
+any other write, because it changes what the gateway says about the sensor.
+
+On the simulator the force reading is still and nothing can be hung on it,
+so the last step answers `no_change` there. The tests hang a weight on the
+simulated controller from outside (`tests/console/browser/weight_sim.py`).
+
 ## Write an entry to the controller
 
 ```
