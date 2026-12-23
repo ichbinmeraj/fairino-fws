@@ -9,6 +9,7 @@ so a slow call holding the driver lock blocked every request.
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 
 import pytest
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from fws import app as app_mod
 from fws import config as config_mod
+from fws import driver as driver_mod
 
 
 def _build(fake, tmp_path):
@@ -221,3 +223,61 @@ class TestSlowControllerCallsAreNamed:
             app_mod.control._leases.clear()
         assert ("StopMotion", ()) in fake.calls
         assert "StopMotion" in _slow_calls_in(published)
+
+
+class TestLoopsNobodyWaitsOnMakeShortReads:
+    """17 Dec 2026, FR20: background calls that met ignored connects held
+    the one controller connection for 5 s each, and GET /robot/state waited
+    behind them (tests/test_controller_ignores_connects.py). A stop goes
+    ahead of the calls that wait, not of the one on the wire
+    (PriorityLock), so it would have waited as long. Since then the gateway
+    starts such loops through _in_background, and a read made there carries
+    the short background timeout.
+
+    No test held that: with the mark taken out of _in_background the whole
+    suite passed (23 Dec 2026). The fault poller passes a timeout of its
+    own, and in the test of how long a background read holds the link no
+    other loop makes a read."""
+
+    def test_a_read_made_in_such_a_loop_carries_the_short_timeout(
+            self, fake, tmp_path, monkeypatch):
+        _build(fake, tmp_path)
+        carried = []
+        real = app_mod.driver._rpc
+
+        class Spy:
+            def __getattr__(self, name):
+                fn = getattr(real, name)
+
+                def call(*a):
+                    if name == ONLY_HERE:
+                        carried.append(app_mod.driver._transport.call_timeout)
+                    return fn(*a)
+                return call
+
+        monkeypatch.setattr(app_mod.driver, "_rpc", Spy())
+        app_mod._in_background(lambda done: app_mod.driver._call(ONLY_HERE),
+                               threading.Event())
+        # And only there: the same read by a caller someone waits on has no
+        # timeout of its own, so the driver's full one applies.
+        app_mod.driver._call(ONLY_HERE)
+        assert carried == [driver_mod.BACKGROUND_TIMEOUT_S, None]
+
+    def test_the_gateway_starts_its_loops_that_way(self, fake, tmp_path,
+                                                   monkeypatch):
+        """All six, and not the backup scheduler: its own driver needs
+        minutes for a controller backup (the note where they are started)."""
+        started = []
+        monkeypatch.setattr(app_mod, "_in_background",
+                            lambda loop, done: started.append(loop))
+        _build(fake, tmp_path)
+        with TestClient(app_mod.app):
+            deadline = time.monotonic() + 5.0
+            while len(started) < 6 and time.monotonic() < deadline:
+                time.sleep(0.01)
+        assert set(started) == {
+            app_mod._error_poller, app_mod._recorder_sampler,
+            app_mod._cross_checker, app_mod._gripper_monitor,
+            app_mod.handguide.monitor_loop,
+            app_mod.path_recorder.monitor_loop}
+        assert len(started) == 6
