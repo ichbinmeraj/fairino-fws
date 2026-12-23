@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import collections
 import os
 import pathlib
 import sys
@@ -66,7 +67,7 @@ def _imports(module: str, is_package: bool, tree: ast.AST,
     """Every import in a file as (line, module, names taken from it), with
     relative imports made absolute."""
     package = module if is_package else module.rpartition(".")[0]
-    found = []
+    found: list[tuple[int, str, list[str]]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             found += [(node.lineno, alias.name, []) for alias in node.names]
@@ -83,36 +84,40 @@ def _imports(module: str, is_package: bool, tree: ast.AST,
 
 def survey(root: pathlib.Path) -> tuple[dict[str, str | None], list[Fault]]:
     """The files the layer loads, each with the file that led to it (None
-    for the layer's own), and the imports that leave the standard library
-    and the package."""
+    for the layer's own and the package files above them), and the imports
+    that leave the standard library and the package."""
     reached: dict[str, str | None] = {}
     faults: list[Fault] = []
-    waiting: list[tuple[pathlib.Path, str | None]] = []
+    waiting: collections.deque[pathlib.Path] = collections.deque()
 
     def reach(module: str, through: str | None) -> bool:
-        """Queue a module of the package and the packages above it."""
-        path = _file_of(root, module)
-        if path is None:
+        """Queue a module of the package and the packages above it. A file
+        keeps the first file that led to it."""
+        if _file_of(root, module) is None:
             return False
         parts = module.split(".")
         for n in range(1, len(parts) + 1):
             above = _file_of(root, ".".join(parts[:n]))
-            if above is not None:
-                waiting.append((above, through))
+            if above is None:
+                continue
+            name = above.relative_to(root).as_posix()
+            if name not in reached:
+                reached[name] = through
+                waiting.append(above)
         return True
 
+    # All of the layer's own before any import is followed, so that none of
+    # them is put down to another that imports it.
     for entry in ROOTS:
         path = root / entry
         files = sorted(path.rglob("*.py")) if path.is_dir() else [path]
         for file in files:
             reach(_module_of(root, file), None)
 
+    # Oldest first: a file is put down to the nearest file that imports it.
     while waiting:
-        path, through = waiting.pop()
+        path = waiting.popleft()
         name = path.relative_to(root).as_posix()
-        if name in reached:
-            continue
-        reached[name] = through
         module = _module_of(root, path)
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=name)
         for line, target, names in _imports(

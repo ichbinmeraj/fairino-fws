@@ -23,6 +23,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "tools" / "check_protocol_imports.py"
+REASON = "    {} is in the protocol layer because {} imports it\n"
 
 
 def _run(root: Path, *args: str, actions: bool = False
@@ -116,6 +117,8 @@ class TestAnImportFromOutsideIsFound:
         code, out = _run(copy)
         assert code == 1
         assert "fws/planted/__init__.py:1: imports fastapi" in out
+        assert REASON.format("fws/planted/__init__.py",
+                             "fws/telemetry.py") in out
 
     def test_when_it_is_no_web_framework(self, copy):
         """The grep looked for fastapi, pydantic, uvicorn and starlette, and
@@ -142,6 +145,50 @@ class TestAnImportFromOutsideIsFound:
         assert code == 1
         assert f"fws/access.py:{a}: imports fastapi" in out
         assert f"fws/frames.py:{b}: imports pydantic" in out
+
+
+class TestWhyAFileIsLookedAt:
+    """A fault in a file that is not the layer's own says which file brought
+    it in. The first version said it of the layer's own files too, of any
+    that another one imports (seen in review, 23 Dec 2026)."""
+
+    def test_a_file_the_layer_imports_names_the_file_that_imports_it(
+            self, copy):
+        _add(copy, "fws/files.py", "\nfrom . import planted\n")
+        _add(copy, "fws/planted.py", "import fastapi\n")
+        code, out = _run(copy)
+        assert code == 1
+        assert REASON.format("fws/planted.py", "fws/files.py") in out
+
+    def test_a_file_of_the_layer_is_given_no_reason(self, copy):
+        """fws/driver.py imports fws/protocol/commands.py, and that is not
+        why the file is looked at."""
+        line = _add(copy, "fws/protocol/commands.py", "\nimport fastapi\n")
+        code, out = _run(copy)
+        assert code == 1
+        assert f"fws/protocol/commands.py:{line}: imports fastapi" in out
+        assert "because" not in out
+
+    def test_nor_is_the_package_file_above_the_layer(self, copy):
+        """Whatever a file of the layer imports from the package, fws/
+        __init__.py has run before it."""
+        line = _add(copy, "fws/__init__.py", "\nimport fastapi\n")
+        code, out = _run(copy)
+        assert code == 1
+        assert f"fws/__init__.py:{line}: imports fastapi" in out
+        assert "because" not in out
+
+    def test_the_file_named_is_the_nearest_to_the_layer(self, copy):
+        """A file of the layer imports it, and so does a file that only
+        another one brought in. The reader is told of the first."""
+        _add(copy, "fws/firmware.py", "\nfrom . import planted_between\n")
+        _add(copy, "fws/planted_between.py", "from . import planted\n")
+        _add(copy, "fws/driver.py", "\nfrom . import planted\n")
+        _add(copy, "fws/planted.py", "import fastapi\n")
+        code, out = _run(copy)
+        assert code == 1
+        assert REASON.format("fws/planted.py", "fws/driver.py") in out
+        assert "planted_between.py imports it" not in out
 
 
 class TestWhatIsNotAFault:
