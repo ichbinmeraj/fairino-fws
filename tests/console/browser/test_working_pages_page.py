@@ -283,3 +283,60 @@ def test_no_working_page_pushes_sideways_on_a_small_screen(page, taught):
             assert not _sideways(page), f"{section} scrolls sideways at 1024"
     finally:
         page.set_viewport_size({"width": 1440, "height": 900})
+
+
+# What the gateway answers on GET /force/control after a force-limit fault:
+# force control may still be on, and programs that move with it are blocked.
+FORCE_BLOCKED = {
+    "state": "may_be_on", "since": 1798036522.2, "fault": "1/113",
+    "reason": "fault 1/113 ended or refused a force-controlled move; the "
+              "program's FT_Control(0, ...) line may not have run",
+    "readable": False,
+    "why_not_read": "no call on robot software 3.8 reports whether "
+                    "FT_Control is on; this is the gateway's own record",
+    "off_available": False, "off_measured_on": ["3.8.1.1"],
+    "force_motion": {
+        "blocked": True, "since": 1798036395.5, "fault": "1/113",
+        "reason": "fault 1/113: a force-limit fault left the controller's "
+                  "planner giving a wrong first target to every move made "
+                  "with force control on, until a restart",
+        "what_is_refused": "starting a program that moves while FT_Control "
+                           "is on (direct calls and helpers)",
+        "what_to_do": "Restart the controller (power-cycle), then confirm "
+                      "it. Or prove it in the air: allow one small verify "
+                      "move under force control, run it, and if no force "
+                      "fault follows, mark it verified."},
+    "what_to_do": "Switch force control off before the next force program, "
+                  "or make sure that program calls FT_Control(0, ...) "
+                  "before its first move."}
+
+
+def test_the_force_notice_stays_readable_on_a_narrow_screen(page):
+    """After a force-limit fault the notice holds a paragraph and four
+    buttons. In one row on a narrow screen the buttons take the width and
+    the paragraph becomes a column a few words wide and most of the screen
+    tall, at the moment somebody has to read it."""
+    page.route("**/api/v1/force/control", lambda route: route.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps(FORCE_BLOCKED)))
+    page.set_viewport_size({"width": 820, "height": 900})
+    try:
+        page.reload()
+        page.wait_for_selector("#force-banner.show")
+        for button in ("restarted", "allow", "verified", "off"):
+            assert page.is_visible(f"#force-banner-{button}")
+        wide, tall = page.evaluate(
+            "() => { const t = document.getElementById('force-banner-text')"
+            ".getBoundingClientRect(); const b = document.getElementById("
+            "'force-banner').getBoundingClientRect();"
+            " return [t.width, b.height]; }")
+        assert wide >= 320, f"the notice's text is {wide:.0f} px wide"
+        assert tall <= 300, f"the notice is {tall:.0f} px tall"
+        assert not _sideways(page)
+    finally:
+        page.unroute("**/api/v1/force/control")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.reload()
+        page.wait_for_function(
+            "document.getElementById('sc-stream-text').textContent"
+            " === 'live'", timeout=15000)

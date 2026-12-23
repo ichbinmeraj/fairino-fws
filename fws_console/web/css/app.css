@@ -549,7 +549,13 @@ nav.rail button { position: relative; }
 #reading-banner.show { display: flex; }
 #reading-banner #reading-banner-text { max-width: 110ch; }
 #force-banner { display: none; margin: -4px 0 14px; }
-#force-banner.show { display: flex; }
+#force-banner.show { display: flex; flex-wrap: wrap; }
+/* A paragraph and four buttons. In one row on a narrow screen the buttons
+ * take the width and the paragraph becomes a column a few words wide; it
+ * keeps a readable measure, and the buttons go under it when both do not
+ * fit. The text grows into the free room, so the spacer has no job here. */
+#force-banner-text { flex: 1 1 340px; }
+#force-banner > .spacer { display: none; }
 #fault-banner-todo { opacity: 0.92; max-width: 110ch; }
 .fault-head { display: flex; align-items: center; gap: 10px; }
 .fault-desc { margin: 10px 0 4px; font-size: var(--fs-lg); line-height: 1.45; }
