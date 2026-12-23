@@ -74,6 +74,64 @@ PROBES: tuple[tuple[str, str, tuple], ...] = (
     ("kinematics.forward",      "GetForwardKin", ([0.0] * 6,)),
 )
 
+#: What the controller can do that this gateway has no route, no console
+#: page and no test for. Said out loud so that nobody takes silence for
+#: support. `commands` matches the controller's calls for the area in the
+#: command table (fws/protocol/commands.py); where it matches some, they can
+#: be sent one by one through the generic command route, as they are and
+#: untested. tests/test_capabilities.py holds each entry against the table.
+NOT_COVERED: tuple[dict[str, str], ...] = (
+    {"area": "conveyor tracking",
+     "what": "following parts on a moving belt: belt encoder setup, "
+             "detection and tracking moves",
+     "commands": r"Conveyor"},
+    {"area": "external axes",
+     "what": "a positioner, a linear track or another extra servo axis "
+             "moved together with the arm",
+     "commands": r"ExtAxis|ExAxis|AuxServo|ExtDev"},
+    {"area": "welding",
+     "what": "arc and laser welding: the welder link, arc start and end, "
+             "weaving, seam tracking and wire search",
+     "commands": r"\AARC|\AArc|Weld|Weave|WireSearch|LaserSeam"},
+    {"area": "vision",
+     "what": "a camera that finds the part: calibration against the arm "
+             "and taking a position from a picture",
+     "commands": r"Camera|Vision"},
+    {"area": "palletizing",
+     "what": "stacking patterns and layer layouts, which the controller's "
+             "own web interface builds",
+     "commands": r"Pallet"},
+)
+
+
+def not_covered() -> list[dict]:
+    """The list as the API gives it, with how many of the controller's
+    calls for each area the command route could send."""
+    import re
+
+    from .protocol.commands import COMMANDS
+    out = []
+    for entry in NOT_COVERED:
+        # A composite or local command is not one wire call, and the
+        # command route does not send those.
+        n = sum(1 for name, c in COMMANDS.items()
+                if c.kind == "simple" and re.search(entry["commands"], name))
+        out.append({
+            "area": entry["area"], "what": entry["what"],
+            "in_fws": "no route, no console page and no test",
+            "commands_in_table": n,
+            "through_the_command_route": (
+                f"{n} of the controller's calls for it are in the command "
+                f"table, so POST /api/v1/invoke can send them one by one, "
+                f"under that route's own rules for a lease and a "
+                f"confirmation. They are sent as they are; nothing here "
+                f"has tried them on a robot" if n else
+                "none of the controller's calls for it are in the command "
+                "table; set it up on the controller"),
+        })
+    return out
+
+
 
 @dataclass
 class Capability:
@@ -395,4 +453,6 @@ class Capabilities:
                          "NOT evidence the feature is missing",
             },
             "groups": groups,
+            # Not probed: areas this gateway does not handle at all.
+            "not_covered": not_covered(),
         }

@@ -12693,6 +12693,26 @@
         ]
       }
     },
+    "/api/v1/safety/settings": {
+      "get": {
+        "description": "The controller's own safety settings, as far as it reports them:\njoint soft limits, mounting, the inputs set to a reduced mode and\nthe stop on lost communication. The collision level, the reduced\nspeeds, the stop types and the walls are listed as not reported,\nwith where to look. Reads only.",
+        "operationId": "settings_api_v1_safety_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Settings",
+        "tags": [
+          "status"
+        ]
+      }
+    },
     "/api/v1/safety/stop": {
       "post": {
         "description": "Stop everything, in the order that limits damage.\n\nThe same routine as POST /motion/stop and the lease watchdog\n(fws/stopping.py); this route adds a `reason` to the audit line. It\nneeds no API key, like /motion/stop.\n\nTHE ORDER IS THE POINT. Configured safe outputs go first\n(config: [safety] safe_outputs), because an arm that has come to rest\nwith the tool still firing is not stopped in any sense the operator\ncares about -- on a spray cell it is a ruined part and a continuing\nrelease. Then the program, so it cannot issue another move into the\ngap; then jogs and motion; then the safe outputs again, because the\nprogram could have switched them back on before it was stopped.\n\nEvery step runs even if an earlier one fails. A controller that refuses\none call may honour the next, and abandoning the sequence at the first\nerror would leave the arm moving.\n\nNOT gated by the control lease and NOT confirmable: a stop that can be\ndeclined because someone else holds the lock is a defect, not a safety\nfeature. Always answers 200 with the per-step outcome; read `ok` to\nfind out whether it all got through.\n\nIt IS refused in read-only mode, like every other write here. That is\ndeliberate and long-standing: a gateway configured to observe must not\nbe able to halt a run someone else started. If you need stop, do not\nrun read-only.\n\nNOT an emergency stop. This is a functional stop over a network to a\ncontroller that has to be listening. The physical E-stop is hardware\nand nothing here substitutes for it.",

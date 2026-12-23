@@ -14,6 +14,7 @@ import { currentFault, faultHtml } from './faultinfo.js';
 import { forceLog, forcePlot } from './forceplot.js';
 import { faultLogDetailHtml, faultLogNotes, faultLogsHtml } from './faultlogs.js';
 import { ioNamesCard, releaseCard } from './release.js';
+import { notCoveredHtml, safetyHtml } from './safety.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
 import { forPeople } from './words.js';
 
@@ -995,6 +996,12 @@ async function capabilities(root, api, log, toast) {
       + Object.entries(c.states)
         .map(([k, v]) => `<b>${esc(k)}</b> — ${esc(v)}`).join('<br>') + '</span>';
     root.append(note);
+    if (c.not_covered?.length) {
+      const box = document.createElement('div');
+      box.style.marginTop = '14px';
+      box.innerHTML = card('Not covered by this gateway', notCoveredHtml(c.not_covered));
+      root.append(box);
+    }
     root.querySelector('#cap-refresh').onclick = async () => {
       try {
         await api.post('/api/v1/capabilities/refresh', {});
@@ -1044,8 +1051,22 @@ async function controller(root, api, log) {
     + 'downloads the controller\'s user data package, about 15 s. Read-only; '
     + 'refused while a program runs.">read power-up setting</button>'
     + '<button class="btn btn-sm btn-ghost" id="ctl-refresh">'
-    + '<svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>');
+    + '<svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>')
+    + card('Safety settings on the controller',
+      '<div id="ctl-safety" class="dim">reading…</div>',
+      '<span class="spacer"></span><span class="tag">read-only</span>');
+  const safety = async () => {
+    const host = root.querySelector('#ctl-safety');
+    try {
+      host.innerHTML = safetyHtml(await api.get('/api/v1/safety/settings'), forPeople);
+      host.className = '';
+    } catch (e) {
+      host.className = 'dim';
+      host.textContent = `The safety settings could not be read: ${e.message}`;
+    }
+  };
   const refresh = async (powerUpQuery = '') => {
+    safety();
     const rows = await controllerPageRows(api, powerUpQuery);
     const groups = [...new Set(rows.map((r) => r.group))];
     const body = root.querySelector('#ctl-body');

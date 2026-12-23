@@ -185,6 +185,32 @@ vendor SDK sends that call, or `null` when no release does. It is context for
 an `absent` verdict ("arrived in 3.8.6, this controller runs 3.8.1.1"), never a
 verdict of its own.
 
+### Not covered
+
+A Fairino controller does more than this gateway handles. For the areas
+below FWS has **no route, no console page and no test**. They are listed so
+that nobody takes silence for support. The same list is in the answer of
+`GET /api/v1/capabilities` under `not_covered`, and on the console's
+**Diagnose › Capabilities** page.
+
+| Area | What it is | Through the generic command route |
+|---|---|---|
+| Conveyor tracking | following parts on a moving belt: belt encoder setup, detection and tracking moves | the controller's `Conveyor…` calls are in the command table |
+| External axes | a positioner, a linear track or another extra servo axis moved together with the arm | the `ExtAxis…`, `AuxServo…` and `ExtDev…` calls are in the command table |
+| Welding | arc and laser welding: the welder link, arc start and end, weaving, seam tracking and wire search | the `ARC…`, `Weld…`, `Weave…` and `WireSearch…` calls are in the command table |
+| Vision | a camera that finds the part: calibration against the arm and taking a position from a picture | no call for it is in the command table |
+| Palletizing | stacking patterns and layer layouts, which the controller's own web interface builds | no call for it is in the command table |
+
+"In the command table" means [`POST /api/v1/invoke`](#raw-commands-and-the-type-of-a-number)
+can send those calls one by one, under that route's own rules for a lease
+and a confirmation. They go out as they are: nothing in FWS has tried them
+on a robot, and zones, the lease watchdog's stop and the program checks know
+nothing about a belt, an extra axis or an arc. `not_covered` gives the number of such calls per area.
+
+Not being covered is not a verdict on the controller. Set these up with the
+vendor's own tools, and treat anything built on the generic route as
+untested until it has been tried at the cell.
+
 ### Firmware: which release this is, and what it expects
 
 FWS sends raw XML-RPC, so every call has a shape the controller must agree
