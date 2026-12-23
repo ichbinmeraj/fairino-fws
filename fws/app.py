@@ -487,7 +487,8 @@ sanding = SandingStore(settings.server.data_dir / SANDING_FILENAME)
 # Zones are data, in data_dir beside the poses; the guard is what the motion
 # routes ask before they transmit.
 zone_guard = ZoneGuard(ZoneStore(settings.server.data_dir / "zones.json"),
-                       lambda: settings, lambda: driver, lambda: telemetry)
+                       lambda: settings, lambda: driver, lambda: telemetry,
+                       lambda: cell)
 
 
 def _new_records(data_dir) -> RecordStore:
@@ -2594,6 +2595,7 @@ app.include_router(build_templates_api(
 app.include_router(build_setup_api(
     lambda: driver, lambda: telemetry, lambda: capabilities, lambda: cell,
     lambda: control, _audit, get_records=lambda: records,
+    get_signal_io=lambda: signal_io,
 ))
 # Teaching and the release flow: waypoint sequences, free-drive, go to a
 # pose, the per-version release record that /execution/run consults, and

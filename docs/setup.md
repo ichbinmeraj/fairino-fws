@@ -5,7 +5,11 @@ controller: it knows where the tool tip is, it knows where the part or table
 is, and it knows how heavy the tool is. FWS gives each of these a guided
 route, and keeps the results in one file per robot, the **cell model**.
 
-Nothing on this page moves the arm. Teaching means jogging the arm (from the
+Nothing on this page moves the arm.
+
+A tool is more than its tool point: the [End effectors](end-effectors.md)
+page ties a tool point and a payload from this page to the tool's shape,
+signals and force sensor settings, and mounts them in one step. Teaching means jogging the arm (from the
 pendant, the console or the jog routes) and asking the gateway where the
 flange ended up.
 
@@ -286,6 +290,9 @@ by its own fit either way, but taught tool **rotations** and work-frame
                        "taught_with_tool": "sander_disc"}},
   "payloads": {"sander": {"slot": 0, "mass_kg": 3.0,
                           "cog_mm": [0, 4, 75], "method": "parts"}},
+  "end_effectors": {"sander": {"tool": "sander_disc", "payload": "sander",
+                               "shape": [...], "actions": {...}}},
+  "mounted_end_effector": {"name": "sander", "at": 1798000000.0},
   "zones": {"source": "zones.json"},
   "io": {"source": "io.json"},
   "limits": {},

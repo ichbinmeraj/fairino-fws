@@ -106,7 +106,10 @@ export function initZones({ api, view, tcp, tcpWhy, toast, log, canEdit }) {
 
   function paint() {
     const zones = doc ? doc.zones : [];
-    const hasAnything = zones.length || draft || showBody;
+    // The mounted end effector's shape is drawn whether or not there are
+    // zones: it is what the zone check takes the tool to be.
+    const tool = status && status.tool ? status.tool : null;
+    const hasAnything = zones.length || draft || showBody || tool;
     if (!hasAnything) { view.setZones(null); return; }
     view.setZones({
       // The saved shape of the zone under edit is replaced by the draft, so
@@ -116,6 +119,7 @@ export function initZones({ api, view, tcp, tcpWhy, toast, log, canEdit }) {
       selected,
       draft: draft ? cleanDraft() : null,
       capsules: showBody && status ? status.capsules : null,
+      tool,
     });
   }
 
@@ -147,6 +151,11 @@ export function initZones({ api, view, tcp, tcpWhy, toast, log, canEdit }) {
     schedule();
   }
 
+  // The End effectors page says when a tool was mounted or taken off: the
+  // shape to draw comes with GET /zones/status, which is only polled while
+  // there is something to show.
+  window.addEventListener('fws:tool-changed', () => { load(); });
+
   async function poll() {
     timer = null;
     if (document.hidden) { schedule(); return; }
@@ -164,7 +173,8 @@ export function initZones({ api, view, tcp, tcpWhy, toast, log, canEdit }) {
     if (timer) return;
     // Worth polling only while there is something to compare against, or
     // the drawer is open to show the answer.
-    const needed = !drawer.hidden || (doc && doc.zones.some((z) => z.enabled));
+    const needed = !drawer.hidden || (doc && (
+      doc.zones.some((z) => z.enabled) || (doc.body && doc.body.tool_shape)));
     if (needed) timer = setTimeout(poll, POLL_MS);
   }
 

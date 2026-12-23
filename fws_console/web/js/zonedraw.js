@@ -140,8 +140,76 @@ function drawPlane(g, z, project, clipped, colour, fill) {
   return tip;
 }
 
+// Box edges as pairs of corner indices; corner i has its x, y, z side in
+// bits 0, 1, 2 of i (fws/end_effectors.py, box_corners).
+const BOX_EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6],
+  [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+const BOX_FACES = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6],
+  [0, 2, 6, 4], [1, 3, 7, 5]];
+
 /**
- * Paint zones, then (optionally) the collision body.
+ * The mounted end effector's shape, as the gateway placed it in the base
+ * frame: a box as its eight corners, a capsule as two ends and a radius.
+ * Dashed when the robot's active tool is not the mounted record's.
+ */
+function drawTool(g, tool, project, clipped, theme, scaleAt) {
+  if (!tool || !Array.isArray(tool.shape) || !tool.shape.length) return;
+  const colour = tool.matches_active_tool === false
+    ? (theme.warn || '#e0af3b') : theme.accent;
+  g.strokeStyle = colour;
+  g.fillStyle = colour;
+  g.lineJoin = 'round';
+  g.setLineDash(tool.matches_active_tool === false ? [5, 4] : []);
+  for (const p of tool.shape) {
+    if (p.type === 'box' && Array.isArray(p.corners) && p.corners.length === 8) {
+      const c = p.corners.map(project);
+      if (c.some(clipped)) continue;
+      g.globalAlpha = 0.07;
+      for (const f of BOX_FACES) {
+        g.beginPath();
+        f.forEach((i, k) => (k ? g.lineTo(c[i][0], c[i][1]) : g.moveTo(c[i][0], c[i][1])));
+        g.closePath();
+        g.fill();
+      }
+      g.globalAlpha = 0.9;
+      g.lineWidth = 1.2;
+      g.beginPath();
+      for (const [i, j] of BOX_EDGES) {
+        g.moveTo(c[i][0], c[i][1]);
+        g.lineTo(c[j][0], c[j][1]);
+      }
+      g.stroke();
+    } else if (p.type === 'capsule' && p.a && p.b && scaleAt) {
+      const a = project(p.a), b = project(p.b);
+      if (clipped(a) || clipped(b)) continue;
+      const w = Math.max(2, p.radius * (scaleAt(a) + scaleAt(b)));
+      g.lineCap = 'round';
+      // A translucent body with a thin outline: a fat stroke, then a
+      // slightly thinner one in the background colour would hide the arm,
+      // so the outline is two passes of the same path at two alphas.
+      g.globalAlpha = 0.18;
+      g.lineWidth = w;
+      g.beginPath();
+      g.moveTo(a[0], a[1]);
+      g.lineTo(b[0] + 0.01, b[1] + 0.01);
+      g.stroke();
+      g.globalAlpha = 0.9;
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(a[0], a[1]);
+      g.lineTo(b[0], b[1]);
+      g.stroke();
+      g.lineCap = 'butt';
+    }
+  }
+  g.setLineDash([]);
+  g.globalAlpha = 1;
+  g.lineWidth = 1;
+}
+
+/**
+ * Paint zones, the mounted tool's shape, then (optionally) the collision
+ * body.
  *
  * state: {zones: [...], inside: [names], selected: name|null,
  *         draft: zone|null, capsules: [{a, b, radius, link}]|null,
@@ -180,6 +248,8 @@ export function drawZones(g, state, project, clipped, theme, scaleAt) {
       label(g, at, name, colour, theme);
     }
   }
+
+  drawTool(g, state.tool, project, clipped, theme, scaleAt);
 
   // The body the gateway checks with: fat translucent strokes, so an
   // operator can see whether the capsules really wrap the arm.

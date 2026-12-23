@@ -17,6 +17,10 @@ WHAT IS IN IT. Only setup data a program or a planner needs:
                found, and which controller slot it was written to
     frames     named work frames (pose in the base frame), same provenance
     payloads   named loads (mass and centre of gravity)
+    end_effectors   one record per physical tool: its tool point and
+               payload by name, its shape, its signals and actions, its
+               force sensor settings (fws/end_effectors.py), and
+               `mounted_end_effector`, the one the gateway last mounted
     limits, recipes   reserved; other parts of the gateway fill them
 
 Keep-out zones (`zones.json`) and named I/O signals (`io.json`) have their
@@ -50,7 +54,7 @@ STORE_FILENAME = "cell.json"
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}\Z")
 
 # Sections with named entries that this module validates.
-ENTRY_SECTIONS = ("tools", "frames", "payloads")
+ENTRY_SECTIONS = ("tools", "frames", "payloads", "end_effectors")
 # Sections kept for other owners. Stored and returned untouched.
 OPEN_SECTIONS = ("limits", "recipes")
 # Sections that live in a sibling file owned by another module. They are
@@ -112,6 +116,8 @@ def _empty() -> dict[str, Any]:
         "tools": {},
         "frames": {},
         "payloads": {},
+        "end_effectors": {},
+        "mounted_end_effector": None,
         "io": {},
         "limits": {},
         "recipes": {},
@@ -153,6 +159,8 @@ class CellStore:
                 doc[section] = {}
         if not isinstance(doc.get("robot"), dict):
             doc["robot"] = _empty()["robot"]
+        if not isinstance(doc.get("mounted_end_effector"), dict):
+            doc["mounted_end_effector"] = None
         doc["conventions"] = dict(CONVENTIONS)
         self._doc = doc
 
@@ -241,7 +249,7 @@ class CellStore:
         self._entry_section(section)
         validate_name(name)
         slot = entry.get("slot")
-        if slot is not None:
+        if slot is not None and section in SLOT_RANGE:
             lo, hi = SLOT_RANGE[section]
             if not isinstance(slot, int) or not lo <= slot <= hi:
                 raise CellError(
@@ -289,6 +297,21 @@ class CellStore:
                     raise CellError(
                         f"payload {name!r} is used by tool(s) "
                         f"{', '.join(sorted(users))}")
+            if section in ("tools", "payloads"):
+                key = "tool" if section == "tools" else "payload"
+                users = [n for n, e in self._doc["end_effectors"].items()
+                         if e.get(key) == name]
+                if users:
+                    raise CellError(
+                        f"{key} {name!r} is used by end effector(s) "
+                        f"{', '.join(sorted(users))}")
+            if section == "end_effectors":
+                mounted = self._doc.get("mounted_end_effector") or {}
+                if mounted.get("name") == name:
+                    raise CellError(
+                        f"end effector {name!r} is used: it is the one "
+                        f"mounted. Mount another, or record that nothing "
+                        f"is mounted, before deleting it")
             if section == "tools":
                 users = [f for f, e in self._doc["frames"].items()
                          if e.get("taught_with_tool") == name]
@@ -297,6 +320,23 @@ class CellStore:
                 for f in users:
                     self._doc["frames"][f]["taught_with_tool_deleted"] = True
             del table[name]
+            self._save_locked()
+
+    def mounted(self) -> dict[str, Any] | None:
+        """Which end effector the gateway last mounted, or None."""
+        with self._lock:
+            m = self._doc.get("mounted_end_effector")
+            return dict(m) if isinstance(m, dict) else None
+
+    def set_mounted(self, record: dict[str, Any] | None) -> None:
+        """Record which end effector is on the flange, or that none is."""
+        with self._lock:
+            if record is not None and record.get("name") not in \
+                    self._doc["end_effectors"]:
+                raise CellError(
+                    f"no entry named {record.get('name')!r} in "
+                    f"end_effectors")
+            self._doc["mounted_end_effector"] = record
             self._save_locked()
 
     def set_robot(self, **fields: Any) -> dict[str, Any]:
@@ -437,6 +477,73 @@ SCHEMA: dict[str, Any] = {
                     "parts": {"type": "array"},
                 },
             },
+        },
+        "end_effectors": {
+            "type": "object",
+            "description": "one record per physical tool",
+            "additionalProperties": {
+                "type": "object",
+                "required": ["tool", "payload"],
+                "properties": {
+                    "tool": {"type": "string",
+                             "description": "name of an entry in tools"},
+                    "payload": {"type": "string",
+                                "description": "name of an entry in "
+                                               "payloads"},
+                    "shape": {
+                        "type": "array", "maxItems": 8,
+                        "description": "capsules and boxes in the flange "
+                                       "frame, mm; used by the zone check",
+                        "items": {"oneOf": [
+                            {"type": "object",
+                             "required": ["type", "a", "b", "radius"],
+                             "properties": {
+                                 "type": {"const": "capsule"},
+                                 "a": _VEC3, "b": _VEC3,
+                                 "radius": {"type": "number"},
+                                 "label": {"type": "string"}}},
+                            {"type": "object",
+                             "required": ["type", "center", "size"],
+                             "properties": {
+                                 "type": {"const": "box"},
+                                 "center": _VEC3, "size": _VEC3,
+                                 "rpy_deg": _VEC3,
+                                 "label": {"type": "string"}}},
+                        ]},
+                    },
+                    "signals": {"type": "array", "items": {"type": "string"},
+                                "description": "names from the signal map"},
+                    "actions": {
+                        "type": "object",
+                        "description": "named lists of signal writes",
+                        "additionalProperties": {
+                            "type": "array",
+                            "items": {"type": "object",
+                                      "required": ["signal", "value"]}}},
+                    "force_sensor": {
+                        "type": ["object", "null"],
+                        "properties": {
+                            "payload_kg": {"type": "number"},
+                            "payload_cog_mm": {"oneOf": [_VEC3,
+                                                         {"type": "null"}]},
+                            "reference": {"enum": ["tool", "base"]}}},
+                    "library": {"type": "object",
+                                "description": "the library entry it was "
+                                               "made from, with its sources"},
+                    "kind": {"type": "string"},
+                    "note": {"type": "string"},
+                    "reason": {"type": "string"},
+                    "updated_at": {"type": "number"},
+                    "updated_by": {"type": "string"},
+                    "last_mount": {"type": "object"},
+                },
+            },
+        },
+        "mounted_end_effector": {
+            "type": ["object", "null"],
+            "description": "the end effector the gateway last mounted; "
+                           "null when none, or when it was recorded that "
+                           "nothing is mounted",
         },
         "zones": {"description": "merged in from zones.json when present"},
         "io": {"type": "object",
