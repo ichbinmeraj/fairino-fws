@@ -143,7 +143,7 @@ async function templates(root, api, log, toast) {
         </div>
         <div class="small faint" style="margin-top:6px">
           Checking moves nothing. Sending uploads the file and does not load
-          or run it; start it from the Programs tab.</div>
+          or run it; start it from Programs.</div>
         <div id="tpl-verdict" style="margin-top:12px"></div>
         <div id="tpl-checks"></div>
         <div id="tpl-facts" style="margin-top:12px"></div>
@@ -299,7 +299,7 @@ async function templates(root, api, log, toast) {
   $('tpl-deploy').onclick = async () => {
     if (lastOk !== stamp()) { invalidate(); return; }
     if (!api.token) {
-      toast('Take control on the Operate tab first, then send.', 'err');
+      toast('Take control on Operate first, then send.', 'err');
       return;
     }
     const name = $('tpl-name').value.trim();

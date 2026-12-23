@@ -501,10 +501,34 @@ class TestTeachAndRelease:
         # Entering is confirmed with the gateway's own text and warnings.
         assert "confirmGateway(say(e) + extra" in self.GUIDE
 
-    def test_the_hand_guide_card_is_mounted_first_on_the_teach_tab(self):
+    def test_the_hand_guide_card_heads_its_own_column_on_teach(self):
+        """Hand-guiding used to be the first card of a long page. Teach is
+        three columns now, so it leads the right one: on screen without
+        scrolling, above path recording."""
         assert "handGuideCard($id('#tp-handguide')" in self.TEACH
-        assert self.TEACH.index('id="tp-handguide"') < self.TEACH.index(
-            'id="tp-capture"')
+        side = self.TEACH.index('class="teach-side"')
+        guide = self.TEACH.index('id="tp-handguide"')
+        assert side < guide < self.TEACH.index('id="tp-pathrecord"')
+        assert self.TEACH[side:guide].count('class="card"') == 1
+
+    def test_teach_draws_the_points_and_the_sequence_on_screen(self):
+        """The path drawing reads the sequence the editor shows, through the
+        editor's own callback, and writes names only through esc()."""
+        assert "(steps) => { seqSteps = steps; drawMap(); }" in self.TEACH
+        assert "if (onSteps) onSteps(steps);" in self.SRC
+        i = self.TEACH.index("function drawMap()")
+        body = self.TEACH[i:self.TEACH.index("const renderPoints", i)
+                          if "const renderPoints" in self.TEACH[i:] else i + 5000]
+        assert "<title>${esc(p.name)}</title>" in body
+        assert "createElementNS" not in self.TEACH
+        # It is a drawing of numbers and says so; it promises no clearance.
+        assert "nothing here knows what" in self.TEACH
+
+    def test_a_long_point_name_is_never_cut_to_match_another(self):
+        css = (WEB / "css" / "app.css").read_text()
+        assert (".prog-list .prog-name, .teach-points .prog-name {\n"
+                "  white-space: normal; overflow: visible;") in css
+        assert 'title="${esc(p.name)}: show its numbers and actions"' in self.TEACH
 
     def test_a_policy_change_carries_a_name_and_a_reason(self):
         i = self.SRC.index("export async function changePolicy")

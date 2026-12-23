@@ -1,0 +1,223 @@
+"""The working pages in a real browser, filled the way a cell fills them.
+
+Programs, Teach, Setup and the Diagnose overview are columns now. A column
+is narrow, and the names a cell really has are long: two taught points that
+differ only in their last word, a program called after a whole trial. Only
+a browser can say that such a name is still readable, that nothing pushes
+the page sideways, and that a message does not land on Run or Stop.
+Skipped where Playwright or Chromium is missing, as the other files here.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+import pytest
+
+REQUIRED = bool(os.environ.get("FWS_BROWSER_REQUIRED"))
+
+try:
+    import playwright.sync_api as pw
+except ImportError:
+    if REQUIRED:
+        raise
+    pytest.skip("Playwright is not installed", allow_module_level=True)
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def page(tmp_path_factory):
+    port = _free_port()
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "fws_console.cli", "--simulator",
+         "--port", str(port)],
+        cwd=tmp_path_factory.mktemp("gateway"),
+        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", port), 0.5):
+                    break
+            except OSError:
+                time.sleep(0.3)
+        else:
+            pytest.fail("the simulator gateway did not start")
+        with pw.sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(
+                    executable_path=os.environ.get("FWS_CHROMIUM") or None)
+            except pw.Error as e:
+                if REQUIRED:
+                    raise
+                pytest.skip(f"no Chromium to launch: {e}")
+            pg = browser.new_page(viewport={"width": 1440, "height": 900})
+            pg.goto(f"http://127.0.0.1:{port}/console/")
+            pg.wait_for_function(
+                "document.getElementById('sc-stream-text').textContent"
+                " === 'live'", timeout=15000)
+            pg.gateway = f"http://127.0.0.1:{port}"
+            yield pg
+            browser.close()
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+LONG_A = "raster_row_03_part_edge_long_side_start"
+LONG_B = "raster_row_03_part_edge_long_side_end"
+
+
+def _call(base, method, path, body=None, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-FWS-Control-Token"] = token
+    req = urllib.request.Request(
+        base + path, method=method, headers=headers,
+        data=None if body is None else json.dumps(body).encode())
+    with urllib.request.urlopen(req, timeout=10) as r:
+        raw = r.read()
+    return json.loads(raw) if raw else None
+
+
+@pytest.fixture(scope="module")
+def taught(page):
+    """Forty points and one sequence over the two long names."""
+    base = page.gateway
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["config"], "client_id": "test-seed"})["token"]
+    names = [LONG_A, LONG_B] + [f"P{i}" for i in range(1, 39)]
+    for i, n in enumerate(names):
+        _call(base, "PUT", f"/api/v1/poses/{n}", {
+            "joints": [-170.125 + i, -95.25, 110.5, -105.125, -89.9, 175.5],
+            "tcp": [900.0 + 15 * i, -1234.567 + 40 * i, 182.5 + 9 * i,
+                    -179.987, 0.512, -180.0],
+            "tool": 1, "wobj": 0, "overwrite": True}, token)
+    _call(base, "PUT", "/api/v1/sequences/long_names", {
+        "steps": [{"kind": "move", "pose": LONG_A, "motion": "linear"},
+                  {"kind": "move", "pose": LONG_B, "motion": "linear"},
+                  {"kind": "move", "pose": "P7", "motion": "joint"}],
+        "speed": 20, "expect_revision": None}, token)
+    _call(base, "DELETE", "/api/v1/control", token=token)
+    return names
+
+
+def _open(page, section, tab=None):
+    page.click(f"#section-{section}")
+    if tab:
+        page.click(f"#tab-{tab}")
+    page.wait_for_timeout(900)
+
+
+def _sideways(page):
+    return page.evaluate(
+        "document.documentElement.scrollWidth > innerWidth + 1")
+
+
+def test_teach_shows_two_long_names_whole_and_draws_the_sequence(page, taught):
+    _open(page, "teach")
+    page.wait_for_selector(f'[data-show="{LONG_A}"]')
+    for name in (LONG_A, LONG_B):
+        cut = page.evaluate(
+            "n => { const b = document.querySelector(`[data-show=\"${n}\"]`);"
+            " return b.scrollWidth > b.clientWidth + 1; }", name)
+        assert not cut, f"{name} is cut in the points list"
+    # One dot per point in each of the two views, and no line yet.
+    assert page.locator("#tp-map .tm-pt").count() == 2 * len(taught)
+    assert page.locator("#tp-map .tm-route").count() == 0
+    page.select_option("#sq-pick", "long_names")
+    page.wait_for_selector("#tp-map .tm-route")
+    assert page.locator("#tp-map .tm-route").count() == 2
+    assert "3 moves" in page.inner_text("#tp-map-note")
+    assert not _sideways(page)
+
+
+def test_a_point_opens_its_numbers_and_actions_under_its_row(page, taught):
+    _open(page, "teach")
+    row = page.locator(f'tr[data-pt="{LONG_B}"]')
+    assert not row.locator(".teach-pt-more").is_visible()
+    page.click(f'[data-show="{LONG_B}"]')
+    row = page.locator(f'tr[data-pt="{LONG_B}"]')
+    assert row.locator(".teach-pt-more").is_visible()
+    assert row.locator("[data-goto]").is_visible()
+    # The drawing names the point that is open.
+    assert LONG_B[:20] in page.inner_text("#tp-map")
+
+
+def test_programs_is_three_columns_and_a_message_stays_off_run_and_stop(page):
+    _open(page, "programs", "programs")
+    page.wait_for_selector("#ex-run")
+    xs = page.evaluate(
+        "['.prog-list', '#prog-release', '.prog-run'].map("
+        "s => Math.round(document.querySelector(s).getBoundingClientRect().left))")
+    assert xs[0] < xs[1] < xs[2], xs
+    page.evaluate("""() => {
+        const t = document.getElementById('toasts');
+        for (let i = 0; i < 3; i++) {
+          const d = document.createElement('div');
+          d.className = 'toast err test-toast';
+          d.textContent = 'could not read the list: the gateway did not answer';
+          t.append(d);
+        }}""")
+    hit = page.evaluate("""() => {
+        const r = document.getElementById('toasts').getBoundingClientRect();
+        return ['#ex-run', '#ex-stop', '#btn-stop', '.prog-list .seg'].filter((s) => {
+          const el = document.querySelector(s);
+          if (!el) return false;
+          const q = el.getBoundingClientRect();
+          return q.left < r.right && q.right > r.left
+              && q.top < r.bottom && q.bottom > r.top;
+        });}""")
+    page.evaluate(
+        "document.querySelectorAll('.test-toast').forEach(e => e.remove())")
+    assert hit == [], f"a message covers {hit}"
+    assert not _sideways(page)
+
+
+def test_setup_shows_one_step_at_a_time(page):
+    _open(page, "setup", "setup")
+    page.wait_for_selector("#su-steps")
+    shown = "[...document.querySelectorAll('.setup-stage > [data-step]')]" \
+            ".filter(c => !c.hidden).map(c => c.dataset.step)"
+    assert page.evaluate(shown) == ["payload"]
+    page.click('#su-steps [data-step="frame"]')
+    assert page.evaluate(shown) == ["frame"]
+    assert page.get_attribute(
+        '#su-steps [data-step="frame"]', "aria-selected") == "true"
+    # What the controller holds stays beside every step.
+    assert page.locator("#su-status").is_visible()
+    page.click('#su-steps [data-step="payload"]')
+    assert not _sideways(page)
+
+
+def test_the_overview_has_recent_faults_and_claims_none_it_was_not_given(page):
+    _open(page, "diagnose", "overview")
+    page.wait_for_function(
+        "!document.querySelector('#ov-recent').textContent.includes('reading')")
+    text = page.inner_text("#ov-recent")
+    assert "No controller log kept yet" in text
+    assert page.locator("#ov-recent tr").count() == 0
+
+
+def test_no_working_page_pushes_sideways_on_a_small_screen(page, taught):
+    page.set_viewport_size({"width": 1024, "height": 768})
+    try:
+        for section, tab in (("programs", "programs"), ("teach", None),
+                             ("setup", "setup"), ("diagnose", "overview")):
+            _open(page, section, tab)
+            assert not _sideways(page), f"{section} scrolls sideways at 1024"
+    finally:
+        page.set_viewport_size({"width": 1440, "height": 900})

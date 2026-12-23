@@ -214,8 +214,9 @@ export async function develop(root, api, log, toast) {
       list.innerHTML = files.map((f) => `
         <div role="option" tabindex="0" data-name="${esc(f.name)}"
              aria-selected="${String(f.name === openName)}">
-          <span class="mono">${esc(f.name)}</span>
-          <span class="small faint">${f.bytes ?? '?'} B</span>
+          <span class="mono" title="${esc(f.name)}">${esc(f.name)}</span>
+          <span class="small faint">${f.bytes == null ? '?'
+    : f.bytes < 10000 ? `${f.bytes} B` : `${Math.round(f.bytes / 1024)} kB`}</span>
         </div>`).join('')
         || '<div class="small faint" style="padding:6px">none on the controller</div>';
       for (const el of list.querySelectorAll('[role="option"]')) {

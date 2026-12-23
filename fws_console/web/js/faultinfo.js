@@ -52,7 +52,7 @@ function resetTag(r) {
   return '<span class="tag">reset: not documented</span>';
 }
 
-/** The full explanation, for the Faults tab. */
+/** The full explanation, for the Faults page. */
 export function faultHtml(f) {
   if (!f || !f.faulted) {
     return '<span class="tag ok">no fault</span>';

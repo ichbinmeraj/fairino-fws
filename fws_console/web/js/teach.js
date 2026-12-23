@@ -92,24 +92,19 @@ function moveL(p, speed) {
 
 export async function teach(root, api, log, toast) {
   root.innerHTML = `
-    <div class="grid cols-3">
-      <div class="card" style="grid-column:1 / -1" id="tp-handguide"></div>
-      <div class="card" style="grid-column:1 / -1" id="tp-pathrecord"></div>
-
-      <div class="card" style="grid-column:span 2">
+    <div class="teach-page">
+      <div class="card teach-points">
         <h2>Taught points
           <span class="spacer"></span>
           <span class="small faint">stored by the gateway — the controller
             has no per-point write</span></h2>
         <div class="field-row" style="margin-top:0">
-          <input id="tp-name" placeholder="point name" style="width:160px" class="mono">
+          <input id="tp-name" placeholder="point name" style="flex:1;min-width:0" class="mono">
           <button class="btn btn-primary btn-sm" id="tp-capture">Capture pose</button>
-          <span class="small dim" id="tp-live">waiting for telemetry…</span>
         </div>
-        <div class="scroll" style="max-height:300px;margin-top:10px"><table>
-          <thead><tr><th style="text-align:left">Name</th>
-          <th style="text-align:left">Joints °</th>
-          <th style="text-align:left">TCP mm·°</th><th></th></tr></thead>
+        <div class="small dim mono teach-live" id="tp-live">waiting for telemetry…</div>
+        <div class="scroll teach-list"><table>
+          <thead><tr><th style="text-align:left">Name · X Y Z mm</th></tr></thead>
           <tbody id="tp-rows"></tbody></table></div>
         <div class="field-row" style="margin-top:10px">
           <label>speed %</label>
@@ -131,7 +126,23 @@ export async function teach(root, api, log, toast) {
           the loaded program. Someone must be at the E-stop.</div>
       </div>
 
-      <div class="card" style="grid-column:1 / -1" id="tp-sequences"></div>
+      <div class="teach-mid">
+        <div class="card teach-map">
+          <h2>Path
+            <span class="spacer"></span>
+            <span class="small faint" id="tp-map-note"></span></h2>
+          <div id="tp-map"></div>
+        </div>
+        <div class="card" id="tp-sequences"></div>
+      </div>
+
+      <div class="teach-side">
+        <div class="card" id="tp-handguide"></div>
+        <div class="card" id="tp-pathrecord"></div>
+      </div>
+    </div>
+
+    <div class="grid cols-3 teach-more">
 
       <div class="card">
         <h2>Controller point lookup</h2>
@@ -222,8 +233,9 @@ export async function teach(root, api, log, toast) {
       live = { joints: f.joints.slice(0, 6), tcp: f.tcp.slice(0, 6) };
       poseWithheld = false;
       liveEl.textContent =
-        `J ${live.joints.map((v) => v.toFixed(1)).join(' ')}  ·  `
+        `J ${live.joints.map((v) => v.toFixed(1)).join(' ')}\n`
         + `TCP ${live.tcp.slice(0, 3).map((v) => v.toFixed(1)).join(' ')}`;
+      drawMapSoon();
     } else {
       // No pose in this frame. Withheld by the gateway (not numbers) is
       // said as such; absent for another reason (not trusted on this robot
@@ -277,8 +289,89 @@ export async function teach(root, api, log, toast) {
     if (p) applyPolicy(p);
   };
   $id('#tp-goto-switch').onclick = switchGoto;
+  let seqSteps = [];
+  let shown = null;         // the point whose actions are open
   const seq = sequenceCard($id('#tp-sequences'), api, log, toast,
-    () => points.map((p) => p.name));
+    () => points.map((p) => p.name),
+    (steps) => { seqSteps = steps; drawMap(); });
+
+  /* The path, drawn flat: from above (X right, Y up) and from the side
+   * (X right, Z up), both to one scale, in the base frame. Every taught
+   * point is a dot; the sequence on screen is the line through its moves,
+   * numbered in the order the arm takes them; the ring is the tool now.
+   * It is a drawing of the numbers, not a check: nothing here knows what
+   * is in the way. */
+  let mapQueued = false;
+  const drawMapSoon = () => {
+    if (mapQueued) return;
+    mapQueued = true;
+    setTimeout(() => { mapQueued = false; drawMap(); }, 400);
+  };
+  function drawMap() {
+    const host = $id('#tp-map');
+    if (!host) return;
+    const byName = new Map(points.map((p) => [p.name, p]));
+    const route = [];
+    for (const s of seqSteps) {
+      const names = s.kind === 'move' ? [s.pose]
+        : s.kind === 'arc' ? [s.via, s.to] : [];
+      for (const n of names) { const p = byName.get(n); if (p) route.push(p); }
+    }
+    const all = points.map((p) => p.tcp);
+    if (live) all.push(live.tcp);
+    $id('#tp-map-note').textContent = route.length
+      ? `${route.length} move${route.length === 1 ? '' : 's'} of the sequence on screen`
+      : (points.length ? 'no sequence on screen: points only' : '');
+    if (!all.length) {
+      host.innerHTML = '<div class="small faint teach-map-empty">Capture a '
+        + 'point and it is drawn here, from above and from the side.</div>';
+      return;
+    }
+    const W = 640, H = 300, PAD = 26, GAP = 28;
+    const paneW = (W - GAP) / 2, paneH = H - PAD - 8;
+    const ext = (i) => {
+      let lo = Math.min(0, ...all.map((t) => t[i]));
+      let hi = Math.max(0, ...all.map((t) => t[i]));
+      if (hi - lo < 200) { const m = (hi + lo) / 2; lo = m - 100; hi = m + 100; }
+      return [lo, hi];
+    };
+    const [x0, x1] = ext(0), [y0, y1] = ext(1), [z0, z1] = ext(2);
+    const scale = Math.min((paneW - 2 * PAD) / (x1 - x0),
+      (paneH - 2 * PAD) / Math.max(y1 - y0, z1 - z0));
+    const pane = (ox, lo, hi, vi, label) => {
+      const cx = ox + paneW / 2, cy = 8 + paneH / 2;
+      const X = (t) => cx + (t[0] - (x0 + x1) / 2) * scale;
+      const Y = (t) => cy - (t[vi] - (lo + hi) / 2) * scale;
+      const o = [0, 0, 0];
+      let g = `<rect class="tm-pane" x="${ox}" y="8" width="${paneW}" height="${paneH}" rx="6"/>`
+        + `<text class="tm-label" x="${ox + 10}" y="26">${label}</text>`
+        + `<path class="tm-base" d="M${X(o) - 6} ${Y(o)}h12M${X(o)} ${Y(o) - 6}v12"/>`;
+      if (route.length > 1) {
+        g += `<polyline class="tm-route" points="${route.map((p) =>
+          `${X(p.tcp).toFixed(1)},${Y(p.tcp).toFixed(1)}`).join(' ')}"/>`;
+      }
+      const order = new Map();
+      route.forEach((p, i) => { if (!order.has(p.name)) order.set(p.name, i + 1); });
+      for (const p of points) {
+        const on = order.has(p.name), sel = p.name === shown;
+        g += `<circle class="tm-pt${on ? ' on' : ''}${sel ? ' sel' : ''}" cx="${X(p.tcp).toFixed(1)}" cy="${Y(p.tcp).toFixed(1)}" r="${sel ? 5 : 3.5}"><title>${esc(p.name)}</title></circle>`;
+        if ((on && points.length <= 40) || sel) {
+          const left = X(p.tcp) > ox + paneW * 0.6;   // keep the label in its pane
+          g += `<text class="tm-n${sel ? ' sel' : ''}" ${left ? 'text-anchor="end" ' : ''}x="${(X(p.tcp) + (left ? -8 : 8)).toFixed(1)}" y="${(Y(p.tcp) - 7).toFixed(1)}">${sel ? esc(p.name.length > 26 ? `${p.name.slice(0, 25)}…` : p.name) : order.get(p.name)}</text>`;
+        }
+      }
+      if (live) g += `<circle class="tm-live" cx="${X(live.tcp).toFixed(1)}" cy="${Y(live.tcp).toFixed(1)}" r="7"/>`;
+      return g;
+    };
+    const nice = [10, 20, 50, 100, 200, 500, 1000].find((v) => v * scale >= 40) || 1000;
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img"
+        aria-label="Taught points and the sequence, from above and from the side">
+      ${pane(0, y0, y1, 1, 'From above · X right, Y up')}
+      ${pane(paneW + GAP, z0, z1, 2, 'From the side · X right, Z up')}
+      <path class="tm-scale" d="M2 ${H - 8}h${(nice * scale).toFixed(1)}"/>
+      <text class="tm-label" x="${(nice * scale + 10).toFixed(1)}" y="${H - 4}">${nice} mm · + is the base · ring is the tool now</text>
+    </svg>`;
+  }
 
   const refreshPoints = async () => {
     try {
@@ -292,18 +385,32 @@ export async function teach(root, api, log, toast) {
 
   const renderPoints = () => {
     const pts = points;
+    if (shown && !pts.some((p) => p.name === shown)) shown = null;
     $id('#tp-rows').innerHTML = pts.map((p, i) => `
-      <tr><td style="text-align:left" class="mono">${esc(p.name)}</td>
-      <td style="text-align:left" class="mono small dim">${p.joints.map((v) => v.toFixed(1)).join(' ')}</td>
-      <td style="text-align:left" class="mono small dim">${p.tcp.map((v) => v.toFixed(1)).join(' ')}</td>
-      <td style="text-align:right;white-space:nowrap">
+      <tr data-pt="${esc(p.name)}" class="clickable${p.name === shown ? ' is-shown' : ''}">
+      <td style="text-align:left" class="mono"><button class="prog-name"
+        data-show="${esc(p.name)}" title="${esc(p.name)}: show its numbers and actions">${esc(p.name)}</button>${
+        p.name === homePose ? ' <span class="tag">home</span>' : ''}
+        <span class="mono small dim teach-xyz">${p.tcp.slice(0, 3).map((v) => v.toFixed(1)).join('  ')}</span></td>
+      <td class="teach-pt-more">
+        <div class="mono small dim">J ${p.joints.map((v) => v.toFixed(1)).join(' ')}</div>
+        <div class="mono small dim">TCP ${p.tcp.map((v) => v.toFixed(1)).join(' ')}</div>
+        <div class="teach-pt-actions">
         <button class="btn btn-sm" data-cmd="1" data-goto="${esc(p.name)}">go to</button>
         <button class="btn btn-sm btn-ghost" data-cmd="1" data-sethome="${esc(p.name)}">${
           p.name === homePose ? 'home ✓' : 'set home'}</button>
         <button class="btn btn-sm btn-ghost" data-lua="${i}">lua</button>
         <button class="btn btn-sm btn-ghost" data-del="${esc(p.name)}">delete</button>
+        </div>
       </td></tr>`).join('')
-      || '<tr><td colspan="4"><span class="small faint">no points yet — jog the arm, name the pose, capture</span></td></tr>';
+      || '<tr><td ><span class="small faint">no points yet — jog the arm, name the pose, capture</span></td></tr>';
+    for (const b of root.querySelectorAll('[data-show]')) {
+      b.onclick = () => {
+        shown = shown === b.dataset.show ? null : b.dataset.show;
+        renderPoints();
+      };
+    }
+    drawMap();
 
     for (const b of root.querySelectorAll('[data-goto]')) {
       b.onclick = () => goTo(api, log, toast, b.dataset.goto, gotoSpeed());

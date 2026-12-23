@@ -71,15 +71,23 @@ export async function setup(root, api, log, toast) {
   let cell = { tools: {}, frames: {}, payloads: {}, robot: {} };
 
   root.innerHTML = `
-    <div class="card" style="margin-bottom:14px">
-      <h2>Robot and controller
-        <span class="spacer"></span>
-        <button class="btn btn-sm btn-ghost" id="su-refresh">Refresh</button></h2>
-      <div id="su-status">${skeleton(2)}</div>
+    <div class="setup-page">
+    <div class="setup-nav" id="su-steps" role="tablist"
+         aria-label="What the arm carries, in the order to set it up">
+      <h2>What the arm carries</h2>
+      <button role="tab" data-step="payload" aria-selected="true"><i>1</i>
+        <span><b>Payload</b><small>what hangs on the flange</small></span></button>
+      <button role="tab" data-step="tool" aria-selected="false"><i>2</i>
+        <span><b>Tool point</b><small>where the tool tip is</small></span></button>
+      <button role="tab" data-step="frame" aria-selected="false"><i>3</i>
+        <span><b>Work frame</b><small>table, fixture, part</small></span></button>
+      <p class="small faint">Set them up in this order: the tool point
+        is measured with the payload on, and a work frame is touched with the
+        tool.</p>
     </div>
 
-    <div class="grid cols-3">
-      <div class="card">
+    <div class="setup-stage">
+      <div class="card" data-step="payload">
         <h2>1 · Payload <span class="spacer"></span>
           <span class="small faint">what hangs on the flange</span></h2>
         <div class="field-row" style="margin-top:0">
@@ -105,7 +113,7 @@ export async function setup(root, api, log, toast) {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" data-step="tool" hidden>
         <h2>2 · Tool point <span class="spacer"></span>
           <span class="small faint">where the tool tip is</span></h2>
         <div class="field-row" style="margin-top:0">
@@ -137,7 +145,7 @@ export async function setup(root, api, log, toast) {
           </div>
           <div class="field-row" style="margin-top:0">
             <button class="btn btn-sm btn-ghost" id="tl-pin"
-              title="Shows a Capture button over the Operate tab, where the jog controls are">
+              title="Shows a Capture button on Operate, where the jog controls are">
               Capture while jogging →</button>
           </div>
           <table><thead><tr><th>#</th><th>Flange X Y Z</th><th>Fit mm</th><th></th>
@@ -173,7 +181,7 @@ export async function setup(root, api, log, toast) {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" data-step="frame" hidden>
         <h2>3 · Work frame <span class="spacer"></span>
           <span class="small faint">table, fixture, part</span></h2>
         <div class="field-row" style="margin-top:0">
@@ -203,7 +211,7 @@ export async function setup(root, api, log, toast) {
           <div class="field-row">
             <button class="btn btn-sm btn-ghost" id="fr-clear">Start over</button>
             <button class="btn btn-sm btn-ghost" id="fr-pin"
-              title="Shows a Capture button over the Operate tab, where the jog controls are">
+              title="Shows a Capture button on Operate, where the jog controls are">
               Capture while jogging →</button>
           </div>
         </div>
@@ -219,6 +227,14 @@ export async function setup(root, api, log, toast) {
           <button class="btn btn-sm btn-primary" id="fr-save" data-cmd="1">Save</button>
         </div>
       </div>
+    </div>
+
+    <div class="card setup-now">
+      <h2>On the controller now
+        <span class="spacer"></span>
+        <button class="btn btn-sm btn-ghost" id="su-refresh">Refresh</button></h2>
+      <div id="su-status">${skeleton(2)}</div>
+    </div>
     </div>
 
     <div class="card" style="margin-top:14px">
@@ -788,6 +804,22 @@ export async function setup(root, api, log, toast) {
   window.addEventListener('hashchange', () => setTimeout(renderBar, 0));
 
   $('#su-refresh').onclick = refresh;
+
+  // One step on screen at a time. The step is kept with the draft, so a
+  // capture made on Operate comes back to the step it belongs to.
+  const showStep = (step) => {
+    for (const b of root.querySelectorAll('#su-steps [data-step]')) {
+      b.setAttribute('aria-selected', b.dataset.step === step ? 'true' : 'false');
+    }
+    for (const c of root.querySelectorAll('.setup-stage > [data-step]')) {
+      c.hidden = c.dataset.step !== step;
+    }
+    draft.step = step; keep();
+  };
+  for (const b of root.querySelectorAll('#su-steps [data-step]')) {
+    b.onclick = () => showStep(b.dataset.step);
+  }
+  showStep(['payload', 'tool', 'frame'].includes(draft.step) ? draft.step : 'payload');
   setup.refresh = refresh;
 
   renderParts();

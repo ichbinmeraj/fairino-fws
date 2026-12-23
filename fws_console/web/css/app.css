@@ -558,17 +558,25 @@ nav.rail button { position: relative; }
 
 /* ---------------------------------------------------------------- toasts */
 
+/* Bottom right, growing upwards: every page keeps its actions along the
+   top (Stop, Run, Take control, Refresh) and its lists on the left, and a
+   message must never sit on a control somebody is reaching for. */
 #toasts {
-  position: fixed; right: 16px; top: 64px; z-index: 100;
-  display: flex; flex-direction: column; gap: 8px;
-  width: min(360px, calc(100vw - 32px));
+  position: fixed; right: 16px; bottom: 16px; z-index: 100;
+  display: flex; flex-direction: column-reverse; gap: 8px;
+  width: min(360px, calc(100vw - 100px));
   pointer-events: none;
 }
-/* On Operate the top-right corner is the Master card. A message there sat on
-   Take control, and the lease-lost message (which stays until clicked) asks
-   for exactly that button. Sit beside the column instead. */
+/* On Operate the bottom is the deck and the readout. Messages sit in the
+   stage's top left instead, under the model badge, clear of the tool row,
+   the Master card and the jog pad. */
 @media (min-width: 1151px) {
-  body:has(section[data-tab="operate"]:not([hidden])) #toasts { right: 406px; }
+  body:has(section[data-tab="operate"]:not([hidden])) #toasts {
+    right: auto; left: 84px; bottom: auto; top: 112px; flex-direction: column;
+  }
+}
+@media (max-width: 860px) {
+  #toasts { width: min(360px, calc(100vw - 32px)); }
 }
 .toast {
   display: flex; align-items: flex-start; gap: 9px;
@@ -1046,7 +1054,7 @@ kbd {
 
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: var(--fs-md); }
 .kv dt { color: var(--dim); }
-.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 
 .skeleton {
   border-radius: var(--r-s); background: var(--hover);
@@ -1095,7 +1103,7 @@ kbd {
 
 .wb {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) 220px;
+  grid-template-columns: clamp(200px, 21vw, 290px) minmax(0, 1fr) 220px;
   grid-template-rows: minmax(0, 1fr) auto;
   gap: 14px;
   height: calc(100vh - 120px);
@@ -1403,3 +1411,186 @@ tr.clickable:hover td { background: var(--hover, rgba(127,127,127,.08)); }
   background: var(--dim); border-radius: 1px;
 }
 .check-sub { padding: 0 0 6px 28px; }
+
+/* ---------------------------------------------------------------- programs
+ * Three columns: which program, what stands between it and a run with its
+ * source, and the run itself. The run column stays put while the middle
+ * scrolls.
+ */
+.prog-page {
+  display: grid; gap: 14px; align-items: start;
+  grid-template-columns: minmax(320px, 1fr) minmax(0, 1.6fr) 320px;
+}
+.prog-page > * { min-width: 0; }
+.prog-list > h2 { flex-wrap: wrap; row-gap: 10px; }
+.prog-list .scroll { max-height: calc(100dvh - 300px); }
+/* A row is the name and its size. The actions for a program show under its
+   row once it is the one shown, so no row has to fit five buttons. */
+.prog-list table, .prog-list thead, .prog-list tbody { display: block; }
+.prog-list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.prog-list td:first-child {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.prog-list .prog-actions {
+  grid-column: 1 / -1; display: none; text-align: left; padding-top: 0;
+}
+.prog-list tr.is-shown .prog-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.prog-list tr.is-shown td:not(.prog-actions) { border-bottom-color: transparent; }
+.prog-list th:last-child { display: none; }
+.prog-run { position: sticky; top: 0; }
+.prog-run-main { width: 100%; height: 44px; }
+.prog-run-row { display: flex; gap: 6px; margin-top: 8px; }
+.prog-run-row .btn { flex: 1; padding: 0 8px; }
+.prog-speed { display: flex; }
+.prog-speed button { flex: 1; }
+.prog-source .jsonview { max-height: calc(100dvh - 420px); min-height: 220px; overflow: auto; }
+.prog-name {
+  border: none; background: none; padding: 0; cursor: pointer;
+  font: inherit; color: var(--text); text-align: left;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.prog-name:hover { text-decoration: underline; }
+tr.is-shown td { background: var(--accent-bg); }
+tr.is-shown { box-shadow: inset 2px 0 0 var(--text); }
+@media (max-width: 1250px) {
+  .prog-page { grid-template-columns: minmax(0, 1fr) 300px; }
+  .prog-list { grid-column: 1 / -1; }
+}
+@media (max-width: 860px) {
+  .prog-page { grid-template-columns: minmax(0, 1fr); }
+  .prog-run { position: static; }
+}
+
+/* ------------------------------------------------------------------ setup
+   The three things the arm carries, one at a time: the steps on the left,
+   the step in the middle, what the controller holds now on the right. */
+.setup-page {
+  display: grid; gap: 14px; align-items: start;
+  grid-template-columns: 230px minmax(0, 1fr) 340px;
+}
+.setup-page > * { min-width: 0; }
+.setup-nav { display: flex; flex-direction: column; gap: 2px; }
+.setup-nav h2 {
+  font-size: var(--fs-2xs); font-weight: 500; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--dim); margin: 6px 12px 10px;
+}
+.setup-nav button {
+  display: flex; align-items: flex-start; gap: 12px; text-align: left;
+  padding: 10px 12px; border: none; border-radius: var(--r-m);
+  background: none; color: var(--dim); font: inherit; cursor: pointer;
+}
+.setup-nav button:hover { background: var(--hover); }
+.setup-nav button[aria-selected="true"] {
+  background: var(--surface); color: var(--text);
+  box-shadow: inset 2px 0 0 var(--text);
+}
+.setup-nav button i {
+  font-family: var(--mono); font-size: var(--fs-sm); font-weight: 500; font-style: normal;
+  width: 22px; height: 22px; flex: none; border-radius: 50%;
+  border: 1px solid var(--line-2); display: grid; place-items: center;
+}
+.setup-nav button[aria-selected="true"] i { border-color: var(--text); }
+.setup-nav button b { display: block; font-weight: 500; }
+.setup-nav button small { display: block; font-size: var(--fs-sm); color: var(--faint); }
+.setup-nav p { margin: 14px 12px 0; }
+.setup-stage .card { max-width: 760px; }
+.setup-now .kv { grid-template-columns: 1fr; gap: 2px 0; }
+.setup-now .kv > .dim { margin-top: 10px; font-size: var(--fs-sm); }
+.setup-now .kv > span { overflow-wrap: anywhere; }
+@media (max-width: 1250px) {
+  .setup-page { grid-template-columns: 210px minmax(0, 1fr); }
+  .setup-now { grid-column: 1 / -1; }
+  .setup-now .kv { grid-template-columns: max-content 1fr; gap: 6px 16px; }
+  .setup-now .kv > .dim { margin-top: 0; }
+}
+@media (max-width: 860px) {
+  .setup-page { grid-template-columns: 1fr; }
+  .setup-nav { flex-direction: row; flex-wrap: wrap; }
+  .setup-nav h2, .setup-nav p { display: none; }
+  .setup-nav button { flex: 1 1 150px; }
+}
+
+/* ------------------------------------------------------------------ teach
+   The points on the left, the path they make in the middle, teaching by
+   hand on the right. */
+.teach-page {
+  display: grid; gap: 14px; align-items: start;
+  grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.7fr) minmax(300px, 0.9fr);
+}
+.teach-page > * { min-width: 0; }
+.teach-mid, .teach-side { display: grid; gap: 14px; min-width: 0; }
+.teach-mid > *, .teach-side > * { min-width: 0; }
+.teach-more { margin-top: 14px; }
+.teach-live { white-space: pre-line; margin-top: 8px; overflow-wrap: anywhere; }
+.teach-list { max-height: calc(100dvh - 520px); min-height: 180px; margin-top: 10px; }
+.teach-points table, .teach-points thead, .teach-points tbody { display: block; }
+.teach-points tr { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* The name gets the whole row: "…_start" and "…_end" must never be cut to
+   the same letters. The position sits under it. */
+.teach-points td:first-child {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0;
+}
+.teach-points .prog-name { max-width: 100%; }
+.teach-xyz { flex-basis: 100%; white-space: pre; }
+.teach-pt-more { grid-column: 1 / -1; display: none; text-align: left; padding-top: 0; }
+.teach-pt-more > div { overflow-wrap: anywhere; }
+tr.is-shown .teach-pt-more { display: block; }
+.teach-points tr.is-shown td:not(.teach-pt-more) { border-bottom-color: transparent; }
+.teach-pt-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+#tp-map svg { display: block; width: 100%; height: auto; }
+.teach-map-empty { padding: 28px 0; }
+.tm-pane { fill: var(--bg); stroke: var(--line); }
+.tm-label { fill: var(--faint); font-family: var(--sans); font-size: var(--fs-xs); }
+.tm-base { stroke: var(--faint); stroke-width: 1; fill: none; }
+.tm-route { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
+.tm-pt { fill: var(--surface); stroke: var(--faint); stroke-width: 1.2; }
+.tm-pt.on { fill: var(--text); stroke: var(--text); }
+.tm-pt.sel { fill: var(--text); stroke: var(--bg); stroke-width: 2; }
+.tm-n.sel { fill: var(--text); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.tm-n { fill: var(--dim); font-family: var(--mono); font-size: var(--fs-2xs); }
+.tm-live { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.tm-scale { stroke: var(--dim); stroke-width: 2; }
+@media (max-width: 1400px) {
+  .teach-page { grid-template-columns: minmax(290px, 0.8fr) minmax(0, 1.6fr); }
+  .teach-side { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+}
+@media (max-width: 900px) {
+  .teach-page { grid-template-columns: 1fr; }
+  .teach-list { max-height: 320px; }
+}
+/* Columns are narrow: a row of controls wraps instead of pushing out. */
+.teach-page .field-row, .prog-page .field-row, .setup-page .field-row { flex-wrap: wrap; }
+.teach-page .card > h2, .prog-page .card > h2, .setup-page .card > h2 { flex-wrap: wrap; row-gap: 6px; }
+.teach-page select, .teach-page input[type="text"], .teach-page input:not([type]) { max-width: 100%; min-width: 0; }
+#sq-name { flex: 1 1 170px; min-width: 0; }
+
+/* On the overview a warning wears the header's mark, the amber diamond.
+   The ring stays what it is on a release: a check nobody has done yet. */
+#ov-list .check-row.warn .check-mark {
+  width: 9px; height: 9px; margin: 2px; border: none; border-radius: 1px;
+  background: var(--warn); transform: rotate(45deg);
+}
+.ov-recent { max-height: calc(100dvh - 330px); min-height: 200px; }
+#prog-runparts h2 {
+  display: flex; align-items: center; gap: 8px;
+  font-size: var(--fs-2xs); font-weight: 500; color: var(--faint);
+  text-transform: uppercase; letter-spacing: 0.08em; margin: 18px 0 10px;
+}
+.prog-detail { display: grid; gap: 14px; }
+.prog-detail > * { min-width: 0; }
+/* A wide screen has room for the source beside its checks. */
+@media (min-width: 1750px) {
+  .prog-page { grid-template-columns: minmax(320px, 0.7fr) minmax(0, 2.6fr) 320px; }
+  .prog-detail { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: start; }
+  .prog-source .jsonview { max-height: calc(100dvh - 240px); }
+}
+.prog-source { margin-top: 12px; }
+.prog-detail .prog-source { margin-top: 0; }
+/* Three working columns want the width a big monitor has. */
+section[data-tab="programs"], section[data-tab="teach"] { max-width: 1840px; }
+#tp-map svg { max-height: 330px; }
+/* A name that does not fit breaks onto a second line. It is never cut:
+   two names that differ only at the end must stay two names. */
+.prog-list .prog-name, .teach-points .prog-name {
+  white-space: normal; overflow: visible; overflow-wrap: anywhere;
+}
