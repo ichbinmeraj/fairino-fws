@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.1.0a20] — 2026-12-23
+
+The console after a second walk through it as the people who use it.
+Search finds a control by what it does, every field has a name for a
+screen reader, buttons are taller under a finger on a tablet, and the
+Diagnose overview shows how much each row asks. Nothing the gateway sends
+to a controller changes.
+
 ### Added
 - Console: search (Ctrl K) finds a control by what it does. "payload" or
   "weight" opens Setup and "temperature" opens Drives, ahead of the routes
@@ -32,6 +40,24 @@
 - `fws.client`: the refusal of a call without control says
   `with client.control("<domain>"):`, where `client` is your FWS object. It
   assumed the variable was named `fws`.
+
+### Known
+- Joint torque on an FR20 with robot software 3.9.8 is the same number as
+  the motor current, and it is not N·m at the joint. Over CNDE that
+  controller sends the same six numbers as `actual_joint_torque`,
+  `actual_joint_current` and `joint_driver_torque`, and it answers
+  `GetJointTorques(1)` with numbers that agree with them. With the arm
+  still, joint 2 read 2.38 while the arm's own weight, worked out from
+  FAIRINO's published link masses, puts about 320 N·m on it in that
+  pose, and joint 3 read 0.55 against about 76. That is one arm, one
+  pose and one robot software; no other arm has been looked at this way.
+  The console tags the reading "unconfirmed", which is right, and prints
+  N·m beside it, which is not. The comparison added in 0.1.0a19 has a
+  flaw: it removes the tag after three matches once a joint reports 5 or
+  more, and two answers of one controller that agree show only that
+  they are the same number. It will be changed so that agreement alone
+  never removes the tag. Until then, do not take the unit from a missing
+  tag.
 
 ## [0.1.0a19] — 2026-12-23
 
