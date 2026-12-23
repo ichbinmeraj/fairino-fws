@@ -154,3 +154,12 @@ class TestThePageUsesIt:
         assert "r.trust === 'documented'" in render
         assert "esc(r.trust_note" in render
         assert 'class="tag warn">unconfirmed<' in render
+
+    def test_the_config_page_says_what_the_last_comparison_said(self):
+        """While the label is there, the gateway's last turn says why: the
+        arm carried nothing, a program ran, the controller does not answer
+        the call. Without it the label just stays."""
+        i = DEV.index("'/api/v1/sensors/joint_torques', '#cf-torque'")
+        render = DEV[i:DEV.index("loadSlots();", i)]
+        assert "r.last_comparison ?" in render
+        assert "esc(r.last_comparison)" in render

@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+### Added
+- **The gateway confirms a joint torque by itself.** Where the status data
+  carries joint torque that nothing has confirmed on that robot software
+  (over CNDE, and in the 657-byte frame on 8083), the label "unconfirmed"
+  went away only when a person attested the field. The gateway now compares
+  the reading with the controller's answer to `GetJointTorques(1)`, as it
+  compares the position: every `cross_check_s`, while no program runs and
+  the arm is still, only if the link is free and with the short background
+  timeout. Three matches confirm the reading, and three mismatches in a row
+  contradict it and take it off the screen. A match counts only when a
+  joint carries at least 5 N·m, because six numbers near zero agree in any
+  unit and order, and a turn is skipped when the stream's own two readings
+  around the answer differ, so noise cannot contradict a reading that is
+  right. A mismatch keeps both readings in the evidence.
+- No vendor SDK release sends `GetJointTorques`. It answered on robot
+  software 3.8.1.1 and 3.8.5.1, on site; whether a later one answers it is
+  not known. A controller that answers with a fault is asked once, and
+  `GET /sensors/joint_torques` then says that only a person can confirm the
+  reading. A reading that was checked on site, is confirmed or was
+  contradicted is settled, and its controller gets no call from this.
+- `GET /sensors/joint_torques` gains `last_comparison`: what the last turn
+  of the comparison said, while the reading is unconfirmed.
+- On the CNDE source, what the comparisons have shown is kept in
+  `cnde_trust.json` for one robot software and dropped when the controller
+  reports another. The 8083 store has always done this; the call that ties
+  evidence to the robot software did not reach the CNDE store, because it
+  asked for a frame length.
+
 ### Fixed
 - **An event filter names commands by the word the docs give.** A command
   reaches `/ws/events` and `/api/v1/events/stream` as `audit.<action>`, and

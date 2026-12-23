@@ -69,7 +69,9 @@ attention is the one thing seen.
 
 A force block or a joint torque that nothing has confirmed on this robot
 software yet is drawn with the label "unconfirmed": it is the controller's
-number, and nothing in the gateway relies on it. A card with nothing to draw
+number, and nothing in the gateway relies on it. The label goes when the
+reading is confirmed: joint torque by the gateway's own comparison with the
+controller, the force block by a person's attestation. A card with nothing to draw
 says why in one line: the robot has not been heard yet, the numbers were not
 numbers, the reading did not match the controller's own answer, or this
 robot's status data holds none.
