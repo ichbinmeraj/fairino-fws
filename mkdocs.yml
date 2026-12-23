@@ -79,6 +79,7 @@ nav:
       - Sanding: sanding.md
       - Testing your code: testing.md
       - Events, recordings & metrics: events-and-observability.md
+      - MQTT: mqtt.md
       - History & backups: history-and-backups.md
   - Concepts:
       - Control lease & safety: control-and-safety.md

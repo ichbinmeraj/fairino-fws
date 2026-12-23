@@ -715,6 +715,96 @@ class HeartbeatSettings(FiniteModel):
                     "margin.")
 
 
+class MqttSettings(FiniteModel):
+    """Publish state, faults and events to an MQTT broker (fws/mqtt.py).
+
+    Off by default. Publish only: the gateway subscribes to nothing, so no
+    command can reach it this way. It dials out to the broker and opens no
+    port."""
+
+    enabled: bool = Field(
+        default=False,
+        description="Publish to the broker below. Needs robot_id.")
+    host: str = Field(
+        default="127.0.0.1",
+        description="The broker. Anything but this machine needs tls and "
+                    "either a user name with password_file or a client "
+                    "certificate.")
+    port: int | None = Field(
+        default=None, ge=1, le=65535,
+        description="Default 1883, or 8883 with tls.")
+    tls: bool = Field(default=False)
+    ca_file: pathlib.Path | None = Field(
+        default=None,
+        description="The CA that signed the broker's certificate. Unset "
+                    "uses the system's. The certificate and the host name "
+                    "are always checked; there is no switch for that.")
+    cert_file: pathlib.Path | None = Field(
+        default=None, description="Client certificate, if the broker "
+                                  "identifies clients by one.")
+    key_file: pathlib.Path | None = Field(
+        default=None, description="Its key, when not in cert_file.")
+    username: str = Field(default="", max_length=256)
+    password_file: pathlib.Path | None = Field(
+        default=None,
+        description="A file holding the password and nothing else. The "
+                    "password itself has no setting, so it is in no config "
+                    "file and no environment listing.")
+    allow_public_broker: bool = Field(
+        default=False,
+        description="Let the broker be a public address. Off, a connection "
+                    "that reached anything but a loopback, private or "
+                    "link-local address is closed before a byte is sent.")
+    topic_prefix: str = Field(
+        default="fws",
+        description="What every topic starts with, the same on every robot "
+                    "of a fleet: e.g. plant/hall2.")
+    robot_id: str = Field(
+        default="",
+        description="This robot's own topic level, unique at the broker: "
+                    "topics are <topic_prefix>/<robot_id>/...")
+    state_period_s: float = Field(
+        default=1.0, ge=0.2, le=60,
+        description="How often the state message is published.")
+    keepalive_s: int = Field(
+        default=30, ge=5, le=600,
+        description="After 1.5 times this without a word from the gateway "
+                    "the broker publishes its last will: online false.")
+    events: tuple[str, ...] = Field(
+        default=(),
+        description="Only these event families or kinds, named as for "
+                    "/ws/events (fault, program, motion, watchdog). Empty "
+                    "publishes every event.")
+
+    @field_validator("topic_prefix")
+    @classmethod
+    def _prefix_is_topic_levels(cls, v: str) -> str:
+        from .mqtt import PREFIX
+        if not PREFIX.match(v):
+            raise ValueError(
+                "one to eight levels of letters, digits, _ and -, joined "
+                "by /: no wildcard, no space, no leading or trailing /")
+        return v
+
+    @field_validator("robot_id")
+    @classmethod
+    def _robot_id_is_one_level(cls, v: str) -> str:
+        from .mqtt import ROBOT_ID
+        if v and not ROBOT_ID.match(v):
+            raise ValueError(
+                "one topic level: letters, digits, _ and -, at most 64")
+        return v
+
+    @property
+    def broker_is_this_machine(self) -> bool:
+        from .mqtt import host_is_loopback
+        return host_is_loopback(self.host)
+
+    @property
+    def identifies_itself(self) -> bool:
+        return bool((self.username and self.password_file) or self.cert_file)
+
+
 class Settings(BaseSettings):
     """Complete FWS configuration."""
 
@@ -751,6 +841,7 @@ class Settings(BaseSettings):
     prompt: PromptSettings = Field(default_factory=PromptSettings)
     heartbeat: HeartbeatSettings = Field(default_factory=HeartbeatSettings)
     fault_logs: FaultLogSettings = Field(default_factory=FaultLogSettings)
+    mqtt: MqttSettings = Field(default_factory=MqttSettings)
 
     def audit_file(self) -> pathlib.Path | None:
         """The resolved audit path: relative names sit in server.data_dir."""
@@ -857,10 +948,39 @@ class Settings(BaseSettings):
                     f"machine or a private address. The prompt carries the "
                     f"cell's poses, zones and signal names; set "
                     f"prompt.allow_remote_llm = true if that is intended.")
+        problems += self._mqtt_problems()
         if problems and self.features.full_access:
             # The startup gate is one of the guards full access takes off. The
             # reasons are still returned by startup_warnings() and printed.
             return []
+        return problems
+
+    def _mqtt_problems(self) -> list[str]:
+        m = self.mqtt
+        if not m.enabled:
+            return []
+        problems: list[str] = []
+        if not m.robot_id:
+            problems.append(
+                "mqtt.enabled needs mqtt.robot_id: the topic level that "
+                "tells this robot from the others at the broker.")
+        if not m.broker_is_this_machine and not m.tls:
+            problems.append(
+                f"mqtt.host ({m.host}) is not this machine and mqtt.tls is "
+                f"false. The robot's state would cross the network in the "
+                f"clear, and so would the password. Set mqtt.tls = true.")
+        if not m.broker_is_this_machine and not m.identifies_itself:
+            problems.append(
+                f"mqtt.host ({m.host}) is not this machine and the gateway "
+                f"has nothing to identify itself with. Set mqtt.username "
+                f"and mqtt.password_file, or mqtt.cert_file.")
+        for name in ("password_file", "ca_file", "cert_file", "key_file"):
+            f = getattr(m, name)
+            if f is not None and not f.is_file():
+                problems.append(f"mqtt.{name} does not exist: {f}")
+        if m.username and m.password_file is None and not m.cert_file:
+            problems.append(
+                "mqtt.username is set and mqtt.password_file is not.")
         return problems
 
     def startup_warnings(self) -> list[str]:
@@ -894,6 +1014,9 @@ class Settings(BaseSettings):
                     ("qconn", self.services.qconn_enabled),
                     ("lua_validate", self.services.lua_validate_enabled),
                 ) if on] or "none",
+            "mqtt": (f"publishing to {self.mqtt.host} as "
+                     f"{self.mqtt.topic_prefix}/{self.mqtt.robot_id}/ "
+                     f"(publish only)" if self.mqtt.enabled else False),
         }
 
 
