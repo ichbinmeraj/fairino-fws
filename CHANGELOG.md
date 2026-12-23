@@ -2,6 +2,48 @@
 
 ## [Unreleased]
 
+## [0.1.0a19] — 2026-12-23
+
+Joint torque on a robot software where nothing has confirmed it yet, a
+page for the drives, and a console that tells the person at the cell what
+to press. Read over CNDE, a controller's joint torque was held back, and
+the console's Joint torque card was an empty box with no reason on it. The
+reading is now drawn with the label "unconfirmed", and the gateway confirms
+it by itself against the controller's own answer. The sections below this
+summary are the full record.
+
+### Highlights
+
+**Joint torque that nothing has confirmed yet**
+- It is shown with the label "unconfirmed": in the stream, on the Joint
+  torque card and on the new Drives page. Nothing in the gateway relies on
+  it while it carries the label.
+- The gateway compares it with the controller's answer to
+  `GetJointTorques(1)` while the arm is still and no program runs. Three
+  matches confirm it for that robot software, and three mismatches in a row
+  take it off the screen. A controller that answers the call with a fault
+  is asked once.
+- A card with nothing to draw says why.
+
+**Drives**
+- Diagnose > Drives shows speed, motor current, drive temperature and
+  torque per joint, as the controller sends them over CNDE, and says where
+  each unit comes from.
+
+**What the console tells the person at the cell**
+- Messages name the button to press, not the route to call.
+- The Master card says who holds control and when it frees, the mode
+  switch shows the mode that was chosen, and switching power from AUTO says
+  that the controller is in MANUAL now.
+- The page fits a phone and a pendant: Stop is on the screen, the jog pad
+  is whole beside the arm, and a long list opens with a tap.
+- After control ran out, the console calls the arm "already still" only
+  when it was watching the arm.
+
+**Events**
+- An event filter names commands by the word the docs give:
+  `?topics=motion`, `?topics=fault,watchdog`.
+
 ### Added
 - **The gateway confirms a joint torque by itself.** Where the status data
   carries joint torque that nothing has confirmed on that robot software
@@ -16,9 +58,11 @@
   unit and order, and a turn is skipped when the stream's own two readings
   around the answer differ, so noise cannot contradict a reading that is
   right. A mismatch keeps both readings in the evidence.
-- No vendor SDK release sends `GetJointTorques`. It answered on robot
-  software 3.8.1.1 and 3.8.5.1, on site; whether a later one answers it is
-  not known. A controller that answers with a fault is asked once, and
+- The vendor's Python SDK for robot software 3.7.6 to 4.0.2 does not send
+  `GetJointTorques`; in the newest, the function of that name reads the
+  status data. The controller answered the call on robot software 3.8.1.1
+  and 3.8.5.1, on site; whether a later one answers it is not known. A
+  controller that answers with a fault is asked once, and
   `GET /sensors/joint_torques` then says that only a person can confirm the
   reading. A reading that was checked on site, is confirmed or was
   contradicted is settled, and its controller gets no call from this.
@@ -29,7 +73,6 @@
   reports another. The 8083 store has always done this; the call that ties
   evidence to the robot software did not reach the CNDE store, because it
   asked for a frame length.
-
 - **The console has a Drives page.** Diagnose > Drives shows, per joint and
   live, the speed, motor current and drive temperature the controller sends
   over CNDE, beside joint torque under the label it has on Operate. The
@@ -44,6 +87,14 @@
   none for the temperature. The same sentences are one tap away under the
   table, for a pendant with no pointer, and on a phone all five columns are
   on the screen.
+- Console: switching arm power on or off from AUTO leaves the controller in
+  MANUAL (the gateway switches power through manual). The page says so,
+  because the controller ignores a program start in MANUAL without an error.
+- `fws-console`: a browser that opens the gateway's address is sent to the
+  console. Other clients still get the JSON descriptor at `GET /`.
+- When the controller answers none of the start-up questions, the gateway
+  prints one line that says to check power, cabling and the address given
+  with `--robot-ip`.
 
 ### Fixed
 - **An event filter names commands by the word the docs give.** A command
@@ -90,80 +141,67 @@
 - A reading that rounds to zero is shown as zero. The console printed
   `-0.00` for a small negative joint angle, tool coordinate, force or joint
   torque, which reads like a small push the other way.
+- Console: the mode switch shows the mode that was chosen. Right after AUTO
+  was chosen the status frame could still carry MANUAL, and the page showed
+  that: the switch went back to MANUAL over an arm in AUTO, and a press on
+  MANUAL was then skipped as "already there". The page now reads the mode
+  again while the gateway says the frame and the last change disagree.
+  Measured on the simulator; how long a real controller's frame lags was not
+  measured.
+- Console: when another client holds control, the Master card says who and
+  when it frees, and the button asks for control. Before, the card said "no
+  control held" over a lease a closed tab still held, and the press answered
+  "'motion' is already held".
+- Console: on a phone the page is as wide as the screen: Stop was pushed past
+  the right edge, and pages with two columns did not stack.
+- Console: with no theme chosen the page starts dark at once; on a computer
+  set to light it flashed light first.
+- Console: on a laptop or tablet screen the jog pad fits without scrolling,
+  so the wrist buttons are on screen next to the arm.
+- `fws-console --help` names `fws-console` and says the console is at
+  `/console/`.
+- README: the state sample matches what the simulator sends.
 
 ### Changed
 - `not_finite` names a joint torque that is shown as unconfirmed when a
   number in it is NaN or an infinity, as it already did for the force
   block. Before, an unconfirmed joint torque was never shown, so it was
   never named.
-
-### Console
-
-- The mode switch shows the mode that was chosen. Right after AUTO was
-  chosen the status frame could still carry MANUAL, and the page showed
-  that: the switch went back to MANUAL over an arm in AUTO, and a press on
-  MANUAL was then skipped as "already there". The page now reads the mode
-  again while the gateway says the frame and the last change disagree.
-  Measured on the simulator; how long a real controller's frame lags was
-  not measured.
-- Switching arm power on or off from AUTO leaves the controller in MANUAL
-  (the gateway switches power through manual). The page says so, because
-  the controller ignores a program start in MANUAL without an error.
-- When another client holds control, the Master card says who and when it
-  frees, and the button asks for control. Before, the card said "no control
-  held" over a lease a closed tab still held, and the press answered
-  "'motion' is already held".
-- On a phone the page is as wide as the screen: Stop was pushed past the
-  right edge, and pages with two columns did not stack.
-- With no theme chosen the page starts dark at once; on a computer set to
-  light it flashed light first.
-- With no robot reached yet, the 3D view says the gateway cannot reach the
-  controller instead of "values frozen", the frame rate shows a dash
-  instead of the gateway's own 10 Hz, and the program state shows a dash
+- Console: with no robot reached yet, the 3D view says the gateway cannot
+  reach the controller instead of "values frozen", the frame rate shows a
+  dash instead of the gateway's own 10 Hz, and the program state shows a dash
   instead of "null".
-- `fws-console`: a browser that opens the gateway's address is sent to the
-  console. Other clients still get the JSON descriptor at `GET /`.
 - Messages in the console name the button to press, not the route to call.
-  "Switch to AUTO with PUT /api/v1/robot/mode" now reads "Switch to AUTO
-  with the Mode switch on Operate". The gateway's JSON keeps the routes.
-- On a laptop or tablet screen the jog pad fits without scrolling, so the
-  wrist buttons are on screen next to the arm.
-- When the mode is not known yet, the page says to choose AUTO or MANUAL in
-  the Master card.
-- On a phone the joint callouts start hidden, and on a wider screen they sit
-  beside the arm instead of over it.
-- A watchdog stop with the arm already still says so, instead of reading
-  like the arm was stopped mid-move. The console says it only while it has
-  live data from the robot. When its stream had stopped, the gateway was
-  repeating an old frame, the robot link was down or the joint positions
-  were withheld, the card stays and says that the console cannot tell
-  whether the arm was moving.
-- Programs: an empty controller list says why it can be empty, and offers
-  the programs uploaded to this gateway.
-- Faults: a code with no advice yet says to note the code and the program
-  line instead of leaving the cell blank.
-- Diagnose overview: findings are grouped into "Needs action", "Check once"
-  and "For information", and long lists fold.
-- Templates: the MoveL banner says why MoveL is off and how to turn it on.
-  An empty pose field links to Teach.
-- Setup: payload, tool and frame slots say they are slots on the robot, and
-  list the slots this cell already uses.
-- Teach: Capture and point delete wait for control like the other buttons.
-- Controller and Updates: "Path" is now "Upgrade path", and lists say they
-  can be tapped.
-
-### Gateway
-
-- When the controller answers none of the start-up questions, the gateway
-  prints one line that says to check power, cabling and the address given
-  with `--robot-ip`.
+  "Switch to AUTO with PUT /api/v1/robot/mode" now reads "Switch to AUTO with
+  the Mode switch on Operate". The gateway's JSON keeps the routes.
+- Console: when the mode is not known yet, the page says to choose AUTO or
+  MANUAL in the Master card.
+- Console: on a phone the joint callouts start hidden, and on a wider screen
+  they sit beside the arm instead of over it.
+- Console: a watchdog stop with the arm already still says so, instead of
+  reading like the arm was stopped mid-move. The console says it only while
+  it has live data from the robot. When its stream had stopped, the gateway
+  was repeating an old frame, the robot link was down or the joint positions
+  were withheld, the card stays and says that the console cannot tell whether
+  the arm was moving.
+- Console, Programs: an empty controller list says why it can be empty, and
+  offers the programs uploaded to this gateway.
+- Console, Faults: a code with no advice yet says to note the code and the
+  program line instead of leaving the cell blank.
+- Console, Diagnose overview: findings are grouped into "Needs action",
+  "Check once" and "For information", and long lists fold.
+- Console, Templates: the MoveL banner says why MoveL is off and how to turn
+  it on. An empty pose field links to Teach.
+- Console, Setup: payload, tool and frame slots say they are slots on the
+  robot, and list the slots this cell already uses.
+- Console, Teach: Capture and point delete wait for control like the other
+  buttons.
+- Console, Controller and Updates: "Path" is now "Upgrade path", and lists
+  say they can be tapped.
 - A request to a route that does not exist answers with a pointer to
   `/openapi.json` and `/docs`.
-- `fws-console --help` names `fws-console` and says the console is at
-  `/console/`.
 - `fws.client`: a refused call without control says to wrap it in
   `with fws.control("<domain>"):`.
-- README: the state sample matches what the simulator sends.
 
 ## [0.1.0a18] — 2026-12-23
 
