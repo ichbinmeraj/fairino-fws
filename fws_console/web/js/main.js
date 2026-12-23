@@ -195,6 +195,13 @@ function offerProgram(name, actor) {
   row.append(load, later);
   el.append(text, row);
   const close = () => { el.remove(); if (offers.get(name) === el) offers.delete(name); };
+  // Two offers at most: a script that uploads ten files must not bury the
+  // page under ten cards. The older ones are still in the Programs list.
+  while (offers.size >= 2) {
+    const oldest = offers.keys().next().value;
+    offers.get(oldest).remove();
+    offers.delete(oldest);
+  }
   later.onclick = close;
   load.onclick = async () => {
     load.disabled = true;

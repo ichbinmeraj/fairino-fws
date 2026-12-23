@@ -96,7 +96,7 @@ export function playBlockers(policy, guide, now) {
   if (guide && 'mode' in guide && guide.mode !== 'auto') {
     out.push({ code: 'mode', message: 'Play and Go to start need AUTO mode, '
       + `and the mode is ${guide.mode === 'manual' ? 'MANUAL' : 'not known'}. `
-      + 'Switch to AUTO on the Operate tab once the cell is clear.' });
+      + 'Switch to AUTO on Operate once the cell is clear.' });
   }
   if (now && now.known && !now.at_start) {
     out.push({ code: 'start', message: `The arm is ${now.error_deg}° from the `

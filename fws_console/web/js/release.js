@@ -96,8 +96,24 @@ const STATUS_TAG = { released: 'ok', checked: 'info', draft: 'warn',
 
 /* ------------------------------------------------------------- release */
 
-/** The release card on the Programs tab. Returns {show(name)}. */
-export function releaseCard(host, api, log, toast) {
+/** The release card on the Programs page. Returns {show(name)}.
+ * parts.run, when given, is where the speed override and the step copy go
+ * (the Run column of the Programs page); without it they stay under the
+ * source, as one stack. */
+export function releaseCard(host, api, log, toast, parts = {}) {
+  const runParts = `
+      <h2 style="margin-top:16px">Speed override
+        <span class="spacer"></span></h2>
+      <span class="seg prog-speed" id="rm-speed" role="group" aria-label="Speed override">
+        ${[5, 10, 25, 50, 100].map((v) =>
+    `<button data-cmd="1" data-speed="${v}" aria-pressed="false">${v}%</button>`).join('')}
+      </span>
+      <div class="small faint" id="rm-cap" style="margin-top:6px"></div>
+      <div class="field-row" style="align-items:flex-start">
+        <button class="btn btn-sm" id="rm-step" data-cmd="1">Make step copy</button>
+        <span class="small faint">a copy that holds after every move, for a
+          first run one move at a time</span>
+      </div>`;
   host.innerHTML = `
     <div class="card">
       <h2>Release
@@ -111,24 +127,17 @@ export function releaseCard(host, api, log, toast) {
       <div id="rl-body" class="small dim">Pick a program to see what stands
         between it and a run.</div>
     </div>
-    <div class="card" style="margin-top:12px">
-      <h2>Run monitor
+    <div class="card prog-source">
+      <h2>Source
         <span class="spacer"></span>
-        <span class="seg" id="rm-speed" role="group" aria-label="Speed override">
-          ${[5, 10, 25, 50, 100].map((v) =>
-    `<button data-cmd="1" data-speed="${v}" aria-pressed="false">${v}%</button>`).join('')}
-        </span></h2>
-      <div class="small faint" id="rm-cap"></div>
-      <pre class="jsonview" id="rm-src" style="max-height:260px;overflow:auto"
-        >no program shown</pre>
-      <div class="field-row">
-        <button class="btn btn-sm" id="rm-step" data-cmd="1">Make step copy</button>
-        <span class="small faint">a copy that holds after every move, for a
-          first run one move at a time</span>
-      </div>
+        <span class="small faint">the running line is marked</span></h2>
+      <pre class="jsonview" id="rm-src">no program shown</pre>
+      ${parts.run ? '' : runParts}
     </div>`;
+  if (parts.run) parts.run.innerHTML = runParts;
 
-  const $ = (s) => host.querySelector(s);
+  const $ = (s) => host.querySelector(s)
+    || (parts.run ? parts.run.querySelector(s) : null);
   let current = null;        // the last view from the gateway
   let source = '';
   let lines = [];
@@ -333,7 +342,7 @@ export function releaseCard(host, api, log, toast) {
     }
   };
 
-  for (const b of host.querySelectorAll('[data-speed]')) {
+  for (const b of (parts.run || host).querySelectorAll('[data-speed]')) {
     b.onclick = async () => {
       const pct = Number(b.dataset.speed);
       const cap = ((current || {}).record || {}).approval;
@@ -403,8 +412,9 @@ const describe = (s) => {
   }
 };
 
-/** The sequence editor on the Teach tab. `getPoses()` returns pose names. */
-export function sequenceCard(host, api, log, toast, getPoses) {
+/** The sequence editor on the Teach page. `getPoses()` returns pose names;
+ * `onSteps(steps)`, when given, hears every change to the list on screen. */
+export function sequenceCard(host, api, log, toast, getPoses, onSteps = null) {
   host.innerHTML = `
     <h2>Waypoint sequences
       <span class="spacer"></span>
@@ -440,6 +450,7 @@ export function sequenceCard(host, api, log, toast, getPoses) {
 
   const render = () => {
     let depth = 0;
+    if (onSteps) onSteps(steps);
     $('#sq-rows').innerHTML = steps.map((s, i) => {
       if (s.kind === 'end') depth = Math.max(0, depth - 1);
       const pad = depth * 18;
@@ -669,7 +680,7 @@ export async function goTo(api, log, toast, pose, speed) {
 
 /* ------------------------------------------------------------ I/O names */
 
-/** The names card on the I/O tab: the gateway's one signal map (io.json). */
+/** The names card on the I/O page: the gateway's one signal map (io.json). */
 export function ioNamesCard(host, api, log, toast) {
   host.innerHTML = `
     <div class="card" style="margin-top:12px">

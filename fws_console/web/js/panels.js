@@ -9,7 +9,7 @@ import { ApiError } from './api.js';
 import { attentionRows, controllerRows, modelAnswer } from './controller.js';
 import { powerUpRows, updateRows } from './updates.js';
 import { currentFault, faultHtml } from './faultinfo.js';
-import { faultLogDetailHtml, faultLogsHtml } from './faultlogs.js';
+import { faultLogDetailHtml, faultLogNotes, faultLogsHtml } from './faultlogs.js';
 import { ioNamesCard, releaseCard } from './release.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
 
@@ -219,8 +219,8 @@ async function faults(root, api, log, toast) {
 
 async function programs(root, api, log, toast) {
   root.innerHTML = `
-    <div class="grid" style="grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr)">
-      <div class="card">
+    <div class="prog-page">
+      <div class="card prog-list">
         <h2>Programs
           <span class="seg" id="prog-src" style="margin-left:10px">
             <button data-src="controller" aria-pressed="true">On controller</button>
@@ -234,36 +234,41 @@ async function programs(root, api, log, toast) {
           </label></h2>
         <div class="scroll"><table>
           <thead><tr><th style="text-align:left">Name</th><th>Bytes</th>
-          <th>md5</th><th style="text-align:right"></th></tr></thead>
+          <th style="text-align:right"></th></tr></thead>
           <tbody id="prog-rows"></tbody></table></div>
         <div class="small faint" id="prog-note" style="margin-top:10px"></div>
         <div id="prog-validate" style="margin-top:10px"></div>
       </div>
-      <div class="card">
-        <h2>Execution</h2>
+      <div class="prog-detail" id="prog-release"></div>
+      <div class="card prog-run">
+        <h2>Run</h2>
         <dl class="kv" id="exec-state" style="margin-bottom:12px"></dl>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn btn-primary" id="ex-run" data-cmd="1">
-            <svg viewBox="0 0 17 17"><use href="#i-run"/></svg>Run</button>
+        <button class="btn btn-primary prog-run-main" id="ex-run" data-cmd="1">
+          <svg viewBox="0 0 17 17"><use href="#i-run"/></svg>Run</button>
+        <div class="prog-run-row">
           <button class="btn" id="ex-pause" data-cmd="1">
             <svg viewBox="0 0 17 17"><use href="#i-pause"/></svg>Pause</button>
           <button class="btn" id="ex-resume" data-cmd="1">Resume</button>
           <button class="btn btn-danger" id="ex-stop">
             <svg viewBox="0 0 17 17"><use href="#i-stop"/></svg>Stop</button>
         </div>
-        <div class="banner warn" style="margin:12px 0 0">
-          <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
-          <span class="small">A program commands motion the gateway does not
-          bound — jog limits and IK pre-flight do not apply. Clear the cell;
-          the gateway will ask for confirmation.</span>
-        </div>
-        <div id="prog-release" style="margin-top:12px"></div>
+        <p class="small dim" style="margin:12px 0 0">A program commands motion
+          the gateway does not bound — jog limits and IK pre-flight do not
+          apply. Clear the cell; the gateway will ask for confirmation.</p>
+        <div id="prog-runparts"></div>
       </div>
     </div>`;
 
   // The release record and run monitor (release.js): what was checked and
   // approved for the exact bytes on the controller.
-  const rel = releaseCard(root.querySelector('#prog-release'), api, log, toast);
+  const rel = releaseCard(root.querySelector('#prog-release'), api, log, toast,
+    { run: root.querySelector('#prog-runparts') });
+  // The row of the program whose checks and source are on screen.
+  const markShown = (name) => {
+    for (const tr of root.querySelectorAll('tr[data-row]')) {
+      tr.classList.toggle('is-shown', !!name && tr.dataset.row === name);
+    }
+  };
   const showExecution = async () => {
     const x = await api.get('/api/v1/execution');
     root.querySelector('#exec-state').innerHTML = `
@@ -271,6 +276,7 @@ async function programs(root, api, log, toast) {
       <dt>Loaded</dt><dd class="mono">${esc(x.loaded || '—')}</dd>
       <dt>Line</dt><dd>${esc(x.current_line ?? '—')}</dd>`;
     rel.onExecution(x);
+    markShown(root.querySelector('#rl-name').value);
     // Mark the loaded program in the list. The controller may report a
     // path (/fruser/name.lua); the list holds bare names.
     const loadedName = String(x.loaded || '').split('/').pop();
@@ -307,7 +313,7 @@ async function programs(root, api, log, toast) {
 
   const refresh = async () => {
     const rows = root.querySelector('#prog-rows');
-    rows.innerHTML = '<tr><td colspan="4"><span class="small dim">loading…</span></td></tr>';
+    rows.innerHTML = '<tr><td colspan="3"><span class="small dim">loading…</span></td></tr>';
     try {
       let list = [];
       let note = '';
@@ -323,24 +329,25 @@ async function programs(root, api, log, toast) {
       }
       root.querySelector('#prog-note').textContent = note;
       rows.innerHTML = list.map((p) => {
-        const md5 = (p.md5 || '').slice(0, 10);
         return `
-        <tr data-row="${esc(p.name)}"><td style="text-align:left" class="mono">${esc(p.name)}
+        <tr data-row="${esc(p.name)}" class="clickable"${p.md5
+    ? ` title="md5 ${esc(p.md5)}"` : ''}>
+        <td style="text-align:left" class="mono"><button class="prog-name"
+            data-rel="${esc(p.name)}"
+            title="${esc(p.name)}: show its checks and source">${esc(p.name)}</button>
           <span class="tag ok loaded-tag">loaded</span></td>
         <td>${p.bytes ?? '?'}</td>
-        <td class="small faint mono">${esc(md5)}${md5 ? '…' : ''}</td>
-        <td style="text-align:right;white-space:nowrap">
-          <button class="btn btn-sm btn-ghost" data-dl="${esc(p.name)}">download</button>
+        <td class="prog-actions">
           <button class="btn btn-sm" data-cmd="1" data-load="${esc(p.name)}"
             title="Load it on the controller. Nothing moves until Run.">load</button>
-          <button class="btn btn-sm btn-ghost" data-rel="${esc(p.name)}">release</button>
+          <button class="btn btn-sm btn-ghost" data-dl="${esc(p.name)}">download</button>
           ${source === 'gateway' ? `
           <button class="btn btn-sm btn-ghost" data-val="${esc(p.name)}">validate</button>
           <button class="btn btn-sm btn-ghost" data-cmd="1" data-del="${esc(p.name)}">delete</button>`
             : ''}
         </td></tr>`;
       }).join('')
-        || `<tr><td colspan="4">${empty('i-inbox', source === 'controller'
+        || `<tr><td colspan="3">${empty('i-inbox', source === 'controller'
             ? 'no .lua files on the controller (or FTP is not enabled)'
             : 'none uploaded through this gateway yet')}</td></tr>`;
 
@@ -358,8 +365,9 @@ async function programs(root, api, log, toast) {
         };
       }
       for (const b of root.querySelectorAll('[data-rel]')) {
-        b.onclick = () => rel.show(b.dataset.rel);
+        b.onclick = () => { rel.show(b.dataset.rel); markShown(b.dataset.rel); };
       }
+      markShown(root.querySelector('#rl-name').value);
       for (const b of root.querySelectorAll('[data-load]')) {
         b.onclick = () => api.post(`/api/v1/programs/${encodeURIComponent(b.dataset.load)}/load`, {})
           .then(() => { log(`loaded ${b.dataset.load}`, 'ok'); refresh(); },
@@ -394,7 +402,7 @@ async function programs(root, api, log, toast) {
       }
       document.dispatchEvent(new CustomEvent('fws-sync'));
     } catch (e) {
-      rows.innerHTML = `<tr><td colspan="4"><div class="banner warn">`
+      rows.innerHTML = `<tr><td colspan="3"><div class="banner warn">`
         + `<span class="small">${esc(e.message)}</span></div></td></tr>`;
       log(`programs: ${e.message}`, 'err');
     }
@@ -1032,9 +1040,76 @@ async function overview(root, api, log) {
     '<span class="spacer"></span><span class="small faint" id="ov-when"></span>'
     + '<button class="btn btn-sm btn-ghost" id="ov-refresh">'
     + '<svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>refresh</button>')}
+      <div class="grid">
       ${card('Current fault', '<div id="ov-fault" class="dim">reading…</div>',
     '<span class="spacer"></span><a class="small" href="#faults">Faults and the code table</a>')}
+    <div class="card">
+      <h2>Recent faults
+        <span class="spacer"></span>
+        <span class="small faint">the faults a controller log was kept
+          for, newest first</span></h2>
+      <div id="ov-recent" class="dim">reading…</div>
+    </div>
+      </div>
     </div>`;
+  // What a main/sub code means, read once. A code the table does not hold
+  // is shown without a meaning, never with a guessed one.
+  let meanings = null;
+  const meaningOf = async () => {
+    if (meanings) return meanings;
+    try {
+      const r = await api.get('/api/v1/errors/faults');
+      meanings = new Map((r.faults || []).map((f) => [f.code, f]));
+    } catch { meanings = new Map(); }
+    return meanings;
+  };
+  const ago = (t) => {
+    const s = Date.now() / 1000 - t;
+    if (!(s >= 0)) return '';
+    if (s < 90) return `${Math.round(s)} s ago`;
+    if (s < 5400) return `${Math.round(s / 60)} min ago`;
+    if (s < 129600) return `${Math.round(s / 3600)} h ago`;
+    return `${Math.round(s / 86400)} days ago`;
+  };
+  const recent = async () => {
+    const el = root.querySelector('#ov-recent');
+    let r = null;
+    try { r = await api.faultLogs(); } catch (err) {
+      if (err.status !== 404) {
+        el.className = '';
+        el.innerHTML = `<span class="tag warn">not reported</span>
+          <span class="small dim">${esc(err.message)}</span>`;
+        return;
+      }
+    }
+    el.className = '';
+    const logs = (r && r.logs) || [];
+    if (!r || !logs.length) { el.innerHTML = faultLogsHtml(r); return; }
+    const known = await meaningOf();
+    // A fault whose log is still waiting has no row. Said first, or the
+    // first row reads as the newest fault.
+    el.innerHTML = `${faultLogNotes(r)}<div class="scroll ov-recent"><table>
+      <thead><tr><th style="text-align:left">Fault</th>
+        <th style="text-align:left">Meaning</th>
+        <th style="text-align:left">When</th><th>Log</th></tr></thead>
+      <tbody>${logs.map((l) => {
+    const f = known.get(l.fault);
+    return `<tr class="clickable" data-open-faults="1" title="Open Faults to read the kept log">
+        <td style="text-align:left" class="mono">${esc(l.fault || 'manual')}</td>
+        <td style="text-align:left">${f ? esc(f.description)
+    : l.fault ? '<span class="faint">not in the fault table</span>'
+      : '<span class="faint">fetched by hand</span>'}
+          ${l.reason ? `<div class="small faint">${esc(l.reason)}</div>` : ''}</td>
+        <td style="text-align:left;white-space:nowrap" class="small">${
+    l.fault_at ? `${esc(new Date(l.fault_at * 1000).toLocaleString())}
+          <div class="faint">${esc(ago(l.fault_at))}</div>` : '<span class="faint">time not kept</span>'}</td>
+        <td class="small num" style="white-space:nowrap">${Number(l.lines) || 0} line${l.lines === 1 ? '' : 's'}</td>
+      </tr>`;
+  }).join('')}</tbody></table></div>`;
+    for (const tr of el.querySelectorAll('[data-open-faults]')) {
+      tr.onclick = () => { location.hash = '#faults'; };
+    }
+  };
   const refresh = async () => {
     const [all, fault] = await Promise.all([
       controllerPageRows(api), currentFault(api).catch(() => null)]);
@@ -1064,6 +1139,7 @@ async function overview(root, api, log) {
         : '<span class="tag">no fault</span>';
     root.querySelector('#ov-when').textContent =
       `read ${new Date().toLocaleTimeString()}`;
+    await recent();
     log('diagnose overview read', 'ok');
   };
   root.querySelector('#ov-refresh').onclick = refresh;

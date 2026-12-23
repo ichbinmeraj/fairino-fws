@@ -1,0 +1,342 @@
+"""The working pages in a real browser, filled the way a cell fills them.
+
+Programs, Teach, Setup and the Diagnose overview are columns now. A column
+is narrow, and the names a cell really has are long: two taught points that
+differ only in their last word, a program called after a whole trial. Only
+a browser can say that such a name is still readable, that nothing pushes
+the page sideways, and that a message does not land on Run or Stop.
+Skipped where Playwright or Chromium is missing, as the other files here.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+import pytest
+
+REQUIRED = bool(os.environ.get("FWS_BROWSER_REQUIRED"))
+
+try:
+    import playwright.sync_api as pw
+except ImportError:
+    if REQUIRED:
+        raise
+    pytest.skip("Playwright is not installed", allow_module_level=True)
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def page(tmp_path_factory):
+    port = _free_port()
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "fws_console.cli", "--simulator",
+         "--port", str(port)],
+        cwd=tmp_path_factory.mktemp("gateway"),
+        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", port), 0.5):
+                    break
+            except OSError:
+                time.sleep(0.3)
+        else:
+            pytest.fail("the simulator gateway did not start")
+        with pw.sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(
+                    executable_path=os.environ.get("FWS_CHROMIUM") or None)
+            except pw.Error as e:
+                if REQUIRED:
+                    raise
+                pytest.skip(f"no Chromium to launch: {e}")
+            pg = browser.new_page(viewport={"width": 1440, "height": 900})
+            pg.goto(f"http://127.0.0.1:{port}/console/")
+            pg.wait_for_function(
+                "document.getElementById('sc-stream-text').textContent"
+                " === 'live'", timeout=15000)
+            pg.gateway = f"http://127.0.0.1:{port}"
+            yield pg
+            browser.close()
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+LONG_A = "raster_row_03_part_edge_long_side_start"
+LONG_B = "raster_row_03_part_edge_long_side_end"
+
+
+def _call(base, method, path, body=None, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-FWS-Control-Token"] = token
+    req = urllib.request.Request(
+        base + path, method=method, headers=headers,
+        data=None if body is None else json.dumps(body).encode())
+    with urllib.request.urlopen(req, timeout=10) as r:
+        raw = r.read()
+    return json.loads(raw) if raw else None
+
+
+@pytest.fixture(scope="module")
+def taught(page):
+    """Forty points and one sequence over the two long names."""
+    base = page.gateway
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["config"], "client_id": "test-seed"})["token"]
+    names = [LONG_A, LONG_B] + [f"P{i}" for i in range(1, 39)]
+    for i, n in enumerate(names):
+        _call(base, "PUT", f"/api/v1/poses/{n}", {
+            "joints": [-170.125 + i, -95.25, 110.5, -105.125, -89.9, 175.5],
+            "tcp": [900.0 + 15 * i, -1234.567 + 40 * i, 182.5 + 9 * i,
+                    -179.987, 0.512, -180.0],
+            "tool": 1, "wobj": 0, "overwrite": True}, token)
+    _call(base, "PUT", "/api/v1/sequences/long_names", {
+        "steps": [{"kind": "move", "pose": LONG_A, "motion": "linear"},
+                  {"kind": "move", "pose": LONG_B, "motion": "linear"},
+                  {"kind": "move", "pose": "P7", "motion": "joint"}],
+        "speed": 20, "expect_revision": None}, token)
+    _call(base, "DELETE", "/api/v1/control", token=token)
+    return names
+
+
+def _open(page, section, tab=None):
+    page.click(f"#section-{section}")
+    if tab:
+        page.click(f"#tab-{tab}")
+    page.wait_for_timeout(900)
+
+
+def _sideways(page):
+    return page.evaluate(
+        "document.documentElement.scrollWidth > innerWidth + 1")
+
+
+def test_teach_shows_two_long_names_whole_and_draws_the_sequence(page, taught):
+    _open(page, "teach")
+    page.wait_for_selector(f'[data-show="{LONG_A}"]')
+    for name in (LONG_A, LONG_B):
+        cut = page.evaluate(
+            "n => { const b = document.querySelector(`[data-show=\"${n}\"]`);"
+            " return b.scrollWidth > b.clientWidth + 1; }", name)
+        assert not cut, f"{name} is cut in the points list"
+    # One dot per point in each of the two views, and no line yet.
+    assert page.locator("#tp-map .tm-pt").count() == 2 * len(taught)
+    assert page.locator("#tp-map .tm-route").count() == 0
+    page.select_option("#sq-pick", "long_names")
+    page.wait_for_selector("#tp-map .tm-route")
+    assert page.locator("#tp-map .tm-route").count() == 2
+    assert "3 targets" in page.inner_text("#tp-map-note")
+    assert not _sideways(page)
+
+
+def test_the_drawing_says_on_the_page_what_it_is_not(page, taught):
+    """The line joins the targets with straight strokes. A joint move and an
+    arc do not travel that way, and nothing in the drawing knows the cell.
+    The card says both to the person looking at it, not only to whoever
+    reads the code."""
+    _open(page, "teach")
+    page.select_option("#sq-pick", "long_names")
+    page.wait_for_selector("#tp-map .tm-route")
+    said = " ".join(page.inner_text(".teach-map").split())
+    assert "not the path the tool takes" in said
+    assert "nothing here knows what is in the way" in said
+
+
+def test_the_drawing_is_left_alone_while_nothing_changes(page, taught):
+    """Each dot carries its point's name for the pointer. A drawing that is
+    built anew for every frame of an arm standing still takes the dot away
+    from under the pointer before its name can show."""
+    _open(page, "teach")
+    page.wait_for_selector("#tp-map svg")
+    same = page.evaluate(
+        "async () => { const a = document.querySelector('#tp-map svg');"
+        " await new Promise((r) => setTimeout(r, 1500));"
+        " return a === document.querySelector('#tp-map svg'); }")
+    assert same
+
+
+def test_a_point_opens_its_numbers_and_actions_under_its_row(page, taught):
+    _open(page, "teach")
+    row = page.locator(f'tr[data-pt="{LONG_B}"]')
+    assert not row.locator(".teach-pt-more").is_visible()
+    page.click(f'[data-show="{LONG_B}"]')
+    row = page.locator(f'tr[data-pt="{LONG_B}"]')
+    assert row.locator(".teach-pt-more").is_visible()
+    assert row.locator("[data-goto]").is_visible()
+    # The drawing names the point that is open.
+    assert LONG_B[:20] in page.inner_text("#tp-map")
+
+
+def test_programs_is_three_columns_and_a_message_stays_off_run_and_stop(page):
+    _open(page, "programs", "programs")
+    page.wait_for_selector("#ex-run")
+    xs = page.evaluate(
+        "['.prog-list', '#prog-release', '.prog-run'].map("
+        "s => Math.round(document.querySelector(s).getBoundingClientRect().left))")
+    assert xs[0] < xs[1] < xs[2], xs
+    page.evaluate("""() => {
+        const t = document.getElementById('toasts');
+        for (let i = 0; i < 3; i++) {
+          const d = document.createElement('div');
+          d.className = 'toast err test-toast';
+          d.textContent = 'could not read the list: the gateway did not answer';
+          t.append(d);
+        }}""")
+    hit = page.evaluate("""() => {
+        const r = document.getElementById('toasts').getBoundingClientRect();
+        return ['#ex-run', '#ex-stop', '#btn-stop', '.prog-list .seg'].filter((s) => {
+          const el = document.querySelector(s);
+          if (!el) return false;
+          const q = el.getBoundingClientRect();
+          return q.left < r.right && q.right > r.left
+              && q.top < r.bottom && q.bottom > r.top;
+        });}""")
+    page.evaluate(
+        "document.querySelectorAll('.test-toast').forEach(e => e.remove())")
+    assert hit == [], f"a message covers {hit}"
+    assert not _sideways(page)
+
+
+def test_setup_shows_one_step_at_a_time(page):
+    _open(page, "setup", "setup")
+    page.wait_for_selector("#su-steps")
+    # What is drawn, not what is marked hidden: a display rule of the page's
+    # own beats the hidden attribute, and all three cards would show.
+    shown = "[...document.querySelectorAll('.setup-stage > [data-step]')]" \
+            ".filter(c => getComputedStyle(c).display !== 'none'" \
+            " && c.getBoundingClientRect().height > 0)" \
+            ".map(c => c.dataset.step)"
+    assert page.evaluate(shown) == ["payload"]
+    page.click('#su-steps [data-step="frame"]')
+    assert page.evaluate(shown) == ["frame"]
+    assert page.get_attribute(
+        '#su-steps [data-step="frame"]', "aria-selected") == "true"
+    # What the controller holds stays beside every step.
+    assert page.locator("#su-status").is_visible()
+    page.click('#su-steps [data-step="payload"]')
+    assert not _sideways(page)
+
+
+def test_the_overview_has_recent_faults_and_claims_none_it_was_not_given(page):
+    _open(page, "diagnose", "overview")
+    page.wait_for_function(
+        "!document.querySelector('#ov-recent').textContent.includes('reading')")
+    text = page.inner_text("#ov-recent")
+    assert "No controller log kept yet" in text
+    assert page.locator("#ov-recent tr").count() == 0
+
+
+def test_the_overview_says_when_the_newest_faults_log_is_still_waiting(page):
+    """The table lists kept logs. The newest fault may have none yet: the
+    controller refused the fetch, or the gateway's own limit on fetches held
+    it back. Without the note the table's first row reads as the last fault."""
+    answer = {
+        "logs": [
+            {"id": "20261223T143522Z_1-113", "fault": "1/113",
+             "fault_at": 1798036522.0, "fetched_at": 1798036527.0,
+             "reason": None, "recording": None, "bytes": 512, "lines": 10},
+            {"id": "20261223T143453Z_1-22", "fault": "1/22",
+             "fault_at": 1798036493.0, "fetched_at": 1798036498.0,
+             "reason": None, "recording": None, "bytes": 498, "lines": 8}],
+        "fetch": {"enabled": True, "delay_s": 5.0, "keep": 20, "pending": {
+            "fault": "1/25", "waiting_for": "the fault to clear",
+            "last_refusal": "the controller log was fetched 11s ago; the "
+                            "next fetch is allowed in 4s."}}}
+    page.route("**/api/v1/errors/logs", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(answer)))
+    try:
+        _open(page, "diagnose", "overview")
+        page.click("#ov-refresh")
+        page.wait_for_selector("#ov-recent tbody tr")
+        text = " ".join(page.inner_text("#ov-recent").split())
+        assert page.locator("#ov-recent tbody tr").count() == 2
+        assert "Log for fault 1/25 not fetched yet" in text
+        assert "fetched 11s ago" in text
+        # The note stands before the table, where the newest row would be.
+        assert text.index("1/25") < text.index("1/113")
+    finally:
+        page.unroute("**/api/v1/errors/logs")
+
+
+def test_no_working_page_pushes_sideways_on_a_small_screen(page, taught):
+    page.set_viewport_size({"width": 1024, "height": 768})
+    try:
+        for section, tab in (("programs", "programs"), ("teach", None),
+                             ("setup", "setup"), ("diagnose", "overview")):
+            _open(page, section, tab)
+            assert not _sideways(page), f"{section} scrolls sideways at 1024"
+    finally:
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+
+# What the gateway answers on GET /force/control after a force-limit fault:
+# force control may still be on, and programs that move with it are blocked.
+FORCE_BLOCKED = {
+    "state": "may_be_on", "since": 1798036522.2, "fault": "1/113",
+    "reason": "fault 1/113 ended or refused a force-controlled move; the "
+              "program's FT_Control(0, ...) line may not have run",
+    "readable": False,
+    "why_not_read": "no call on robot software 3.8 reports whether "
+                    "FT_Control is on; this is the gateway's own record",
+    "off_available": False, "off_measured_on": ["3.8.1.1"],
+    "force_motion": {
+        "blocked": True, "since": 1798036395.5, "fault": "1/113",
+        "reason": "fault 1/113: a force-limit fault left the controller's "
+                  "planner giving a wrong first target to every move made "
+                  "with force control on, until a restart",
+        "what_is_refused": "starting a program that moves while FT_Control "
+                           "is on (direct calls and helpers)",
+        "what_to_do": "Restart the controller (power-cycle), then confirm "
+                      "it. Or prove it in the air: allow one small verify "
+                      "move under force control, run it, and if no force "
+                      "fault follows, mark it verified."},
+    "what_to_do": "Switch force control off before the next force program, "
+                  "or make sure that program calls FT_Control(0, ...) "
+                  "before its first move."}
+
+
+def test_the_force_notice_stays_readable_on_a_narrow_screen(page):
+    """After a force-limit fault the notice holds a paragraph and four
+    buttons. In one row on a narrow screen the buttons take the width and
+    the paragraph becomes a column a few words wide and most of the screen
+    tall, at the moment somebody has to read it."""
+    page.route("**/api/v1/force/control", lambda route: route.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps(FORCE_BLOCKED)))
+    page.set_viewport_size({"width": 820, "height": 900})
+    try:
+        page.reload()
+        page.wait_for_selector("#force-banner.show")
+        for button in ("restarted", "allow", "verified", "off"):
+            assert page.is_visible(f"#force-banner-{button}")
+        wide, tall = page.evaluate(
+            "() => { const t = document.getElementById('force-banner-text')"
+            ".getBoundingClientRect(); const b = document.getElementById("
+            "'force-banner').getBoundingClientRect();"
+            " return [t.width, b.height]; }")
+        assert wide >= 320, f"the notice's text is {wide:.0f} px wide"
+        assert tall <= 300, f"the notice is {tall:.0f} px tall"
+        assert not _sideways(page)
+    finally:
+        page.unroute("**/api/v1/force/control")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.reload()
+        page.wait_for_function(
+            "document.getElementById('sc-stream-text').textContent"
+            " === 'live'", timeout=15000)

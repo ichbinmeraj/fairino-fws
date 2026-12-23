@@ -165,9 +165,43 @@
     where it used to follow the Approval line.
   - Neutral graphite grounds in both themes, 6 px corners, zones on Operate
     that meet on hairlines.
+- Programs, Teach, Setup and the Diagnose overview are laid out for the
+  work done on them. No route and no gateway call is new.
+  - Programs is three columns: the list, the shown program's release checks
+    with its source, and Run. A row is a name and a size; press the name to
+    show the program, and its load and download buttons open under it. Run,
+    Pause, Resume, Stop and the speed override stay on screen while the
+    checks scroll. From 1750 px the source stands beside the checks.
+  - Teach is three columns: the points, the path, and teaching by hand. The
+    path is drawn flat, from above and from the side to one scale, with the
+    sequence on screen as the line through its targets. The card says on
+    the page what the drawing is not: the line is straight strokes between
+    targets, not the path the tool takes, and nothing in it knows what is
+    in the way. A point's joints, full pose and actions open under its row.
+  - Setup shows payload, tool point and work frame one at a time, picked
+    from a list of the three in the order to set them up, with what the
+    controller holds now beside each.
+  - The Diagnose overview lists recent faults: code, meaning from the fault
+    table, when, and how many lines of the controller's log were kept. A
+    code the table does not hold is shown without a meaning. The list holds
+    the faults a log was kept for, so a fault whose log is still waiting to
+    be fetched is named above it, with the reason. A warning on the
+    overview wears the header's amber diamond.
+  - A name is never cut. A program or point name too long for its column
+    breaks onto a second line, so `…_start` and `…_end` stay two names.
+  - Messages appear bottom right, and on Operate in the stage's top left.
+    They used to cover Run, Refresh and Take control at the top right. At
+    most two "new program on the robot" offers show at once; the rest are
+    in the Programs list.
+  - The file list of Developer → Develop is wider and shows sizes in kB.
 
 ### Fixed
 
+- Console: the notice shown after a force-limit fault stays readable on a
+  narrow screen. Its paragraph and four buttons shared one row, and at
+  820 px the paragraph was a column about 150 px wide and 620 px tall. The
+  paragraph now keeps a readable width and the buttons go under it when
+  both do not fit.
 - Writing an audit record cannot break the command it describes. The audit
   file is a side channel, and a file that could not be opened was counted
   and not raised. A detail JSON cannot carry was not: with an audit file
