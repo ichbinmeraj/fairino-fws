@@ -244,3 +244,110 @@ class TestTheSimulatorRefusesWhatTheArmRefused:
             code, *joints = rpc.GetInverseKinRef(0, pose, list(self.READY))
         assert code == 0
         assert joints == pytest.approx(list(self.READY), abs=0.01)
+
+
+class TestNumbersThatCannotBeSent:
+    """XML-RPC has no "not a number" and no infinity, and its integer is 32
+    bits. JSON as most libraries write it has NaN and Infinity, text can
+    spell them, and 1e999 reads as infinity. None of it is sent: nobody
+    knows what a controller makes of <double>nan</double> in a move."""
+
+    NAN, INF = float("nan"), float("inf")
+    READY = (0.0, -90.0, 90.0, -90.0, -90.0, 0.0)
+
+    def _joints(self, bad) -> list:
+        return [bad, *self.READY[1:]]
+
+    @pytest.mark.parametrize("bad", [
+        float("nan"), float("inf"), float("-inf"),
+        "nan", "NaN", "inf", "-inf", "Infinity", "1e999", " nan ",
+    ])
+    def test_in_a_list_of_doubles(self, bad):
+        with pytest.raises(policy.Refusal) as e:
+            _sent("GetForwardKin", [self._joints(bad)])
+        assert e.value.status == 422
+        assert "GetForwardKin argument 0 (joint_pos), element 0" in e.value.detail
+        assert "not a finite number" in e.value.detail
+
+    def test_it_names_the_element(self):
+        joints = [*self.READY[:4], self.INF, 0.0]
+        with pytest.raises(policy.Refusal) as e:
+            _sent("GetInverseKinRef", [0, POSE, joints])
+        assert "argument 2 (joint_pos_ref), element 4" in e.value.detail
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), "nan", "1e999"])
+    def test_as_a_single_double(self, bad):
+        assert policy.lookup("SetForceSensorPayload").wire_types == ("float",)
+        with pytest.raises(policy.Refusal) as e:
+            _sent("SetForceSensorPayload", [bad])
+        assert e.value.status == 422
+        assert "SetForceSensorPayload argument 0 (weight)" in e.value.detail
+        assert "not a finite number" in e.value.detail
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("-inf")])
+    def test_as_one_value_out_of_a_double_list(self, bad):
+        assert ELEMENTS["ExtAxisActiveECoordSys"][3] == "float"
+        with pytest.raises(policy.Refusal) as e:
+            _sent("ExtAxisActiveECoordSys",
+                  [1, 1, 0.0, bad, 0.0, 0.0, 0.0, 0.0, 0])
+        assert "ExtAxisActiveECoordSys argument 3 (coord[1])" in e.value.detail
+        assert "not a finite number" in e.value.detail
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+    def test_in_a_list_that_goes_out_as_written(self, bad):
+        """No type is known for this list, so nothing is converted, but what
+        cannot be sent is still not sent."""
+        assert policy.lookup("SetAdmittanceParams").wire_types == ("list",)
+        assert "SetAdmittanceParams" not in ELEMENTS
+        with pytest.raises(policy.Refusal) as e:
+            _sent("SetAdmittanceParams", [[1.5, bad, 2.5]])
+        assert e.value.status == 422
+        assert "SetAdmittanceParams argument 0" in e.value.detail
+        assert "element 1" in e.value.detail
+        assert "not a finite number" in e.value.detail
+
+    @pytest.mark.parametrize("big", [2 ** 31, -2 ** 31 - 1, 10 ** 20, 1e20,
+                                     "4294967296"])
+    def test_an_integer_beyond_32_bits(self, big):
+        """The client library refuses it with an OverflowError, and the
+        gateway used to answer 500."""
+        with pytest.raises(policy.Refusal) as e:
+            _sent("GetInverseKinRef", [big, POSE, list(self.READY)])
+        assert e.value.status == 422
+        assert "GetInverseKinRef argument 0 (type)" in e.value.detail
+        assert "32-bit" in e.value.detail
+
+    def test_an_integer_beyond_32_bits_in_an_integer_list(self):
+        assert ELEMENTS["FT_Control"][2] == "[int]"
+        with pytest.raises(policy.Refusal) as e:
+            _sent("FT_Control",
+                  [1, 1, [0, 0, 1, 0, 0, 2 ** 31], [0.0] * 6, [0.0] * 6,
+                   0, 0, 100.0, 5.0, 0.0, 0, 0, [0.0] * 8, 0])
+        assert "FT_Control argument 2 (select), element 5" in e.value.detail
+        assert "32-bit" in e.value.detail
+
+    def test_an_integer_beyond_32_bits_in_a_list_as_written(self):
+        with pytest.raises(policy.Refusal) as e:
+            _sent("SetAdmittanceParams", [[1, 2 ** 31]])
+        assert "SetAdmittanceParams argument 0" in e.value.detail
+        assert "element 1" in e.value.detail and "32-bit" in e.value.detail
+
+    @pytest.mark.parametrize("bad,word", [
+        (float("nan"), "not a finite number"), (2 ** 31, "32-bit"),
+    ])
+    def test_in_a_call_whose_arguments_were_measured(self, bad, word):
+        """A recovered RPC has no argument names in the registry, and takes
+        its arguments as written. The same refusal, without a name."""
+        assert policy.lookup("GetJointTorques").wire_args == ()
+        assert _sent("GetJointTorques", [1]) == [1]
+        with pytest.raises(policy.Refusal) as e:
+            _sent("GetJointTorques", [bad])
+        assert e.value.status == 422
+        assert "GetJointTorques argument 0:" in e.value.detail
+        assert word in e.value.detail
+
+    def test_the_largest_numbers_that_can_be_sent_still_are(self):
+        kind, pose, seed = _sent("GetInverseKinRef",
+                                 [2 ** 31 - 1, [1e308] * 6, [-1e308] * 6])
+        assert kind == 2 ** 31 - 1
+        assert pose == [1e308] * 6 and seed == [-1e308] * 6

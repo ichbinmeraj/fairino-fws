@@ -80,6 +80,16 @@ call those from a client that can. The table of element types is
 `fws/protocol/wire_elements.py`, read from the SDK release the command
 registry was extracted from.
 
+A number XML-RPC cannot carry is never sent, by this route or any other:
+not-a-number, an infinity, or an integer beyond 32 bits. Python reads `NaN`,
+`Infinity` and `1e999` from a request body, and its XML-RPC library would
+write the first as `<double>nan</double>`. What a controller makes of that
+is not known, and a command that moves an arm is no way to find out. The
+route answers 422 and names the argument and the element. Below every
+route, the driver refuses the same before anything is sent, with full
+access too, because this is a rule of the protocol and not a guard. The
+stop path is not checked: its arguments are the gateway's own.
+
 ### The live specification
 
 The specification is the running application, not this page. It is served

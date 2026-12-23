@@ -195,6 +195,35 @@ class TestWhatFullAccessDoesNotChange:
                              json={"args": ["not-a-number"]})
         assert r.status_code == 422
 
+    def test_a_number_xml_rpc_cannot_carry_is_still_not_sent(self,
+                                                             open_client):
+        """Not a guard either. XML-RPC has no "not a number", and what a
+        controller makes of one is not known."""
+        r = open_client.post(
+            "/api/v1/invoke/GetForwardKin",
+            content='{"args": [[NaN, -90.5, 90.5, -90.5, -90.5, 0.5]]}',
+            headers={"content-type": "application/json"})
+        assert r.status_code == 422, r.text
+        assert "not a finite number" in r.text
+
+    @pytest.mark.parametrize("route,body", [
+        ("/api/v1/motion/jog",
+         '{"joint": 1, "direction": 1, "step": Infinity, "vel": 10}'),
+        ("/api/v1/motion/jog",
+         '{"joint": 1, "direction": 1, "step": 5, "vel": Infinity}'),
+        ("/api/v1/motion/jog/linear",
+         '{"axis": 1, "direction": 1, "step": Infinity, "vel": 10}'),
+        ("/api/v1/motion/jog/linear",
+         '{"axis": 1, "direction": 1, "step": 5, "vel": Infinity}'),
+    ])
+    def test_infinity_is_still_not_a_distance_or_a_speed(self, open_client,
+                                                        route, body):
+        """Lifting the ceilings lifts the configured limit, and no more."""
+        r = open_client.post(route, content=body,
+                             headers={"content-type": "application/json"})
+        assert r.status_code == 422, r.text
+        assert "finite number" in r.text
+
     def test_the_audit_line_is_still_written(self, open_client):
         open_client.post("/api/v1/invoke/ResetAllError", json={"args": []})
         events = open_client.get("/api/v1/events").json()["events"]
