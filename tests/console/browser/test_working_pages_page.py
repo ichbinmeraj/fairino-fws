@@ -9,8 +9,10 @@ Skipped where Playwright or Chromium is missing, as the other files here.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -125,6 +127,32 @@ def _open(page, section, tab=None):
 def _sideways(page):
     return page.evaluate(
         "document.documentElement.scrollWidth > innerWidth + 1")
+
+
+POINT = {"joints": [0.0, -90.0, 90.0, -90.0, -90.0, 0.0],
+         "tcp": [500.0, 100.0, 300.0, 180.0, 0.0, 90.0],
+         "tool": 1, "wobj": 0, "overwrite": True}
+
+
+@contextlib.contextmanager
+def _a_point_from_elsewhere(base, name, client):
+    """A point written through the API, as a script would, and removed."""
+    token = _call(base, "POST", "/api/v1/control",
+                  {"domains": ["config"], "client_id": client})["token"]
+    try:
+        _call(base, "PUT", f"/api/v1/poses/{name}", POINT, token)
+        yield
+    finally:
+        with contextlib.suppress(Exception):
+            _call(base, "DELETE", f"/api/v1/poses/{name}", token=token)
+        _call(base, "DELETE", "/api/v1/control", token=token)
+
+
+def _reads_of_the_points(page):
+    reads = []
+    page.on("request", lambda r: reads.append(r.url)
+            if r.method == "GET" and r.url.endswith("/api/v1/poses") else None)
+    return reads
 
 
 def test_teach_shows_two_long_names_whole_and_draws_the_sequence(page, taught):
@@ -331,6 +359,134 @@ def test_teach_follows_a_point_written_while_it_is_on_screen(page, taught):
                                state="detached", timeout=5000)
     finally:
         _call(base, "DELETE", "/api/v1/control", token=token)
+
+
+def test_a_point_someone_is_reading_stays_open_when_the_list_is_read_again(
+        page, taught):
+    """Somebody has a point open far down the list and reads its numbers
+    while a script writes another one. The list is read again under them:
+    their point stays open, and the list stays where they scrolled it."""
+    _open(page, "teach")
+    page.wait_for_selector('[data-show="P30"]', state="attached")
+    if "is-shown" not in (page.get_attribute('tr[data-pt="P30"]', "class") or ""):
+        page.click('[data-show="P30"]')
+    page.locator('tr[data-pt="P30"]').scroll_into_view_if_needed()
+    scrolled = "document.querySelector('.teach-list').scrollTop"
+    before = page.evaluate(scrolled)
+    assert before > 0, "the list is not scrolled, so this would prove nothing"
+    with _a_point_from_elsewhere(page.gateway, "A_written_above", "test-open"):
+        page.wait_for_selector('[data-show="A_written_above"]',
+                               state="attached", timeout=5000)
+        assert "is-shown" in page.get_attribute('tr[data-pt="P30"]', "class"), (
+            "the point somebody was reading closed under them")
+        assert abs(page.evaluate(scrolled) - before) <= 2, (
+            "the list jumped away from where it was scrolled")
+
+
+@pytest.fixture
+def scripted(page):
+    """A second console on the same gateway whose event stream is the
+    test's to write: what arrives on /ws/events is what the test sends. So
+    an event can carry a count of dropped ones, fifty can come at once, and
+    a point written through the API reaches this console only when the test
+    says so."""
+    other = page.context.browser.new_page(
+        viewport={"width": 1440, "height": 900})
+    sockets = []
+    other.route_web_socket(re.compile(r"/ws/events"),
+                           lambda ws: sockets.append(ws))
+    try:
+        other.goto(f"{page.gateway}/console/")
+        other.wait_for_function(
+            "document.getElementById('sc-stream-text').textContent"
+            " === 'live'", timeout=15000)
+        deadline = time.time() + 5
+        while not sockets and time.time() < deadline:
+            other.wait_for_timeout(50)
+        assert sockets, "the console never opened its event stream"
+        other.gateway = page.gateway
+        other.say = lambda **event: sockets[-1].send(json.dumps(event))
+        yield other
+    finally:
+        other.close()
+
+
+def test_a_gap_in_the_events_is_said_whichever_event_carries_it(scripted):
+    """The gateway counts the events it had to drop for a console that fell
+    behind, and puts the count on the next event it sends, whatever that
+    event is. Here it rides on a fault clearing. That event has a handler of
+    its own, and the count was read only after every such handler had
+    returned, so the gap was said by luck."""
+    scripted.say(kind="fault.cleared", main=1, sub=113, dropped=7)
+    scripted.wait_for_function(
+        "document.getElementById('log').textContent.includes('7 event')",
+        timeout=5000)
+
+
+def test_after_a_gap_teach_reads_its_points_again(scripted, taught):
+    """What was dropped is not known. It may have been a point being
+    written, so Teach reads its points again after a gap."""
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    with _a_point_from_elsewhere(scripted.gateway, "written_in_the_gap",
+                                 "test-gap"):
+        # The point's own event never arrives here: this stream is the
+        # test's. All this console hears is that it missed something.
+        scripted.say(kind="telemetry.up", dropped=3)
+        scripted.wait_for_selector('[data-show="written_in_the_gap"]',
+                                   timeout=5000)
+
+
+def test_fifty_point_events_at_once_are_one_read(scripted, taught):
+    """A script may write fifty points in a second. Teach reads them once,
+    when the burst is over."""
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    reads = _reads_of_the_points(scripted)
+    scripted.wait_for_timeout(1200)
+    assert reads == [], "Teach reads its points while nothing happens"
+    for i in range(50):
+        scripted.say(kind="audit.poses.write", name=f"burst_{i}",
+                     actor="a script")
+    scripted.wait_for_timeout(1500)
+    assert len(reads) == 1, f"{len(reads)} reads of the points for one burst"
+
+
+def test_a_slow_older_answer_does_not_put_the_older_list_back(scripted, taught):
+    """Two reads of the points can answer in the wrong order. The first is
+    slow; a point is written; the second read answers at once and the page
+    shows the point. When the first answer comes in at last it holds the
+    list from before, and it must not replace the newer one."""
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    slow = []
+
+    def first_is_slow(route):
+        if slow:
+            route.continue_()
+        else:
+            # The gateway's answer as of now, kept back by the test.
+            slow.append((route, route.fetch()))
+
+    scripted.route(re.compile(r"/api/v1/poses$"), first_is_slow)
+    try:
+        scripted.say(kind="audit.poses.write", name="anything")
+        deadline = time.time() + 5
+        while not slow and time.time() < deadline:
+            scripted.wait_for_timeout(50)
+        assert slow, "the first read never started"
+        with _a_point_from_elsewhere(scripted.gateway, "written_second",
+                                     "test-order"):
+            scripted.say(kind="audit.poses.write", name="written_second")
+            scripted.wait_for_selector('[data-show="written_second"]',
+                                       timeout=5000)
+            route, older = slow[0]
+            route.fulfill(response=older)
+            scripted.wait_for_timeout(700)
+            assert scripted.locator('[data-show="written_second"]').count(), (
+                "the slow answer put the older list back")
+    finally:
+        scripted.unroute(re.compile(r"/api/v1/poses$"))
 
 
 def test_programs_is_three_columns_and_a_message_stays_off_run_and_stop(page):

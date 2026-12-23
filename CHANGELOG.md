@@ -44,6 +44,11 @@
 - Console: Geist and Geist Mono ship in the wheel (`fws_console/web/fonts/`,
   SIL Open Font License 1.1, see NOTICE). Nothing is fetched; the system
   fonts remain the fallback.
+- Console: Teach follows its points while it is on screen. A point written,
+  captured, renamed or deleted by a script, an agent or another console
+  appears or goes without a reload. A burst is read once, when it is over.
+  A point somebody has open stays open, and the list stays where it was
+  scrolled.
 
 ### Changed
 
@@ -200,6 +205,15 @@
 - Console: a point written by a script or another console shows when Teach
   is opened again. Opening the page read the sequences anew but not the
   points, so the point was missing until the page was loaded again.
+- Console: a count of dropped events is said whichever event carries it.
+  The gateway puts the count on the next event it sends to a console that
+  fell behind. The console read it only on an audit event it had no other
+  use for, so a count that came with a fault, a program upload or the
+  watchdog's stop was never shown. After a gap Teach reads its points again,
+  since what was dropped is not known.
+- Console: a slow answer no longer puts an older list of points back. Two
+  reads of the points could answer in the wrong order, and the later answer
+  won whatever it held.
 - Console: the notice shown after a force-limit fault stays readable on a
   narrow screen. Its paragraph and four buttons shared one row, and at
   820 px the paragraph was a column about 150 px wide and 620 px tall. The

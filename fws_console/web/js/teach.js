@@ -395,13 +395,20 @@ export async function teach(root, api, log, toast) {
     </svg>`);
   }
 
+  // Events start reads too, so two can be on their way at once and answer
+  // in the wrong order: a slow one from before a point was written, after a
+  // quick one from after it. Only the newest read writes the list.
+  let pointsRead = 0;
   const refreshPoints = async () => {
+    const mine = ++pointsRead;
+    let got = [];
     try {
-      points = (await api.get('/api/v1/poses')).poses || [];
+      got = (await api.get('/api/v1/poses')).poses || [];
     } catch (e) {
-      points = [];
-      log(`could not read poses: ${e.message}`, 'err');
+      if (mine === pointsRead) log(`could not read poses: ${e.message}`, 'err');
     }
+    if (mine !== pointsRead) return;
+    points = got;
     renderPoints();
   };
 
