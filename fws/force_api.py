@@ -12,6 +12,7 @@ import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import force_zero, frames
@@ -115,6 +116,20 @@ class AllowOnceRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 
 
+def _withheld(snap: dict[str, Any], what: str) -> JSONResponse:
+    """The answer when the reader withheld a reading because a number in it
+    is NaN or an infinity (fws/finite.py).
+
+    503, as whenever the reading is not there: a client that computes with
+    the value never meets a null. `not_finite` is the reason in a form a
+    program can read.
+    """
+    return JSONResponse(status_code=503, content={
+        "detail": (f"the {what} in the last status frame is not a finite "
+                   "number (NaN or infinity)"),
+        "not_finite": list(snap["not_finite"])})
+
+
 def build(get_driver, get_telemetry, get_control, audit,
           get_records=None, get_force_state=None,
           get_data_dir=None) -> APIRouter:
@@ -158,6 +173,10 @@ def build(get_driver, get_telemetry, get_control, audit,
             # a firmware where nobody has confirmed it yet (FR20, 429 bytes).
             ft = snap["ft_unconfirmed"]
             trust = "documented"
+        if ft is None and "ft" in (snap.get("not_finite") or ()):
+            # Withheld by the reader: a number in the force block is NaN or
+            # an infinity (the FR20's at a fault, 16 Dec 2026).
+            return _withheld(snap, "force reading")
         if ft is None:
             raise HTTPException(503, "no force data in the telemetry stream")
         lay = frames.layout_for(snap.get("frame_len"))
@@ -226,7 +245,10 @@ def build(get_driver, get_telemetry, get_control, audit,
     def joint_torques():
         """Per-joint torque in N·m from the stream at offset 108.
         Independent of the wrist sensor (from the joint drives)."""
-        t = get_telemetry().snapshot().get("joint_torque")
+        snap = get_telemetry().snapshot()
+        t = snap.get("joint_torque")
+        if t is None and "joint_torque" in (snap.get("not_finite") or ()):
+            return _withheld(snap, "joint torque reading")
         if t is None:
             raise HTTPException(503, "no torque data in the telemetry stream")
         return {

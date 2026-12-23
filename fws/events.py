@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import json
 import pathlib
 import threading
 import time
 from collections import deque
 from typing import Any
+
+from .finite import dumps as json_dumps
 
 MAX_IN_MEMORY = 2000
 
@@ -60,7 +61,7 @@ class AuditLog:
         if self.path is not None:
             try:
                 with self.path.open("a") as fh:
-                    fh.write(json.dumps(event) + "\n")
+                    fh.write(json_dumps(event) + "\n")
             except OSError as e:
                 # A failing sink must never break a robot command; the event
                 # is still in memory, and the failure is counted.

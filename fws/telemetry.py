@@ -28,6 +28,7 @@ import time
 from typing import Any
 
 from . import frames
+from .finite import Withheld
 from .frames import FRAME_OVERHEAD, HEADER, MAX_FRAME_LEN, MIN_FRAME_LEN
 from .trust import FieldTrust
 
@@ -90,6 +91,7 @@ class Telemetry:
             "bad_checksum": 0,
             "joints": None, "tcp": None, "joint_torque": None, "ft": None,
             "ft_unconfirmed": None,
+            "not_finite": [], "not_finite_frames": 0,
             "program_state": None, "ts": None}
         self._raw: collections.deque[tuple[float, bytes]] = collections.deque(
             maxlen=RAW_KEEP)
@@ -256,25 +258,33 @@ class Telemetry:
         def ok(key: str) -> bool:
             return levels.get(key) in frames.TRUSTED
 
-        raw_joints = lay.read(frame, "joints")
-        raw_tcp = lay.read(frame, "tcp")
-        torque = ([round(v / TORQUE_SCALE, 5)
-                   for v in lay.read(frame, "joint_torque")]
-                  if ok("joint_torque") else None)
+        # A reading with a NaN or an infinity in it is not handed on (see
+        # fws/finite.py); one that would have been shown is named.
+        held = Withheld()
+        raw_joints = held.take("joints", lay.read(frame, "joints"),
+                               shown=ok("joints"))
+        raw_tcp = held.take("tcp", lay.read(frame, "tcp"), shown=ok("tcp"))
+        read_torque = (held.take("joint_torque",
+                                 lay.read(frame, "joint_torque"))
+                       if ok("joint_torque") else None)
+        torque = (None if read_torque is None
+                  else [round(v / TORQUE_SCALE, 5) for v in read_torque])
         # Loaded program path, 20-byte fixed field: truncates, so it only
         # signals that the loaded program changed, not the full name.
         program = (lay.read(frame, "program_name").split(b"\x00")[0]
                    .decode("ascii", "replace") or None)
-        ft = ([round(v, 4) for v in lay.read(frame, "ft")]
-              if ok("ft") else None)
         # Where the manual puts the force block but nobody has confirmed it
         # on this firmware (the FR20's 429 frame): pass the reading on under
         # its own name so a person can see it, labelled for what it is. No
         # guard reads this key; guards read `ft`, which stays trusted-only.
-        ft_unconfirmed = ([round(v, 4) for v in lay.read(frame, "ft")]
-                          if ft is None and lay.has("ft")
-                          and levels.get("ft") == frames.DOCUMENTED
-                          else None)
+        ft_documented = (not ok("ft") and lay.has("ft")
+                         and levels.get("ft") == frames.DOCUMENTED)
+        read_ft = (held.take("ft", lay.read(frame, "ft"))
+                   if ok("ft") or ft_documented else None)
+        ft = ([round(v, 4) for v in read_ft]
+              if read_ft is not None and ok("ft") else None)
+        ft_unconfirmed = ([round(v, 4) for v in read_ft]
+                          if read_ft is not None and ft_documented else None)
 
         status: dict[str, Any] = {k: lay.read(frame, k) for k in _STATUS}
         for name, hi, lo in (("digital_out", "do_high", "do_low"),
@@ -310,12 +320,16 @@ class Telemetry:
                 raw_program_state=(lay.read(frame, "program_state")
                                    if lay.has("program_state") else None),
                 joints=([round(j, 4) for j in raw_joints]
-                        if ok("joints") else None),
-                tcp=[round(t, 3) for t in raw_tcp] if ok("tcp") else None,
+                        if raw_joints is not None and ok("joints") else None),
+                tcp=([round(t, 3) for t in raw_tcp]
+                     if raw_tcp is not None and ok("tcp") else None),
                 # As read, whatever the trust: the cross-check against the
-                # RPC needs them to decide whether to trust them.
-                raw_joints=[round(j, 4) for j in raw_joints],
-                raw_tcp=[round(t, 3) for t in raw_tcp],
+                # RPC needs them to decide whether to trust them. None when
+                # a number in them is not finite: nothing to compare.
+                raw_joints=(None if raw_joints is None
+                            else [round(j, 4) for j in raw_joints]),
+                raw_tcp=(None if raw_tcp is None
+                         else [round(t, 3) for t in raw_tcp]),
                 joint_torque=torque,
                 loaded_program_truncated=program,
                 ft=ft,
@@ -326,6 +340,13 @@ class Telemetry:
                 layout=lay.label,
                 unverified_fields=sorted(
                     name for name, key in _LEGACY if not ok(key)),
+                # The readings of THIS frame that are withheld because a
+                # number in them is not finite, and how many frames so far
+                # had one: a client that looks between two frames can still
+                # tell that one was bad.
+                not_finite=sorted(held.names),
+                not_finite_frames=(self._state.get("not_finite_frames", 0)
+                                   + (1 if held.names else 0)),
                 ts=now,
             )
         with contextlib.suppress(Exception):

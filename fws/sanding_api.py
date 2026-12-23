@@ -561,16 +561,28 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         if age is None and snap.get("ts"):
             age = time.time() - snap["ts"]
         fresh = bool(snap.get("fresh", age is not None and age <= 0.5))
-        signal = _signal() if ft is not None else {
-            "state": "absent",
-            "detail": "the status stream carries no trusted force field on "
-                      "this firmware"}
+        not_finite = list(snap.get("not_finite") or [])
+        if ft is not None:
+            signal = _signal()
+        elif "ft" in not_finite:
+            # Withheld by the reader (fws/finite.py). Still "absent", which
+            # the checks below read as blocked; the words say what it is.
+            signal = {
+                "state": "absent",
+                "detail": "the force reading in the last status frame is "
+                          "not a finite number (NaN or infinity)"}
+        else:
+            signal = {
+                "state": "absent",
+                "detail": "the status stream carries no trusted force field "
+                          "on this firmware"}
         axis = "xyz".index(hw.force_axis)
         usable = ft is not None and fresh and signal["state"] == "alive"
         return {
             "normal_force_n": None if ft is None or not fresh else ft[axis],
             "axis": hw.force_axis,
             "ft": ft if fresh else None,
+            "not_finite": not_finite,
             "age_s": None if age is None else round(age, 3),
             "fresh": fresh,
             "signal": signal,

@@ -26,7 +26,7 @@ from fastapi import (
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -60,6 +60,8 @@ from .eventbus import EdgeDetector, EventBus
 from .events import AuditLog, request_actor
 from .fault_evidence import FaultEvidence
 from .files_api import build as build_files_api
+from .finite import dumps as json_dumps
+from .finite import finite, without_non_finite
 from .firmware_api import build as build_firmware_api
 from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
@@ -229,8 +231,27 @@ async def _lifespan(_: FastAPI):
         evidence.drop_pending()
 
 
+class JsonAnswer(JSONResponse):
+    """Every answer is JSON that any parser reads.
+
+    JSON has no NaN and no infinity, and the standard response refuses to
+    write one: the request then ended as a 500 with no reason. The status
+    readers withhold such readings (fws/finite.py), but a controller's
+    answer to a read can hold one as well. It is written as null. The
+    ordinary answer is rendered exactly as before; only one that was
+    refused is walked.
+    """
+
+    def render(self, content: typing.Any) -> bytes:
+        try:
+            return super().render(content)
+        except ValueError:
+            return super().render(without_non_finite(content))
+
+
 app = FastAPI(
     lifespan=_lifespan,
+    default_response_class=JsonAnswer,
     title="Fairino Web Services",
     description=(
         "REST + WebSocket gateway for Fairino collaborative robots. "
@@ -268,13 +289,11 @@ async def _say_why(request: Request, exc: StarletteHTTPException):
 
 @app.exception_handler(TransportError)
 async def _transport_error(request: Request, exc: TransportError):
-    from fastapi.responses import JSONResponse
     return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.exception_handler(ControllerFault)
 async def _controller_fault(request: Request, exc: ControllerFault):
-    from fastapi.responses import JSONResponse
     return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
@@ -282,7 +301,6 @@ async def _controller_fault(request: Request, exc: ControllerFault):
 async def _unsendable(request: Request, exc: Unsendable):
     """Not a wire error at all: the request held a number XML-RPC cannot
     carry, and nothing was sent. The caller's to correct, so 422."""
-    from fastapi.responses import JSONResponse
     return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
@@ -306,7 +324,6 @@ async def _refused_body(request: Request, exc: RequestValidationError):
     1e999 from a request body, and none of them can be written back as JSON,
     so the answer failed while it was being written and the caller got a 500
     with no reason. Here they are quoted as text."""
-    from fastapi.responses import JSONResponse
     return JSONResponse(status_code=422, content={
         "detail": _writable(jsonable_encoder(exc.errors()))})
 
@@ -860,6 +877,8 @@ def _stop_on_shutdown() -> None:
 CROSS_CHECK_JOINT_TOL_DEG = 0.5
 CROSS_CHECK_TCP_TOL_MM = 2.0
 CROSS_CHECK_TIMEOUT_S = 1.0    # per call; a background read never holds the link long
+NO_POSITION_TO_COMPARE = ("skipped: the position in the status frame is not "
+                          "a finite number")
 
 
 def _cross_check_once() -> str:
@@ -871,8 +890,13 @@ def _cross_check_once() -> str:
     happened, for the tests.
     """
     before = telemetry.snapshot()
-    if not before.get("fresh") or before.get("raw_joints") is None:
+    if not before.get("fresh"):
         return "skipped: no fresh frame"
+    if before.get("raw_joints") is None or before.get("raw_tcp") is None:
+        # Withheld by the reader: a number in it is not finite (or, on
+        # CNDE, the controller does not send it). Nothing to compare, so
+        # the controller is not asked either.
+        return NO_POSITION_TO_COMPARE
     # Not while a program runs or is paused: the arm is (or may start)
     # moving, so the comparison would be thrown away anyway, and its two
     # controller calls would hold the connection a stop may need. On the
@@ -909,6 +933,15 @@ def _cross_check_once() -> str:
         after = telemetry.snapshot()
     if not after.get("fresh") or after.get("frames") == before.get("frames"):
         return "skipped: no new frame"
+    if after.get("raw_joints") is None or after.get("raw_tcp") is None:
+        return NO_POSITION_TO_COMPARE
+    if not finite([rpc_j[:6], rpc_t[:3]]):
+        # Every comparison with NaN is false, and max() keeps its first
+        # value when the next one is NaN: NaN first made the difference NaN
+        # ("not within tolerance", counted against the frame), NaN later
+        # was skipped and the rest counted as agreement. Neither is
+        # evidence about the frame.
+        return "skipped: the controller's answer is not a finite number"
     bj, aj = before["raw_joints"], after["raw_joints"]
     if max(abs(a - b) for a, b in zip(aj, bj, strict=True)) > 0.02:
         return "skipped: the arm is moving"
@@ -1231,6 +1264,9 @@ def health():
         "stream_connected": t.get("connected", False),
         "frames": t.get("frames", 0),
         "bad_checksum": t.get("bad_checksum", 0),
+        # Frames in which a reading was withheld because a number in it
+        # was NaN or an infinity (fws/finite.py).
+        "not_finite_frames": t.get("not_finite_frames", 0),
         "stream_error": t.get("error"),
         "stream_fresh": bool(t.get("fresh")),
         "stream_age_s": t.get("age_s"),
@@ -1289,6 +1325,9 @@ def state():
         "joints": t.get("joints"),
         "tcp": t.get("tcp"),
         "force": t.get("ft"),
+        # Readings withheld because a number in them is not finite: why a
+        # value above is null although its place in the frame is trusted.
+        "not_finite": list(t.get("not_finite") or []),
         "error_main": main,
         "error_sub": sub,
         "stream_connected": t.get("connected", False),
@@ -1316,7 +1355,6 @@ async def _auth_middleware(request: Request, call_next):
         if label is None:
             return await call_next(request)
     elif label is None:
-        from fastapi.responses import JSONResponse
         return JSONResponse(
             status_code=401,
             content={"detail": "missing or invalid X-API-Key"},
@@ -1343,7 +1381,6 @@ async def _read_only_middleware(request: Request, call_next):
     """
     if settings.server.read_only and request.method not in (
             "GET", "HEAD", "OPTIONS"):
-        from fastapi.responses import JSONResponse
         return JSONResponse(
             status_code=403,
             content={"detail": (
@@ -2009,7 +2046,7 @@ async def ws_state(ws: WebSocket):
             t = telemetry.snapshot()
             # Spread the snapshot rather than listing keys, so the stream cannot
             # drift into a subset of the REST view.
-            await ws.send_text(json.dumps({
+            await ws.send_text(json_dumps({
                 **{k: v for k, v in t.items() if k != "ts"},
                 "force": t.get("ft"),
                 "error_main": _errors.get("main"),
@@ -2050,7 +2087,7 @@ async def ws_events(ws: WebSocket):
                 # Silence and a dead socket otherwise look identical.
                 await ws.send_text(json.dumps({"kind": "keepalive"}))
                 continue
-            await ws.send_text(json.dumps(event, default=str))
+            await ws.send_text(json_dumps(event, default=str))
     except WebSocketDisconnect:
         pass
     finally:
@@ -2099,7 +2136,7 @@ async def events_stream(topics: str | None = None):
                     yield ": keepalive\n\n"
                     continue
                 yield (f"event: {event['kind']}\n"
-                       f"data: {json.dumps(event, default=str)}\n\n")
+                       f"data: {json_dumps(event, default=str)}\n\n")
         finally:
             sub.close()
 

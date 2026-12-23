@@ -339,12 +339,62 @@ refused, and `GET /api/v1/telemetry/raw` serves the frames for analysis with
 Not available from this frame on any firmware seen so far: the enable state and
 the two safety stop inputs (SI0, SI1). The status document says so.
 
+### A reading that is not a number
+
+A status frame can carry NaN or an infinity where a number belongs. An FR20's
+did, in all six numbers of its force block, at a fault (robot software
+3.8.1.1, 16 December 2026, five times that evening, for 1 to 13 frames each
+time). The checksum was right, so the frame was not corrupt.
+
+JSON has no such value, and every comparison with NaN is false: a check that
+asks "above the limit?" or "did it move?" hears no. The readers therefore hand
+on a reading of six numbers only when all six are finite. Otherwise:
+
+- the reading is `null` under every name it has (`joints`, `tcp`,
+  `joint_torque`, `ft` and `ft_unconfirmed`, and on CNDE the entries of
+  `status` and `dynamics`), as it is when its place in the frame is not
+  trusted. The other readings of that frame stand;
+- `not_finite` names it: in `GET /api/v1/robot/state`, `/robot/status`,
+  `/state` and in every `/ws/state` frame. It is `[]` when all is well. The
+  names are `joints`, `tcp`, `joint_torque` and `ft`, and on CNDE also
+  `status.<name>` and `dynamics.<name>`;
+- `not_finite_frames` counts the frames so far that withheld a reading. It is
+  beside `not_finite`, in `GET /api/v1/system/health`, and it is the metric
+  `fws_telemetry_not_finite_frames_total`. It only grows, so a client that
+  looks between two frames can still tell that one was bad.
+
+A reading is named only if it would have been shown. Bytes the gateway does
+not show, because their place is not confirmed on this firmware or is known to
+hold something else, can decode to NaN on every frame without any reading
+having gone missing.
+
+What follows from a withheld reading:
+
+| Reading | What the gateway does |
+|---|---|
+| Joint positions | Jogs, moves and program starts answer 409 with the reason, as for a position that is not trusted. A stop is never refused; its `confirmed` is `null`, "cannot tell" |
+| Joint positions or TCP | The position cross-check has nothing to compare and does not ask the controller. An answer of the controller that is not finite is no evidence either way |
+| Force | `GET /api/v1/sensors/force` answers 503 with `not_finite` in the body. The drift check says `unknown` and the sanding force report `absent`, never "ok" |
+| Joint torque | `GET /api/v1/sensors/joint_torques` answers 503 with `not_finite` in the body |
+
+Only NaN and the two infinities are withheld. A number far too large to be
+true is still a number, and is passed on.
+
+The gateway stops nothing on its own because of such a reading. A client that
+supervises a program decides what a missing force means for it.
+
+Nothing the gateway writes as JSON holds `NaN` or `Infinity`: answers, both
+streams, the audit trail and the recordings write `null` for such a number,
+wherever it came from. Before, an answer that held one failed with a 500, and
+a stream frame carried a token that a strict parser, a browser's among them,
+refuses.
+
 ### The motion guard
 
 Jogs, absolute moves and program starts answer 409 when:
 
 - the status frame is stale, has no layout, or the joint positions are not
-  trusted;
+  trusted or are not finite numbers;
 - the E-stop is active (the gateway never resets it);
 - the robot is in drag mode;
 - the controller reports a mode the gateway did not set: someone changed it at

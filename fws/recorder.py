@@ -33,6 +33,8 @@ import time
 from collections import deque
 from typing import Any
 
+from .finite import dumps as json_dumps
+
 # 10 Hz for 60 s. Long enough to hold the approach that preceded a fault,
 # short enough that it never matters on a Pi.
 DEFAULT_SECONDS = 60.0
@@ -40,19 +42,30 @@ SAMPLE_HZ = 10.0
 
 # The fields worth a column in CSV. Everything else stays in the JSONL.
 CSV_FIELDS = ("ts", "joints", "tcp", "ft", "joint_torque",
-              "error_main", "error_sub", "program_state")
+              "error_main", "error_sub", "program_state", "not_finite")
+#: The readings of six numbers, and what their six columns are called.
+_SIX = {"joints": "j", "tcp": "tcp", "ft": "ft", "joint_torque": "torque"}
 
 
 def _flatten(frame: dict[str, Any]) -> dict[str, Any]:
-    """Six-element vectors become j1..j6 style columns for the CSV."""
+    """Six-element vectors become j1..j6 style columns for the CSV.
+
+    Every row has the same columns. A reading that is not in a row (not
+    trusted, not sent, or withheld because a number in it was not finite)
+    leaves its six cells empty; it used to become one column of its own,
+    and a recording in which a reading came or went could not be exported
+    at all. `not_finite` names the readings withheld in that row.
+    """
     out: dict[str, Any] = {}
     for key in CSV_FIELDS:
         v = frame.get(key)
-        if isinstance(v, (list, tuple)) and len(v) == 6:
-            prefix = {"joints": "j", "tcp": "tcp", "ft": "ft",
-                      "joint_torque": "torque"}.get(key, key)
-            for i, item in enumerate(v, start=1):
-                out[f"{prefix}{i}"] = item
+        if key in _SIX:
+            six = v if isinstance(v, (list, tuple)) and len(v) == 6 else (
+                [None] * 6)
+            for i, item in enumerate(six, start=1):
+                out[f"{_SIX[key]}{i}"] = item
+        elif key == "not_finite":
+            out[key] = " ".join(v or ())
         else:
             out[key] = v
     return out
@@ -80,15 +93,18 @@ class FlightRecorder:
     # -- ingest ------------------------------------------------------------
     def feed(self, frame: dict[str, Any]) -> None:
         """One sample. Called from a sampling thread; never raises."""
-        if not frame.get("joints"):
-            return                       # nothing to record yet
+        if not frame.get("joints") and not frame.get("not_finite"):
+            # Nothing to record yet. A frame whose position was withheld
+            # because a number in it is not finite IS recorded: it is one
+            # of the rows this recorder exists for.
+            return
         row = {"ts": time.time(),
                **{k: v for k, v in frame.items() if k != "ts"}}
         with self._lock:
             self._ring.append(row)
             if self._sink is not None:
                 try:
-                    self._sink.write(json.dumps(row, default=str) + "\n")
+                    self._sink.write(json_dumps(row, default=str) + "\n")
                     self._frames_recorded += 1
                 except OSError as e:
                     # A full disk must not take the gateway down. Stop
@@ -122,7 +138,7 @@ class FlightRecorder:
                                                "window_s": self.window_s}}) +
                          "\n")
                 for row in rows:
-                    fh.write(json.dumps(row, default=str) + "\n")
+                    fh.write(json_dumps(row, default=str) + "\n")
         except OSError as e:
             self.errors += 1
             self.last_dump = f"dump failed: {e}"

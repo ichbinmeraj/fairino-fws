@@ -120,6 +120,11 @@ def robot_status(snap: dict[str, Any], *, last_set_mode: str | None,
             "joints": snap.get("joints") if snap.get("fresh") else None,
             "tcp": snap.get("tcp") if snap.get("fresh") else None,
         },
+        # Readings withheld in the newest frame because a number in them is
+        # NaN or an infinity, and how many frames so far withheld one. A
+        # position that is null although it is trusted is named here.
+        "not_finite": list(snap.get("not_finite") or []),
+        "not_finite_frames": snap.get("not_finite_frames", 0),
         "digital_outputs": dout,
         "digital_inputs": din,
         "safe_outputs": outputs,
@@ -209,6 +214,13 @@ def motion_refusal(snap: dict[str, Any], *, last_set_mode: str | None,
                 + ("missing" if age is None else f"{age:.1f} s old")
                 + ", so the arm's position is unknown")
     trust = snap.get("trust") or {}
+    if "joints" in (snap.get("not_finite") or ()):
+        # Withheld by the reader (fws/finite.py). Said in its own words:
+        # the place in the frame is trusted, the numbers in it are not
+        # numbers.
+        return ("the joint positions in the last status frame are not "
+                "finite numbers (NaN or infinity), so the arm's position "
+                "is unknown")
     if snap.get("joints") is None:
         return (f"the joint positions in this firmware's status frame "
                 f"({snap.get('frame_len')} bytes) are "
