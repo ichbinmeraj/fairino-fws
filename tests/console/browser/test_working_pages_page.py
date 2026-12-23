@@ -361,26 +361,34 @@ def test_teach_follows_a_point_written_while_it_is_on_screen(page, taught):
         _call(base, "DELETE", "/api/v1/control", token=token)
 
 
-def test_a_point_someone_is_reading_stays_open_when_the_list_is_read_again(
+def test_a_point_someone_is_reading_stays_put_when_the_list_is_read_again(
         page, taught):
     """Somebody has a point open far down the list and reads its numbers
-    while a script writes another one. The list is read again under them:
-    their point stays open, and the list stays where they scrolled it."""
+    while a script writes another one, with a name that sorts above it. The
+    list is read again under them. Their point stays open and stays where
+    it is on the screen: its buttons are go to and delete, and a row that
+    slides under the pointer takes a press meant for something else."""
     _open(page, "teach")
     page.wait_for_selector('[data-show="P30"]', state="attached")
     if "is-shown" not in (page.get_attribute('tr[data-pt="P30"]', "class") or ""):
         page.click('[data-show="P30"]')
     page.locator('tr[data-pt="P30"]').scroll_into_view_if_needed()
-    scrolled = "document.querySelector('.teach-list').scrollTop"
-    before = page.evaluate(scrolled)
-    assert before > 0, "the list is not scrolled, so this would prove nothing"
+    assert page.evaluate("document.querySelector('.teach-list').scrollTop") > 0, (
+        "the list is not scrolled, so this would prove nothing")
+    top = ("Math.round(document.querySelector('tr[data-pt=\"P30\"]')"
+           ".getBoundingClientRect().top)")
+    before = page.evaluate(top)
     with _a_point_from_elsewhere(page.gateway, "A_written_above", "test-open"):
         page.wait_for_selector('[data-show="A_written_above"]',
                                state="attached", timeout=5000)
         assert "is-shown" in page.get_attribute('tr[data-pt="P30"]', "class"), (
             "the point somebody was reading closed under them")
-        assert abs(page.evaluate(scrolled) - before) <= 2, (
-            "the list jumped away from where it was scrolled")
+        assert abs(page.evaluate(top) - before) <= 2, (
+            "the point somebody was reading moved under them")
+    # And when the point above is deleted again.
+    page.wait_for_selector('[data-show="A_written_above"]', state="detached",
+                           timeout=5000)
+    assert abs(page.evaluate(top) - before) <= 2
 
 
 @pytest.fixture
@@ -487,6 +495,61 @@ def test_a_slow_older_answer_does_not_put_the_older_list_back(scripted, taught):
                 "the slow answer put the older list back")
     finally:
         scripted.unroute(re.compile(r"/api/v1/poses$"))
+
+
+def test_a_press_right_after_the_rows_moved_is_not_taken(scripted, taught):
+    """Where the list cannot be held still (it is shorter than its box, so
+    there is nothing to scroll), a point written above moves every row
+    down. A press in the first moments after that was aimed at what stood
+    there before. Go to moves the arm and delete asks nothing for a point
+    that is not used, so such a press does nothing and says so. A press a
+    moment later is taken.
+
+    The point here is one a sequence uses, so the press that is taken ends
+    in the page's question and not in a delete."""
+    scripted.set_viewport_size({"width": 1440, "height": 3000})
+    _open(scripted, "teach")
+    scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
+    assert scripted.evaluate(
+        "(() => { const b = document.querySelector('.teach-list');"
+        " return b.scrollHeight <= b.clientHeight + 1; })()"), (
+        "the list scrolls, so it can be held still and this proves nothing")
+    asked = []
+    scripted.on("request", lambda r: asked.append(r.url)
+                if "/api/v1/poses/P7/" in r.url else None)
+    scripted.click('[data-show="P7"]')
+    delete = scripted.locator('tr[data-pt="P7"] [data-del="P7"]')
+    delete.wait_for(state="visible")
+    top = delete.bounding_box()["y"]
+    with _a_point_from_elsewhere(scripted.gateway, "A_written_above",
+                                 "test-guard"):
+        scripted.say(kind="audit.poses.write", name="A_written_above")
+        # Pressed in the page, in the frame the row is seen to have moved:
+        # a press sent from here could arrive after the moment has passed.
+        scripted.evaluate(
+            """y => new Promise((done) => {
+              const look = () => {
+                const b = document.querySelector('[data-del="P7"]');
+                if (b && b.getBoundingClientRect().top > y + 10) {
+                  b.click(); done();
+                } else requestAnimationFrame(look);
+              };
+              look();
+            })""", top)
+        scripted.wait_for_function(
+            "document.getElementById('toasts').textContent"
+            ".includes('nothing was done')", timeout=3000)
+        scripted.wait_for_timeout(900)
+        assert asked == [], "the press was taken: the page asked about P7"
+        delete.click()
+        # The dialog is made the first time one is shown.
+        scripted.wait_for_function(
+            "(document.getElementById('dlg-title') || {}).textContent"
+            " === 'Delete P7?'", timeout=3000)
+        assert asked and asked[0].endswith("/api/v1/poses/P7/usage")
+        scripted.click("#dlg-cancel")
+    points = _call(scripted.gateway, "GET", "/api/v1/poses")["poses"]
+    assert "P7" in [p["name"] for p in points]
 
 
 def test_programs_is_three_columns_and_a_message_stays_off_run_and_stop(page):

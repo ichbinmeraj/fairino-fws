@@ -395,6 +395,27 @@ export async function teach(root, api, log, toast) {
     </svg>`);
   }
 
+  // The list is read again under whoever is looking at it: a script writes
+  // a point, and every row below it moves down. The open row carries go to
+  // and delete, and a row that slides under the pointer takes a press
+  // meant for something else. So a read holds one row still: the open one
+  // if it is in view, else the first in view. Where it cannot (the list is
+  // shorter than its box, or that row is gone), a press on a row's buttons
+  // is not taken for a moment (below).
+  const SHIFT_GUARD_MS = 600;
+  let shiftedAt = -Infinity;
+  const rowInView = () => {
+    const box = root.querySelector('.teach-list').getBoundingClientRect();
+    const seen = (r) => {
+      const b = r.getBoundingClientRect();
+      return b.bottom > box.top && b.top < box.bottom;
+    };
+    const rows = [...root.querySelectorAll('#tp-rows tr[data-pt]')];
+    return rows.find((r) => r.dataset.pt === shown && seen(r))
+      || rows.find(seen) || null;
+  };
+  const pointNames = () => points.map((p) => p.name).join('\n');
+
   // Events start reads too, so two can be on their way at once and answer
   // in the wrong order: a slow one from before a point was written, after a
   // quick one from after it. Only the newest read writes the list.
@@ -408,8 +429,21 @@ export async function teach(root, api, log, toast) {
       if (mine === pointsRead) log(`could not read poses: ${e.message}`, 'err');
     }
     if (mine !== pointsRead) return;
+    const row = rowInView();
+    const held = row && { name: row.dataset.pt, top: row.getBoundingClientRect().top };
+    const before = pointNames();
     points = got;
     renderPoints();
+    if (!held || before === pointNames()) return;  // no row to move, or none did
+    const now = [...root.querySelectorAll('#tp-rows tr[data-pt]')]
+      .find((r) => r.dataset.pt === held.name);
+    if (now) {
+      root.querySelector('.teach-list').scrollTop
+        += now.getBoundingClientRect().top - held.top;
+    }
+    if (!now || Math.abs(now.getBoundingClientRect().top - held.top) > 2) {
+      shiftedAt = performance.now();
+    }
   };
 
   const renderPoints = () => {
@@ -494,6 +528,18 @@ export async function teach(root, api, log, toast) {
       };
     }
   };
+  // A press in the first moments after the rows moved was aimed at what
+  // stood there before. Go to moves the arm, and delete asks nothing for a
+  // point that is not used. The press is not taken, and says so.
+  $id('#tp-rows').addEventListener('click', (e) => {
+    if (performance.now() - shiftedAt >= SHIFT_GUARD_MS) return;
+    if (!e.target.closest('.teach-pt-actions button')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    toast('The list changed as you pressed, so nothing was done. Press again.',
+          'warn');
+  }, true);
+
   // Move anything this browser still holds, then show what the gateway has.
   migrateLegacyPoints(api, log)
     .catch((e) => log(`could not migrate browser points: ${e.message}`, 'err'))

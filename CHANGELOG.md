@@ -47,8 +47,11 @@
 - Console: Teach follows its points while it is on screen. A point written,
   captured, renamed or deleted by a script, an agent or another console
   appears or goes without a reload. A burst is read once, when it is over.
-  A point somebody has open stays open, and the list stays where it was
-  scrolled.
+  A point somebody has open stays open and stays where it is on the screen:
+  its row carries go to and delete, and a row that slides under the pointer
+  takes a press meant for something else. Where the list cannot be held
+  still (it is shorter than its box), a press on a row's buttons in the
+  first 0.6 s after the rows moved is not taken, and says so.
 
 ### Changed
 
