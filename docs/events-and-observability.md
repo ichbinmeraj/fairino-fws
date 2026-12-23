@@ -225,6 +225,11 @@ Returns `{"count": <total>, "events": [...]}`, newest first. `action` filters by
 prefix (`motion`, `watchdog`, `recording`, …). Each event carries a monotonic
 `seq`, a `ts`, the `action`, an `actor`, and the command's own detail fields.
 
+A record is plain data, the same here, in the file and on the event bus. What
+JSON carries is kept as it is, with `NaN` and the infinities as `null`. A
+detail JSON cannot carry is kept as its text, so no record can fail to be
+written or listed because of what it holds.
+
 !!! note "What `actor` is, and is not"
     When API keys are configured, `actor` is the audit label of the key that
     sent the request (the second word on the key's line in the key file), for
