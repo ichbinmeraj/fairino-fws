@@ -333,6 +333,30 @@
   as it is and is a `?` now. Tests hold the hashes the commit before gave
   for the program of poses, of a sequence with every kind of step, of its
   step copy and of the lanes program.
+- The short timeout of the loops nobody waits on goes by the command table,
+  and no longer by the name of the call. It was given to every call named
+  `Get*`. So the hand-guide monitor's question, `IsInDragTeach` once a
+  second while somebody guides the arm, kept the full call timeout, and its
+  failures were counted. On the simulator of 3.8.5.1, with the controller
+  ignoring connects for 20 s during a session, it held the controller link
+  for 2.0 s four times, and after the third the controller was treated as
+  unreachable. Now it holds the link for 0.8 s each time, 13 times in those
+  20 s, and no failure is counted. The other way round, `GetTPDStartPose` is
+  named like a getter and the command table has it as a change: asked about
+  a recording with no file it latched a fault on one cell. It was cut short
+  when the path recorder's monitor ended a recording, and a call cut short
+  after the controller acted is reported as failed when it happened. It
+  keeps the full call timeout now, and a failure of it is counted like that
+  of any command; this half is shown by tests on a clock and was not
+  measured on the simulator. Of the 486 calls in the command table the two
+  rules treat 27 differently, and the gateway makes these two of them on
+  such a loop. What it costs: an answer to the hand-guide monitor's question
+  that takes longer than 0.4 s now counts as no answer, which leaves the
+  session as it is until the question is asked again a second later. And
+  when the controller does not answer it, the path recorder's question holds
+  the link for up to the full call timeout (`robot.rpc_timeout_s`, 5 s
+  unless set) where it was cut short after 0.4 s, once per recording that
+  its monitor ends. No robot was measured.
 
 ## [0.1.0a17] — 2026-12-23
 
