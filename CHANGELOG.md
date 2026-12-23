@@ -168,7 +168,7 @@
 - Programs, Teach, Setup and the Diagnose overview are laid out for the
   work done on them. No route and no gateway call is new.
   - Programs is three columns: the list, the shown program's release checks
-    with its source, and Run. A row is a name and a size; press the name to
+    with its source, and Run. A row is a name and a size; press the row to
     show the program, and its load and download buttons open under it. Run,
     Pause, Resume, Stop and the speed override stay on screen while the
     checks scroll. From 1750 px the source stands beside the checks.
@@ -197,6 +197,9 @@
 
 ### Fixed
 
+- Console: a point written by a script or another console shows when Teach
+  is opened again. Opening the page read the sequences anew but not the
+  points, so the point was missing until the page was loaded again.
 - Console: the notice shown after a force-limit fault stays readable on a
   narrow screen. Its paragraph and four buttons shared one row, and at
   820 px the paragraph was a column about 150 px wide and 620 px tall. The

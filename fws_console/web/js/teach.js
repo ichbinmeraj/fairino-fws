@@ -759,8 +759,10 @@ export async function teach(root, api, log, toast) {
     onSaved: () => refreshPoints(),
     switchGoto: () => switchGoto(),
   });
+  // Opening the page again reads the points too: a script or another
+  // console may have written one while this page showed another section.
   teach.refresh = () => {
-    showFrames(); guide.refresh(); paths.refresh(); seq.refresh();
+    refreshPoints(); showFrames(); guide.refresh(); paths.refresh(); seq.refresh();
   };
 }
 
