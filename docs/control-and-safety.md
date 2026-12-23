@@ -366,7 +366,10 @@ How a field becomes `confirmed`:
   commands to two different values. Ordinary use does this.
 - **Joints, TCP, fault codes**: repeated matches with the RPC answers
   (`[safety] cross_check_s`, only while the arm is still; a zero fault code
-  matching zero does not count).
+  matching zero does not count). A turn of the position cross-check that
+  the controller does not answer within the short background timeout
+  (0.4 s) is skipped: it is neither a match nor a mismatch, and the next
+  turn asks again.
 - **E-stop state**: only a person can exercise it. After the supervised test,
   record it with `POST /api/v1/telemetry/trust/estop/attest`.
 

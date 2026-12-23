@@ -48,6 +48,7 @@ from .commands_api import build_router
 from .control import DOMAINS, MAX_TTL_S, Conflict, ControlLock, LeaseRefused
 from .control_api import build as build_control_api
 from .driver import (
+    BACKGROUND_TIMEOUT_S,
     SLOW_CALL_S,
     ControllerFault,
     LockBusy,
@@ -948,7 +949,6 @@ def _stop_on_shutdown() -> None:
 
 CROSS_CHECK_JOINT_TOL_DEG = 0.5
 CROSS_CHECK_TCP_TOL_MM = 2.0
-CROSS_CHECK_TIMEOUT_S = 1.0    # per call; a background read never holds the link long
 NO_POSITION_TO_COMPARE = ("skipped: the position in the status frame is not "
                           "a finite number")
 
@@ -984,14 +984,19 @@ def _cross_check_once() -> str:
         return "skipped: driver busy"
     try:
         # Do not queue: this must never take a turn a stop is waiting for.
-        # And never hold the connection long if the controller is slow.
+        # And never hold the connection long if the controller is slow: the
+        # one short timeout of the loops nobody waits on, also when the
+        # turn is not taken by the loop. With 1.0 s of its own the check
+        # held the link for 2.0 s behind a controller that ignored connects
+        # (the simulator, 23 Dec 2026). An answer that comes later than
+        # that skips this turn, and the next one asks again.
         rpc_j = driver._ok(driver._call("GetActualJointPosDegree", 0,
                                         lock_wait_s=0,
-                                        timeout_s=CROSS_CHECK_TIMEOUT_S),
+                                        timeout_s=BACKGROUND_TIMEOUT_S),
                            "joints")
         rpc_t = driver._ok(driver._call("GetActualTCPPose", 0,
                                         lock_wait_s=0,
-                                        timeout_s=CROSS_CHECK_TIMEOUT_S),
+                                        timeout_s=BACKGROUND_TIMEOUT_S),
                            "tcp")
     except RobotError:
         return "skipped: the controller did not answer"
