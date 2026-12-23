@@ -6,8 +6,11 @@ read the same way (release_sim.py): the controller sends joint torque under
 its own name and nothing has confirmed it.
 
 The card must draw it, say "unconfirmed" beside the title, and keep the
-title row whole on a small screen. Once a person has attested it, the
-label goes and the chart stays. The Config page says the same.
+title row whole on a small screen. Until a person has attested it the
+numbers stand without a unit: the card said "Nm" over an FR20's numbers,
+of which one unit was about 140 N·m at the joint (docs/joint-torque.md).
+Once attested, the label goes, the unit comes and the chart stays. The
+Config page says the same.
 Needs Playwright with Chromium, like test_boot.py.
 """
 from __future__ import annotations
@@ -15,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import sys
 import urllib.request
 
@@ -90,7 +94,7 @@ def test_the_simulator_is_the_case_this_is_about(gateway):
     assert layout["trust"]["joint_torque"] == "documented"
     state = _call(gateway, "GET", "/api/v1/robot/state")
     assert state["joint_torque_nm"] is None
-    assert len(state["joint_torque_unconfirmed_nm"]) == 6
+    assert len(state["joint_torque_reported"]) == 6
 
 
 def test_an_unconfirmed_torque_is_drawn_and_labelled(browser, gateway):
@@ -102,15 +106,21 @@ def test_an_unconfirmed_torque_is_drawn_and_labelled(browser, gateway):
         assert tag.is_visible()
         assert tag.text_content() == "unconfirmed"
         assert "nothing relies on it" in tag.get_attribute("title")
+        assert "without a unit" in tag.get_attribute("title")
+        assert page.locator("#torque-beside").text_content() == (
+            "no unit · 60 s")
         # Six charts, each with a number of its own: the simulator's J2
-        # carries more than its J5, and the page shows what was sent.
+        # carries more than its J5, and the page shows what was sent, to
+        # the third decimal: its J5 reads -0.0013.
         sent = _call(gateway, "GET",
-                     "/api/v1/robot/state")["joint_torque_unconfirmed_nm"]
+                     "/api/v1/robot/state")["joint_torque_reported"]
         shown = page.evaluate(
             "() => [...document.querySelectorAll('#sparks .spark b')]"
-            ".map((b) => parseFloat(b.textContent))")
+            ".map((b) => b.textContent)")
         assert len(shown) == 6
-        assert shown == pytest.approx(sent, abs=0.01)
+        assert all(re.fullmatch(r"-?\d\.\d{3}", text) for text in shown)
+        assert [float(text) for text in shown] == pytest.approx(
+            sent, abs=0.00051)
     finally:
         page.close()
 
@@ -176,7 +186,8 @@ def test_the_title_row_is_whole_with_the_label_in_it(browser, gateway, size):
             timeout=15000)
         m = page.evaluate(MEASURE, "torque-trust")
         texts = [piece["text"] for piece in m["pieces"]]
-        assert texts[:3] == ["Joint torque", "Nm · 60 s", "unconfirmed"], m
+        assert texts[:3] == ["Joint torque", "no unit · 60 s",
+                             "unconfirmed"], m
         assert len(texts) == 4 and texts[3].endswith("Hz"), m
         _whole(m)
         # Only the title is set in capitals: the page showed "10.0 HZ",
@@ -219,7 +230,13 @@ def test_the_config_page_says_unconfirmed_too(browser, gateway):
         text = card.text_content()
         assert "nothing relies on it" in text
         assert "CNDE actual_joint_torque" in text
-        assert text.count(" Nm") == 6
+        # Six numbers as the controller reports them, and why no unit
+        # stands behind them.
+        numbers = card.locator("dl dd").all_text_contents()
+        assert len(numbers) == 6
+        assert all(re.fullmatch(r"-?\d+\.\d{3}", n) for n in numbers), numbers
+        assert "without a unit" in text
+        assert "docs/joint-torque.md" in text
     finally:
         page.close()
 
@@ -233,12 +250,23 @@ def test_once_attested_the_label_goes_and_the_chart_stays(browser, gateway):
             "domains": ["config"], "client_id": "test-attest"})["token"]
         _call(gateway, "POST", "/api/v1/telemetry/trust/joint_torque/attest", {
             "who": "a test", "confirm": True,
-            "note": "compared with the controller's own torque page"}, token)
+            "note": "a known weight at a known distance from joint 3"}, token)
         _call(gateway, "DELETE", "/api/v1/control", token=token)
         page.wait_for_function(
             "document.getElementById('torque-trust').hidden", timeout=15000)
         assert page.locator("#sparks").is_visible()
         assert page.locator("#torque-none").is_hidden()
         assert page.evaluate(DRAWN)
+        # What a person confirmed is the unit, and now it stands there.
+        assert page.locator("#torque-beside").text_content() == "Nm · 60 s"
+        page.click("#section-setup")
+        page.click("#tab-config")
+        page.wait_for_function(
+            "document.querySelector('#cf-torque dl')", timeout=15000)
+        card = page.locator("#cf-torque")
+        assert card.locator(".tag.warn").count() == 0
+        numbers = card.locator("dl dd").all_text_contents()
+        assert len(numbers) == 6
+        assert all(n.endswith(" N·m") for n in numbers), numbers
     finally:
         page.close()

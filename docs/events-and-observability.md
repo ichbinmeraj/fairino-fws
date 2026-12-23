@@ -77,7 +77,7 @@ own 8083 frame (~10 Hz). Every message is a JSON object with the same shape:
 | `joints` | float[6] | joint angles, degrees |
 | `tcp` | float[6] | TCP pose: x, y, z (mm), rx, ry, rz (deg) |
 | `force` | float[6] | wrist force/torque: fx, fy, fz (N), tx, ty, tz (Nm) |
-| `joint_torque` | float[6] | per-joint torque, Nm |
+| `joint_torque` | float[6] | per-joint torque in Nm, once a person has confirmed the reading. Until then `null`, and the controller's number stands under `joint_torque_unconfirmed`, without a unit ([Joint torque](joint-torque.md)) |
 | `program_state` | int | controller program state |
 | `error_main`, `error_sub` | int | latched fault codes, 0 when clear |
 | `limits` | [lo, hi][6] | joint soft limits with the gateway's margin |
@@ -97,7 +97,9 @@ A force block or a joint torque that the controller sends and nothing has
 confirmed on this robot software yet is `null` under `ft` and `joint_torque`
 and stands under `ft_unconfirmed` and `joint_torque_unconfirmed`: for a
 display that labels it, never for a decision. `trust` gives each reading's
-level.
+level. The unconfirmed joint torque has no unit: it is the controller's
+number, and on the one arm where it was measured it was not N·m at the
+joint ([Joint torque](joint-torque.md)).
 
 The message is built by *spreading* the parsed frame, so it is a **superset**
 of what `GET /api/v1/state` returns — never a subset. A field present over REST
@@ -372,8 +374,12 @@ of shop-floor analysis is still a spreadsheet. Its six-element vectors are
 flattened to numbered columns, giving this header order:
 
 ```
-ts, j1..j6, tcp1..tcp6, ft1..ft6, torque1..torque6, error_main, error_sub, program_state, not_finite
+ts, j1..j6, tcp1..tcp6, ft1..ft6, torque1..torque6, torque_unconfirmed1..torque_unconfirmed6, error_main, error_sub, program_state, not_finite
 ```
+
+`torque1..6` are N·m and are filled only by a joint torque a person has
+confirmed. Until then the controller's numbers are in
+`torque_unconfirmed1..6`, without a unit ([Joint torque](joint-torque.md)).
 
 Every row has these columns. A reading that is not in a frame (not trusted on
 this firmware, or withheld because a number in it was NaN or an infinity)
@@ -427,7 +433,8 @@ without translation.
 | `fws_robot_faulted` | gauge | 1 when a fault is latched |
 | `fws_robot_error_code` | gauge | the latched main fault code, 0 if none |
 | `fws_joint_position_degrees` | gauge | live joint positions, labelled `joint="j1".."j6"` |
-| `fws_joint_torque_nm` | gauge | live joint torques, labelled `joint="j1".."j6"` |
+| `fws_joint_torque_nm` | gauge | live joint torques in N·m, labelled `joint="j1".."j6"`. Only once a person has confirmed the reading ([Joint torque](joint-torque.md)) |
+| `fws_joint_torque_reported` | gauge | joint torque as the controller reports it, confirmed or not, labelled the same. It has no unit: plot it, do not alert on it as N·m |
 | `fws_control_watchdog_healthy` | gauge | 1 when the lease reaper runs |
 | `fws_control_watchdog_errors_total` | counter | reap and lapse-callback failures |
 | `fws_control_lock_held` | gauge | 1 when a domain is leased, labelled `domain="motion\|config\|program"` |

@@ -334,23 +334,25 @@ def refused_names(text: str, fields: tuple[Field, ...]) -> set[str]:
 UNPROVEN = frozenset({"ft", "joint_torque", "enabled", "safety_inputs",
                       "collision_state"})
 
-#: The UNPROVEN fields that a comparison with the controller's own answer
-#: can confirm, as it does for an 8083 field (fws/trust.py). Joint torque
-#: only: the gateway compares it with GetJointTorques while a joint carries
-#: load (fws/torque_check.py). The force block follows a push on the tool
-#: and the E-stop a button, and no comparison the gateway makes stands in
-#: for that, so a match reported for the others is not counted.
-CONFIRMED_BY_COMPARISON = frozenset({"joint_torque"})
+#: The UNPROVEN fields the gateway compares with the controller's own
+#: answer. Joint torque only, with GetJointTorques while the arm is still
+#: (fws/torque_check.py). Matches are kept as agreement (agrees()) and
+#: confirm nothing: the call answers the same number, and what that number
+#: measures is the open question (frames.RPC_IS_NOT_PROOF). The force block
+#: follows a push on the tool and the E-stop a button, and no comparison
+#: the gateway makes stands in for that, so a match reported for the others
+#: is not counted at all.
+COMPARED = frozenset({"joint_torque"})
 
 
 class CndeTrust:
     """The trust store for the CNDE source, with the interface of
     fws/trust.FieldTrust. Named fields are trusted from the first frame;
-    UNPROVEN ones wait for a person, or, where a comparison can show it,
-    for three matches with the controller's own answer. A comparison that
-    fails is kept and shown, and three in a row mark the field
-    contradicted, as for 8083. Attestations, and what the comparisons of
-    an UNPROVEN field have shown, are kept on disk when a path is given;
+    UNPROVEN ones wait for a person. A comparison that fails is kept and
+    shown, and three in a row mark the field contradicted, as for 8083.
+    Three that match are agreement with the controller's own call
+    (agrees()), which is not trust. Attestations, and what the comparisons
+    of a COMPARED field have shown, are kept on disk when a path is given;
     the comparisons are kept for one robot software only."""
 
     def __init__(self, path: Path | None = None) -> None:
@@ -370,7 +372,7 @@ class CndeTrust:
                     kept = data.get("compared") or {}
                     self._software = kept.get("software") or None
                     for key, rec in (kept.get("keys") or {}).items():
-                        if key in CONFIRMED_BY_COMPARISON:
+                        if key in COMPARED:
                             self._matches[key] = int(rec.get("matches", 0))
                             self._mismatch[key] = int(
                                 rec.get("mismatches", 0))
@@ -386,7 +388,7 @@ class CndeTrust:
                     "software": self._software,
                     "keys": {k: {"matches": self._matches[k],
                                  "mismatches": self._mismatch[k]}
-                             for k in sorted(CONFIRMED_BY_COMPARISON)
+                             for k in sorted(COMPARED)
                              if self._matches[k] or self._mismatch[k]}},
             }, indent=1, sort_keys=True))
             os.replace(tmp, self.path)
@@ -399,11 +401,15 @@ class CndeTrust:
         if key in UNPROVEN:
             if key in self._attested:
                 return frames.CONFIRMED
-            if (key in CONFIRMED_BY_COMPARISON
-                    and self._matches[key] >= MATCHES_TO_CONFIRM):
-                return frames.CONFIRMED
             return frames.DOCUMENTED
         return NAMED
+
+    def agrees(self, _n: Any, key: str) -> bool:
+        """Whether the stream's `key` holds what the controller's own call
+        answers, by the gateway's comparisons. Not the same as trusted."""
+        return (key in COMPARED
+                and self._mismatch[key] < MISSES_TO_CONTRADICT
+                and self._matches[key] >= MATCHES_TO_CONFIRM)
 
     def levels(self, _n: Any = None) -> dict[str, str]:
         return {k: self.level(None, k) for k in _TRUST_KEYS}  # type: ignore[misc]
@@ -415,17 +421,19 @@ class CndeTrust:
                 informative: bool = True, detail: str = "") -> None:
         if matched and not informative:
             return
-        before = self.level(None, key)
+        def taken_for() -> tuple[str | None, bool]:
+            return self.level(None, key), self.agrees(None, key)
+
+        before = taken_for()
         self._mismatch[key] = 0 if matched else self._mismatch[key] + 1
-        if matched and key in CONFIRMED_BY_COMPARISON:
+        if matched and key in COMPARED:
             self._matches[key] += 1
         self._last[key] = {"at": round(time.time(), 1), "matched": matched,
                            "detail": detail}
         # Kept when it changes what the field is taken for, so a restart
         # neither asks the controller again nor shows again what three
         # comparisons contradicted.
-        if (key in CONFIRMED_BY_COMPARISON
-                and self.level(None, key) != before):
+        if key in COMPARED and taken_for() != before:
             self._save()
 
     def attest(self, _n: Any, key: str, who: str, note: str) -> None:
@@ -452,8 +460,8 @@ class CndeTrust:
                 "keys": dict(self._last), "attested": dict(self._attested),
                 "compared": {k: {"matches": self._matches[k],
                                  "mismatches": self._mismatch[k],
-                                 "confirms_at": MATCHES_TO_CONFIRM}
-                             for k in sorted(CONFIRMED_BY_COMPARISON)},
+                                 "agrees_at": MATCHES_TO_CONFIRM}
+                             for k in sorted(COMPARED)},
                 "unproven": sorted(UNPROVEN)}
 
     def set_software(self, _n: Any = None, software: str | None = None,
@@ -464,7 +472,7 @@ class CndeTrust:
         if not software:
             return
         if self._software not in (None, software):
-            for key in CONFIRMED_BY_COMPARISON:
+            for key in COMPARED:
                 self._matches.pop(key, None)
                 self._mismatch.pop(key, None)
         if self._software != software:

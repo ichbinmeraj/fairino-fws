@@ -41,10 +41,15 @@ DEFAULT_SECONDS = 60.0
 SAMPLE_HZ = 10.0
 
 # The fields worth a column in CSV. Everything else stays in the JSONL.
+# Joint torque has two sets of columns: torque1..6 for a reading a person
+# confirmed, which is N·m, and torque_unconfirmed1..6 for the numbers as
+# the controller reports them (docs/joint-torque.md). A row fills one set.
 CSV_FIELDS = ("ts", "joints", "tcp", "ft", "joint_torque",
+              "joint_torque_unconfirmed",
               "error_main", "error_sub", "program_state", "not_finite")
 #: The readings of six numbers, and what their six columns are called.
-_SIX = {"joints": "j", "tcp": "tcp", "ft": "ft", "joint_torque": "torque"}
+_SIX = {"joints": "j", "tcp": "tcp", "ft": "ft", "joint_torque": "torque",
+        "joint_torque_unconfirmed": "torque_unconfirmed"}
 
 
 def _flatten(frame: dict[str, Any]) -> dict[str, Any]:

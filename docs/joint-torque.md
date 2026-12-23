@@ -1,0 +1,209 @@
+# Joint torque: what the number is
+
+FWS shows the controller's joint torque as the controller reports it,
+labelled "unconfirmed" and without a unit, until a person on site has compared
+it with a torque that is known. This page says why, what was measured, and how
+to check an arm of your own.
+
+## The short version
+
+- The vendor's SDK gives the reading in N·m. On an FR20 with robot software
+  3.9.8 it was not N·m at the joint: one unit of it stood for about 140 N·m on
+  joints 2 and 3.
+- The controller's own call, `GetJointTorques`, answers that same number. So a
+  reading that agrees with the call is shown to come from the controller. It is
+  not shown to be N·m.
+- On that arm the same six numbers also arrive as the motor current and as
+  the driver torque. They are one reading under three names.
+- Nothing in FWS decides on the reading, and nothing records or publishes it
+  as N·m, until a person has attested it.
+- No other arm has been measured. That includes the FR5.
+
+## Where the number comes from
+
+| Source | Name | What the vendor says of it |
+|---|---|---|
+| CNDE (TCP 20005) | `actual_joint_torque` | "current torque of the six axes, unit N·m" |
+| CNDE | `actual_joint_current` | "present current of the six joints, unit A" |
+| CNDE | `joint_driver_torque` | "joint driver torque", no unit |
+| CNDE | `target_joint_torque` | "joint command torque", no unit |
+| XML-RPC | `GetJointTorques(1)` | "get the current joint torque", no unit |
+| Status frame (TCP 8083) | joint torque, by position | 1000 times what `GetJointTorques` answers (compared on an FR5, robot software 3.8.5.1) |
+
+The vendor's words are the comments in fairino-python-sdk 2.3.2, `Robot.py`
+(`jt_cur_tor`, `actualJointCurrent`, `jointDriverTorque`, `jt_tgt_tor`, and
+the docstring of `GetJointTorques`), translated.
+
+## What was measured
+
+One arm: an FR20 with robot software 3.9.8, mounted on the floor. The payload
+set in the controller was 1.56 kg, 64.81 mm out from the flange. Everything
+was read through the gateway, over CNDE. No reading needed a write to the
+controller.
+
+### One reading under three names
+
+Over 60 s at rest (7171 frames, 23 Dec 2026) `actual_joint_torque`,
+`actual_joint_current` and `joint_driver_torque` carried the same numbers.
+In 25 of the frames they differed, as two samples a moment apart do.
+
+`GetJointTorques(1)` answered the same reading: 2.41 on joint 2 while the
+stream read 2.40.
+
+### Its steps
+
+At rest the reading moves in steps, and the step differs per joint:
+
+| Joint | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Step | 0.0072 | 0.0072 | 0.0038 | 0.001 | 0.001 | 0.001 |
+
+Joint 2 wandered over 0.19 around 2.4 with the arm still.
+
+### Against the arm's own weight
+
+Six recordings of the arm running programs (18 and 19 Dec 2026, 53 minutes,
+384,000 frames) hold the reading, under its name as current, beside the
+joint angles and speeds. For every fifth frame the gravity load on each joint
+was worked out from the pose: the link masses and centres of mass of the
+vendor's URDF, plus the controller's payload. The reading was then fitted as
+
+    reading = a × load + f × sign(speed) + c × speed
+
+on frames where the joint moves steadily in one direction. `1/a` is how many
+N·m at the joint one unit of the reading stands for, and `f` is friction.
+
+| Joint | Load in these frames | N·m per unit, as above | With a constant term added | Friction `f` |
+|---|---|---|---|---|
+| 2 | 370 to 426 N·m | 142.5 | 163.5 ± 6.5 | ±0.47 units |
+| 3 | 93 to 112 N·m | 139.6 | 148.0 ± 7.4 | ±0.17 units |
+| 4 | 10.0 to 10.4 N·m | 150.9 | not determined | ±0.04 units |
+
+Both fits explain 95 to 96 % of the reading's spread. All 7211 frames at rest
+lie inside the friction band of the first fit, widened by 0.02 units for the
+reading's noise. Fitted on the frames at rest alone, with a constant term,
+joint 2 gives 146.9 and joint 3 gives 135.2.
+
+What the numbers rest on, and how far they move:
+
+- The link masses are the URDF's. Nobody weighed the arm.
+- The payload is the controller's setting. With 0 kg the first fit gives
+  134.5 (joint 2) and 125.4 (joint 3), with 3 kg 149.9 and 152.7.
+- Joint 2 moved through 15° in these recordings and joint 3 through 45°, so
+  the load covers a narrow range. On joint 4 it hardly changes at all, which
+  is why only the fit without a constant term says anything there.
+- Joints 1, 5 and 6 carried next to no gravity load in these poses. Nothing
+  is known about their scale.
+
+So on joints 2 and 3 one unit is about 140 N·m, and between 125 and 170
+across everything above. It is not 1.
+
+### The target torque is on another scale
+
+In one pose at rest (23 Dec 2026) `target_joint_torque` read 3.3912, 0.8398
+and 0.098 on joints 2, 3 and 4. The gravity load worked out for that pose is
+339.5, 84.3 and 9.83 N·m: 100.1, 100.4 and 100.4 times the target. So the
+target matches the load on a scale of 100 N·m per unit, within 0.5 % on three
+joints. That is one pose, and the target was not read in motion.
+
+The reading at rest in that pose was about 2.40, 0.54 and 0.078: the target is
+about 1.4, 1.6 and 1.3 times it.
+
+## What is not known
+
+- What the reading is. Steps that differ per joint fit a drive value given in
+  thousandths of a per-drive rating, which is a common way for servo drives to
+  report torque. That is a guess.
+- Whether it is amperes. If it were, one ampere would give about 140 N·m at
+  joint 2. By the balance of power that means a back-EMF of some hundreds of
+  volts at the catalogue's joint speed of 120°/s. Whether that can be depends
+  on the drive's supply voltage, which was not checked.
+- Why the target and the reading are on different scales, and whether the
+  target is the controller's own estimate of the gravity load. Its match with
+  the load worked out here suggests that.
+- Any other arm, and any other robot software. On an FR5 with robot software
+  3.8.5.1 the status frame was compared with `GetJointTorques` and with
+  nothing else.
+
+## What FWS does with the reading
+
+| Where | Confirmed by a person | Not confirmed |
+|---|---|---|
+| `/ws/state` | `joint_torque` | `joint_torque_unconfirmed` |
+| `GET /api/v1/robot/state` | `joint_torque_nm` and `joint_torque_reported` | `joint_torque_reported` only; `joint_torque_nm` is `null` |
+| `GET /api/v1/sensors/joint_torques` | `joint_torque_nm`, `unit: "N·m"` | `joint_torque_reported`, `unit: null`, and `unit_note` says why |
+| Metrics | `fws_joint_torque_nm` and `fws_joint_torque_reported` | `fws_joint_torque_reported` only |
+| Recorder, CSV | `torque1` to `torque6` | `torque_unconfirmed1` to `torque_unconfirmed6` |
+| ROS 2 bridge | `effort` in `joint_states` | no `effort` |
+| Console | the chart and the Drives column, with the unit | the same, marked "unconfirmed", with no unit |
+
+The trust level of the reading is `documented` until a person attests it,
+and `confirmed` after. That holds on every source, the FR5's 433-byte frame
+included: up to 0.1.0a20 FWS trusted that frame's torque and called it N·m,
+because it had matched `GetJointTorques` on site.
+
+Where the controller sends the same six numbers as current and as torque,
+the console's Drives page says so and puts no "A" over the current.
+
+### The comparison with the controller's call
+
+While the arm is still and no program runs, the gateway asks
+`GetJointTorques(1)` and compares the answer with the stream. It reads the
+stream before and after the answer, and drops the comparison if those two
+differ.
+
+- The numbers are **the same** when no joint differs by more than 10 % of the
+  largest number compared. Three such comparisons are kept as evidence that
+  the stream holds the controller's own answer, and the controller is not
+  asked again.
+- They are **far apart** when a joint differs by more than 50 %: a wrong sign,
+  two joints changed over, another scale. Three in a row take the reading off
+  the screen (`contradicted`).
+- In between, nothing is settled. Nothing is settled either when the largest
+  number is below 1.0: near zero agrees with near zero on any scale. The
+  controller is then asked again only once the arm stands somewhere else.
+
+No threshold is a unit. `GET /api/v1/sensors/joint_torques` gives the last
+comparison in `last_comparison`, and `cross_checked_against` once the three
+matches are in. `safety.cross_check_s = 0` switches the comparisons off.
+
+## Checking your own arm
+
+You need a torque that is known in N·m at a joint. A weight at the flange
+gives one without trusting the arm's link masses.
+
+1. Pick joint 2 or 3 and a pose in which the tool is far out from that
+   joint's axis. Measure the horizontal distance `r` from the axis to where
+   the weight will hang.
+2. With no weight, move the joint slowly up through the pose and then slowly
+   down through it, at the same speed, and note the reading each time it
+   passes. Friction pushes the two readings apart by the same amount, so take
+   the middle of them.
+3. Hang a known mass `m`, set the payload in the controller as you would
+   for any tool of that weight, and do the same again.
+4. The reading changed by `d`. One unit of it stands for `m × 9.81 × r / d`
+   N·m at the joint.
+
+This moves the arm with a weight on it. Do it under your site's own rules for
+that. FWS does not move the arm for it, and reading the stream is all it
+needs: `joint_torque_unconfirmed` in `/ws/state`, or the console's Drives
+page.
+
+If the result is 1 within a few percent, the reading is N·m at the joint, and
+you can say so:
+
+```bash
+curl -X POST localhost:8000/api/v1/telemetry/trust/joint_torque/attest \
+  -H "X-FWS-Control-Token: $TOKEN" -H "Content-Type: application/json" \
+  -d '{"who": "your name", "confirm": true,
+       "note": "5.0 kg at 0.80 m from joint 3: reading rose by 39.1"}'
+```
+
+`$TOKEN` is from a control lease on the `config` domain. From then on the
+reading is `joint_torque`, with its unit, in every place of the table above.
+The attestation is kept with its note, and
+`DELETE /api/v1/telemetry/trust/joint_torque?reason=...` drops it again.
+
+If the result is not 1, do not attest. FWS has no setting that rescales the
+reading. An issue with the arm model, the robot software and your numbers
+would help the next person: nobody has published this for another arm yet.

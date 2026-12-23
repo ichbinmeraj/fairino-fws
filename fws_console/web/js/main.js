@@ -25,7 +25,7 @@ import {
   ALLOW_CONFIRM, driftLine, forceBanner, OFF_CONFIRM, RESTART_CONFIRM, VERIFIED_CONFIRM,
 } from './forcectl.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
-import { fixed, robotSeen, torqueShown } from './readings.js';
+import { fixed, robotSeen, torqueBeside, torqueShown } from './readings.js';
 import {
   closePalette, dialog, esc, nameFields, openPalette, paletteOpen, registerPalette,
   shortcutsSheet,
@@ -1438,6 +1438,7 @@ function renderTcp(f) {
   const tq = torqueShown(f);
   $('sparks').hidden = !tq.values;
   $('torque-trust').hidden = !tq.unconfirmed;
+  $('torque-beside').textContent = torqueBeside(tq);
   const tqNone = $('torque-none');
   tqNone.hidden = Boolean(tq.values);
   if (!tq.values) tqNone.textContent = tq.note;

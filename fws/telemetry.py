@@ -48,7 +48,10 @@ KNOWN_LAYOUTS: dict[int, frozenset[str]] = {
     for n, lay in frames.LAYOUTS.items()
 }
 
-# The frame reports joint torque in milli-N·m; GetJointTorques reports N·m.
+# The frame's joint torque is 1000 times the number GetJointTorques answers
+# (compared on an FR5, robot software 3.8.5.1). That relates two numbers of
+# the controller. It does not say what either measures: the vendor's
+# documents give N·m, and docs/joint-torque.md has what was measured.
 TORQUE_SCALE = 1000.0
 # A snapshot older than this is not the present. Frames arrive every 0.1 s by
 # default, so this allows a few to go missing before values count as unknown.

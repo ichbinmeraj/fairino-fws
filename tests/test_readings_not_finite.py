@@ -594,7 +594,8 @@ class TestWhatTheGatewayAnswers:
 
     def test_the_joint_torque_route_without_the_reading_is_as_before(
             self, gateway, monkeypatch):
-        snap = {**app_mod.telemetry.snapshot(), "joint_torque": None}
+        snap = {**app_mod.telemetry.snapshot(), "joint_torque": None,
+                "joint_torque_unconfirmed": None}
         monkeypatch.setattr(app_mod.telemetry, "snapshot", lambda: snap)
         r = gateway.get("/api/v1/sensors/joint_torques")
         assert r.status_code == 503

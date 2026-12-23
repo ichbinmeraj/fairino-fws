@@ -11,6 +11,12 @@
 // An FR20 read over CNDE showed an empty Joint torque chart and no word
 // (robot software 3.9.8, 23 Dec 2026). The gateway sent no labelled copy
 // then, and the card's note asked for `frame_len`, which only 8083 has.
+//
+// A labelled reading has no unit. For joint torque the gateway confirms
+// nothing by itself: on that FR20 the number agreed with the controller's
+// own call, and one unit of it was about 140 N·m at the joint
+// (fairino-fws docs/joint-torque.md). A unit is shown once a person has
+// confirmed what the reading measures.
 import { withheldIn } from './withheld.js';
 
 /** A number with `digits` decimals. A reading that rounds to zero is
@@ -31,16 +37,30 @@ export function robotSeen(f) {
 
 /**
  * What to show of joint torque.
- * @returns {{values: number[]|null, unconfirmed: boolean, note: string}}
+ * @returns {{values: number[]|null, unconfirmed: boolean, unit: string,
+ *            note: string}}
  *   values       six numbers to draw, or null
  *   unconfirmed  true when they are the labelled reading
+ *   unit         'N·m' for a confirmed reading, else '': the labelled
+ *                numbers are the controller's and have no unit here
  *   note         the sentence for a card with nothing to draw, else ''
  */
 export function torqueShown(f) {
   const trusted = (f && f.joint_torque) || null;
   const values = trusted || (f && f.joint_torque_unconfirmed) || null;
-  if (values) return { values, unconfirmed: !trusted, note: '' };
-  return { values: null, unconfirmed: false, note: torqueNote(f) };
+  if (values) {
+    return { values, unconfirmed: !trusted, unit: trusted ? 'N·m' : '',
+             note: '' };
+  }
+  return { values: null, unconfirmed: false, unit: '', note: torqueNote(f) };
+}
+
+/** What stands beside the Joint torque card's title: the unit, or that
+ * there is none, and the time the chart spans. `shown` is torqueShown()'s
+ * answer. */
+export function torqueBeside(shown) {
+  if (!shown.values) return '60 s';
+  return `${shown.unit ? 'Nm' : 'no unit'} · 60 s`;
 }
 
 function torqueNote(f) {

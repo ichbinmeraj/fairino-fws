@@ -31,6 +31,15 @@ function palette() {
  * 10 Hz x 6 tiles forces a style recalc per call. */
 export function invalidateChartTheme() { PAL = null; }
 
+/** Decimals for the number in a tile's head. Below ten there is a third:
+ * as the controller reports it, a joint's torque can read 0.078, and to a
+ * hundredth joint 5 of the same arm read "0.00". */
+export function digitsFor(v) {
+  const a = Math.abs(v);
+  if (a >= 100) return 1;
+  return a >= 10 ? 2 : 3;
+}
+
 export class SharedScale {
   constructor() { this.half = 0.5; this.decay = 0; }
 
@@ -187,7 +196,6 @@ export class Spark {
       g.beginPath(); g.arc(hx, hy, 3, 0, Math.PI * 2); g.stroke();
     }
 
-    const digits = Math.abs(shown) >= 100 ? 1 : 2;
-    this.valueEl.textContent = fixed(shown, digits);
+    this.valueEl.textContent = fixed(shown, digitsFor(shown));
   }
 }

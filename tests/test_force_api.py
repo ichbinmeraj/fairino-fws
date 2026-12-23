@@ -44,12 +44,23 @@ class TestSensing:
 
     def test_joint_torques_are_named_per_joint(self, client: TestClient):
         d = client.get("/api/v1/sensors/joint_torques").json()
-        assert set(d["joint_torque_nm"]) == {f"j{i}" for i in range(1, 7)}
+        assert set(d["joint_torque_reported"]) == {f"j{i}" for i in range(1, 7)}
 
-    def test_joint_torques_are_newton_metres_not_milli(self, client: TestClient):
-        """Joint torques are converted from milli-N·m to N·m."""
+    def test_joint_torques_are_on_the_scale_of_the_controllers_own_call(
+            self, client: TestClient):
+        """The status frame's number is 1000 times what GetJointTorques
+        answers, and the route gives it on the call's scale."""
         d = client.get("/api/v1/sensors/joint_torques").json()
-        assert all(abs(v) < 50.0 for v in d["joint_torque_nm"].values())
+        assert all(abs(v) < 50.0 for v in d["joint_torque_reported"].values())
+
+    def test_joint_torques_carry_no_unit_until_a_person_confirms_it(
+            self, client: TestClient):
+        """That the frame and the controller's call agree shows where the
+        number comes from, not what it measures (docs/joint-torque.md)."""
+        d = client.get("/api/v1/sensors/joint_torques").json()
+        assert d["joint_torque_nm"] is None
+        assert d["unit"] is None and "N·m" in d["unit_note"]
+        assert d["trust"] == "documented"
 
 
 class TestPayload:

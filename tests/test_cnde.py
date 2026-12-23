@@ -424,3 +424,17 @@ def test_dynamics_are_streamed_and_a_missing_name_is_dropped():
             t.close()
     finally:
         f.stop()
+
+
+def test_the_fake_sends_one_torque_reading_under_three_names():
+    """An FR20 on robot software 3.9.8 sent the same six numbers as
+    actual_joint_torque, actual_joint_current and joint_driver_torque: over
+    60 s at rest, 7171 frames, all but 25 of them alike to the last digit.
+    The fake does what that controller did, so that a page built on it
+    shows what a page on the arm shows (docs/joint-torque.md)."""
+    f = FakeController.for_release("v3.9.8")
+    f.state.joint_torque = [0.0, 2.4048, 0.5358, 0.078, -0.003, 0.013]
+    sent = f.cnde_values()
+    for name in ("actual_joint_torque", "actual_joint_current",
+                 "joint_driver_torque"):
+        assert sent[name] == ("DOUBLE_6", f.state.joint_torque), name

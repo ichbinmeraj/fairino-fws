@@ -57,6 +57,7 @@ FWS is independent and not affiliated with Fairino / FAIR Innovation.
 - [Every Fairino arm](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/arms.md): Catalogue numbers, link lengths, link masses and a URDF for every Fairino FR arm, with the source of each number and how far to trust it.
 - [Updates](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/updates.md): FWS reads every version the controller reports, plans the path to a new release, and can install a robot software package.
 - [CNDE status channel](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/cnde.md): FWS can read the robot's live status in two ways:
+- [Joint torque](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/joint-torque.md): FWS shows the controller's joint torque as the controller reports it, labelled "unconfirmed" and without a unit, until a person on site has compared it with a torque that is known.
 - [WebSocket streams](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/WEBSOCKETS.md): FWS has two WebSocket endpoints.
 
 ## Optional

@@ -1,16 +1,20 @@
-"""Joint torque that nobody has confirmed yet is shown, labelled.
+"""Joint torque that nobody has confirmed yet is shown as the controller
+reports it, labelled, and without a unit.
 
 On an FR20 with robot software 3.9.8, read over CNDE, the controller sends
-joint torque under its own name. Nothing had compared it with the
-controller's own answer, so the gateway dropped it: the console's Joint
-torque card stayed empty and GET /sensors/joint_torques answered "no torque
-data", although the data was there (23 Dec 2026). The force block has the
-same standing and is shown under `ft_unconfirmed`
-(tests/test_unconfirmed_force_is_shown.py); joint torque had been left out.
+joint torque under its own name. The gateway first dropped it, so the
+console's Joint torque card stayed empty and GET /sensors/joint_torques
+answered "no torque data", although the data was there (23 Dec 2026). The
+force block has the same standing and is shown under `ft_unconfirmed`
+(tests/test_unconfirmed_force_is_shown.py).
 
-A person may see a documented reading as long as it is labelled. Nothing
-that decides or records may take it for a measurement: `joint_torque` stays
-trusted-only.
+A person may see such a reading as long as it is labelled. Nothing that
+decides or records may take it for a measurement: `joint_torque` in the
+stream and every key ending in `_nm` stay empty until a person who compared
+the reading with a known torque has attested it. That holds for the FR5's
+433-byte frame too. Its joint torque was compared with GetJointTorques on
+site, which shows where the number comes from and not what it measures
+(tests/test_joint_torque_is_compared.py, docs/joint-torque.md).
 """
 from __future__ import annotations
 
@@ -24,11 +28,12 @@ from fws import config as config_mod
 from fws.testing import FakeController
 
 # What each source makes of joint torque before anyone has looked at it.
-CHECKED = "fr5-433"            # compared on site: trusted
+COMPARED = "fr5-433"           # matched the controller's call on site:
+#                                shown, labelled
 CONTRADICTED = "fr20-429"      # did not match the controller: hidden
 DOCUMENTED = "8083-657"        # where the manual puts it: shown, labelled
 NAMED = "cnde"                 # sent under its own name: shown, labelled
-UNCONFIRMED = (DOCUMENTED, NAMED)
+UNCONFIRMED = (COMPARED, DOCUMENTED, NAMED)
 
 
 def _wait(pred, timeout=3.0):
@@ -40,11 +45,11 @@ def _wait(pred, timeout=3.0):
     return pred()
 
 
-@pytest.fixture(params=[CHECKED, CONTRADICTED, DOCUMENTED, NAMED])
+@pytest.fixture(params=[COMPARED, CONTRADICTED, DOCUMENTED, NAMED])
 def robot(request):
     kw = {"jog_start_latency_s": 0.05, "transfer_port_delay_s": 0.05}
     fake = {
-        CHECKED: lambda: FakeController(frame_len=433, **kw),
+        COMPARED: lambda: FakeController(frame_len=433, **kw),
         CONTRADICTED: lambda: FakeController(frame_len=429, **kw),
         DOCUMENTED: lambda: FakeController.for_release(
             "v3.9.8", has_cnde=False, **kw),
@@ -81,30 +86,27 @@ def client(robot, tmp_path):
 
 
 def _sent(robot) -> list[float]:
-    """What the simulated controller reports, in N·m."""
+    """What the simulated controller reports, as it reports it."""
     return [round(t, 5) for t in robot.state.joint_torque]
 
 
 def test_the_reading_reaches_the_snapshot_under_the_right_name(client, robot):
     snap = app_mod.telemetry.snapshot()
-    if robot.case == CHECKED:
-        assert snap["joint_torque"] == pytest.approx(_sent(robot), abs=1e-4)
-        assert snap["joint_torque_unconfirmed"] is None
-    elif robot.case == CONTRADICTED:
+    if robot.case == CONTRADICTED:
         # It disagreed with the controller: not shown under any name.
         assert snap["joint_torque"] is None
         assert snap["joint_torque_unconfirmed"] is None
     else:
         # What decides reads this key, and it stays empty...
         assert snap["joint_torque"] is None
-        # ...and a person still sees the value, in N·m on both sources.
+        # ...and a person still sees the value, the same on every source.
         assert snap["joint_torque_unconfirmed"] == pytest.approx(
             _sent(robot), abs=1e-4)
 
 
 def test_the_level_says_which_it_is(client, robot):
     level = app_mod.telemetry.snapshot()["trust"]["joint_torque"]
-    assert level == {CHECKED: "checked", CONTRADICTED: "contradicted",
+    assert level == {COMPARED: "documented", CONTRADICTED: "contradicted",
                      DOCUMENTED: "documented", NAMED: "documented"}[robot.case]
 
 
@@ -118,14 +120,29 @@ def test_sensors_joint_torques_answers_and_says_how_far_to_trust_it(
         return
     assert r.status_code == 200, r.text
     d = r.json()
-    assert list(d["joint_torque_nm"]) == [f"j{i}" for i in range(1, 7)]
-    assert list(d["joint_torque_nm"].values()) == pytest.approx(
+    assert d["trust"] == "documented"
+    assert "nothing relies on it" in d["trust_note"]
+    # The numbers, under a name that claims nothing about them...
+    assert list(d["joint_torque_reported"]) == [f"j{i}" for i in range(1, 7)]
+    assert list(d["joint_torque_reported"].values()) == pytest.approx(
         _sent(robot), abs=1e-4)
-    if robot.case == CHECKED:
-        assert d["trust"] == "confirmed" and d["trust_note"] is None
+    # ...and nothing under the name that says newton metres.
+    assert d["joint_torque_nm"] is None
+    assert d["unit"] is None
+    assert "N·m" in d["unit_note"] and "docs/joint-torque.md" in d["unit_note"]
+
+
+def test_only_what_was_compared_says_so(client, robot):
+    r = client.get("/api/v1/sensors/joint_torques")
+    if robot.case == CONTRADICTED:
+        pytest.skip("no reading is given")
+    d = r.json()
+    if robot.case == COMPARED:
+        assert d["cross_checked_against"] == "GetJointTorques(1)"
+        assert "holds the same number" in d["trust_note"]
     else:
-        assert d["trust"] == "documented"
-        assert "nothing relies on it" in d["trust_note"]
+        assert d["cross_checked_against"] is None
+        assert "holds the same number" not in d["trust_note"]
 
 
 def test_the_answer_names_where_the_reading_came_from(client, robot):
@@ -138,22 +155,22 @@ def test_the_answer_names_where_the_reading_came_from(client, robot):
         assert source == "CNDE actual_joint_torque (TCP 20005)"
         assert "8083" not in source
     else:
-        assert source == "telemetry-8083 offset 108, scaled from milli-N·m"
+        # What is known about the frame's number: a thousand times the
+        # call's. Not which unit either of them is in.
+        assert source == ("telemetry-8083 offset 108, divided by 1000 as "
+                          "GetJointTorques answers it")
 
 
 def test_robot_state_keeps_the_two_apart(client, robot):
     d = client.get("/api/v1/robot/state").json()
     assert d["joint_torque_trust"] == app_mod.telemetry.snapshot()[
         "trust"]["joint_torque"]
-    if robot.case == CHECKED:
-        assert d["joint_torque_nm"] is not None
-        assert d["joint_torque_unconfirmed_nm"] is None
-    elif robot.case == CONTRADICTED:
-        assert d["joint_torque_nm"] is None
-        assert d["joint_torque_unconfirmed_nm"] is None
+    assert d["joint_torque_nm"] is None
+    assert "joint_torque_unconfirmed_nm" not in d
+    if robot.case == CONTRADICTED:
+        assert d["joint_torque_reported"] is None
     else:
-        assert d["joint_torque_nm"] is None
-        assert d["joint_torque_unconfirmed_nm"] == pytest.approx(
+        assert d["joint_torque_reported"] == pytest.approx(
             _sent(robot), abs=1e-4)
 
 
@@ -173,10 +190,26 @@ def test_the_state_stream_carries_it(client, robot):
 
 def test_the_metrics_do_not_take_it_for_a_measurement(client, robot):
     text = client.get("/api/v1/metrics").text
-    if robot.case == CHECKED:
-        assert "fws_joint_torque_nm{" in text
-    else:
-        assert "fws_joint_torque_nm{" not in text
+    assert "fws_joint_torque_nm{" not in text
+
+
+def test_the_metrics_carry_it_under_a_name_without_a_unit(client, robot):
+    """A dashboard may plot what the controller reports. The metric's name
+    and its help line say that it is that, and not N·m."""
+    text = client.get("/api/v1/metrics").text
+    if robot.case == CONTRADICTED:
+        assert "fws_joint_torque_reported" not in text
+        return
+    assert _wait(lambda: 'fws_joint_torque_reported{joint="j2"}' in
+                 client.get("/api/v1/metrics").text)
+    text = client.get("/api/v1/metrics").text
+    line, = [ln for ln in text.splitlines()
+             if ln.startswith('fws_joint_torque_reported{joint="j2"}')]
+    assert float(line.split()[-1]) == pytest.approx(_sent(robot)[1], abs=1e-4)
+    help_line, = [ln for ln in text.splitlines()
+                  if ln.startswith("# HELP fws_joint_torque_reported ")]
+    assert "as the controller reports it" in help_line
+    assert "no unit" in help_line
 
 
 def test_a_reading_with_a_number_that_is_not_one_is_withheld_and_named(
@@ -204,7 +237,7 @@ def test_an_attested_reading_moves_to_joint_torque(client, robot):
     headers = {"X-FWS-Control-Token": lease.json()["token"]}
     r = client.post("/api/v1/telemetry/trust/joint_torque/attest",
                     json={"who": "test", "confirm": True,
-                          "note": "compared with the pendant's torque page"},
+                          "note": "20 kg held 0.5 m from joint 3 read 98"},
                     headers=headers)
     assert r.status_code == 200, r.text
     assert _wait(lambda: app_mod.telemetry.snapshot()["joint_torque"]
@@ -213,3 +246,29 @@ def test_an_attested_reading_moves_to_joint_torque(client, robot):
     assert snap["joint_torque_unconfirmed"] is None
     d = client.get("/api/v1/sensors/joint_torques").json()
     assert d["trust"] == "confirmed" and d["trust_note"] is None
+    # Now, and only now, it has a unit, and the names that carry one fill.
+    assert d["unit"] == "N·m" and d["unit_note"] is None
+    assert list(d["joint_torque_nm"].values()) == pytest.approx(
+        _sent(robot), abs=1e-4)
+    assert d["joint_torque_reported"] == d["joint_torque_nm"]
+    s = client.get("/api/v1/robot/state").json()
+    assert s["joint_torque_nm"] == pytest.approx(_sent(robot), abs=1e-4)
+    assert s["joint_torque_reported"] == s["joint_torque_nm"]
+    metrics = client.get("/api/v1/metrics").text
+    assert "fws_joint_torque_nm{" in metrics
+    assert "fws_joint_torque_reported{" in metrics
+
+
+def test_attesting_is_refused_until_it_is_said_what_that_claims(
+        client, robot):
+    if robot.case not in UNCONFIRMED:
+        pytest.skip("only an unconfirmed reading can be attested")
+    r = client.post("/api/v1/telemetry/trust/joint_torque/attest",
+                    json={"who": "test",
+                          "note": "it follows the arm when it moves"})
+    assert r.status_code == 400
+    detail = r.json()["detail"]
+    assert "known in N·m at the joint" in detail
+    assert "follows the arm is not enough" in detail
+    assert app_mod.telemetry.snapshot()["trust"]["joint_torque"] == (
+        "documented")

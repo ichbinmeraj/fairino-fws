@@ -25,6 +25,9 @@ A manual is not a measurement, so every field carries a trust level:
 fws/trust.py raises or lowers these at run time from evidence. Nothing that
 guards motion may use a field that is only documented.
 
+Joint torque is the one field for which the RPC is no yardstick
+(RPC_IS_NOT_PROOF below): compared on site or not, it starts as documented.
+
 To add a firmware: add one Layout to LAYOUTS. If it is the same field list cut
 at a different place, that is one line.
 """
@@ -47,6 +50,17 @@ CONTRADICTED = "contradicted"
 # (fws/cnde.py), asked for by name and accepted by name by the controller.
 NAMED = "named"
 TRUSTED = (CHECKED, CONFIRMED, NAMED)
+
+#: Keys for which agreeing with the controller's own RPC answer is not
+#: enough to be trusted. GetJointTorques answers the number the status data
+#: carries, and on the one arm where that number was compared with the
+#: arm's own weight (an FR20, robot software 3.9.8) it was not the torque
+#: at the joint in N·m: one unit of it was about 140 N·m on joints 2, 3
+#: and 4 (docs/joint-torque.md). So neither a comparison on site nor the
+#: gateway's own makes the reading trusted. That shows where the number
+#: comes from. What it measures is for a person who compared it with a
+#: known torque to say (POST /api/v1/telemetry/trust/joint_torque/attest).
+RPC_IS_NOT_PROOF = frozenset({"joint_torque"})
 
 # (name, struct format). Order is the wire order.
 SPEC: tuple[tuple[str, str], ...] = (
@@ -181,7 +195,10 @@ class Layout:
         if key in self.contradicted:
             return CONTRADICTED
         if key in self.checked:
-            return CHECKED
+            # Compared with the RPC on site. For most fields that settles
+            # what the bytes are; for RPC_IS_NOT_PROOF only where they
+            # come from.
+            return DOCUMENTED if key in RPC_IS_NOT_PROOF else CHECKED
         return DOCUMENTED
 
     def trust_keys(self) -> list[str]:
@@ -204,7 +221,10 @@ LAYOUTS: dict[int, Layout] = {
                checked=frozenset({"joints", "tcp", "joint_torque",
                                   "program_name", "program_state", "ft"}),
                note="FR5. Positions, torque, program and force were compared "
-                    "with the Get* RPCs on site."),
+                    "with the Get* RPCs on site. For joint torque that shows "
+                    "that the frame holds the controller's own number, not "
+                    "what the number measures, so it is handed on labelled "
+                    "and nothing relies on it (docs/joint-torque.md)."),
         Layout(429, "v3.8.1.1", "welding_state",
                checked=frozenset({"joints", "tcp", "program_name",
                                   "program_state"}),

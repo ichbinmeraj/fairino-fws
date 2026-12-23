@@ -10,7 +10,11 @@ machine (controller software v3.8.5.1) without owning one. Reproduced quirks:
   * file-transfer ports appear ~250 ms after the matching RPC, not before
   * GetDO faults -506; FT_GetForceTorqueRCS requires an argument
   * FT_GetForceTorqueOrigin answers error 3 at every arity
-  * joint torque in milli-N·m in the frame, N·m over RPC
+  * the 8083 frame carries joint torque as 1000 times the number
+    GetJointTorques answers
+  * over CNDE one reading goes out as actual_joint_torque,
+    actual_joint_current and joint_driver_torque, as an FR20 on 3.9.8 sent
+    it
   * a soft-limit violation latches fault main=1 sub=22 until ResetAllError
   * an unreachable IK target returns error 112; on 3.9.8 and later a target
     beyond reach returns 38, as an FR20 on 3.9.8 did
@@ -35,6 +39,12 @@ statement on its own line. It names itself in GetSoftwareVersion's third
 field (SIMULATOR_QNX), which a controller fills with its QNX release; the
 gateway reads that to say that agreeing with its own simulator proves
 nothing about a real arm.
+
+Its joint torque is six fixed numbers on the scale GetJointTorques answers
+in. They follow no load and no pose. On an FR20 on 3.9.8 that number was not
+N·m at the joint: one unit of it was about 140 N·m (docs/joint-torque.md).
+The fake sends the same numbers as the target torque; on that FR20 the
+target differed from the actual reading.
 
 A fake of 3.9.8 or later waits up to 0.1 s for a half-close before the first
 frame of a connection, so that a client which hangs up at once gets no frame
@@ -262,8 +272,9 @@ class RobotState:
     ft_payload_cog: list[float] = field(
         default_factory=lambda: [0.0, 0.0, 0.0])
     ft_active: bool = True
-    # Newton-metres, as GetJointTorques reports them. The 8083 frame carries
-    # these x1000; see Telemetry.TORQUE_SCALE.
+    # joint_torque, below: as GetJointTorques answers it. The manual calls
+    # that N·m; docs/joint-torque.md has what was measured. The 8083 frame
+    # carries these x1000; see Telemetry.TORQUE_SCALE.
     joint_speed: list[float] = field(
         default_factory=lambda: [0.0] * 6)
     tcp_speed: list[float] = field(
@@ -1778,8 +1789,10 @@ class FakeController:
         """CNDE name -> (wire type, value), from the fake's state.
 
         Fidelity: the names and wire types are the vendor SDKs' (fws/cnde.py
-        cites them). Units are ASSUMED to match the RPC answers (degrees,
-        mm, N, N·m); not yet compared with a real 20005 feed."""
+        cites them). Positions and force are on the scale of the RPC
+        answers (degrees, mm, N). Joint torque is the number GetJointTorques
+        answers, and it also goes out as the current and as the driver
+        torque: an FR20 on 3.9.8 sent one reading under the three names."""
         st = self.state
         do = sum(1 << i for i, v in st.do.items() if v and 0 <= i <= 15)
         di = sum(1 << i for i, v in st.di.items() if v and 0 <= i <= 15)
@@ -1822,12 +1835,13 @@ class FakeController:
             "force_sensor_err_state": ("UINT8", 0),
             "cur_lua_file_name": ("UINT8_256", name + bytes(256 - len(name))),
             "software_upgrade_state": ("INT32", st.software_upgrade_state),
-            # Dynamics. The fake does not model speeds, currents or heat:
-            # a parked arm's zeros and a fixed 30 C, not measured values.
-            # Targets equal the actual position.
+            # Dynamics. The fake does not model speeds or heat: a parked
+            # arm's zeros and a fixed 30 C, not measured values. The
+            # current is the torque's number, as the FR20 sent it. Targets
+            # equal the actual position.
             "actual_joint_vel": ("DOUBLE_6", [0.0] * 6),
             "actual_joint_acc": ("DOUBLE_6", [0.0] * 6),
-            "actual_joint_current": ("DOUBLE_6", [0.0] * 6),
+            "actual_joint_current": ("DOUBLE_6", list(st.joint_torque)),
             "actual_joint_temp": ("DOUBLE_6", [30.0] * 6),
             "joint_driver_torque": ("DOUBLE_6", list(st.joint_torque)),
             "actual_TCP_vel": ("DOUBLE_6", [0.0] * 6),

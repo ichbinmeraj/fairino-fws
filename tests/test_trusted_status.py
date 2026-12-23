@@ -607,6 +607,48 @@ class TestTheCrossCheck:
         assert _wait(lambda: robot.state.moving)
         assert "moving" in _cross_check()
 
+    def test_an_arm_that_starts_to_move_while_it_is_asked_is_not_compared(
+            self, client, robot, monkeypatch):
+        """The frame after the answers must have come in after them. One
+        that came in while the controller was still answering shows the arm
+        as it stood before, and an arm that started to move in between
+        would count against the frame. The stream and the controller are
+        scripted here, frame by frame, so that the order is the test's."""
+        base = app_mod.telemetry.snapshot()
+        n, still = base["frames"], list(base["raw_joints"])
+        moved = [still[0] + 3.0, *still[1:]]
+        shows = [{"frames": n, "raw_joints": still},
+                 {"frames": n + 1, "raw_joints": still},
+                 {"frames": n + 2, "raw_joints": moved}]
+        at = {"frame": 0}
+
+        def snapshot():
+            shown = {**base, "fresh": True, **shows[at["frame"]]}
+            if at["frame"] == 1:
+                at["frame"] = 2     # whoever looks again sees the next one
+            return shown
+
+        def call(method, *a, **kw):
+            at["frame"] = 1         # it comes in while the controller works
+            if method == "GetActualJointPosDegree":
+                return [0, *moved]
+            assert method == "GetActualTCPPose", method
+            return [0, *base["raw_tcp"]]
+
+        def counted():
+            keys = app_mod.telemetry.trust.evidence(
+                robot.frame_len).get("keys", {})
+            return {k: (keys.get(k, {}).get("matches", 0),
+                        keys.get(k, {}).get("mismatches", 0))
+                    for k in ("joints", "tcp")}
+
+        was = counted()
+        monkeypatch.setattr(app_mod.telemetry, "snapshot", snapshot)
+        monkeypatch.setattr(app_mod.driver, "_call", call)
+        monkeypatch.setattr(app_mod.driver, "busy", lambda: False)
+        assert app_mod._cross_check_once() == "skipped: the arm is moving"
+        assert counted() == was
+
 
 # --------------------------------------------------------------------- stop
 class TestTheStopSaysWhetherTheSanderIsOff:

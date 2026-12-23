@@ -10,8 +10,7 @@ FWS can read the robot's live status in two ways:
 
 CNDE is Fairino's own status protocol from robot software **3.9.5**. Its
 manual is at `RobotCommunication/cnde_intro.html` in the Fairino docs, and the
-vendor SDKs use it in place of the older 20004 feed. The knowledge-base file
-15 has the details and sources.
+vendor SDKs use it in place of the older 20004 feed.
 
 ## Why it matters on 3.9.8
 
@@ -82,11 +81,12 @@ Besides positions, torque and the force sensor, FWS asks CNDE for what the arm i
 | `target_joint_torque` | `target_joint_torque` | target joint torques |
 | `target_tcp` | `target_TCP_pos` | where the controller is driving the tool |
 
-The names and types come from the vendor SDKs. The units are the SDK's and have not yet been compared on a real arm, so no guard reads these values. The console's Drives page (Diagnose) shows joint speed, motor current and drive temperature per joint, beside joint torque. A release that lacks a name refuses it: FWS drops that name, lists it in `refused_fields`, and reports `null` for it.
+The names and types come from the vendor SDKs. The units are the SDK's, and no guard reads these values. Where one was compared on a real arm it is said below. The console's Drives page (Diagnose) shows joint speed, motor current and drive temperature per joint, beside joint torque. A release that lacks a name refuses it: FWS drops that name, lists it in `refused_fields`, and reports `null` for it.
 
 Seen on the FR20 with robot software 3.9.8 (18 Dec 2026, arm at rest):
 
-- `joint_driver_torque` arrives identical to `joint_current`, value for value ([0.036, 2.765, 0.756, 0.071, 0.005, -0.007]). FWS asks for each by its own name, as both vendor SDKs do, so the controller fills both with the same data. Treat it as current until a release fills it differently.
+- `joint_driver_torque` arrives identical to `joint_current`, value for value ([0.036, 2.765, 0.756, 0.071, 0.005, -0.007]). FWS asks for each by its own name, as both vendor SDKs do, so the controller fills both with the same data. On 23 Dec 2026 joint torque (`actual_joint_torque`) turned out to carry the same numbers too, over 7171 frames: one reading under three names. The SDK gives the current in A and the torque in N·m, and compared with the arm's own weight the number was neither N·m at the joint nor shown to be amperes: [Joint torque](joint-torque.md).
+- `target_joint_torque` is on another scale than the reading: in one pose at rest (23 Dec 2026) it was 1.4 times it on joint 2.
 - `joint_acc` reads ±2 to 6.5 °/s² with the arm still, so it is differentiated noise. Filter it before using it.
 - `ft_raw` is the sensor before zeroing: about −90 N in z on this sensor.
 - `joint_temp` read 41 to 55 °C, with joint 2 the warmest.
@@ -124,15 +124,15 @@ On the FR20 (robot software 3.9.8, QX V3.9.35), on 17 Dec 2026, with the arm sti
 - `program_state` came through, which the 657-byte 8083 frame does not offer in a form FWS can trust.
 - `cur_lua_file_name` arrived cut at 20 characters, the same as 8083.
 
-The force block and joint torque have not been compared yet. On CNDE they start as `documented`: shown under a name of their own, `ft_unconfirmed` and `joint_torque_unconfirmed`, and used by no guard. A person attests the force block with `POST /api/v1/telemetry/trust/ft/attest` after seeing the reading follow a push on the tool. Joint torque is confirmed by the gateway itself: three matches with the controller's answer to `GetJointTorques(1)` while the arm is still and a joint carries load ([Trusted status](control-and-safety.md#trusted-status)). Where the controller does not answer that call, a person attests it with `POST /api/v1/telemetry/trust/joint_torque/attest` after seeing it follow the arm. Attestations, and what the comparisons have shown, are kept in `cnde_trust.json` in the data directory.
+The force block and joint torque start as `documented` on CNDE: shown under a name of their own, `ft_unconfirmed` and `joint_torque_unconfirmed`, and used by no guard. A person attests the force block with `POST /api/v1/telemetry/trust/ft/attest` after seeing the reading follow a push on the tool. Joint torque takes more. The gateway compares it with the controller's answer to `GetJointTorques(1)` while the arm is still ([Trusted status](control-and-safety.md#trusted-status)), and three matches show that the stream holds the controller's own number. They do not show what the number measures, so they confirm nothing: a person attests joint torque with `POST /api/v1/telemetry/trust/joint_torque/attest`, and only after comparing it with a torque that is known ([Joint torque](joint-torque.md)). That it follows the arm is not enough. Attestations, and what the comparisons have shown, are kept in `cnde_trust.json` in the data directory.
 
 Until then:
 
 | Reading | Where the confirmed value would be | Where the unconfirmed reading is |
 |---|---|---|
 | Force block | `ft` in the stream, `force_torque` in `GET /robot/state`: `null` | `ft_unconfirmed` in the stream; `force_torque_unconfirmed` and `force_torque_trust: "documented"` in `GET /robot/state`; `GET /sensors/force` with `trust: "documented"` |
-| Joint torque | `joint_torque` in the stream, `joint_torque_nm` in `GET /robot/state`: `null` | `joint_torque_unconfirmed` in the stream; `joint_torque_unconfirmed_nm` and `joint_torque_trust: "documented"` in `GET /robot/state`; `GET /sensors/joint_torques` with `trust: "documented"` |
+| Joint torque | `joint_torque` in the stream, `joint_torque_nm` in `GET /robot/state`: `null` | `joint_torque_unconfirmed` in the stream; `joint_torque_reported` and `joint_torque_trust: "documented"` in `GET /robot/state`; `GET /sensors/joint_torques` with `joint_torque_reported`, `unit: null` and `trust: "documented"` |
 
-The console draws both with the label "unconfirmed". The metric `fws_joint_torque_nm`, the ROS 2 bridge's `effort` and the recorder read only the confirmed name, so they stay empty until the reading is confirmed. A client that guards on force must read it from `GET /sensors/force` or the stream, and must treat `null` as unknown, never as zero force.
+The console draws both with the label "unconfirmed", the joint torque without a unit. The metric `fws_joint_torque_nm`, the ROS 2 bridge's `effort` and the recorder's `torque1..6` columns read only the confirmed name, so they stay empty until the reading is confirmed. A client that guards on force must read it from `GET /sensors/force` or the stream, and must treat `null` as unknown, never as zero force.
 
-The simulator's CNDE server follows the vendor's protocol and field names, but its units are an assumption.
+The simulator's CNDE server follows the vendor's protocol and field names. It sends one number as joint torque, current and driver torque, as the FR20 did; the numbers themselves are fixed and follow no load.

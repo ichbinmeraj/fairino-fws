@@ -337,12 +337,15 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             "force_torque": snap.get("ft"),
             "force_torque_unconfirmed": snap.get("ft_unconfirmed"),
             "force_torque_trust": (snap.get("trust") or {}).get("ft"),
-            # The same split as the force block: trusted here, and a
-            # reading nothing has confirmed on this source under its own
-            # key, with the level that says which it is.
+            # In N·m only once a person has confirmed that it is N·m at
+            # the joint (docs/joint-torque.md); None until then. The
+            # controller's six numbers are under joint_torque_reported
+            # either way, with the level that says which it is.
             "joint_torque_nm": snap.get("joint_torque"),
-            "joint_torque_unconfirmed_nm": snap.get(
-                "joint_torque_unconfirmed"),
+            "joint_torque_reported": (
+                snap.get("joint_torque")
+                if snap.get("joint_torque") is not None
+                else snap.get("joint_torque_unconfirmed")),
             "joint_torque_trust": (snap.get("trust") or {}).get(
                 "joint_torque"),
             # Readings withheld because a number in them is NaN or an

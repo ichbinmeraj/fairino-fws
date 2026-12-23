@@ -26,7 +26,6 @@ from .protocol.lua_bridge import (
     FORCE_RPC_ONLY,
     REFUSE_TO_GENERATE,
 )
-from .trust import MATCHES_TO_CONFIRM
 
 router = APIRouter(prefix="/api/v1", tags=["force"])
 
@@ -243,34 +242,31 @@ def build(get_driver, get_telemetry, get_control, audit,
         return force_zero.drift(force_zero.load(get_data_dir()), joints, ft,
                                 still, trust)
 
-    def _matched(snap: dict[str, Any]) -> bool:
-        """True when the gateway's own comparisons confirmed joint torque.
-        A person's attestation confirms it too, and is no cross-check
-        against the controller's call."""
-        evidence = get_telemetry().trust.evidence(snap.get("frame_len"))
-        kept = (evidence.get("compared") if snap.get("source") == "cnde"
-                else evidence.get("keys")) or {}
-        return int((kept.get("joint_torque") or {}).get("matches", 0)) >= (
-            MATCHES_TO_CONFIRM)
-
     @router.get("/sensors/joint_torques")
     def joint_torques():
-        """Per-joint torque in N·m from the status stream: the drives' own
+        """Per-joint torque as the controller reports it: the drives' own
         reading, independent of the wrist sensor.
 
-        `trust` says how far to take it. `documented` is a reading the
-        controller sends where the manual puts it (8083) or under its own
-        name (CNDE) that nothing has confirmed on this robot software yet:
-        it is shown, and nothing relies on it.
+        `joint_torque_reported` is the controller's six numbers, whatever
+        they measure. `joint_torque_nm` and `unit` are filled only once a
+        person who compared the reading with a known torque has attested
+        it: the controller's manual calls the number N·m, and on the one
+        arm where it was compared with the arm's own weight it was not
+        (docs/joint-torque.md).
+
+        `trust` is `documented` until then: the reading is shown, and
+        nothing relies on it. `cross_checked_against` says whether it was
+        found to hold what the controller's own call answers, which shows
+        where the number comes from and not what it measures.
         """
         snap = get_telemetry().snapshot()
         level = (snap.get("trust") or {}).get("joint_torque")
         t = snap.get("joint_torque")
-        trust = "confirmed"
+        confirmed = t is not None
         if t is None and snap.get("joint_torque_unconfirmed") is not None:
             # Shown, labelled, as GET /sensors/force does for a force block
             # nobody has confirmed.
-            t, trust = snap["joint_torque_unconfirmed"], "documented"
+            t = snap["joint_torque_unconfirmed"]
         if t is None and "joint_torque" in (snap.get("not_finite") or ()):
             return _withheld(snap, "joint torque reading")
         if t is None and level == frames.CONTRADICTED:
@@ -287,8 +283,8 @@ def build(get_driver, get_telemetry, get_control, audit,
             offset = (lay.fields["joint_torque"].offset
                       if lay is not None and lay.has("joint_torque")
                       else None)
-            source = (f"telemetry-8083 offset {offset}, scaled from "
-                      f"milli-N·m")
+            source = (f"telemetry-8083 offset {offset}, divided by 1000 as "
+                      f"GetJointTorques answers it")
             where = "read from where the vendor manual puts joint torque"
         else:
             source = "CNDE actual_joint_torque (TCP 20005)"
@@ -297,28 +293,32 @@ def build(get_driver, get_telemetry, get_control, audit,
         comparison = (get_torque_comparison() if get_torque_comparison
                       else {"comparing": False, "unanswered": None,
                             "last": None})
+        agrees = get_telemetry().trust.agrees(snap.get("frame_len"),
+                                              "joint_torque")
+        reported = {f"j{i + 1}": t[i] for i in range(6)}
         return {
-            "trust": trust,
+            "trust": "confirmed" if confirmed else "documented",
             "trust_note": (
-                None if trust == "confirmed" else
-                f"{where}; not yet confirmed on this robot software, so "
+                None if confirmed else
+                f"{where}; nobody has confirmed what it measures, so "
                 f"nothing relies on it. "
-                + torque_check.how_it_is_confirmed(
-                    comparing=comparison["comparing"],
+                + torque_check.what_is_known(
+                    agrees=agrees, comparing=comparison["comparing"],
                     unanswered=comparison["unanswered"])),
             # While it is unconfirmed: what the last turn of the comparison
             # said, in the gateway's own words.
-            "last_comparison": (None if trust == "confirmed"
-                                else comparison["last"]),
-            "joint_torque_nm": {f"j{i + 1}": t[i] for i in range(6)},
+            "last_comparison": None if confirmed else comparison["last"],
+            # A unit only on a person's word (POST /telemetry/trust/
+            # joint_torque/attest), and the key that names one with it.
+            "unit": "N·m" if confirmed else None,
+            "unit_note": None if confirmed else torque_check.NO_UNIT,
+            "joint_torque_nm": reported if confirmed else None,
+            "joint_torque_reported": reported,
             "source": source,
             # On site for the FR5's 433-byte frame; by the gateway's own
-            # comparison where that confirmed the reading.
-            "cross_checked_against": (
-                "GetJointTorques(1)"
-                if level == frames.CHECKED
-                or (level == frames.CONFIRMED and _matched(snap))
-                else None),
+            # comparisons elsewhere. Agreement, not confirmation.
+            "cross_checked_against": ("GetJointTorques(1)" if agrees
+                                      else None),
         }
 
     # -------------------------------------------------------------- setup

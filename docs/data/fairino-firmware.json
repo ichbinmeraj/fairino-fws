@@ -799,7 +799,7 @@
   {
    "bytes": 433,
    "seen_on": "v3.8.5.1",
-   "note": "FR5. Positions, torque, program and force were compared with the Get* RPCs on site.",
+   "note": "FR5. Positions, torque, program and force were compared with the Get* RPCs on site. For joint torque that shows that the frame holds the controller's own number, not what the number measures, so it is handed on labelled and nothing relies on it (docs/joint-torque.md).",
    "byte_order": "little",
    "fields": [
     {
@@ -856,7 +856,7 @@
      "format": "6d",
      "size": 48,
      "trust_key": "joint_torque",
-     "trust": "checked"
+     "trust": "documented"
     },
     {
      "field": "program_name",

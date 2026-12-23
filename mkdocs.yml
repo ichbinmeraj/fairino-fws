@@ -92,4 +92,5 @@ nav:
       - Every Fairino arm: arms.md
       - Updates: updates.md
       - CNDE status channel: cnde.md
+      - Joint torque: joint-torque.md
       - WebSocket streams: websockets.md

@@ -29,7 +29,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import Field
 
 from . import firmware as fw
-from . import frames
+from . import frames, torque_check
 from .control import LeaseRefused
 from .driver import ControllerFault, RobotError
 from .finite_model import FiniteModel
@@ -147,10 +147,15 @@ def build(get_driver, get_telemetry, get_settings, get_control,
                x_fws_control_token: str | None = Header(default=None)):
         """Record that a person at the cell saw this field follow the real
         thing, for fields nothing else can confirm (the E-stop).
-        From then on guards may use the field."""
+        From then on guards may use the field.
+
+        For `joint_torque` that is not enough: it claims that the reading
+        is N·m at the joint, so it takes a comparison with a known torque
+        (docs/joint-torque.md)."""
         _lock("config", x_fws_control_token)
         if not req.confirm:
             raise HTTPException(400, (
+                torque_check.ATTESTING if key == "joint_torque" else
                 "this makes guards rely on the field; resend with "
                 "confirm=true once someone at the cell has seen it follow"))
         t = get_telemetry()

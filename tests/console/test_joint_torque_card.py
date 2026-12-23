@@ -11,6 +11,10 @@ The gateway now sends `joint_torque_unconfirmed`
 (tests/test_unconfirmed_joint_torque_is_shown.py). This file holds the page
 to drawing it with a label, and to saying why whenever there is nothing to
 draw, on either source.
+
+It also holds the page to printing no unit beside a reading nobody has
+confirmed. The card said "Nm" over the FR20's numbers, and on that arm one
+unit of them was about 140 N·m at the joint (docs/joint-torque.md).
 """
 from __future__ import annotations
 
@@ -43,7 +47,8 @@ def shown(tmp_path, *frames: dict) -> list[dict]:
         "const m = await import('./readings.js');\n"
         f"const frames = {json.dumps(list(frames))};\n"
         "console.log(JSON.stringify(frames.map((f) => ({\n"
-        "  torque: m.torqueShown(f), seen: m.robotSeen(f) }))));\n")
+        "  torque: m.torqueShown(f), seen: m.robotSeen(f),\n"
+        "  beside: m.torqueBeside(m.torqueShown(f)) }))));\n")
     return json.loads(subprocess.run(
         [node, "run.js"], cwd=tmp_path, check=True,
         capture_output=True, text=True).stdout)
@@ -61,7 +66,7 @@ class TestWhatIsDrawn:
             **source, "joint_torque": SIX, "joint_torque_unconfirmed": None,
             "trust": {"joint_torque": "confirmed"}})
         assert out["torque"] == {"values": SIX, "unconfirmed": False,
-                                 "note": ""}
+                                 "unit": "N·m", "note": ""}
 
     @pytest.mark.parametrize("source", [CNDE, F8083], ids=["cnde", "8083"])
     def test_an_unconfirmed_reading_is_drawn_and_labelled(self, tmp_path,
@@ -70,7 +75,7 @@ class TestWhatIsDrawn:
             **source, "joint_torque": None, "joint_torque_unconfirmed": SIX,
             "trust": {"joint_torque": "documented"}})
         assert out["torque"] == {"values": SIX, "unconfirmed": True,
-                                 "note": ""}
+                                 "unit": "", "note": ""}
 
     def test_the_trusted_reading_wins_when_both_are_there(self, tmp_path):
         other = [9.0] * 6
@@ -117,6 +122,7 @@ class TestAnEmptyCardSaysWhy:
         for out in (before, cnde_before):
             assert out["seen"] is False
             assert out["torque"] == {"values": None, "unconfirmed": False,
+                                     "unit": "",
                                      "note": "Waiting for the robot."}
 
     def test_cnde_counts_as_read_although_it_has_no_frame_length(
@@ -125,6 +131,71 @@ class TestAnEmptyCardSaysWhy:
         was hidden for every reason there is."""
         cnde, f8083 = shown(tmp_path, CNDE, F8083)
         assert cnde["seen"] is True and f8083["seen"] is True
+
+
+class TestTheUnit:
+    """A unit stands beside the title only once a person has confirmed
+    what the reading measures. Until then the numbers are the
+    controller's, and the card says that they have no unit."""
+
+    def test_a_confirmed_reading_has_its_unit_beside_the_title(self,
+                                                                tmp_path):
+        out, = shown(tmp_path, {
+            **CNDE, "joint_torque": SIX, "joint_torque_unconfirmed": None,
+            "trust": {"joint_torque": "confirmed"}})
+        assert out["beside"] == "Nm · 60 s"
+
+    @pytest.mark.parametrize("source", [CNDE, F8083], ids=["cnde", "8083"])
+    def test_an_unconfirmed_reading_has_none(self, tmp_path, source):
+        out, = shown(tmp_path, {
+            **source, "joint_torque": None, "joint_torque_unconfirmed": SIX,
+            "trust": {"joint_torque": "documented"}})
+        assert out["beside"] == "no unit · 60 s"
+
+    def test_a_card_with_nothing_to_draw_names_neither(self, tmp_path):
+        out, = shown(tmp_path, {
+            **CNDE, "joint_torque": None, "joint_torque_unconfirmed": None,
+            "trust": {"joint_torque": "contradicted"}})
+        assert out["beside"] == "60 s"
+
+    def test_the_title_row_has_no_unit_written_into_the_page(self):
+        card = HTML.split("<h2>Joint torque")[1].split("</h2>")[0]
+        assert 'id="torque-beside"' in card
+        text = re.sub(r"<[^>]*>", "", card)
+        assert "Nm" not in text and "N·m" not in text
+
+    def test_the_page_writes_what_the_same_answer_says(self):
+        assert "$('torque-beside').textContent = torqueBeside(tq)" in MAIN
+
+    def test_the_label_says_that_the_number_has_no_unit(self):
+        tag = re.search(r'id="torque-trust" hidden\s+title="([^"]+)"', HTML)
+        assert "without a unit" in tag.group(1)
+        assert "what it measures" in tag.group(1)
+
+
+class TestSmallNumbersAreNotRoundedAway:
+    """As the controller reports it, an FR20's joint 4 read 0.078 and its
+    joint 5 read -0.004 (robot software 3.9.8). To a hundredth that is
+    "0.08" and "0.00"."""
+
+    @pytest.mark.parametrize("value,digits", [
+        (0.078, 3), (-0.004, 3), (2.4048, 3), (9.999, 3),
+        (10.0, 2), (42.5, 2), (-82.5, 2), (100.0, 1), (-250.0, 1)])
+    def test_the_chart_shows_a_third_decimal_below_ten(self, tmp_path,
+                                                       value, digits):
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        for module in ("charts.js", "readings.js", "withheld.js"):
+            shutil.copy(JS / module, tmp_path / module)
+        (tmp_path / "package.json").write_text('{"type": "module"}')
+        (tmp_path / "run.js").write_text(
+            "const c = await import('./charts.js');\n"
+            f"console.log(JSON.stringify(c.digitsFor({value})));\n")
+        got = json.loads(subprocess.run(
+            [node, "run.js"], cwd=tmp_path, check=True,
+            capture_output=True, text=True).stdout)
+        assert got == digits
 
 
 class TestThePageUsesIt:
@@ -154,6 +225,18 @@ class TestThePageUsesIt:
         assert "r.trust === 'documented'" in render
         assert "esc(r.trust_note" in render
         assert 'class="tag warn">unconfirmed<' in render
+
+    def test_the_config_page_shows_the_numbers_as_reported(self):
+        """The gateway gives the numbers under joint_torque_reported
+        whether or not anybody confirmed them, and names a unit only once
+        somebody has. The page printed " Nm" after every one."""
+        i = DEV.index("'/api/v1/sensors/joint_torques', '#cf-torque'")
+        render = DEV[i:DEV.index("loadSlots();", i)]
+        assert "r.joint_torque_reported" in render
+        assert "r.joint_torque_nm" not in render
+        assert " Nm" not in render and "N·m" not in render
+        assert "r.unit ? ` ${esc(r.unit)}` : ''" in render
+        assert "esc(r.unit_note" in render
 
     def test_the_config_page_says_what_the_last_comparison_said(self):
         """While the label is there, the gateway's last turn says why: the

@@ -17,12 +17,18 @@ def _frame(total: int) -> bytes:
 
 
 def test_fr5_layout_reports_every_field():
+    """Every field of the 433-byte frame was compared with the controller's
+    own calls on site. For joint torque that shows where the number comes
+    from and not what it measures, so it is handed on labelled
+    (docs/joint-torque.md)."""
     t = Telemetry()
     t._parse(_frame(433))
     s = t.snapshot()
     assert s["joints"] == [1, 2, 3, 4, 5, 6]
-    assert s["joint_torque"] is not None and s["ft"] is not None
-    assert s["unverified_fields"] == []
+    assert s["ft"] is not None
+    assert s["joint_torque"] is None
+    assert s["joint_torque_unconfirmed"] is not None
+    assert s["unverified_fields"] == ["joint_torque"]
 
 
 def test_fr20_layout_reports_positions_but_not_unchecked_fields():
