@@ -2,6 +2,73 @@
 
 ## [Unreleased]
 
+## [0.1.0a17] — 2026-12-23
+
+This release is about numbers. A number that is not a number is neither
+sent to the controller nor passed on from it, a program is checked for the
+robot software that will run it, and the simulator moves like the arm it
+names. The sections below this summary are the full record.
+
+### Highlights
+
+**A number that is not a number goes nowhere**
+- An FR20's status frame held NaN in all six numbers of its force block at
+  a fault (robot software 3.8.1.1, 16 Dec 2026). The gateway handed it on:
+  with that frame on the simulator, read routes answered 500 and the
+  stream held a token that is not JSON, and with NaN in the joint positions
+  a jog passed the motion guard and was sent.
+- Such a reading is now withheld. `not_finite` names it and
+  `not_finite_frames` counts the frames. While the joint positions are
+  withheld, jogs, moves and program starts are refused; a stop is never
+  refused. The gateway stops nothing on its own because of such a reading.
+- NaN, an infinity or an integer beyond 32 bits in a request is never sent
+  to the controller. The driver refuses before anything is sent, and the
+  routes answer 422.
+- Nothing the gateway writes as JSON holds `NaN` or `Infinity`.
+
+**Checked for the robot software that will run it**
+- The Lua check follows the connected controller. `MoveL` takes 30
+  arguments on 3.8.1.1 and 3.9.8 and 33 on 3.8.5.1, each measured on an
+  arm. The check held every controller to 33, so correct FR20 programs
+  were refused: 13 of 15 files tried.
+- `firmware` on `POST /api/v1/lua/lint` checks a program for another
+  robot's software, and the measured counts are published over the API, in
+  `docs/firmware-support.md` and in `docs/data/fairino-firmware.json`.
+- `POST /api/v1/invoke/{name}` sends the numbers of a list in the type the
+  controller takes. An FR20 on 3.9.8 refused a joint list or a pose as soon
+  as one number in it was whole.
+
+**The simulator moves like the arm it names**
+- `fws --simulator` moves a real FR arm, the FR5 by default and
+  `--arm fr20` for another, on the gateway's own chain. Its inverse
+  kinematics are held to 67 answers from an FR20 on 3.9.8.
+- The simulator names itself (`FWS-SIMULATOR`), and the startup model check
+  says that agreeing with the simulator proves nothing about a real arm.
+
+**What a gateway starts ends with it**
+- The status reader, a waiting log fetch, the start-up sweep and the fault
+  poller end with the gateway that started them. A deployment runs one
+  gateway per process and behaves as before; a program or a test suite
+  that builds several no longer finds one gateway's leftovers in the next.
+- The simulator's `stop()` gives its threads and ports back. One stop takes
+  0.02 s instead of 0.48 s.
+
+**When you upgrade**
+- A config file that sets `zones.model = "sim"` no longer loads. Remove the
+  line; the simulator gets the body of the arm it names.
+- The spreadsheet export of a recording has the same columns in every row
+  and a new last column, `not_finite`. A reading that is not in a frame
+  leaves six empty cells, where it used to become a column of its own.
+- A reading in `/ws/state` or `GET /api/v1/robot/state` can be `null` while
+  `not_finite` names it, as it already could when its place in the frame
+  is not trusted. `GET /api/v1/sensors/force` answers 503 while the force
+  is withheld.
+- A program template's build reports a warning on robot software 3.9.8 and
+  an error on 3.8.1.1: the writer writes `MoveL` with 33 arguments, which
+  3.8.1.1 refused and 3.9.8 was never given.
+- `fws.lua_lint.ARITY_RULES` is gone; the counts are in
+  `fws.support_matrix.LUA_CALLS`.
+
 ### Added
 
 - The simulator has the kinematics of a real FR arm:

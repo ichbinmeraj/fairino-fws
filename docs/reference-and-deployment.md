@@ -307,7 +307,7 @@ FWS is pre-1.0, but the API surface does not change silently.
     you tested against:
 
     ```
-    fairino-fws==0.1.0a16
+    fairino-fws==0.1.0a17
     ```
 
     Once 1.0 ships, a compatible-release pin (`fairino-fws~=1.0`) will be safe,
