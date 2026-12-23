@@ -23,6 +23,7 @@ from .access import full_access
 from .driver import REFUSED as DRIVER_REFUSED
 from .protocol.commands import COMMANDS, SDK_DEFECTS, VERIFIED_COMMANDS
 from .protocol.recovered_rpcs import RECOVERED
+from .protocol.wire_elements import ELEMENTS
 
 # class -> (control-lock domain that must be HELD, confirmation required)
 REQUIREMENTS: dict[str, tuple[str | None, bool]] = {
@@ -227,8 +228,46 @@ def _literal(expr: str) -> Any:
         return None
 
 
-def _coerce(cmd, index: int, name: str, declared: str, value: Any) -> Any:
-    """Coerce one argument to the type the SDK coerces it to."""
+def _number(kind: str, value: Any) -> int | float | None:
+    """One number in the type the controller takes, or None when the value
+    is not that. The same rule for an argument and for an element of a list:
+    a whole-valued double is an integer, text is read as a number, a boolean
+    is an integer and never a double."""
+    if kind == "int":
+        if isinstance(value, bool):
+            return int(value)
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        if isinstance(value, str):
+            try:
+                return int(value.strip())
+            except ValueError:
+                return None
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _coerce(cmd, index: int, name: str, declared: str, value: Any,
+            element: str = "") -> Any:
+    """Coerce one argument to the type the SDK coerces it to.
+
+    `element` is what fws/protocol/wire_elements.py records for an argument
+    the registry types 'any' or 'list': a list the SDK sends as doubles or
+    as integers ('[float]', '[int]'), or one value out of such a list
+    ('float', 'int'). The controller's command channel is typed, and JSON
+    has one number type, so the list goes out in the SDK's type whichever
+    way the caller wrote its numbers."""
     def bad(expected: str) -> Refusal:
         return Refusal(422, (
             f"{cmd.python_name} argument {index} ({name}): expected "
@@ -250,31 +289,30 @@ def _coerce(cmd, index: int, name: str, declared: str, value: Any) -> Any:
                 f"no evidence the controller accepts {value!r}. Send {want!r}."))
         return want if want is not None else value
 
-    if declared == "int":
-        if isinstance(value, bool):
-            return int(value)
-        if isinstance(value, int):
-            return value
-        if isinstance(value, float) and value.is_integer():
-            return int(value)
-        if isinstance(value, str):
-            try:
-                return int(value.strip())
-            except ValueError as e:
-                raise bad("int") from e
-        raise bad("int")
+    if declared in ("any", "list") and element in ("[float]", "[int]"):
+        kind = element[1:-1]
+        if not isinstance(value, list):
+            raise bad(f"a list of numbers ({kind})")
+        sent = []
+        for position, item in enumerate(value):
+            number = _number(kind, item)
+            if number is None:
+                raise Refusal(422, (
+                    f"{cmd.python_name} argument {index} ({name}), element "
+                    f"{position}: expected {kind}, got "
+                    f"{type(item).__name__} {item!r}. The SDK sends this "
+                    f"list as {kind} values and the controller's command "
+                    f"channel is typed."))
+            sent.append(number)
+        return sent
+    if declared in ("any", "list") and element in ("float", "int"):
+        declared = element
 
-    if declared == "float":
-        if isinstance(value, bool):
-            raise bad("float")
-        if isinstance(value, (int, float)):
-            return float(value)
-        if isinstance(value, str):
-            try:
-                return float(value.strip())
-            except ValueError as e:
-                raise bad("float") from e
-        raise bad("float")
+    if declared in ("int", "float"):
+        number = _number(declared, value)
+        if number is None:
+            raise bad(declared)
+        return number
 
     if declared == "str":
         if isinstance(value, str):
@@ -330,9 +368,14 @@ def coerce_args(cmd, args: list[Any]) -> list[Any]:
         # send a short call. Fall back to unchecked types rather than to a
         # call with arguments missing.
         types = ("any",) * cmd.arity
-    return [_coerce(cmd, i, n, t, v)
-            for i, (n, t, v) in enumerate(zip(cmd.wire_args, types, args,
-                                              strict=True))]
+    elements = ELEMENTS.get(cmd.python_name, ())
+    if len(elements) != cmd.arity:
+        # No entry for most commands. The same care as for the types: never
+        # let a short tuple shorten the call.
+        elements = ("",) * cmd.arity
+    return [_coerce(cmd, i, n, t, v, e)
+            for i, (n, t, v, e) in enumerate(zip(cmd.wire_args, types, args,
+                                                 elements, strict=True))]
 
 
 # --------------------------------------------------------------- reporting
@@ -346,6 +389,9 @@ def describe(name: str, cmd=None) -> dict[str, Any]:
         "wire_name": c.wire_name or None,
         "wire_args": list(c.wire_args),
         "wire_types": list(c.wire_types),
+        # What goes out inside an 'any' or 'list' argument, where the SDK
+        # says: "[float]", "[int]", "float", "int", or "" for as written.
+        "wire_elements": list(ELEMENTS.get(name) or ("",) * c.arity),
         "arity": c.arity,
         "kind": c.kind,
         "danger": c.danger,

@@ -186,6 +186,14 @@ _RELEASES: tuple[Release, ...] = (
         "refused as a wrong argument count)",
         "the status frame cuts the loaded program's name at 20 "
         "characters: FWS reports it as loaded_program_truncated",
+        "the command channel is typed: one whole number sent as an "
+        "integer in a list of doubles is answered with fault -501, 'Value "
+        "of type INT supplied where type DOUBLE was expected' "
+        "(GetForwardKin once and GetInverseKinRef three times, on the "
+        "FR20, 23 Dec 2026); the integer type argument of "
+        "GetInverseKinRef is accepted as an integer. POST /invoke sends "
+        "a list in the type FAIRINO's SDK sends it, however the caller "
+        "wrote its numbers",
         "run on the FR20, 17 to 22 Dec 2026: 48 program starts through "
         "FWS, one of them a program FWS generated (a go-to that ended "
         "within 0.02 mm). One stop of a moving program was timed (program "

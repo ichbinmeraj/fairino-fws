@@ -23,7 +23,13 @@ class InvokeRequest(BaseModel):
     args: list[Any] = Field(
         default_factory=list,
         description="positional arguments in WIRE order, which is NOT always "
-                    "the SDK's Python signature order -- see wire_args")
+                    "the SDK's Python signature order -- see wire_args. The "
+                    "controller's command channel is typed: an argument with "
+                    "a declared type (wire_types), and a list the SDK sends "
+                    "as doubles or as integers (wire_elements), go out in "
+                    "that type however the number is written, so 68 and 68.0 "
+                    "are the same there. Any other number goes out as "
+                    "written: 68 as an integer, 68.0 as a double.")
     confirm: bool = Field(
         default=False,
         description="required for motion-class and unknown-class commands")
@@ -96,6 +102,16 @@ def build(get_driver, get_control, audit) -> APIRouter:
                      "rejected by the controller; too many may be silently "
                      "accepted, which can dispatch a zero-argument command "
                      "that should not run.",
+            "numbers": "the controller's command channel is typed, and JSON "
+                       "has one number type. An argument with a declared int "
+                       "or float (wire_types), and a list the SDK coerces "
+                       "before it sends it (wire_elements: '[float]', "
+                       "'[int]', or 'float' / 'int' for one value taken out "
+                       "of such a list), go out in that type however the "
+                       "caller wrote the number. Everything else goes out as "
+                       "written: 68 as an integer, 68.0 as a double. An FR20 "
+                       "on robot software 3.9.8 answered integers in a list "
+                       "of doubles with fault -501.",
             "evidence_grades": {
                 "measured": "observed on this controller, or read out of the "
                             "SDK body",

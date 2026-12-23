@@ -70,7 +70,8 @@ target-version = "py311"
 extend-exclude = ["fws/protocol/commands.py", "fws/protocol/error_codes.py",
                   "fws/protocol/lua_functions.py",
                   "fws/protocol/lua_firmware.py",
-                  "fws/protocol/firmware_wire.py"]
+                  "fws/protocol/firmware_wire.py",
+                  "fws/protocol/wire_elements.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
