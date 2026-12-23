@@ -17,9 +17,19 @@ machine (controller software v3.8.5.1) without owning one. Reproduced quirks:
     the controller log, whose filenames/mtimes do not order it
   * a wedged Lua validator returns -1 at a fixed ~4.09 s
 
+The arm is a real FR arm as the gateway models it (FakeController(arm=...),
+the FR5 by default; fws/testing/kinematics.py): the chain from fws/model.py,
+the flange, and the active tool. GetForwardKin and GetActualTCPPose answer
+for the active tool, GetActualToolFlangePose for the flange, and the joint
+ranges are that arm's. Where its inverse can differ from a controller's is
+said in that module.
+
 It is stricter than the real controller in validating argument counts, and
 weaker in that its Lua compiler only recognises a call that is a whole
-statement on its own line.
+statement on its own line. It names itself in GetSoftwareVersion's third
+field (SIMULATOR_QNX), which a controller fills with its QNX release; the
+gateway reads that to say that agreeing with its own simulator proves
+nothing about a real arm.
 """
 from __future__ import annotations
 
@@ -39,6 +49,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from .. import firmware as fw
+from .. import model as model_mod
 from . import kinematics
 
 # How often the fake's own server threads look at its stop flag. This is the
@@ -58,10 +69,21 @@ FT_OFF = 184
 # the frame's units so a parser that forgets to divide fails here.
 TORQUE_SCALE = 1000.0
 
-SOFT_LIMITS = [
-    (-175.0, 175.0), (-265.0, 85.0), (-160.0, 160.0),
-    (-265.0, 85.0), (-175.0, 175.0), (-360.0, 360.0),
-]
+# The FR5's soft limits, as GetJointSoftLimitDeg answers on v3.8.5.1. The
+# fake answers its own arm's (FakeController(arm=...)); this name stays for
+# code that wants the FR5's.
+SOFT_LIMITS = list(kinematics.FR5_SOFT_LIMITS)
+
+#: What GetSoftwareVersion reports in its third field (the QNX release on a
+#: real controller). The gateway reads it to know it is talking to its own
+#: simulator (fws.model.SIMULATOR_QNX).
+SIMULATOR_QNX = model_mod.SIMULATOR_QNX
+#: What the FR5 this fake models reports there (robot software v3.8.5.1).
+REAL_QNX = "V3.8.25-QX"
+
+#: Tool 1's offset until something writes the slot: a 50 mm tool along the
+#: flange's z axis. Every other slot starts empty.
+DEFAULT_TOOL = [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]
 
 # Jog rate: 0.54 deg/s per 1% velocity.
 DEG_PER_SEC_PER_PCT = 0.54
@@ -264,8 +286,33 @@ class RobotState:
     def faulted(self) -> bool:
         return self.error_main != 0 or self.error_sub != 0
 
-    def tcp(self) -> list[float]:
-        return kinematics.forward(self.joints)
+    #: The arm this state moves (kinematics.arm); FakeController sets it.
+    sim: kinematics.SimArm = field(default_factory=lambda: kinematics.arm())
+
+    def tool_offset(self, tool_id: int | None = None) -> list[float]:
+        """A tool slot's offset from the flange, the active one by default."""
+        tid = self.tool_num if tool_id is None else int(tool_id)
+        if tid in self.tool_frames:
+            return list(self.tool_frames[tid])
+        return list(DEFAULT_TOOL) if tid == 1 else [0.0] * 6
+
+    def flange(self, joints: Sequence[float] | None = None) -> list[float]:
+        """The flange pose for `joints` (the arm's own by default)."""
+        q = self.joints if joints is None else joints
+        return [round(v, 4) + 0.0 for v in self.sim.flange(list(q))]
+
+    def tcp(self, joints: Sequence[float] | None = None) -> list[float]:
+        """The active tool's point for `joints` (the arm's own by default),
+        as GetActualTCPPose and GetForwardKin report it."""
+        q = self.joints if joints is None else joints
+        return self.sim.forward(list(q), self.tool_offset())
+
+    def solve(self, pose: Sequence[float],
+              reference: Sequence[float] | None = None) -> list[float]:
+        """Joints that put the active tool at `pose`, nearest `reference`
+        (the arm's own joints by default). Raises kinematics.Unreachable."""
+        ref = self.joints if reference is None else reference
+        return self.sim.inverse(list(pose), list(ref), self.tool_offset())
 
 
 class FakeController:
@@ -285,8 +332,17 @@ class FakeController:
                  report_mode: bool = True,
                  has_comms_watchdog: bool = True,
                  closes_on_half_close: bool = False,
-                 has_cnde: bool = False):
+                 has_cnde: bool = False,
+                 arm: str = "fr5"):
         self.host = host
+        #: The arm this controller moves: the gateway's own chain for that
+        #: model (fws.testing.kinematics.arm). "fr5" by default; any model
+        #: fws.arm_reference has lengths for.
+        self.arm = kinematics.arm(arm)
+        #: GetSoftwareVersion's third field. SIMULATOR_QNX tells the gateway
+        #: it is talking to its own simulator; a test that makes the fake
+        #: stand in for a real controller sets a controller's (REAL_QNX).
+        self.qnx = SIMULATOR_QNX
         #: The CNDE status channel (TCP 20005), robot software 3.9.5 and
         #: later. for_release() sets it. See _serve_cnde for how faithful
         #: the fake is.
@@ -327,7 +383,7 @@ class FakeController:
         self.stream_period = 1.0 / stream_hz
         self.software_version = software_version
 
-        self.state = RobotState()
+        self.state = RobotState(sim=self.arm)
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -712,7 +768,7 @@ class FakeController:
         # -- identity ----------------------------------------------------
         def GetSoftwareVersion():
             self._record("GetSoftwareVersion")
-            return ok("FR5-V1-002(V6.0)", self.software_version, "V3.8.25-QX")
+            return ok(self.arm.model_string, self.software_version, self.qnx)
 
         def GetSDKVersion():
             return ok("SDK 1.0.0.0")
@@ -762,7 +818,7 @@ class FakeController:
 
         def GetJointSoftLimitDeg(flag):
             out = []
-            for lo, hi in SOFT_LIMITS:
+            for lo, hi in self.arm.limits:
                 out.extend([lo, hi])
             return ok(*out)
 
@@ -779,7 +835,7 @@ class FakeController:
         def GetForwardKin(joints):
             if len(joints) != 6:
                 raise Fault(-502, "GetForwardKin expects 6 joint values")
-            return ok(*kinematics.forward(list(joints)))
+            return ok(*self.state.tcp(list(joints)))
 
         def GetInverseKin(kind, pose, config):
             if len(pose) != 6:
@@ -788,7 +844,7 @@ class FakeController:
             if kind == 1 or kind == 2:                      # relative, base frame
                 target = [self.state.tcp()[i] + pose[i] for i in range(6)]
             try:
-                joints = kinematics.inverse(target, self.state.joints)
+                joints = self.state.solve(target)
             except kinematics.Unreachable:
                 return [112, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
             return ok(*joints)
@@ -797,7 +853,7 @@ class FakeController:
             if len(pose) != 6 or len(ref) != 6:
                 raise Fault(-502, "GetInverseKinRef expects two 6-vectors")
             try:
-                joints = kinematics.inverse(list(pose), list(ref))
+                joints = self.state.solve(list(pose), list(ref))
             except kinematics.Unreachable:
                 return [112, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
             return ok(*joints)
@@ -810,7 +866,7 @@ class FakeController:
             if name not in self.tpd_starts:
                 self.latch_fault(13, 15)
                 return 14
-            return ok(*kinematics.forward(self.tpd_starts[name]))
+            return ok(*self.state.tcp(self.tpd_starts[name]))
 
         # -- control -----------------------------------------------------
         def Mode(state):
@@ -1220,8 +1276,7 @@ class FakeController:
 
         def GetTCPOffset(flag):
             # The active tool's offset; tool 1 starts out active.
-            return ok(*self.state.tool_frames.get(
-                self.state.tool_num, [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]))
+            return ok(*self.state.tool_offset())
 
         def GetToolCoordWithID(tool_id):
             """Robot software 3.8.6 and later. `tool_table_reset` models the
@@ -1231,9 +1286,7 @@ class FakeController:
                 raise Fault(-1, "GetToolCoordWithID: method not found")
             if self.tool_table_reset:
                 return ok(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-            return ok(*self.state.tool_frames.get(
-                int(tool_id), [0.0, 0.0, 50.0, 0.0, 0.0, 0.0]
-                if int(tool_id) == 1 else [0.0] * 6))
+            return ok(*self.state.tool_offset(int(tool_id)))
 
         def GetActualWObjNum(flag):
             return ok(self.state.wobj_num)
@@ -1269,7 +1322,7 @@ class FakeController:
         def GetActualToolFlangePose(flag):
             if self._blind():
                 return [14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-            return ok(*self.state.tcp())
+            return ok(*self.state.flange())
 
         def GetTargetPayload(flag):
             return ok(self.state.payload_kg)
@@ -1489,7 +1542,7 @@ class FakeController:
                 with self._lock:
                     if ref == 0:
                         new = self.state.joints[joint] + sign * step
-                        lo, hi = SOFT_LIMITS[joint]
+                        lo, hi = self.arm.limits[joint]
                         if not lo <= new <= hi:
                             # Soft-limit violation latches a fault and stops
                             # all motion until reset.
@@ -1503,8 +1556,7 @@ class FakeController:
                         pose = self.state.tcp()
                         pose[nb - 1] += sign * step
                         try:
-                            self.state.joints = kinematics.inverse(
-                                pose, self.state.joints)
+                            self.state.joints = self.state.solve(pose)
                         except kinematics.Unreachable:
                             self.state.moving = False
                             return

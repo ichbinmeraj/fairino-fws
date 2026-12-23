@@ -125,7 +125,8 @@ others. The console says so.
 | FR20 | `estimated` | Joint positions and link lengths are measured from the controller. Housing radii and the upper arm's sideways offset are **not**: no licensed shell model is available. Padded by 30 mm by default. |
 | FR5 or FR20 with other link lengths | `estimated` | The gateway [compares the built-in chain with the controller](arms.md#with-a-robot-connected). When the controller has other lengths, the joints and lengths are its own, and each shape is moved to the joint it sits at. Radii and sideways offsets are still those of the arm the shapes were made for. Padded by 30 mm by default. |
 | Any other FR arm (FR3, FR10, FR16, FR30 and their variants) | `estimated` | The gateway [fits the joints and lengths](arms.md#with-a-robot-connected) from the controller. Nobody has measured a shell for these arms, so the shapes are borrowed: the FR5's when both wrist offsets are no larger than the FR5's (102 mm), the FR20's otherwise. Each shape is moved to the joint it sits at on this arm; radii and sideways offsets stay those of the arm they were made for. The note says whose they are. Padded by 30 mm by default. |
-| simulator | `simulator` | The simulator's schematic arm. |
+
+The simulator (`fws --simulator`) names its arm like a controller does (FR5 by default, `--arm` for another) and gets that arm's body from the table above.
 
 For an estimated body, switch on **Show body** in the console and compare
 the capsules with the real arm (a tape measure across the widest housings

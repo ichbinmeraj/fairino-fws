@@ -99,8 +99,6 @@ class ZoneGuard:
         z = self._settings().zones
         kw = {"padding_mm": z.body_padding_mm,
               "tool_radius_mm": z.tool_radius_mm}
-        if z.model == "sim":
-            return zones_mod.body_for(None, simulator=True, **kw)
         if z.model != "auto":
             return zones_mod.body_for(z.model, **kw)
         if self._model_string is None:

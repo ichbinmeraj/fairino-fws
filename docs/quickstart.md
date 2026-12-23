@@ -29,6 +29,8 @@ This starts the whole stack — a simulated controller, the driver, telemetry, a
 
 Nothing moves in simulator mode: there is no robot to move.
 
+The simulated arm is an FR5, moving on the same kinematic model the gateway serves under `/api/v1/model`: its joints, flange, active tool (a 50 mm tool 1) and joint ranges, with error 112 for a pose it cannot reach. `--arm fr20` simulates an FR20 instead, and `fws --arms` lists every model it can be. The FR5 and FR20 chains were measured on real arms; the others are the vendor's published lengths, and the startup line says which. Because the simulator moves the gateway's own model, anything checked against it agrees with that model by construction. That is a test of your code, not of a robot.
+
 By default FWS binds to `127.0.0.1:8000`. It refuses to start on a non-loopback address unless authentication is configured — reaching it from another host is an SSH-tunnel decision covered on the deployment page, not something to do casually.
 
 Interactive API docs are served at <http://127.0.0.1:8000/docs>, and the full machine-readable spec at `/openapi.json`.

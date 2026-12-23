@@ -78,6 +78,29 @@ class TestSimulatorWiring:
             sim.stop()
 
 
+class TestTheArmItMoves:
+    """`--arm` picks the FR arm the simulator moves; FR5 by default."""
+
+    def test_the_default_is_the_fr5(self, capsys):
+        assert cli.main(["--simulator", "--check"]) == 0
+        assert "simulator        FR5 (measured chain)" in capsys.readouterr().out
+
+    def test_an_fr20(self, capsys):
+        assert cli.main(["--simulator", "--arm", "fr20", "--check"]) == 0
+        assert "simulator        FR20 (measured chain)" in capsys.readouterr().out
+
+    def test_an_arm_known_only_from_its_published_lengths_says_so(
+            self, capsys):
+        assert cli.main(["--simulator", "--arm", "fr10", "--check"]) == 0
+        assert ("simulator        FR10 (published lengths, not measured)"
+                in capsys.readouterr().out)
+
+    def test_an_unknown_arm_is_refused_before_anything_starts(self, capsys):
+        assert cli.main(["--simulator", "--arm", "fr99", "--check"]) == 2
+        err = capsys.readouterr().err
+        assert "--arm" in err and "fr99" in err and "fr20" in err
+
+
 class TestBothUploadRoutesExplainThemselves:
     """Both Lua upload routes must explain a rejection, not return a bare -1."""
 

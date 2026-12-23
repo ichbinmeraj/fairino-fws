@@ -447,13 +447,21 @@ class TestLiveStreamDoesNotDriftBehindREST:
 class TestTheUnreachablePaintPath:
     """pathcheck rejects a pose outside the arm's reach envelope."""
 
-    # x=750, z=550: sqrt(750^2 + 550^2) = 929.6 mm, outside the reach envelope.
+    # The tool pointing straight down at x=750, z=550. With the simulator's
+    # 50 mm tool active the flange would be at z=600, which no FR5 joint set
+    # reaches (a numeric search agrees with the closed form). The bare
+    # flange there is within reach.
     THE_POSE = (750.0, 0.0, 550.0, 180.0, 0.0, 0.0)
+    TOOL = (0.0, 0.0, 50.0, 0.0, 0.0, 0.0)
 
     def test_the_pose_that_shipped_is_rejected(self):
         from fws import pathcheck
-        from fws.testing.kinematics import inverse
+        from fws.testing import kinematics
 
+        fr5 = kinematics.arm("fr5")
+
+        def inverse(pose):
+            return fr5.inverse(pose, None, list(self.TOOL))
         src = "MoveL(0,0,0,0,0,0,{},{},{},{},{},{},0,0,0)".format(*self.THE_POSE)
         r = pathcheck.validate(
             src, inverse_kin=inverse,
@@ -462,11 +470,16 @@ class TestTheUnreachablePaintPath:
         assert r["safe_to_run"] is False
 
     def test_the_simulator_refuses_it_too(self):
-        """The simulator's inverse kinematics also rejects the pose."""
-        from fws.testing.kinematics import Unreachable, inverse
+        """The simulator's inverse kinematics also rejects the pose for
+        its 50 mm tool, and solves it for the bare flange."""
+        from fws.testing import kinematics
 
-        with pytest.raises(Unreachable):
-            inverse(list(self.THE_POSE))
+        fr5 = kinematics.arm("fr5")
+        with pytest.raises(kinematics.Unreachable):
+            fr5.inverse(list(self.THE_POSE), None, list(self.TOOL))
+        bare = fr5.inverse(list(self.THE_POSE))
+        assert fr5.forward(bare)[:3] == pytest.approx(
+            list(self.THE_POSE[:3]), abs=0.01)
 
     def test_what_cannot_be_checked_is_never_silently_passed(self):
         """An unresolvable target is never reported as a clean run."""

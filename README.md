@@ -35,6 +35,7 @@ language over HTTP, no vendor SDK in your client.
 ```bash
 pip install --pre fairino-fws   # early alpha; --pre selects the pre-release
 fws --simulator                 # the whole gateway, with a simulated FR5
+                                # (--arm fr20 for an FR20, or any FR model)
 ```
 
 In another terminal:

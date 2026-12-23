@@ -65,7 +65,7 @@ def _lease(c, client_id="engineer"):
 def _place(fake, flange):
     """Stand-in for jogging: put the simulated arm where its flange pose is
     `flange`, and wait for the status stream to show it."""
-    joints = kinematics.inverse(list(flange))
+    joints = kinematics.arm("fr5").inverse(list(flange), fake.state.joints)
     with fake._lock:
         fake.state.joints = list(joints)
     time.sleep(0.25)
@@ -242,10 +242,13 @@ class TestCapture:
         fake.fail_once("GetActualToolFlangePose", times=1000)
         out = client.get("/api/v1/setup/flange").json()
         assert "status stream" in out["source"]
-        # The simulator reports the same pose on both paths and says tool 1
-        # (0, 0, 50) is active, so the fallback must sit 50 mm behind it.
-        want = sm.compose(direct["flange"], sm.invert([0, 0, 50, 0, 0, 0]))
-        assert out["flange"] == pytest.approx(want, abs=0.01)
+        # Tool 1 (0, 0, 50) is active: the stream's pose is 50 mm out along
+        # the flange's z, and taking the tool back off finds the flange the
+        # controller reported.
+        tcp = client.get("/api/v1/robot/state").json()["tcp_pose"]
+        assert tcp == pytest.approx(
+            sm.compose(direct["flange"], [0, 0, 50, 0, 0, 0]), abs=0.01)
+        assert out["flange"] == pytest.approx(direct["flange"], abs=0.01)
 
     def test_a_moving_arm_is_not_captured(self, fake, client):
         _place(fake, [400, 50, 300, 0, 0, 0])
@@ -518,13 +521,26 @@ class TestStatus:
         assert can["look_up_tool_by_number"] is False
         assert can["report_flange_pose"] is True
 
-    def test_the_simulators_toy_kinematics_fail_the_angle_check(self, client):
-        """Honest about the test double: its wrist is not a real wrist, and
-        the check is strong enough to notice."""
+    def test_the_simulator_passes_the_angle_check(self, client):
+        """The simulator moves the FR5's chain with fws.setup_math's angles,
+        so it passes. That proves the two agree, nothing about an arm."""
+        out = client.post("/api/v1/setup/rotation-check").json()
+        assert out["status"] == "verified"
+        assert client.get("/api/v1/setup/status").json()[
+            "rotation_check"]["status"] == "verified"
+
+    def test_angles_in_another_order_fail_the_angle_check(
+            self, client, monkeypatch):
+        """A controller whose three angles mean something else: the check
+        is strong enough to notice."""
+        real = app_mod.driver.forward_kin
+
+        def swapped(joints):
+            x, y, z, rx, ry, rz = real(joints)
+            return [x, y, z, rz, ry, rx]
+        monkeypatch.setattr(app_mod.driver, "forward_kin", swapped)
         out = client.post("/api/v1/setup/rotation-check").json()
         assert out["status"] == "mismatch"
-        assert client.get("/api/v1/setup/status").json()[
-            "rotation_check"]["status"] == "mismatch"
 
     def test_the_schema_is_served(self, client):
         schema = client.get("/api/v1/cell/schema").json()

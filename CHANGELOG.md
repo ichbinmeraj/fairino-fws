@@ -12,8 +12,28 @@
   the reference joints, checks every answer against the gateway's forward
   kinematics, and answers error 112 outside reach or the joint ranges. An
   FR20 reading is pinned in a test: joints [0, -90, 90, -90, -90, 0] with
-  the 128 mm tool give (-854, -166, 967, 180, 0, 90). The fake controller
-  still moves the schematic arm until it is switched over.
+  the 128 mm tool give (-854, -166, 967, 180, 0, 90).
+
+### Changed
+
+- `fws --simulator` moves a real FR arm: the FR5 by default, and
+  `--arm fr20` (or any model `fws --arms` lists) for another. The fake
+  controller uses `fws.testing.kinematics.arm()`, so `GetForwardKin` and
+  `GetActualTCPPose` answer for the active tool (tool 1, 50 mm, as before),
+  `GetActualToolFlangePose` answers for the flange instead of the tool point,
+  the joint ranges are that arm's, and the model string names it. The
+  console can draw the real body, the ROS 2 bridge's `fws_tcp` agrees with
+  its URDF, and the setup page's angle check passes on the simulator.
+- The simulator names itself: `GetSoftwareVersion` reports `FWS-SIMULATOR`
+  where a controller names its QNX release (`/robot` shows it as `os`). The
+  startup model check compares the simulator like any controller, and its
+  verdict says that agreeing with the gateway's own simulator proves nothing
+  about a real arm (`fit.built_in` stays `simulator`, and the record says
+  `simulator: true`).
+- Removed the schematic arm and the special cases for it: the zone body
+  `sim` and `zones.model = "sim"` are gone. The simulator gets the body of
+  the arm it names. A config file that sets `zones.model = "sim"` now fails
+  to load; remove the line.
 
 ### Fixed
 

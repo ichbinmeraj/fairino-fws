@@ -630,15 +630,16 @@ def _flange_distance(end: tuple[float, float, float],
     return round(d6, 3), ""
 
 
-def _is_the_simulator(samples) -> bool:
-    """True when these answers are the gateway's own simulator's: it
-    reports an FR5 model string and moves a schematic arm
-    (fws/testing/kinematics.py), which no FR chain reproduces."""
-    from .testing import kinematics as sim
-    return all(
-        abs(a - b) <= FIT_TOLERANCE_MM
-        for joints, xyz in samples
-        for a, b in zip(sim.forward(joints)[:3], xyz, strict=True))
+#: The third field of GetSoftwareVersion on the gateway's own simulator
+#: (fws.testing.fake_controller), where a controller names its QNX release.
+#: The simulator moves the gateway's own chain, so a fit against it agrees
+#: by construction; the verdict says so (learn_arm(simulator=True)).
+SIMULATOR_QNX = "FWS-SIMULATOR"
+
+
+def is_simulator(qnx: str | None) -> bool:
+    """True when GetSoftwareVersion's third field is the simulator's."""
+    return (qnx or "").strip() == SIMULATOR_QNX
 
 
 def _flange_words(record: dict[str, Any]) -> str:
@@ -667,12 +668,17 @@ def _verdict(record: dict[str, Any]) -> str:
     """What a LEARNED record found, in one sentence. The gateway writes it
     to its log and serves it as `verdict` in the record, so both say the
     same about this controller."""
+    if record.get("simulator"):
+        built_in = record.get("built_in")
+        inner = _verdict({**record, "simulator": False,
+                          "built_in": ("agrees" if built_in == "simulator"
+                                       else built_in)})
+        return ("this is the gateway's own simulator, which moves the "
+                "gateway's own chain for this model, so agreeing with it "
+                "proves nothing about a real arm: " + inner)
     if not record["accepted"]:
         return f"NO MODEL -- {record['note']}"
     built_in = record.get("built_in")
-    if built_in == "simulator":
-        return ("this is the gateway's own simulator; the built-in chain is "
-                "served for drawing and was not compared")
     fitted = (f"{record['samples']} GetForwardKin answers, "
               f"{record['rms_mm']} mm RMS")
     flange = _flange_words(record)
@@ -701,7 +707,8 @@ def _remember(aid: str, record: dict[str, Any]) -> None:
 
 
 def _check_built_in(aid: str, built_in: Arm, forward_kin,
-                    reach_mm: float, frames=None) -> Arm | None:
+                    reach_mm: float, frames=None,
+                    simulator: bool = False) -> Arm | None:
     """Compare a built-in chain with the connected controller's own
     GetForwardKin, and settle which chain this process uses for that arm.
 
@@ -714,9 +721,12 @@ def _check_built_in(aid: str, built_in: Arm, forward_kin,
     - an FR chain with other lengths reproduces the controller: that chain
       is used, and LEARNED says "replaced" and in which lengths;
     - no FR chain reproduces it: no model is served ("refused"), as for a
-      model with nothing built in. The gateway's own simulator is the one
-      known case of this and keeps the model it is drawn with
-      ("simulator").
+      model with nothing built in.
+
+    `simulator` says the controller is the gateway's own simulator, which
+    moves this very chain: it is compared like any controller, and when it
+    agrees LEARNED says "simulator" instead of "agrees", because that
+    agreement is no evidence about a real arm.
 
     GetForwardKin answers for the active tool, and a tool that points
     straight out cannot be told from a longer flange. The flange distance
@@ -731,19 +741,11 @@ def _check_built_in(aid: str, built_in: Arm, forward_kin,
     import dataclasses
     samples, active = _sample(forward_kin, frames)
     fitted, evidence = fit_arm(aid, samples, reach_mm or built_in.reach_mm)
+    sim = {"simulator": True} if simulator else {}
     if evidence["rms_mm"] > FIT_TOLERANCE_MM:
-        if _is_the_simulator(samples):
-            ARMS[aid] = built_in
-            _remember(aid, {
-                "accepted": True, "built_in": "simulator",
-                "samples": evidence["samples"],
-                "note": ("this is the gateway's own simulator, which moves "
-                         "a schematic arm and not this model; the built-in "
-                         "chain is served for drawing and was not compared")})
-            return built_in
         ARMS.pop(aid, None)
         _remember(aid, {
-            "accepted": False, "built_in": "refused", **evidence,
+            "accepted": False, "built_in": "refused", **evidence, **sim,
             "note": ("no FR chain of any lengths reproduces this "
                      "controller's kinematics, so the built-in chain cannot "
                      "be confirmed for it; no model is served for it")})
@@ -773,7 +775,8 @@ def _check_built_in(aid: str, built_in: Arm, forward_kin,
         "published": _against_published(aid, fitted, d6)}
     if not differs_in:
         ARMS[aid] = built_in
-        _remember(aid, {**record, "built_in": "agrees"})
+        _remember(aid, {**record, **sim,
+                        "built_in": "simulator" if simulator else "agrees"})
         return built_in
     arm = dataclasses.replace(
         fitted,
@@ -785,12 +788,13 @@ def _check_built_in(aid: str, built_in: Arm, forward_kin,
                        "the built-in model's, which GetForwardKin cannot "
                        "tell from the active tool")))
     ARMS[aid] = arm
-    _remember(aid, {**record, "built_in": "replaced"})
+    _remember(aid, {**record, **sim, "built_in": "replaced"})
     return arm
 
 
 def learn_arm(model_string: str | None, forward_kin,
-              reach_mm: float = 0.0, frames=None) -> Arm | None:
+              reach_mm: float = 0.0, frames=None,
+              simulator: bool = False) -> Arm | None:
     """The arm for this controller: built in and compared with it now, or
     fitted now from its own GetForwardKin; remembered for this process.
 
@@ -810,23 +814,28 @@ def learn_arm(model_string: str | None, forward_kin,
     The flange distance of a fitted arm is, in this order: its end point
     less the active tool's offset; the published one for the model, when
     the tool's offset is unknown or does not account for the end point;
-    the end point itself, flagged, when nothing is published either."""
+    the end point itself, flagged, when nothing is published either.
+
+    `simulator` is True when the controller is the gateway's own simulator
+    (is_simulator): it moves the gateway's own chain, so the record says
+    `simulator: true` and the verdict says that agreeing proves nothing."""
     import dataclasses
 
     from .arms import arm_id
     aid = arm_id(model_string)
     if aid in BUILT_IN:
         return _check_built_in(aid, BUILT_IN[aid], forward_kin, reach_mm,
-                               frames)
+                               frames, simulator)
     known = arm_for(model_string)
     if known is not None:
         return known
     if aid is None:
         return None
+    sim = {"simulator": True} if simulator else {}
     samples, active = _sample(forward_kin, frames)
     arm, evidence = fit_arm(aid, samples, reach_mm)
     if evidence["rms_mm"] > FIT_TOLERANCE_MM:
-        _remember(aid, {"accepted": False, **evidence,
+        _remember(aid, {"accepted": False, **evidence, **sim,
                         "note": ("the FR chain structure does not reproduce "
                                  "this controller's kinematics; no model is "
                                  "served for it")})
@@ -861,7 +870,7 @@ def learn_arm(model_string: str | None, forward_kin,
                                  "any active tool"))
     ARMS[aid] = arm
     _remember(aid, {
-        "accepted": True, **evidence,
+        "accepted": True, **evidence, **sim,
         "end_point_mm": list(end), "flange": flange,
         "work_frame": "none" if active["work"] is not None else "not read",
         "published": _against_published(aid, arm, d6)})

@@ -485,7 +485,7 @@ curl -s localhost:8000/api/v1/model | jq .fit
 | `agrees` | Every fitted length is within 0.5 mm of the built-in one. | The built-in chain. |
 | `replaced` | An FR chain with other lengths. `differs_in` names them. | The controller's own lengths. The [zone body](zones.md#the-body-and-how-far-to-trust-it) becomes an estimate. |
 | `refused` | No FR chain of any lengths reproduces them. | No model, as for any arm without one: `/model` answers 404, and the zone check refuses motion while zones exist. The controller is asked again every 60 seconds. |
-| `simulator` | The gateway's own simulator, which moves a schematic arm. | The built-in chain, for drawing. Nothing was compared. |
+| `simulator` | The gateway's own simulator (it reports `FWS-SIMULATOR` where a controller names its QNX release). It moves the gateway's own chain for its arm, so its answers agree with it by construction, and `verdict` says that proves nothing about a real arm. `simulator: true` is in the record. | The built-in chain. |
 
 `fit` is `null` until the controller has answered. Until then the FR5 and
 the FR20 use their built-in chain unchecked.

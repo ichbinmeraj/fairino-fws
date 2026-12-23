@@ -718,7 +718,8 @@ def _ask_which_arm(done: threading.Event | None) -> tuple[str | None, bool]:
         still_running()
         return out
 
-    hw = drv.version().hardware
+    version = drv.version()
+    hw = version.hardware
     aid = arms_mod.arm_id(hw)
     if aid not in model_mod.BUILT_IN and model_mod.arm_for(hw) is not None:
         return None, True                # fitted earlier in this process
@@ -726,7 +727,8 @@ def _ask_which_arm(done: threading.Event | None) -> tuple[str | None, bool]:
     try:
         model_mod.learn_arm(hw, forward_kin,
                             reach_mm=spec.reach_mm if spec else 0.0,
-                            frames=frames)
+                            frames=frames,
+                            simulator=model_mod.is_simulator(version.qnx))
     except _Stopped:
         return None, True
     name = aid or hw
