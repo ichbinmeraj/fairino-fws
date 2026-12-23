@@ -3429,6 +3429,51 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VerifyRequest": {
+        "description": "A known weight hung on the tool, and the reading before and after.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[fx, fy, fz] in N with the weight hanging. Left out, the gateway takes the live reading now",
+            "title": "After"
+          },
+          "before": {
+            "description": "[fx, fy, fz] in N from GET /sensors/force just before the weight was hung, arm still",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Before",
+            "type": "array"
+          },
+          "known_mass_kg": {
+            "description": "the mass of the weight, in kg",
+            "exclusiveMinimum": 0.0,
+            "maximum": 50.0,
+            "title": "Known Mass Kg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "known_mass_kg",
+          "before"
+        ],
+        "title": "VerifyRequest",
+        "type": "object"
+      },
       "WatchdogRequest": {
         "properties": {
           "confirm": {
@@ -8050,6 +8095,84 @@
           }
         },
         "summary": "Activate",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/commissioning": {
+      "get": {
+        "description": "How far the force sensor's setup has come: five steps in order\n(mount, frame, payload, zero, verify with a known weight), which one\nis next, and the sensor's settings as one record under `sensor`.\n\nA step that was done before an earlier step was done again reads\n`redo`. Answered from this gateway's own record; nothing is asked of\nthe controller.",
+        "operationId": "commissioning_api_v1_force_commissioning_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Commissioning",
+        "tags": [
+          "force"
+        ]
+      }
+    },
+    "/api/v1/force/commissioning/verify": {
+      "post": {
+        "description": "Check the sensor against a known weight and keep the result.\n\nTake a reading with the tool free, hang the weight, wait until it\nhangs still, then send both. The change in the reading is compared\nwith the weight. Sends nothing to the controller; the result is\nkept as the last step of GET /force/commissioning.",
+        "operationId": "commissioning_verify_api_v1_force_commissioning_verify_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Commissioning Verify",
         "tags": [
           "force"
         ]

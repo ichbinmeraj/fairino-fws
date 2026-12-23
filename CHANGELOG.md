@@ -33,6 +33,22 @@
   never a robot command. No new dependency. Tested against the amqtt broker
   with the simulator; not yet against Mosquitto, and not with a real arm
   behind the gateway.
+- Console, Diagnose › Force: **Commission the sensor**. The five steps of a
+  force sensor's setup on one card, in the order they have to be done:
+  where it sits, the frame its numbers use, what hangs below it, the zero
+  with the tool free, and a check with a known weight. Each step shows what
+  is on record for it, and a step done before an earlier one was done again
+  reads "do again". The payload can now be set from the page.
+- Console, Diagnose › Force: **Force over time**. The last ten minutes of
+  the wrist reading as the page received them, one axis at a time with
+  numbers on the axis, the zero and the weight check marked, and a CSV of
+  every axis.
+- `GET /api/v1/force/commissioning`: the five steps, which is next, and the
+  sensor's settings as one record. `POST /api/v1/force/commissioning/verify`
+  compares the change in the reading with a known weight and keeps the
+  result. It sends nothing to the controller. It passes within the larger
+  of 0.5 N and 5 % of the weight; those limits were chosen, not measured on
+  a sensor.
 - End effectors: one record per tool on the flange
   (`/api/v1/cell/end-effectors/{name}`) with its tool point, its mass and
   centre of gravity, a shape, its signals and named actions, and its force
@@ -56,6 +72,11 @@
   the OnRobot Sander. Each number names the document it was read from; a
   value no data sheet gave is empty and must be filled in. The numbers were
   read from the documents' extracted text and not measured on a tool.
+- An end effector's actions (`POST /cell/end-effectors/{name}/actions/{action}`)
+  run only for the mounted record, with the motion lease and a
+  confirmation. An action that drives a hazard output away from its safe
+  value needs a reason, and every signal is checked before the first one
+  is written.
 - Console: Setup › End effectors, with the library, the record's form and
   "Mount this tool". The mounted tool's shape is drawn on the arm in the 3D
   view.
@@ -66,6 +87,9 @@
   extras. Run one after another the tests took 17 minutes in CI, nearly
   all of it waiting on the simulator. `pytest -q` still runs them
   serially.
+- Simulator: `FT_SetZero` takes the present reading as zero, and a test can
+  hang a weight on the tool (`FakeController.hang_weight`). The weight pulls
+  along -Z of the reading whatever the pose, with no torque and no noise.
 
 ## [0.1.0a20] — 2026-12-23
 

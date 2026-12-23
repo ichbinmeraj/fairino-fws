@@ -1775,3 +1775,29 @@ details.more-list > div { margin-top: 4px; white-space: pre-wrap; word-break: br
 }
 .kv-read .kv-group + dd { display: none; }
 .kv-read .kv-sub { padding-left: 10px; }
+
+/* Commission the sensor: five steps in the order they are done. The open
+   step carries its controls; the others are one line each. */
+.cm-head { margin: 0 0 6px; font-size: var(--fs-md); }
+.cm-steps { list-style: none; margin: 0 0 10px; padding: 0; }
+.cm-step .check-row { grid-template-columns: 18px minmax(0, auto) 1fr; }
+.cm-step .tag { margin-left: 6px; }
+.cm-detail, .cm-body { margin: 0 0 12px 28px; }
+.cm-again { margin-left: 8px; font-family: var(--sans); }
+.cm-body p { margin: 0 0 10px; line-height: 1.45; max-width: 72ch; }
+.cm-form {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px 12px; margin: 0 0 10px; max-width: 560px;
+}
+.cm-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--dim); }
+.cm-verify { margin: 0 0 10px; padding-left: 18px; }
+.cm-verify li { margin: 0 0 8px; line-height: 1.6; }
+.cm-verify .mono { margin-left: 8px; }
+
+/* Force over time: one reading in the one data colour, with numbers on
+   its axis. */
+.fp-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.fp-plot { height: 240px; }
+.fp-plot canvas { width: 100%; height: 100%; display: block; }
+.fp-read { margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+.fp-about { margin: 8px 0 0; line-height: 1.45; max-width: 90ch; }
