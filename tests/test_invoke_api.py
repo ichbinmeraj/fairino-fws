@@ -434,3 +434,59 @@ class TestNumbersInAListOfDoubles:
         assert r.status_code == 422
         assert "element 2" in r.json()["detail"]
 
+
+class TestNumbersThatCannotBeSent:
+    """A request body can say NaN, Infinity or 1e999, and Python reads all
+    three. XML-RPC has no way to say them, and its integer is 32 bits. The
+    cases are in tests/test_invoke_numbers.py; these go the whole way and
+    count what the controller was asked."""
+
+    JSON = (("content-type", "application/json"),)
+
+    @pytest.fixture
+    def asked(self, h, monkeypatch):
+        names: list[str] = []
+        inner = h.fake._rpc._dispatch
+
+        def dispatch(method, params):
+            names.append(method)
+            return inner(method, params)
+
+        monkeypatch.setattr(h.fake._rpc, "_dispatch", dispatch)
+        return names
+
+    @pytest.mark.parametrize("number", [
+        "NaN", "Infinity", "-Infinity", "1e999", '"nan"', '"inf"',
+    ])
+    def test_in_a_joint_list(self, h, asked, number):
+        body = '{"args": [[' + number + ', -90.5, 90.5, -90.5, -90.5, 0.5]]}'
+        r = h.client.post(f"{BASE}/GetForwardKin", content=body,
+                          headers=dict(self.JSON))
+        assert r.status_code == 422, r.text
+        detail = r.json()["detail"]
+        assert "GetForwardKin argument 0 (joint_pos), element 0" in detail
+        assert "not a finite number" in detail
+        assert asked == []
+
+    def test_an_integer_beyond_32_bits_is_a_422_and_no_longer_a_500(
+            self, h, asked):
+        body = ('{"args": [99999999999999999999, '
+                '[1.5, 2.5, 3.5, 4.5, 5.5, 6.5], '
+                '[0.5, -90.5, 90.5, -90.5, -90.5, 0.5]]}')
+        r = h.client.post(f"{BASE}/GetInverseKinRef", content=body,
+                          headers=dict(self.JSON))
+        assert r.status_code == 422, r.text
+        assert "32-bit" in r.json()["detail"]
+        assert asked == []
+
+    def test_what_was_refused_is_not_recorded_as_sent(self, h, asked):
+        body = '{"args": [[NaN, -90.5, 90.5, -90.5, -90.5, 0.5]]}'
+        h.client.post(f"{BASE}/GetForwardKin", content=body,
+                      headers=dict(self.JSON))
+        assert not [e for e in h.audit.recent()
+                    if str(e.get("action", "")).startswith("invoke.")]
+
+    def test_the_policy_says_so(self, h):
+        numbers = h.client.get(f"{BASE}/policy").json()["numbers"]
+        assert "finite" in numbers and "32-bit" in numbers
+

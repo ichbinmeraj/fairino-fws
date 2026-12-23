@@ -24,6 +24,7 @@ from .driver import REFUSED as DRIVER_REFUSED
 from .protocol.commands import COMMANDS, SDK_DEFECTS, VERIFIED_COMMANDS
 from .protocol.recovered_rpcs import RECOVERED
 from .protocol.wire_elements import ELEMENTS
+from .protocol.wire_values import unsendable
 
 # class -> (control-lock domain that must be HELD, confirmation required)
 REQUIREMENTS: dict[str, tuple[str | None, bool]] = {
@@ -353,7 +354,8 @@ def coerce_args(cmd, args: list[Any]) -> list[Any]:
                 f"this firmware (measured, not read from the SDK -- its "
                 f"signature describes a struct read, not a wire call). "
                 f"Got {len(args)}."))
-        return [int(a) if isinstance(a, bool) else a for a in args]
+        return _sendable(cmd, [int(a) if isinstance(a, bool) else a
+                               for a in args])
 
     if len(args) != cmd.arity:
         raise Refusal(422, (
@@ -373,9 +375,29 @@ def coerce_args(cmd, args: list[Any]) -> list[Any]:
         # No entry for most commands. The same care as for the types: never
         # let a short tuple shorten the call.
         elements = ("",) * cmd.arity
-    return [_coerce(cmd, i, n, t, v, e)
-            for i, (n, t, v, e) in enumerate(zip(cmd.wire_args, types, args,
-                                                 elements, strict=True))]
+    return _sendable(cmd, [
+        _coerce(cmd, i, n, t, v, e)
+        for i, (n, t, v, e) in enumerate(zip(cmd.wire_args, types, args,
+                                             elements, strict=True))])
+
+
+def _sendable(cmd, sent: list[Any]) -> list[Any]:
+    """The arguments as they would go out, or a refusal naming the first
+    number XML-RPC cannot carry: not a number, an infinity, an integer
+    beyond 32 bits. Asked after the conversion, so text that spells one
+    ("nan", "1e999") is caught too. The driver refuses the same below every
+    route; here the answer is a 422 that names the argument."""
+    found = unsendable(sent)
+    if found is None:
+        return sent
+    where, why = found
+    index = int(where[0])
+    name = cmd.wire_args[index] if index < len(cmd.wire_args) else ""
+    at = f"argument {index}" + (f" ({name})" if name else "") + "".join(
+        f", element {i}" for i in where[1:])
+    raise Refusal(422, (
+        f"{cmd.python_name} {at}: {why}. XML-RPC cannot carry it, so it is "
+        f"never sent to a controller."))
 
 
 # --------------------------------------------------------------- reporting

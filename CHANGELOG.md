@@ -128,6 +128,19 @@
   naming the element. Lists the SDK assembles value by value still go out
   as written. The simulator's `GetForwardKin` and `GetInverseKinRef` now
   refuse an integer as the arm did.
+- A number XML-RPC cannot carry is never sent to the controller:
+  not-a-number, an infinity, or an integer beyond 32 bits. Python reads
+  `NaN`, `Infinity` and `1e999` from a request body, and the gateway passed
+  them on as `<double>nan</double>`. `POST /api/v1/motion/move` sent such a
+  pose to the controller's solver, and `POST /api/v1/invoke/{name}` sent it
+  in any command. The driver now refuses before anything is sent, below
+  every route and with full access too; the stop path is not checked.
+  `/invoke` answers 422 and names the argument and the element (an integer
+  beyond 32 bits was a 500), and the move, jog and preview routes answer
+  422.
+- A request body that fails validation is answered 422 when it holds `NaN`
+  or an infinity. FastAPI's answer quotes the input, could not be written as
+  JSON, and became a 500 with no reason. The number is now quoted as text.
 
 ## [0.1.0a16] — 2026-12-22
 

@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import threading
 import time
 import typing
@@ -22,9 +23,11 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import PlainTextResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import capabilities as caps_mod
@@ -50,6 +53,7 @@ from .driver import (
     RobotDriver,
     RobotError,
     TransportError,
+    Unsendable,
     background_calls,
 )
 from .eventbus import EdgeDetector, EventBus
@@ -272,6 +276,39 @@ async def _transport_error(request: Request, exc: TransportError):
 async def _controller_fault(request: Request, exc: ControllerFault):
     from fastapi.responses import JSONResponse
     return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+
+@app.exception_handler(Unsendable)
+async def _unsendable(request: Request, exc: Unsendable):
+    """Not a wire error at all: the request held a number XML-RPC cannot
+    carry, and nothing was sent. The caller's to correct, so 422."""
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+def _writable(value: typing.Any) -> typing.Any:
+    """`value` with every NaN and infinity as text ("nan", "inf", "-inf"):
+    JSON has no way to write them."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
+    if isinstance(value, dict):
+        return {key: _writable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_writable(item) for item in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def _refused_body(request: Request, exc: RequestValidationError):
+    """FastAPI's own answer to a body that fails validation, made writable.
+
+    That answer quotes the offending input. Python reads NaN, Infinity and
+    1e999 from a request body, and none of them can be written back as JSON,
+    so the answer failed while it was being written and the caller got a 500
+    with no reason. Here they are quoted as text."""
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=422, content={
+        "detail": _writable(jsonable_encoder(exc.errors()))})
 
 
 driver = RobotDriver(settings.robot.ip,
@@ -1002,6 +1039,9 @@ def _error_poller(done: threading.Event):
 
 # ---------------------------------------------------------------- models
 class JogRequest(BaseModel):
+    # Not lifted by full_access: infinity is not a distance or a speed.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     joint: int = Field(ge=1, le=6)
     # Bounded because the handler is truthy: without ge/le, a client sending
     # the plausible-looking -1 would be silently accepted and jog POSITIVE.
@@ -1514,6 +1554,9 @@ def jog(req: JogRequest,
 
 
 class LinearJogRequest(BaseModel):
+    # Same as JogRequest: infinity is not a distance or a speed.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     axis: int = Field(ge=1, le=6, description="1-3 = X/Y/Z, 4-6 = RX/RY/RZ")
     # Same bound and reason as JogRequest.direction.
     direction: int = Field(ge=0, le=1, description="1 = positive, 0 = negative")
@@ -1881,6 +1924,8 @@ def preview(joints: list[float]):
     """Forward kinematics: TCP pose for a given joint configuration."""
     try:
         return {"tcp": driver.forward_kin(joints)}
+    except Unsendable as e:
+        raise HTTPException(422, str(e)) from e
     except RobotError as e:
         raise HTTPException(503, str(e)) from e
 

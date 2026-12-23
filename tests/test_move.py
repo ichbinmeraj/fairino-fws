@@ -83,6 +83,39 @@ class TestTheGates:
                        json={"pose": [1, 2, 3], "confirm": True})
             assert r.status_code == 422
 
+    @pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity", "1e999"])
+    def test_a_pose_with_a_number_that_is_not_finite_is_refused(self, fake,
+                                                                monkeypatch,
+                                                                bad):
+        """Before anything is asked of the controller, the solve included."""
+        asked: list[str] = []
+        inner = fake._rpc._dispatch
+
+        def dispatch(method, params):
+            asked.append(method)
+            return inner(method, params)
+
+        with _client(fake) as c:
+            h = _lease(c)
+            monkeypatch.setattr(fake._rpc, "_dispatch", dispatch)
+            r = c.post("/api/v1/motion/move",
+                       headers={**h, "content-type": "application/json"},
+                       content=('{"pose": [400.0, 0.0, ' + bad
+                                + ', -90.0, 0.0, 0.0], "confirm": true}'))
+            assert r.status_code == 422, r.text
+            assert "finite number" in r.text
+            assert not [m for m in asked
+                        if m in ("MoveL", "GetInverseKin", "GetInverseKinRef")]
+
+    def test_a_speed_that_is_not_finite_is_refused(self, fake):
+        with _client(fake) as c:
+            h = _lease(c)
+            r = c.post("/api/v1/motion/move",
+                       headers={**h, "content-type": "application/json"},
+                       content=('{"pose": [400.0, 0.0, 200.0, -90.0, 0.0, 0.0],'
+                                ' "vel": NaN, "confirm": true}'))
+            assert r.status_code == 422, r.text
+
     def test_speed_above_the_configured_cap_is_refused(self, fake):
         with _client(fake, **{"limits.jog_max_vel_pct": 30}) as c:
             h = _lease(c)

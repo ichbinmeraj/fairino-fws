@@ -111,7 +111,11 @@ def build(get_driver, get_control, audit) -> APIRouter:
                        "caller wrote the number. Everything else goes out as "
                        "written: 68 as an integer, 68.0 as a double. An FR20 "
                        "on robot software 3.9.8 answered integers in a list "
-                       "of doubles with fault -501.",
+                       "of doubles with fault -501. A number that is not "
+                       "finite (NaN, an infinity, 1e999, or text that spells "
+                       "one where a number is declared) and an integer "
+                       "beyond XML-RPC's 32-bit range are refused with 422 "
+                       "and never sent.",
             "evidence_grades": {
                 "measured": "observed on this controller, or read out of the "
                             "SDK body",

@@ -73,6 +73,14 @@ These refusals are enforced in code, in the driver, below the API:
    recovery still requires a person at the machine.
 4. **Raw byte writes to robot ports.** Liveness probes connect and close only.
 
+Apart from these four, the driver never writes a number XML-RPC cannot
+carry: not-a-number, an infinity, or an integer beyond 32 bits. Python reads
+the first two from a request body and its XML-RPC library would send them as
+text; what a controller does with that in a move is not known. This is a
+rule of the protocol and not a guard, so full access does not lift it. The
+stop path is not checked: its arguments are the gateway's own, and a stop
+that is refused is the worse mistake.
+
 ## Tool, frame and payload setup
 
 Setup data is safety-relevant without being a safety function: a wrong tool

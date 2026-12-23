@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 from . import firmware as fw
 from .access import full_access
 from .protocol.commands import COMMANDS
+from .protocol.wire_values import unsendable
 
 FORBIDDEN = ("system.listMethods", "system.methodHelp", "system.methodSignature")
 
@@ -171,6 +172,12 @@ class ControllerFault(RobotError):
 class TransportError(RobotError):
     """The request never reached the controller, or no answer came. Says
     nothing about firmware support."""
+
+
+class Unsendable(RobotError):
+    """Not sent: an argument holds a number XML-RPC cannot carry (not a
+    number, an infinity, an integer beyond 32 bits). It says nothing about
+    the controller or the link, and it does not count as a failed call."""
 
 
 class LockBusy(TransportError):
@@ -394,6 +401,19 @@ class RobotDriver:
                 f"firmware, halts the controller, or wedges the RPC channel. "
                 f"See SAFETY.md. If you are certain, the caller must pass "
                 f"allow_refused=True explicitly.")
+        if not priority:
+            # A rule of the protocol, not one of the guards, so full access
+            # does not lift it. A stop is not checked: its arguments are the
+            # gateway's own, and a stop that is refused is the worse mistake.
+            found = unsendable(args)
+            if found is not None:
+                where, why = found
+                at = f"argument {where[0]}" + "".join(
+                    f", element {i}" for i in where[1:])
+                raise Unsendable(
+                    f"{method}: not sent -- {at}: {why}. XML-RPC cannot "
+                    f"carry it, and what a controller makes of it is not "
+                    f"known.")
         if (not priority and not full_access()
                 and (method in MOTION_CALLS or method in CONFIG_CALLS)):
             self._firmware_gate(method, args)
