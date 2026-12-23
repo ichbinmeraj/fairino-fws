@@ -48,7 +48,7 @@ running gateway (also committed as [openapi.json](openapi.json)), and
 pip install -e ".[dev]"
 pytest -q                       # all against the simulator, no robot
 ruff check fws tools tests
-mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py
+mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py
 ```
 
 - Python 3.11 is the deployment target and must stay green.
