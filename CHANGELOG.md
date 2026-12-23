@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+### Changed
+
+- An audit record is plain data from the moment it is made, the same in
+  memory, in the audit file, in `GET /api/v1/events` and on the event bus.
+  What JSON carries is kept as it is, with a tuple as a list and `NaN` and
+  the infinities as `null`. A detail JSON cannot carry (a set, a path, an
+  exception) is kept as its text; it used to stay in memory as the object
+  it was. `AuditLog.record()` returns the plain record.
+
+### Fixed
+
+- Writing an audit record cannot break the command it describes. The audit
+  file is a side channel, and a file that could not be opened was counted
+  and not raised. A detail JSON cannot carry was not: with an audit file
+  configured, `record()` raised `TypeError` into the route and nothing was
+  written. `POST /api/v1/motion/stop` records after it has sent its
+  commands, so with such a detail the stop was sent and its answer was a
+  500. A record in memory with a key that is no text made
+  `GET /api/v1/events` answer 500 for as long as it was among the newest,
+  with or without a file. No call in the gateway passes such a value (a run
+  of the whole suite with every record tried found none); this is for the
+  next caller that does. A value that is no JSON even as text, with a key
+  that is no text or holding itself, is kept as the first 500 characters of
+  its `repr`. The file sink also counts any failure now, not only one of
+  the file.
+
 ## [0.1.0a17] — 2026-12-23
 
 This release is about numbers. A number that is not a number is neither

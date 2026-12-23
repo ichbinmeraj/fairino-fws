@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import pathlib
 import threading
 import time
@@ -16,6 +17,30 @@ from typing import Any
 from .finite import dumps as json_dumps
 
 MAX_IN_MEMORY = 2000
+
+#: How much of a value's text is kept when the value is no JSON at all.
+TEXT_MAX = 500
+
+
+def _plain(value: Any) -> Any:
+    """`value` as the plain data a line of JSON holds.
+
+    A record is read by the file sink, the listing, the event bus and the
+    durable history, and each writes JSON in its own way. A value one of
+    them cannot write would fail there, in the middle of the command the
+    record describes. So a detail is made plain once, here: what JSON
+    carries stays as it is (a tuple as a list, NaN and the infinities as
+    null), and what it does not carry (a set, a path, an exception) becomes
+    its text. A value that is no JSON even then, with a key that is no text
+    or holding itself, becomes the start of its `repr`.
+    """
+    try:
+        return json.loads(json_dumps(value, default=str))
+    except Exception:
+        try:
+            return repr(value)[:TEXT_MAX]
+        except Exception:
+            return f"<{type(value).__name__}, which has no text>"
 
 #: The audit label of the API key that made the current request, set by the
 #: gateway's auth middleware. A record that names no actor of its own takes
@@ -48,6 +73,8 @@ class AuditLog:
         # that came with no key at all.
         if actor is None or actor == "anonymous":
             actor = request_actor.get() or "anonymous"
+        # Made plain before the lock is taken: a large detail takes a moment.
+        plain = {k: _plain(v) for k, v in detail.items() if k != "token"}
         with self._lock:
             self._seq += 1
             event = {
@@ -55,16 +82,19 @@ class AuditLog:
                 "ts": time.time(),
                 "action": action,
                 "actor": actor,
-                **{k: v for k, v in detail.items() if k != "token"},
+                **plain,
             }
             self._events.append(event)
         if self.path is not None:
             try:
+                # The line is whole before the file is opened.
+                line = json_dumps(event)
                 with self.path.open("a") as fh:
-                    fh.write(json_dumps(event) + "\n")
-            except OSError as e:
-                # A failing sink must never break a robot command; the event
-                # is still in memory, and the failure is counted.
+                    fh.write(line + "\n")
+            except Exception as e:
+                # A failing sink must never break a robot command, whatever
+                # it fails with; the event is still in memory, and the
+                # failure is counted.
                 self.sink_errors += 1
                 self.sink_last_error = str(e)[:200]
         if self.on_record is not None:
