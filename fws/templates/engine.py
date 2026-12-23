@@ -35,7 +35,7 @@ from ..driver import RobotError
 from ..lua_lint import ERROR as LINT_ERROR
 from ..lua_lint import counts_checked_against, lint_text
 from ..pathcheck import validate as validate_path
-from ..poses import PoseError
+from ..poses import TOOL_NUMBERS, WOBJ_NUMBERS, PoseError
 from ..protocol.lua_firmware import LUA_FIRMWARE
 from . import lua as lua_writer
 
@@ -212,10 +212,14 @@ def _six(label: str, values: Any) -> list[float]:
     return out
 
 
+#: What a pose given as numbers may carry under each key: what a stored
+#: pose may, so one pose is as good written one way as the other.
+POSE_NUMBERS = {"tool": TOOL_NUMBERS, "wobj": WOBJ_NUMBERS}
+
+
 def _number_of(label: str, key: str, value: Any) -> int:
     """The tool or the frame number of a pose that is given as numbers: 1,
-    1.0, "1" and true (as 1) are read as they always were, and the
-    controller numbers both 0 to 14.
+    1.0, "1" and true (as 1) are read as they always were.
 
     int() would cut 1.5 to 1, and it raises on NaN, an infinity and text
     that is no number. Nothing that reads a form catches what int() raises,
@@ -231,8 +235,10 @@ def _number_of(label: str, key: str, value: Any) -> int:
             number = None
     if number is None:
         raise TemplateError(f"{label}: its {key} needs a whole number")
-    if not 0 <= number <= 14:
-        raise TemplateError(f"{label}: its {key} must be 0 to 14")
+    first, last = POSE_NUMBERS[key]
+    if not first <= number <= last:
+        raise TemplateError(
+            f"{label}: its {key} must be {first} to {last}")
     return number
 
 

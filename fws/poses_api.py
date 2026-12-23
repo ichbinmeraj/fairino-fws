@@ -29,7 +29,7 @@ from pydantic import Field
 from .control import LeaseRefused
 from .driver import RobotError
 from .finite_model import FiniteModel
-from .poses import Pose, PoseError, PoseStore
+from .poses import TOOL_NUMBERS, WOBJ_NUMBERS, Pose, PoseError, PoseStore
 
 PREFIX = "/api/v1"
 
@@ -61,8 +61,8 @@ def _movej(p: Pose, speed: float) -> str:
 class PoseBody(FiniteModel):
     joints: list[float] = Field(description="six joint angles, degrees")
     tcp: list[float] = Field(description="six TCP values, mm and degrees")
-    tool: int = Field(default=0, ge=0, le=15)
-    wobj: int = Field(default=0, ge=0, le=14)
+    tool: int = Field(default=0, ge=TOOL_NUMBERS[0], le=TOOL_NUMBERS[1])
+    wobj: int = Field(default=0, ge=WOBJ_NUMBERS[0], le=WOBJ_NUMBERS[1])
     note: str = Field(default="", max_length=500)
     overwrite: bool = Field(default=False)
 

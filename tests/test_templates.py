@@ -537,6 +537,11 @@ def _raw(c, url, doc, token):
                   headers={"content-type": "application/json"})
 
 
+#: The largest number a stored pose takes for its tool and for its frame
+#: (PUT /api/v1/poses/{name}).
+POSE_TOP = {"tool": 15, "wobj": 14}
+
+
 class TestANumberThatIsNotFinite:
     """`params` and `steps` take any JSON value, so no model refuses NaN or
     an infinity in them. The engine does, and writes nothing. These tests
@@ -560,7 +565,7 @@ class TestANumberThatIsNotFinite:
         assert _failed(r)[0]["text"].endswith(": needs six numbers")
 
     @pytest.mark.parametrize("token", (*NOT_FINITE, '"abc"', "1.5", "[1]",
-                                       "15", "-1"))
+                                       "16", "-1"))
     @pytest.mark.parametrize("key", ("tool", "wobj"))
     def test_in_the_tool_or_the_frame_of_a_pose(self, client, key, token):
         """A pose given as numbers may name its tool and its frame."""
@@ -568,10 +573,34 @@ class TestANumberThatIsNotFinite:
         r = _raw(client(), "/api/v1/templates/paint_rows/build",
                  {"params": {**PAINT, "corner_a": corner}}, token).json()
         assert not r["ok"] and r["lua"] is None
-        whole = token in (BIG, "15", "-1")      # a whole number, out of range
+        whole = token in (BIG, "16", "-1")      # a whole number, out of range
         assert _failed(r)[0]["text"].endswith(
-            f": its {key} must be 0 to 14" if whole
+            f": its {key} must be 0 to {POSE_TOP[key]}" if whole
             else f": its {key} needs a whole number"), _failed(r)
+
+    @pytest.mark.parametrize("key, number, taken", [
+        ("tool", 0, True), ("tool", 15, True), ("tool", 16, False),
+        ("wobj", 0, True), ("wobj", 14, True), ("wobj", 15, False),
+    ])
+    def test_a_pose_given_as_numbers_takes_what_a_stored_pose_takes(
+            self, client, key, number, taken):
+        """One pose, two ways to write it. A number that is good in a
+        stored pose is good in the same pose given as numbers, and one that
+        is refused there is refused here."""
+        from pydantic import ValidationError
+
+        from fws.poses_api import PoseBody
+        try:
+            PoseBody(joints=[0.0] * 6, tcp=[0.0] * 6, **{key: number})
+            stored = True
+        except ValidationError:
+            stored = False
+        assert stored is taken
+        corner = {"tcp": [-450, -150, 300, *ORI], key: number}
+        r = client().post("/api/v1/templates/paint_rows/build", json={
+            "params": {**PAINT, "corner_a": corner}}).json()
+        refused = [c for c in _failed(r) if f"its {key} must be" in c["text"]]
+        assert bool(refused) is not taken, _failed(r)
 
     @pytest.mark.parametrize("written", ("1", "1.0", "null"))
     def test_the_tool_of_a_pose_is_read_as_it_is_written(self, client,

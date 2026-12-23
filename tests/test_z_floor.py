@@ -11,12 +11,15 @@ tests pin the floor at both routes that can command a pose.
 """
 from __future__ import annotations
 
+import math
 import time
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from fws import app as app_mod
+from fws import cli
 from fws import config as config_mod
 
 
@@ -119,6 +122,44 @@ class TestTheProgramValidatorHonoursTheFloor:
             c.post("/api/v1/programs/floor.lua/validate")
         assert seen.get("z_floor") == 42.5, (
             "the configured floor must reach pathcheck.validate")
+
+
+class TestAFloorThatIsNotANumber:
+    """`z < nan` is false for every z, so a floor of NaN refuses nothing and
+    still reads as a floor that is set: a jog toward the table goes out.
+    TOML has `nan` and `inf` as numbers, so such a floor is one line in a
+    settings file. The settings refuse both, and the gateway does not start
+    on that file."""
+
+    @pytest.mark.parametrize("floor", [math.nan, math.inf, -math.inf])
+    def test_the_settings_refuse_it(self, floor):
+        with pytest.raises(ValidationError) as e:
+            config_mod.load(**{"limits.z_floor_mm": floor})
+        first = e.value.errors()[0]
+        assert first["loc"] == ("limits", "z_floor_mm")
+        assert first["type"] == "finite_number"
+
+    @pytest.mark.parametrize("written", ["nan", "+nan", "-nan", "inf",
+                                         "-inf"])
+    def test_a_file_with_one_does_not_start_the_gateway(
+            self, tmp_path, capsys, written):
+        path = tmp_path / "fws.toml"
+        path.write_text(f"[limits]\nz_floor_mm = {written}\n")
+        assert cli.main(["--config", str(path), "--check"]) == 2
+        assert "limits.z_floor_mm" in capsys.readouterr().err
+
+    def test_a_variable_with_one_does_not_start_it_either(
+            self, tmp_path, capsys, monkeypatch):
+        path = tmp_path / "fws.toml"
+        path.write_text("")
+        monkeypatch.setenv("FWS_LIMITS__Z_FLOOR_MM", "nan")
+        assert cli.main(["--config", str(path), "--check"]) == 2
+        assert "limits.z_floor_mm" in capsys.readouterr().err
+
+    def test_a_file_with_a_floor_that_is_a_number_starts_it(self, tmp_path):
+        path = tmp_path / "fws.toml"
+        path.write_text("[limits]\nz_floor_mm = 42.5\n")
+        assert cli.main(["--config", str(path), "--check"]) == 0
 
 
 @pytest.mark.parametrize("route,payload", [

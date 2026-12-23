@@ -480,6 +480,19 @@ def _gripper_warnings(c):
             if "gripper" in w]
 
 
+#: A stored definition that fails its checks, the place the reason starts
+#: with, and a word of the reason.
+NOT_USED = {
+    "a number that is not finite": (
+        {**VACUUM, "gripped_when": {
+            "signal": "vacuum_ok", "min": math.nan, "max": 5}},
+        "gripped_when.min: ", "finite"),
+    "a key the definition does not have": (
+        {**VACUUM, "grip_harder": True},
+        "grip_harder: ", "not permitted"),
+}
+
+
 class TestAStoredDefinitionThatIsNotUsed:
     """The definition is read from io.json each time it is needed, and one
     that fails its checks is no gripper: nothing opens, nothing closes, no
@@ -487,16 +500,6 @@ class TestAStoredDefinitionThatIsNotUsed:
     still took it stored it, or when it was edited by hand. A gripper that
     goes quiet is the safe answer. One that goes quiet without a word is
     not, so health and the config route name the place that failed."""
-
-    NOT_USED = {
-        "a number that is not finite": (
-            {**VACUUM, "gripped_when": {
-                "signal": "vacuum_ok", "min": math.nan, "max": 5}},
-            "gripped_when.min: ", "finite"),
-        "a key the definition does not have": (
-            {**VACUUM, "grip_harder": True},
-            "grip_harder: ", "not permitted"),
-    }
 
     @staticmethod
     def _store(fake, tmp_path, machine, gripper):
@@ -511,7 +514,7 @@ class TestAStoredDefinitionThatIsNotUsed:
 
     @pytest.mark.parametrize("case", NOT_USED)
     def test_it_reads_as_no_gripper(self, fake, tmp_path, machine, case):
-        self._store(fake, tmp_path, machine, self.NOT_USED[case][0])
+        self._store(fake, tmp_path, machine, NOT_USED[case][0])
         with _client(fake, tmp_path, machine) as c:
             state = _state(c)
             assert state["configured"] is False
@@ -519,7 +522,7 @@ class TestAStoredDefinitionThatIsNotUsed:
 
     @pytest.mark.parametrize("case", NOT_USED)
     def test_health_says_why(self, fake, tmp_path, machine, case):
-        gripper, where, why = self.NOT_USED[case]
+        gripper, where, why = NOT_USED[case]
         self._store(fake, tmp_path, machine, gripper)
         with _client(fake, tmp_path, machine) as c:
             said = _gripper_warnings(c)
@@ -530,7 +533,7 @@ class TestAStoredDefinitionThatIsNotUsed:
 
     @pytest.mark.parametrize("case", NOT_USED)
     def test_the_config_route_says_why(self, fake, tmp_path, machine, case):
-        gripper, where, why = self.NOT_USED[case]
+        gripper, where, why = NOT_USED[case]
         self._store(fake, tmp_path, machine, gripper)
         with _client(fake, tmp_path, machine) as c:
             doc = c.get("/api/v1/gripper/config").json()
@@ -558,7 +561,7 @@ class TestAStoredDefinitionThatIsNotUsed:
 
     def test_setting_it_again_ends_it(self, fake, tmp_path, machine):
         self._store(fake, tmp_path, machine,
-                    self.NOT_USED["a number that is not finite"][0])
+                    NOT_USED["a number that is not finite"][0])
         with _client(fake, tmp_path, machine) as c:
             assert len(_gripper_warnings(c)) == 1
             app_mod.control._leases.clear()
