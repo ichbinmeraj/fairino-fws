@@ -114,6 +114,32 @@ def _limits(fake):
     return RobotDriver(fake.host, port=fake.rpc_port).joint_limits()
 
 
+def test_the_twelve_real_fr20_readings_through_the_gateway():
+    """The FR20's GetForwardKin answers of 22 Dec 2026 (tool 1 = 128 mm,
+    work frame 0; kept once, in tests/test_arm_startup_check.py), asked of
+    an FR20 simulator with the same tool through POST /motion/preview. The
+    readings were kept as positions; the first one's angles were recorded
+    too, (180, 0, 90)."""
+    from test_arm_startup_check import TestTheRealFr20
+
+    fake = FakeController(arm="fr20")
+    fake.start()
+    try:
+        fake.state.tool_frames[1] = [0.0, 0.0, 128.0, 0.0, 0.0, 0.0]
+        fake.state.tool_num = 1
+        with gateway(controller=fake) as g:
+            for joints, want in TestTheRealFr20.ANSWERS.items():
+                r = g.post("/api/v1/motion/preview", json=list(joints))
+                assert r.status_code == 200, r.text
+                tcp = r.json()["tcp"]
+                assert tcp[:3] == pytest.approx(list(want), abs=0.01), joints
+                if joints == (0, -90, 90, -90, -90, 0):
+                    assert tcp[3:] == pytest.approx([180.0, 0.0, 90.0],
+                                                    abs=0.01)
+    finally:
+        fake.stop()
+
+
 def test_known_divergence_a_target_far_from_its_seed():
     """KNOWN DIVERGENCE, not a wish: the FR20 (3.9.8, 20 Dec 2026, tool 1
     = (0, 0, 128)) answered GetInverseKinRef for this side-face pose from
