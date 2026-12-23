@@ -252,7 +252,7 @@ def build(get_driver, get_settings, get_control, audit) -> APIRouter:
         path = {k: report[k] for k in (
             "motion_calls_found", "checked", "passed", "failed", "unchecked",
             "complete", "safe_to_run", "verdict", "failures",
-            "unchecked_detail", "opening_transit")}
+            "unchecked_detail", "opening_transit", "written_not_run")}
 
         _store().record_checks(name, digest, lint=lint, path=path,
                                size=len(src))

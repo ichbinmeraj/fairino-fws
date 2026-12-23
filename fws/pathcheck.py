@@ -6,12 +6,35 @@ splines and servo streaming cannot be resolved and are reported as unchecked,
 never silently dropped: a report is `partial` unless every motion call was
 resolvable. The opening transit (from wherever the arm is to the first target)
 is reported separately.
+
+The text is read the way Lua reads it (fws/lua_read.py), so a move Lua would
+make is in the list, or the report says that something could not be checked:
+
+    a move behind a string, a block comment or a carriage return is code to
+    Lua and is listed. Line by line, each of those hid it.
+    a move in the arguments of another call is listed. Lua makes it first.
+    a motion function that is not called where it is named (stored, passed
+    on, put in a table) can be called from anywhere under another name. No
+    reader of the text can follow that, so the place is reported as
+    unchecked. So is a use of the table of global names or of a function
+    that runs text as code, and the controller's call for a subroutine in
+    another file (NewDofile).
+    asking whether something is there (`if type(MoveCart) == "function"`,
+    `if debug then`) is not a use of it.
+    a call written inside a string or a block comment is no move: Lua does
+    not run it. It is not a target and not part of the path, so the way
+    that is checked is the way Lua goes, from the move before it to the
+    move after it. The report names it under `written_not_run`. Text in a
+    string can be run with load(), and the report says so where load is
+    used.
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 from typing import Any
+
+from . import lua_read
 
 # Motion calls whose target is a literal pose that can be extracted.
 #   MoveL(j1..j6, x, y, z, rx, ry, rz, ...)      33 args
@@ -33,9 +56,43 @@ UNRESOLVABLE = {
     "ServoCart": "streamed servo motion, target per cycle",
     "MoveTPD": "replays a recorded trajectory FWS cannot read",
     "MoveTrajectory": "replays a trajectory file FWS cannot read",
+    # The controller's call for a subroutine (manual, 3.1.4 Subroutines).
+    "NewDofile": ("runs another program file as a subroutine, and the moves "
+                  "of that file are not in this text; check that file on "
+                  "its own"),
 }
 
-_NAME = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+# Lua's own ways to a function that do not write its name. Each use is
+# reported as unchecked: a move made through one is not in the text.
+_GLOBALS = ("is Lua's table of global names: a function can be taken from "
+            "it under a name put together at run time, and a move made that "
+            "way is not in this list")
+_TEXT_AS_CODE = ("runs text as code in Lua, and a move in that text is not "
+                 "in this list. If this is a variable of the program's own, "
+                 "give it another name")
+_LUA_ITSELF = ("reaches into Lua itself, where any function can be found "
+               "under another name. If this is a variable of the program's "
+               "own, give it another name")
+INDIRECT = {
+    "_G": _GLOBALS, "_ENV": _GLOBALS, "getfenv": _GLOBALS,
+    "setfenv": _GLOBALS,
+    "load": _TEXT_AS_CODE, "loadstring": _TEXT_AS_CODE,
+    "loadfile": _TEXT_AS_CODE, "dofile": _TEXT_AS_CODE,
+    "require": _TEXT_AS_CODE,
+    "debug": _LUA_ITSELF, "package": _LUA_ITSELF,
+}
+
+_NAMES = frozenset(COORDINATE_FORMS) | frozenset(UNRESOLVABLE) \
+    | frozenset(INDIRECT)
+
+#: What the report says of the calls it names under `written_not_run`, and
+#: how many of them it shows.
+WRITTEN_NOT_RUN = (
+    "these calls are written inside a string or a block comment, where Lua "
+    "does not run them. They are not part of the path and were not solved. "
+    "Text in a string runs when it is handed to load(); a use of load is "
+    "reported under unchecked")
+WRITTEN_SHOWN = 50
 _NUM = re.compile(r"^-?\d+(?:\.\d+)?\Z")
 
 
@@ -59,97 +116,91 @@ class Unresolved:
     why: str
 
 
-def _strip_comments(src: str) -> str:
-    """Blank out Lua line comments, preserving length and line structure
-    so offsets still map to line numbers. Block comments are left as live
-    text (over-reporting is the safe direction)."""
-    out = []
-    for ln in src.split("\n"):
-        i = ln.find("--")
-        out.append(ln if i < 0 else ln[:i] + " " * (len(ln) - i))
-    return "\n".join(out)
-
-
-def _balanced(src: str, open_idx: int) -> tuple[str | None, int]:
-    """Argument text of the call whose `(` is at open_idx, and the index
-    of its `)`. Depth-counted, spanning newlines and nested calls."""
-    depth = 0
-    for i in range(open_idx, len(src)):
-        c = src[i]
-        if c == "(":
-            depth += 1
-        elif c == ")":
-            depth -= 1
-            if depth == 0:
-                return src[open_idx + 1:i], i
-    return None, len(src)
-
-
-def _split_args(text: str) -> list[str]:
-    """Split on commas at depth zero. `MoveL(a, calc(1,2), b)` is three
-    arguments, not four."""
-    out: list[str] = []
-    depth = 0
-    cur: list[str] = []
-    for c in text:
-        if c in "([{":
-            depth += 1
-        elif c in ")]}":
-            depth -= 1
-        if c == "," and depth == 0:
-            out.append("".join(cur).strip())
-            cur = []
-        else:
-            cur.append(c)
-    out.append("".join(cur).strip())
-    return out
+@dataclass
+class NotRun:
+    """A motion call that is written inside a string or a block comment."""
+    line: int
+    call: str
+    inside: str         # "string" or "block comment"
 
 
 def parse(src: str) -> tuple[list[Target], list[Unresolved]]:
     """Motion calls found in the program text, split into checkable
     Targets and Unresolved. A recognised-but-not-understood call becomes
-    an Unresolved, never nothing."""
-    text = _strip_comments(src)
+    an Unresolved, never nothing, and so does a place where the program
+    could make a move that is not in its text (see the module's text)."""
+    targets, unresolved, _not_run = _read(src)
+    return targets, unresolved
+
+
+def _read(src: str) -> tuple[list[Target], list[Unresolved], list[NotRun]]:
+    """parse(), and with it the motion calls that are written where Lua
+    does not run them."""
     targets: list[Target] = []
     unresolved: list[Unresolved] = []
-    pos = 0
-    while (m := _NAME.search(text, pos)):
-        name = m.group(1)
-        open_idx = m.end() - 1
-        known = name in COORDINATE_FORMS or name in UNRESOLVABLE
-        if not known:
-            pos = m.end()
+    not_run: list[NotRun] = []
+
+    def unchecked(use: lua_read.Use, why: str) -> None:
+        unresolved.append(Unresolved(use.line, use.name, why))
+
+    for use in lua_read.uses(src, _NAMES):
+        name = use.name
+        if use.inside:
+            # Not code. A word of Lua's own there (`load`, `_G`) is a word.
+            if name not in INDIRECT:
+                not_run.append(NotRun(use.line, name, use.inside))
             continue
-        line = text.count("\n", 0, m.start()) + 1
-        raw, close = _balanced(text, open_idx)
-        # Consume the whole call, so a motion name nested inside another
-        # call's arguments is not counted twice.
-        pos = close + 1
-        if raw is None:
-            unresolved.append(Unresolved(
-                line, name, "its argument list is never closed -- the file is "
-                            "truncated or malformed"))
+        if name in INDIRECT:
+            # A field of that name, a variable that is written to and a
+            # question (`if debug then`) are not a way to Lua's function.
+            if not use.qualified and use.how not in (
+                    lua_read.DEFINED, lua_read.ASSIGNED, lua_read.TEST):
+                unchecked(use, f"`{name}` {INDIRECT[name]}")
+            continue
+        if use.how == lua_read.TEST:
+            continue
+        if use.how == lua_read.VALUE:
+            if not use.qualified:
+                unchecked(use, (
+                    "the function is taken as a value here and not called, "
+                    "so it can be called under another name, and a move "
+                    "made that way is not in this list"))
+            continue
+        if use.how in (lua_read.DEFINED, lua_read.ASSIGNED):
+            if not use.qualified:
+                unchecked(use, (
+                    "the program gives this name a meaning of its own here "
+                    "(a function or a value), so what a call of it does is "
+                    "not known"))
+            continue
+        if use.how == lua_read.BARE_CALL:
+            unchecked(use, (
+                "it is called with a string or a table, without brackets; "
+                "FWS does not recognise this form of the call"))
+            continue
+        if use.how == lua_read.OPEN_CALL:
+            unchecked(use, ("its argument list is never closed -- the file "
+                            "is truncated or malformed"))
             continue
         if name in UNRESOLVABLE:
-            unresolved.append(Unresolved(line, name, UNRESOLVABLE[name]))
+            unchecked(use, UNRESOLVABLE[name])
             continue
-        args = _split_args(raw)
+        args = use.args or ()
         start = COORDINATE_FORMS[name]
         window = args[start:start + 6]
         if len(window) < 6:
-            unresolved.append(Unresolved(
-                line, name, f"it has {len(args)} arguments, too few to hold a "
-                            f"pose at position {start}; FWS does not recognise "
-                            f"this form of the call"))
+            unchecked(use, (
+                f"it has {len(args)} arguments, too few to hold a "
+                f"pose at position {start}; FWS does not recognise "
+                f"this form of the call"))
             continue
         if not all(_NUM.match(a) for a in window):
-            unresolved.append(Unresolved(
-                line, name,
+            unchecked(use, (
                 "its target is not literal numbers -- computed at run "
                 "time, so its value is not in the program text"))
             continue
-        targets.append(Target(line, name, [float(a) for a in window]))
-    return targets, unresolved
+        targets.append(Target(use.line, name, [float(a) for a in window]))
+    return targets, unresolved, not_run
 
 
 def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
@@ -157,7 +208,7 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
              max_checks: int = 200, zone_check=None) -> dict[str, Any]:
     """Check every resolvable target; sends no motion. inverse_kin and
     joint_limits are injected to keep this module driver-free and testable."""
-    targets, unresolved = parse(src)
+    targets, unresolved, not_run = _read(src)
     limits = joint_limits()
 
     truncated = 0
@@ -225,7 +276,8 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         "unchecked": len(unresolved) + truncated,
         "safe_to_run": not failed and complete,
         "complete": complete,
-        "verdict": _verdict(failed, unresolved, truncated, len(targets)),
+        "verdict": _verdict(failed, unresolved, truncated, len(targets),
+                            len(not_run)),
         "failures": [{"line": t.line, "call": t.call,
                       "pose": t.pose, "problems": t.problems} for t in failed],
         "unchecked_detail": (
@@ -235,6 +287,12 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
                         f"per-request limit is {max_checks}, because each "
                         f"check is an RPC on the serialised command channel"}]
                if truncated else [])),
+        "written_not_run": {
+            "count": len(not_run),
+            "calls": [{"line": w.line, "call": w.call, "inside": w.inside}
+                      for w in not_run[:WRITTEN_SHOWN]],
+            "note": WRITTEN_NOT_RUN,
+        },
         "opening_transit": opening,
         "limits_used": [[round(lo, 1), round(hi, 1)] for lo, hi in limits],
         "limit_margin_deg": limit_margin_deg,
@@ -260,7 +318,7 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
     }
 
 
-def _verdict(failed, unresolved, truncated, checked) -> str:
+def _verdict(failed, unresolved, truncated, checked, not_run=0) -> str:
     if failed:
         return (f"{len(failed)} of {checked} checked targets cannot be reached "
                 f"or would violate a joint limit")
@@ -269,5 +327,7 @@ def _verdict(failed, unresolved, truncated, checked) -> str:
         return (f"every checked target is reachable, but {n} motion call(s) "
                 f"could not be checked -- this is NOT a clean bill of health")
     if not checked:
-        return "no motion calls were found in this program"
+        return "no motion calls were found in this program" + (
+            f"; {not_run} are written inside a string or a block comment, "
+            f"where Lua does not run them" if not_run else "")
     return f"all {checked} motion targets are reachable and inside the limits"
