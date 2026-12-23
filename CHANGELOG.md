@@ -27,6 +27,17 @@
   that is no text or holding itself, is kept as the first 500 characters of
   its `repr`. The file sink also counts any failure now, not only one of
   the file.
+- A slow call is published as an event only for the driver the process
+  holds. The driver names every call that held the controller link for
+  more than 0.5 s, and the gateway publishes it as `driver.slow_call`. The
+  event bus is one per process, so a call of an earlier gateway's driver
+  that ended after the next gateway was built was published to the new
+  gateway's listeners and written into its event history. A process that
+  runs one gateway, as the `fws` command does, is not affected: every
+  report is published as before, a slow stop on shutdown included. In this
+  project's test suite it happened once in a full run, and no test was
+  seen to fail from it. The driver's own count, `slow_controller_calls` in
+  `GET /api/v1/system/health`, keeps every call.
 
 ## [0.1.0a17] — 2026-12-23
 

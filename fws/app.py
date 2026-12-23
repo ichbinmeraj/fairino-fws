@@ -340,9 +340,16 @@ driver = RobotDriver(settings.robot.ip,
                      connect_attempts=settings.robot.rpc_connect_attempts)
 
 
-def _note_slow_call(method: str, held_s: float) -> None:
+def _note_slow_call(link: RobotDriver, method: str, held_s: float) -> None:
     """A controller call held the connection long enough to delay others,
-    a stop included. Published so it sits in the history next to the gap."""
+    a stop included. Published so it sits in the history next to the gap.
+
+    Only for the driver the process holds. The events and their history are
+    the process's, and a call of an earlier gateway's driver can end after
+    the next gateway is built: a read that was waiting out dropped connects
+    comes back later. That driver's own count keeps the call."""
+    if link is not driver:
+        return
     with contextlib.suppress(Exception):
         bus.publish("driver.slow_call", method=method,
                     held_s=round(held_s, 3))
@@ -352,7 +359,8 @@ def _make_telemetry() -> typing.Any:
     """The status reader, with its evidence store, wired to the driver so
     commands the gateway sends become evidence about the frame."""
     trust = FieldTrust(settings.server.data_dir / "telemetry_trust.json")
-    driver.on_slow = _note_slow_call
+    link = driver
+    link.on_slow = lambda method, held_s: _note_slow_call(link, method, held_s)
     r = settings.robot
 
     def frame_reader() -> Telemetry:
