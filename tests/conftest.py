@@ -1,8 +1,11 @@
 """Shared fixtures."""
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
+import socket
+import subprocess
 import tempfile
 import time
 
@@ -237,3 +240,61 @@ def _no_controller_software_between_tests():
     faults.CURRENT_SOFTWARE = None
     yield
     faults.CURRENT_SOFTWARE = None
+
+
+def _as_installed() -> dict[str, str]:
+    """The environment without the test run's own settings for FWS."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("FWS_")}
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@contextlib.contextmanager
+def _started(command, folder):
+    port = _free_port()
+    proc = subprocess.Popen(
+        [*command, "--port", str(port)], cwd=folder, env=_as_installed(),
+        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", port), 0.5):
+                    break
+            except OSError:
+                time.sleep(0.3)
+        else:
+            pytest.fail("the simulator gateway did not start")
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+@pytest.fixture(scope="session")
+def start_gateway():
+    """How a browser test starts its gateway: as a person who installed the
+    package starts it.
+
+    `with start_gateway(command, folder) as url:` runs `command --port N` in
+    `folder` until the block ends, and yields the address once it listens.
+
+    This run has settings of its own for FWS (the top of this file): a write
+    needs no lease, and site state goes to the run's scratch folder. A
+    process started from a test inherits them. A gateway that did was not
+    the gateway that ships: a page could write without holding control and
+    no test saw the refusal, and what one test file taught was on disk for
+    the next file's gateway and for the in-process tests of the same worker.
+    So every FWS_* variable is left out, and the gateway keeps its files in
+    the folder it is started in. tests/console/browser/
+    test_gateway_as_installed.py holds the starter to that, and to being the
+    only one the browser tests use.
+    """
+    return _started

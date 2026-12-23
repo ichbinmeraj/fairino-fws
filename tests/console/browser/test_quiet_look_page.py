@@ -8,10 +8,7 @@ missing, as the other files here are.
 from __future__ import annotations
 
 import os
-import socket
-import subprocess
 import sys
-import time
 
 import pytest
 
@@ -25,51 +22,27 @@ except ImportError:
     pytest.skip("Playwright is not installed", allow_module_level=True)
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+SIMULATOR = [sys.executable, "-m", "fws_console.cli", "--simulator"]
 
 
 @pytest.fixture(scope="module")
-def page(tmp_path_factory):
-    port = _free_port()
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "fws_console.cli", "--simulator",
-         "--port", str(port)],
-        cwd=tmp_path_factory.mktemp("gateway"),
-        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    try:
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                with socket.create_connection(("127.0.0.1", port), 0.5):
-                    break
-            except OSError:
-                time.sleep(0.3)
-        else:
-            pytest.fail("the simulator gateway did not start")
-        with pw.sync_playwright() as p:
-            try:
-                browser = p.chromium.launch(
-                    executable_path=os.environ.get("FWS_CHROMIUM") or None)
-            except pw.Error as e:
-                if REQUIRED:
-                    raise
-                pytest.skip(f"no Chromium to launch: {e}")
-            pg = browser.new_page(viewport={"width": 1440, "height": 900})
-            pg.goto(f"http://127.0.0.1:{port}/console/")
-            pg.wait_for_function(
-                "document.getElementById('sc-stream-text').textContent"
-                " === 'live'", timeout=15000)
-            yield pg
-            browser.close()
-    finally:
-        proc.terminate()
+def page(tmp_path_factory, start_gateway):
+    with (start_gateway(SIMULATOR, tmp_path_factory.mktemp("gateway")) as url,
+          pw.sync_playwright() as p):
         try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+            browser = p.chromium.launch(
+                executable_path=os.environ.get("FWS_CHROMIUM") or None)
+        except pw.Error as e:
+            if REQUIRED:
+                raise
+            pytest.skip(f"no Chromium to launch: {e}")
+        pg = browser.new_page(viewport={"width": 1440, "height": 900})
+        pg.goto(f"{url}/console/")
+        pg.wait_for_function(
+            "document.getElementById('sc-stream-text').textContent"
+            " === 'live'", timeout=15000)
+        yield pg
+        browser.close()
 
 
 def test_the_rail_shows_six_sections_and_operate_has_no_tab_bar(page):

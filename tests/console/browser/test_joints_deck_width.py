@@ -11,10 +11,7 @@ Needs Playwright with Chromium, like test_boot.py.
 from __future__ import annotations
 
 import os
-import socket
-import subprocess
 import sys
-import time
 
 import pytest
 
@@ -33,37 +30,13 @@ except ImportError:
 SCREENS = [(1160, 720), (1280, 800), (1366, 768), (1440, 900), (1920, 1080)]
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+SIMULATOR = [sys.executable, "-m", "fws_console.cli", "--simulator"]
 
 
 @pytest.fixture(scope="module")
-def gateway(tmp_path_factory):
-    port = _free_port()
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "fws_console.cli", "--simulator",
-         "--port", str(port)],
-        cwd=tmp_path_factory.mktemp("gateway"),
-        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    try:
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                with socket.create_connection(("127.0.0.1", port), 0.5):
-                    break
-            except OSError:
-                time.sleep(0.3)
-        else:
-            pytest.fail("the simulator gateway did not start")
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+def gateway(tmp_path_factory, start_gateway):
+    with start_gateway(SIMULATOR, tmp_path_factory.mktemp("gateway")) as url:
+        yield url
 
 
 @pytest.fixture(scope="module")
