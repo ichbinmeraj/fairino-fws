@@ -17,6 +17,10 @@ Five surfaces cover this, each aimed at a different consumer:
 | Flight recorder | `GET /api/v1/recordings` | rolling telemetry buffer, dumped on fault |
 | Metrics | `GET /api/v1/metrics` | Prometheus exposition |
 
+The same state, faults and events can be published to an MQTT broker, for a
+PLC, a historian or a fleet dashboard: see [MQTT](mqtt.md). It is off by
+default and publish only.
+
 The audit trail and the fault edges are also kept across restarts, as an alarm
 history and a command history: see [History & backups](history-and-backups.md).
 

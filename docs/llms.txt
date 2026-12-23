@@ -39,6 +39,7 @@ FWS is independent and not affiliated with Fairino / FAIR Innovation.
 - [Sanding](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/sanding.md): FWS holds the data of a sanding process and switches the sander.
 - [Testing your code](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/testing.md): You can run your cell logic against a fake robot, in CI, with no hardware.
 - [Events, recordings & metrics](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/events-and-observability.md): Reading live state is only half of operating a cell.
+- [MQTT](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/mqtt.md): A PLC, a historian or a fleet dashboard that already speaks MQTT does not have to poll the REST API or hold a WebSocket per robot.
 - [History & backups](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/history-and-backups.md): Two things a cell needs the morning after something went wrong: a record of what happened, and a copy of what the controller held before it did.
 
 ## Concepts
