@@ -200,6 +200,11 @@ def find_verdict(blob: bytes, lua_name: str) -> dict[str, Any]:
     }
 
 
+#: While another fetch is downloading, a caller that tries again by itself
+#: looks again after this long: the other's archive may then serve it.
+IN_FLIGHT_RETRY_S = 5.0
+
+
 @dataclass
 class FetchStats:
     fetches: int = 0
@@ -218,13 +223,18 @@ class LogFetcher:
 
     def __init__(self, get_driver, *, min_interval_s: float = 15.0,
                  budget: int = 8, window_s: float = 300.0,
-                 timeout: float = 120.0, enabled: bool = True):
+                 timeout: float = 120.0, enabled: bool = True,
+                 for_upload: bool = True):
         self._get_driver = get_driver
         self.min_interval_s = min_interval_s
         self.budget = budget
         self.window_s = window_s
         self.timeout = timeout
         self.enabled = enabled
+        #: A refusal ends with "the upload was still rejected ..." where a
+        #: rejected upload asked for the log. The log kept for a fault is
+        #: asked for by no upload, and its refusal is shown to a person.
+        self.for_upload = for_upload
         self.stats = FetchStats()
         # The lock guards this object's BOOKKEEPING only, and is never held
         # across the download itself -- see fetch(). Single-flight is enforced
@@ -266,13 +276,24 @@ class LogFetcher:
         """An archive built at or after covering_since, or a refusal. A
         cached archive older than covering_since cannot contain the
         record, so it is not offered."""
+        blob, why, _wait = self.fetch_or_wait(covering_since=covering_since)
+        return blob, why
+
+    def fetch_or_wait(self, *, covering_since: float,
+                      ) -> tuple[bytes | None, str, float | None]:
+        """As fetch(), for a caller that tries again by itself. The third
+        value is the seconds until this fetcher's own limit allows another
+        try, when that limit is what refused. It is None with an archive,
+        and None when the refusal is not the limit's: fetching is switched
+        off, or the download failed, which waiting does not mend."""
         if not self.enabled:
             self.stats.suppress("disabled")
-            return None, "log fetching is disabled"
+            return None, "log fetching is disabled", None
         with self._lock:
             if self._cache is not None and self._cache_started >= covering_since:
                 self.stats.served_from_cache += 1
-                return self._cache, "shared with a fetch already in progress"
+                return (self._cache, "shared with a fetch already in progress",
+                        None)
             now = time.monotonic()
             self._attempts = [t for t in self._attempts
                               if now - t < self.window_s]
@@ -283,20 +304,24 @@ class LogFetcher:
                     f"the controller log was fetched {now - self._attempts[-1]:.0f}s "
                     f"ago; the next fetch is allowed in {wait:.0f}s. This "
                     f"limit exists because repeated file-transfer load wedged "
-                    f"the controller once already")
+                    f"the controller once already"), wait
             if len(self._attempts) >= self.budget:
                 self.stats.suppress("budget")
                 return None, (
                     f"{len(self._attempts)} log fetches in the last "
-                    f"{self.window_s:.0f}s is this gateway's ceiling; the "
-                    f"upload was still rejected, the reason is just not being "
-                    f"looked up")
+                    f"{self.window_s:.0f}s is this gateway's ceiling"
+                    + ("; the upload was still rejected, the reason is just "
+                       "not being looked up" if self.for_upload else "")
+                ), self.window_s - (now - self._attempts[0])
             if self._inflight:
                 # Someone else is downloading. Say so and return; do NOT wait.
                 self.stats.suppress("in-flight")
-                return None, ("a log fetch is already in progress; the upload "
-                              "was still rejected, the reason is just not "
-                              "being looked up for this request")
+                return None, (
+                    "a log fetch is already in progress"
+                    + ("; the upload was still rejected, the reason is just "
+                       "not being looked up for this request"
+                       if self.for_upload else "")
+                ), IN_FLIGHT_RETRY_S
             started = time.monotonic()
             self._attempts.append(started)
             self._inflight = True
@@ -315,7 +340,7 @@ class LogFetcher:
             with self._lock:
                 self._inflight = False
                 self.stats.last_error = f"{type(e).__name__}: {e}"
-            return None, f"the controller log could not be fetched: {e}"
+            return None, f"the controller log could not be fetched: {e}", None
 
         with self._lock:
             self._inflight = False
@@ -323,4 +348,4 @@ class LogFetcher:
             self.stats.last_fetch_seconds = round(time.monotonic() - started, 2)
             self._cache = blob
             self._cache_started = started
-        return blob, "fetched"
+        return blob, "fetched", None

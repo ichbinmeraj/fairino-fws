@@ -12,6 +12,15 @@ the flight recording the poller dumped for the same fault. If the
 controller refuses the download while faulted (error 14 refuses even
 getters on 3.8), the fetch is retried once the fault clears.
 
+The fetcher has a limit of its own (one fetch per 15 s, four in ten
+minutes), because repeated file-transfer load wedged the controller once.
+A second fault within those seconds, or the retry after a quick reset, is
+refused by that limit and not by the controller. Such a fetch is tried
+again when the limit allows, twice at most and only when that is seconds
+away, and not while a program runs. When the gateway stops trying, the
+note says so and asks for a fetch by hand; it does not go on saying that it
+waits for a fault to clear.
+
 It is a read: it sends nothing that changes the controller. It goes
 through the gateway's one transfer slot (fws/files.py), so it never
 overlaps a program upload.
@@ -37,6 +46,21 @@ NOTABLE = re.compile(
     r"FATAL|ERROR|\bErr|\berr(or)?\b|alarm|over\w*Vel|statusWord|"
     r"collision|overspeed|limit", re.IGNORECASE)
 
+#: What the note waits for, in the words of GET /errors/logs.
+WAITS_FOR_FETCH = "the fetch"
+WAITS_FOR_CLEAR = "the fault to clear"
+WAITS_FOR_LIMIT = "this gateway's own limit on log fetches"
+WAITS_FOR_RETRY = "one more try, now that the fault has cleared"
+GAVE_UP = ("a fetch by hand (POST /api/v1/errors/logs): the gateway has "
+           "stopped trying")
+#: A refusal by the gateway's own limit is tried again this many times,
+LIMIT_RETRIES = 2
+#: and only when the limit opens within this time. The ceiling of four
+#: fetches in ten minutes can be minutes away; nothing sleeps that long to
+#: start a file transfer by itself.
+MAX_LIMIT_WAIT_S = 30.0
+#: Past the moment the limit names, so the retry is not refused by a hair.
+LIMIT_MARGIN_S = 0.5
 MAX_LINES_PER_FILE = 40
 MAX_MEMBER_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -71,11 +95,19 @@ class FaultEvidence:
     """Fetches and keeps the controller log for each fault."""
 
     def __init__(self, data_dir: str | pathlib.Path,
-                 fetch: Callable[[float], tuple[bytes | None, str]],
+                 fetch: Callable[[float], tuple[Any, ...]],
                  *, delay_s: float = 5.0, keep: int = 20,
-                 enabled: bool = True) -> None:
+                 enabled: bool = True,
+                 hold: Callable[[], str | None] | None = None) -> None:
+        """`fetch(since)` answers (archive or None, why) and may add a
+        third value: the seconds until the fetcher's own limit allows
+        another try, when that limit is what refused. `hold()` gives a
+        reason not to start a retry now (a program is running), or None.
+        It is asked before every retry but the one a second after the fault
+        clears, which is as it always was."""
         self.dir = pathlib.Path(data_dir) / DIRNAME
         self._fetch = fetch
+        self._hold = hold
         self.delay_s = delay_s
         self.keep = keep
         self.enabled = enabled
@@ -89,19 +121,33 @@ class FaultEvidence:
         if not self.enabled:
             return
         job = {"main": int(main), "sub": int(sub), "recording": recording,
-               "at": time.time(), "since": time.monotonic()}
+               "at": time.time(), "since": time.monotonic(),
+               "waiting_for": WAITS_FOR_FETCH, "limit_tries": 0}
         with self._lock:
             self._pending = job
-        threading.Thread(target=self._run, args=(job, self.delay_s),
-                         daemon=True, name="fault-evidence").start()
+        self._later(job, self.delay_s)
 
     def on_clear(self) -> None:
-        """The fault cleared: retry a fetch the controller refused."""
+        """The fault cleared: retry a fetch the controller refused. A fetch
+        still on its way learns of the clear from the job."""
         with self._lock:
             job = self._pending
-        if job is not None and job.get("refused"):
-            threading.Thread(target=self._run, args=(job, 1.0),
-                             daemon=True, name="fault-evidence").start()
+            if job is None:
+                return
+            job["cleared"] = True
+            go = job["waiting_for"] == WAITS_FOR_CLEAR
+            if go:
+                job["waiting_for"] = WAITS_FOR_RETRY
+                job["tried_after_clear"] = True
+        if go:
+            self._later(job, 1.0)
+
+    def _later(self, job: dict[str, Any], delay: float, *,
+               ask: bool = False) -> None:
+        """Try this job's fetch after `delay`. With `ask`, whatever holds a
+        retry (a running program) is asked first."""
+        threading.Thread(target=self._run, args=(job, delay, ask),
+                         daemon=True, name="fault-evidence").start()
 
     def drop_pending(self) -> None:
         """The app is ending. A fetch still waiting, for its delay or for
@@ -115,30 +161,74 @@ class FaultEvidence:
         """A person asked for the log now. Runs in the caller's thread."""
         job = {"main": None, "sub": None, "recording": None, "at": time.time(),
                "since": time.monotonic(), "reason": reason}
-        return self._fetch_and_keep(job)
+        out = self._fetch_and_keep(job)
+        if out.get("saved"):
+            # The note asked for this fetch, and the archive is newer than
+            # its fault. A fetch the gateway is still trying keeps its note:
+            # it will save its own archive, linked to the recording.
+            with self._lock:
+                if (self._pending is not None
+                        and self._pending["waiting_for"] == GAVE_UP):
+                    self._pending = None
+        return out
 
     # ----------------------------------------------------------- the work
-    def _run(self, job: dict[str, Any], delay: float) -> None:
+    def _run(self, job: dict[str, Any], delay: float,
+             ask: bool = False) -> None:
         time.sleep(delay)
         with self._lock:
             if self._busy or self._pending is not job:
                 return
             self._busy = True
         try:
+            held = self._hold() if ask and self._hold is not None else None
+            if held:
+                with self._lock:
+                    job["refused"] = (f"{held} at the moment the fetch could "
+                                      f"be tried again; before that: "
+                                      f"{job.get('refused')}")
+                    job["waiting_for"] = GAVE_UP
+                return
             out = self._fetch_and_keep(job)
             with self._lock:
                 if out.get("saved"):
                     self._pending = None
                 else:
-                    job["refused"] = out.get("why")
+                    self._refused(job, out)
         finally:
             with self._lock:
                 self._busy = False
 
+    def _refused(self, job: dict[str, Any], out: dict[str, Any]) -> None:
+        """What a refused fetch waits for next. Called with the lock held."""
+        job["refused"] = out.get("why")
+        wait = out.get("retry_in_s")
+        if wait is not None:
+            # This gateway's own limit refused, not the controller.
+            if wait <= MAX_LIMIT_WAIT_S and job["limit_tries"] < LIMIT_RETRIES:
+                job["limit_tries"] += 1
+                job["waiting_for"] = WAITS_FOR_LIMIT
+                self._later(job, wait + LIMIT_MARGIN_S, ask=True)
+            else:
+                job["waiting_for"] = GAVE_UP
+        elif not job.get("cleared"):
+            job["waiting_for"] = WAITS_FOR_CLEAR
+        elif not job.get("tried_after_clear"):
+            # The fault was reset while this fetch was on its way. How long
+            # ago is not bounded (a download can take its whole timeout to
+            # fail), so this retry asks whether a program runs, as the ones
+            # after the limit do.
+            job["tried_after_clear"] = True
+            job["waiting_for"] = WAITS_FOR_RETRY
+            self._later(job, 1.0, ask=True)
+        else:
+            job["waiting_for"] = GAVE_UP
+
     def _fetch_and_keep(self, job: dict[str, Any]) -> dict[str, Any]:
-        blob, why = self._fetch(job["since"])
+        blob, why, *more = self._fetch(job["since"])
         if blob is None:
-            return {"saved": False, "why": why}
+            return {"saved": False, "why": why,
+                    "retry_in_s": more[0] if more else None}
         stamp = datetime.fromtimestamp(job["at"], UTC).strftime("%Y%m%dT%H%M%SZ")
         code = (f"{job['main']}-{job['sub']}" if job["main"] is not None
                 else "manual")
@@ -212,7 +302,5 @@ class FaultEvidence:
                 "keep": self.keep,
                 "pending": (None if job is None else
                             {"fault": f"{job['main']}/{job['sub']}",
-                             "waiting_for": ("the fault to clear"
-                                             if job.get("refused") else
-                                             "the fetch"),
+                             "waiting_for": job["waiting_for"],
                              "last_refusal": job.get("refused")})}
