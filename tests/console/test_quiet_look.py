@@ -205,13 +205,17 @@ class TestAttention:
             assert "controllerRows(" not in body, page
             assert "/api/v1/robot/power-up" not in body, page
 
-    def test_a_row_that_says_hover_for_the_list_has_the_list(self):
-        """A reading's detail can end "(hover for the list)". The Controller
-        page puts the list in the title; the overview shows the same words,
-        so it carries the same title."""
-        body = self._function((JS / "panels.js").read_text(),
-                              "async function overview(")
-        assert 'title="${esc(r.more)}"' in body
+    def test_a_row_that_says_tap_for_the_list_has_the_list(self):
+        """A reading's detail can end "(tap for the list)". The Controller
+        page and the overview both put the list one tap away (a touch pendant
+        has no hover, so a title was out of reach there)."""
+        panels = (JS / "panels.js").read_text()
+        body = self._function(panels, "async function overview(")
+        assert "moreHtml(r," in body
+        helper = self._function(panels, "function moreHtml(")
+        assert "<details" in helper and "esc(r.more)" in helper
+        for name in ("controller.js", "updates.js"):
+            assert "hover for the list" not in (JS / name).read_text(), name
 
     def test_the_overview_says_what_it_does_not_cover(self):
         panels = (JS / "panels.js").read_text()

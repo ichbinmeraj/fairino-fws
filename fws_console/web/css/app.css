@@ -1231,9 +1231,50 @@ section[data-tab="setup"] details > summary { cursor: pointer; color: var(--dim)
   }
   .stage-zone { min-height: 380px; }
   .side-zone { overflow: visible; }      /* the page scrolls here instead */
+  /* The header held five status cells, the robot's name, the search and
+     Stop at 1440 px; at 900 px Stop was pushed 77 px past the edge. */
+  .ann { min-width: 0; padding: 0 10px; }
+  #btn-palette kbd { display: none; }
+  .robot-id { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
   .deck-zone { flex-wrap: wrap; }
   .deck-panel { min-width: 240px; }
   .deck-panel > :last-child { max-height: 200px; }
+}
+
+/* The jog pad stays on screen beside the arm. On a laptop 720 px high the
+   deck ran under the column, which left the column 464 px and put J3 to J6
+   below the fold; on a 1024 x 768 tablet the column came under the stage,
+   so jogging the wrist meant scrolling the arm out of sight. */
+@media (min-width: 1151px) and (max-width: 1400px) and (max-height: 820px) {
+  /* Here the deck runs under the column too, so the column is short: the
+     six axes go in two columns of three, J1 to J3 then J4 to J6. */
+  #jogpad:not([hidden]), #jogpad-lin:not([hidden]) {
+    display: grid; grid-auto-flow: column;
+    grid-template-rows: repeat(3, auto); grid-template-columns: 1fr 1fr;
+    column-gap: 14px;
+  }
+  .jog-row { grid-template-columns: 24px 1fr auto; gap: 4px; padding: 1px 0; }
+  .jog-row .val { padding-right: 4px; font-size: var(--fs-sm); }
+  .jog-pair .btn { width: 40px; height: 38px; }
+  .side-zone > .panel { padding-top: 10px; padding-bottom: 10px; }
+  .side-zone .field-row { margin: 6px 0; }
+}
+@media (min-width: 1401px) and (max-height: 820px) {
+  .side-zone > .panel { padding-top: 12px; padding-bottom: 12px; }
+  .jog-row { padding: 1px 0; }
+}
+@media (min-width: 861px) and (max-width: 1150px) and (orientation: landscape) {
+  .cockpit {
+    display: grid; height: auto;
+    grid-template:
+      "stage side" calc(100dvh - 56px)
+      "deck  deck" auto
+      / minmax(0, 1fr) 340px;
+  }
+  .stage-zone { min-height: 0; }
+  .side-zone { overflow-y: auto; }
+  .side-zone > .panel { padding: 12px 16px; }
+  .jog-row { padding: 1px 0; }
 }
 
 @media (max-width: 860px) {
@@ -1622,3 +1663,16 @@ section[data-tab="programs"], section[data-tab="teach"] { max-width: 1840px; }
 .prog-list .prog-name, .teach-points .prog-name {
   white-space: normal; overflow: visible; overflow-wrap: anywhere;
 }
+
+/* Diagnose › Overview: the attention list in three levels. */
+.ov-level {
+  margin: 14px 0 4px; font-size: var(--fs-2xs); font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint);
+}
+.ov-level:first-of-type { margin-top: 4px; }
+/* A long list behind a tap (a pendant has no hover). */
+details.more-list > summary { cursor: pointer; list-style: none; }
+details.more-list > summary::-webkit-details-marker { display: none; }
+details.more-list > summary::after { content: ' ▸'; color: var(--faint); }
+details.more-list[open] > summary::after { content: ' ▾'; }
+details.more-list > div { margin-top: 4px; white-space: pre-wrap; word-break: break-word; }

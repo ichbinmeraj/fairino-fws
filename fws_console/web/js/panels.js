@@ -184,7 +184,8 @@ async function faults(root, api, log, toast) {
           <div class="small faint">${esc(f.group)}${f.observed ? ' · seen on our robots' : ''}</div></td>
         <td style="text-align:left" class="small">${f.resettable === true ? 'yes'
           : f.resettable === false ? '<b>no</b>' : '?'}</td>
-        <td style="text-align:left" class="small dim">${esc(f.what_to_do || '')}</td></tr>`).join('')
+        <td style="text-align:left" class="small dim">${f.what_to_do ? esc(f.what_to_do)
+    : '<span class="faint">no advice written for this code yet: note the code and the program line</span>'}</td></tr>`).join('')
         || `<tr><td colspan="4">${empty('i-inbox', 'nothing matches')}</td></tr>`;
     } else {
       head.innerHTML = `<tr><th>Code</th><th style="text-align:left">Meaning</th>
@@ -348,8 +349,25 @@ async function programs(root, api, log, toast) {
         </td></tr>`;
       }).join('')
         || `<tr><td colspan="3">${empty('i-inbox', source === 'controller'
-            ? 'no .lua files on the controller (or FTP is not enabled)'
-            : 'none uploaded through this gateway yet')}</td></tr>`;
+            ? 'nothing listed from the controller: it has no .lua files, or its FTP is off'
+            : 'none uploaded through this gateway yet')}<div id="prog-elsewhere"
+            class="small" style="text-align:center"></div></td></tr>`;
+      // An empty controller listing is often FTP being off, not an empty
+      // controller. A program just uploaded here is then only under
+      // "Uploaded here", and the page said "no .lua files" beside the
+      // notice that it had arrived.
+      if (source === 'controller' && !list.length) {
+        api.get('/api/v1/programs').then((g) => {
+          const n = (g.programs || []).length;
+          const slot = root.querySelector('#prog-elsewhere');
+          if (!n || !slot || source !== 'controller') return;
+          slot.innerHTML = `${n} program${n === 1 ? '' : 's'} uploaded through this
+            gateway. <button class="btn btn-sm" id="prog-show-gateway">Show
+            Uploaded here</button>`;
+          slot.querySelector('#prog-show-gateway').onclick = () =>
+            root.querySelector('#prog-src button[data-src="gateway"]').click();
+        }).catch(() => {});
+      }
 
       for (const b of root.querySelectorAll('[data-dl]')) {
         b.onclick = async () => {
@@ -998,7 +1016,7 @@ async function controller(root, api, log) {
     body.innerHTML = groups.map((g) => card(g, `<table class="cap-table ctl-table"><tbody>${
       rows.filter((r) => r.group === g).map((r) => `<tr>
         <td style="text-align:left">${esc(r.label)}
-          ${r.detail ? `<div class="small faint"${r.more ? ` title="${esc(r.more)}"` : ''}>${esc(r.detail)}</div>` : ''}</td>
+          ${r.detail ? moreHtml(r, esc(r.detail), 'small faint') : ''}</td>
         <td style="text-align:right"><span class="tag ${r.tone}">${esc(r.value)}</span></td>
       </tr>`).join('')}</tbody></table>`)).join('');
     log('controller card read', 'ok');
@@ -1036,6 +1054,40 @@ async function controller(root, api, log) {
 }
 
 // --- Diagnose overview ---------------------------------------------------
+
+/** A row's detail, with its long list (`more`) one tap away. It was a
+ * hover title, and a touch pendant has no hover. */
+function moreHtml(r, inner, cls) {
+  if (!r.more) return `<div class="${cls}">${inner}</div>`;
+  return `<details class="${cls} more-list"><summary>${inner}</summary>
+    <div class="mono">${esc(r.more)}</div></details>`;
+}
+
+/** Readings that stop the arm when nothing else does: a link that drops
+ * mid-move is the case they exist for. */
+const ACTION_NOW = new Map([
+  ['Controller comms-loss stop', 'Decide whether the controller should stop '
+    + 'the arm by itself when the gateway link drops, and test it on the robot.'],
+  ['Program heartbeat', 'Decide whether running programs should stop when '
+    + 'the gateway goes quiet, and test it on the robot.'],
+]);
+/** Readings to look at once per cell, then they hold. */
+const CHECK_ONCE = new Set(['Loads a program at power-up',
+  'Inputs that can start the arm', 'Robot software', 'Arm model']);
+
+/** The attention rows in three levels, worst first: what needs an action,
+ * what to check once, and what is for information. A bad reading is always
+ * an action. Pure. */
+export function rankAttention(rows) {
+  const now = [], once = [], info = [];
+  for (const r of rows) {
+    const todo = ACTION_NOW.get(r.label);
+    if (r.tone === 'bad' || todo) now.push(todo ? { ...r, todo } : r);
+    else if (CHECK_ONCE.has(r.label) || CHECK_ONCE.has(r.group)) once.push(r);
+    else info.push(r);
+  }
+  return [['Needs action', now], ['Check once', once], ['For information', info]];
+}
 
 /** What needs attention, in one list: the current fault, then every reading
  * of the Controller page that is bad, a warning, or not reported. It reads
@@ -1123,17 +1175,20 @@ async function overview(root, api, log) {
     const rows = attentionRows(all);
     const list = root.querySelector('#ov-list');
     list.className = '';
+    const row = (r) => `<div class="check-row ${r.tone}">
+            <i class="check-mark" aria-hidden="true"></i>
+            <b>${esc(r.label)}</b>
+            <span class="check-proof">${esc(r.value)}</span></div>
+          ${r.todo ? `<div class="small check-sub"><b>${esc(r.todo)}</b></div>` : ''}
+          ${r.detail ? moreHtml(r, `${esc(r.group)}: ${esc(r.detail)}`, 'small dim check-sub')
+    : `<div class="small faint check-sub">${esc(r.group)}</div>`}`;
+    const levels = rankAttention(rows);
     list.innerHTML = rows.length
       ? `<p class="small dim" style="margin:0 0 8px">${rows.length} reading(s) on the
            <a href="#controller">Controller page</a> are not as they should be,
            or did not arrive.</p>`
-        + rows.map((r) => `<div class="check-row ${r.tone}">
-            <i class="check-mark" aria-hidden="true"></i>
-            <b>${esc(r.label)}</b>
-            <span class="check-proof">${esc(r.value)}</span></div>
-          ${r.detail ? `<div class="small dim check-sub"${
-    r.more ? ` title="${esc(r.more)}"` : ''}>${esc(r.group)}: ${esc(r.detail)}</div>`
-    : `<div class="small faint check-sub">${esc(r.group)}</div>`}`).join('')
+        + levels.filter(([, rs]) => rs.length).map(([title, rs]) =>
+          `<h3 class="ov-level">${esc(title)}</h3>${rs.map(row).join('')}`).join('')
       : '<p class="small dim" style="margin:0">Every reading of the Controller '
         + 'page arrived and none is a warning. This list covers those readings '
         + 'only, not the cell.</p>';

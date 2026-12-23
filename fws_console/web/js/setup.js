@@ -92,9 +92,10 @@ export async function setup(root, api, log, toast) {
           <span class="small faint">what hangs on the flange</span></h2>
         <div class="field-row" style="margin-top:0">
           <input type="text" id="pl-name" placeholder="name, e.g. sander" class="mono" style="flex:1">
-          <label>slot</label>
+          <label for="pl-slot">slot on the robot</label>
           <input type="number" id="pl-slot" value="0" min="0" max="14" style="width:64px" title="${SLOT_HINT.payloads}">
         </div>
+        <div class="small faint" id="pl-slot-hint">${SLOT_HINT.payloads}.</div>
         <div class="small faint">List every part bolted to the flange: tool,
           bracket, and the share of hose the wrist carries. Centre of gravity
           is measured from the flange centre, in mm.</div>
@@ -118,9 +119,10 @@ export async function setup(root, api, log, toast) {
           <span class="small faint">where the tool tip is</span></h2>
         <div class="field-row" style="margin-top:0">
           <input type="text" id="tl-name" placeholder="name, e.g. sander_disc" class="mono" style="flex:1">
-          <label>slot</label>
+          <label for="tl-slot">slot on the robot</label>
           <input type="number" id="tl-slot" value="1" min="1" max="14" style="width:64px" title="${SLOT_HINT.tools}">
         </div>
+        <div class="small faint" id="tl-slot-hint">${SLOT_HINT.tools}.</div>
         <div class="field-row">
           <label>carries</label>
           <select id="tl-payload" style="flex:1"></select>
@@ -186,9 +188,10 @@ export async function setup(root, api, log, toast) {
           <span class="small faint">table, fixture, part</span></h2>
         <div class="field-row" style="margin-top:0">
           <input type="text" id="fr-name" placeholder="name, e.g. table" class="mono" style="flex:1">
-          <label>slot</label>
+          <label for="fr-slot">slot on the robot</label>
           <input type="number" id="fr-slot" value="1" min="1" max="14" style="width:64px" title="${SLOT_HINT.frames}">
         </div>
+        <div class="small faint" id="fr-slot-hint">${SLOT_HINT.frames}.</div>
         <div class="field-row">
           <label>touching with</label>
           <select id="fr-tool" style="flex:1"></select>
@@ -435,7 +438,21 @@ export async function setup(root, api, log, toast) {
       esc(e.method)} · fit ${fmt(q.worst_mm, 2)} mm</span>`;
   };
 
+  // Which slot numbers this cell model already uses, beside each slot
+  // field: "slot" alone said nothing about what one is or which are taken.
+  const showUsedSlots = () => {
+    for (const [section, sid] of [['payloads', 'pl'], ['tools', 'tl'], ['frames', 'fr']]) {
+      const used = Object.entries(cell[section] || {})
+        .filter(([, e]) => e.slot !== null && e.slot !== undefined)
+        .map(([n, e]) => `${e.slot} (${n})`);
+      const el = $(`#${sid}-slot-hint`);
+      if (el) el.textContent = `${SLOT_HINT[section]}. ${used.length
+        ? `Used in this cell model: ${used.join(', ')}.` : 'None used in this cell model yet.'}`;
+    }
+  };
+
   const renderLibrary = () => {
+    showUsedSlots();
     $('#su-lib').innerHTML =
       table('payloads', 'Payloads', ['Mass', 'Centre of gravity mm', 'How', 'Changed'],
         (e) => [`${fmt(e.mass_kg, 3)} kg`,

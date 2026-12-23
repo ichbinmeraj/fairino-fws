@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import contextlib
 import json as _json
+import re as _re
 import threading
 import time
 import urllib.error
@@ -69,7 +70,19 @@ class Refused(FwsError):
 
 
 class NeedsLease(Refused):
-    """428 -- acquire the control lock first. See `FwsClient.control`."""
+    """428 -- acquire the control lock first. See `FwsClient.control`.
+
+    The gateway's text names the HTTP steps (POST /api/v1/control and the
+    token header), which this client does for you; the message ends with
+    the one line that does it here."""
+
+    def __init__(self, status: int, detail: Any, path: str) -> None:
+        super().__init__(status, detail, path)
+        text = detail if isinstance(detail, str) else _json.dumps(detail)
+        m = _re.search(r"hold the '(\w+)' control lock", text)
+        domain = m.group(1) if m else "motion"
+        self.args = (f"{self.args[0]} With this client: wrap the call in "
+                     f"`with fws.control(\"{domain}\"):`.",)
 
 
 class HeldByAnother(Refused):

@@ -13,9 +13,11 @@
 //      violated. Both are useful to a human, so ApiError keeps the parsed
 //      body rather than flattening everything to a status code.
 
+import { forPeople } from './words.js';
+
 export class ApiError extends Error {
   constructor(status, body, path) {
-    super(ApiError.describe(status, body, path));
+    super(forPeople(ApiError.describe(status, body, path)));
     this.status = status;
     this.body = body;
     this.path = path;

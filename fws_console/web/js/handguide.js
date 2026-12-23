@@ -8,6 +8,7 @@
 
 import { ApiError } from './api.js';
 import { confirmGateway } from './ui.js';
+import { forPeople } from './words.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -71,7 +72,7 @@ export function handGuideCard(host, api, log, toast, { onPoint } = {}) {
   const banner = (kind, text) => `
     <div class="banner ${kind}" style="margin-bottom:6px">
       <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>
-      <span class="small">${esc(text)}</span></div>`;
+      <span class="small">${esc(forPeople(text))}</span></div>`;
 
   const paint = (s) => {
     last = s;
@@ -128,7 +129,7 @@ export function handGuideCard(host, api, log, toast, { onPoint } = {}) {
     // The button stays live so a press shows the gateway's own refusal; the
     // page applies the lease gate (data-cmd) on top.
     $('#hg-enter').title = s.can_enter === false && (s.blockers || []).length
-      ? s.blockers[0].message : '';
+      ? forPeople(s.blockers[0].message) : '';
     document.dispatchEvent(new CustomEvent('fws-sync'));
   };
 

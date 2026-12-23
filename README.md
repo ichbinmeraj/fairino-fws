@@ -45,9 +45,9 @@ curl -s localhost:8000/api/v1/state
 ```
 
 ```json
-{"joints":[0.0,-90.0,90.0,-90.0,-90.0,0.0],"tcp":[495.0,0.0,-273.0,-90.0,-90.0,0.0],
- "force":[0.0,0.0,0.0,0.0,0.0,0.0],"error_main":0,"error_sub":0,
- "stream_connected":true,"age_s":0.019}
+{"joints":[0.0,-90.0,90.0,-90.0,-90.0,0.0],"tcp":[-497.0,-102.0,427.0,180.0,0.0,90.0],
+ "force":[0.0,0.0,0.0,0.0,0.0,0.0],"not_finite":[],"error_main":0,"error_sub":0,
+ "stream_connected":true,"age_s":0.062}
 ```
 
 Ask what this controller's robot software means for you:

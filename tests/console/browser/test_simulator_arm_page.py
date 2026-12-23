@@ -207,12 +207,14 @@ def test_the_activity_log_says_no_robot_is_connected(drawn):
 
 
 def test_the_log_line_on_the_mode_says_unknown_once(drawn):
-    # The gateway's reason begins "unknown: ..."; the line already says
-    # "robot mode unknown".
+    # The first line a person reads says what to do; the gateway's reason
+    # (it begins "unknown: ...") stays on the switch's tooltip.
     page, _arm, _bodies = drawn
     log = page.locator("#log").inner_text()
-    assert "robot mode unknown \u2014 no RPC reports the mode" in log
+    assert "Mode not known yet: choose AUTO or MANUAL in the Master card." in log
     assert "unknown \u2014 unknown" not in log
+    assert "no RPC reports the mode" not in log
+    assert "no RPC reports the mode" in page.get_attribute("#seg-mode", "title")
 
 
 # -- never over a real controller ------------------------------------------

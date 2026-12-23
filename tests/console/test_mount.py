@@ -822,7 +822,7 @@ class TestRecordAndReplay:
         node = shutil.which("node")
         if not node:
             pytest.skip("node is not installed")
-        for name in ("pathrecord", "handguide", "ui", "api"):
+        for name in ("pathrecord", "handguide", "ui", "api", "words"):
             shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
         (tmp_path / "package.json").write_text('{"type": "module"}')
         (tmp_path / "run.js").write_text(
@@ -856,7 +856,7 @@ class TestPlaySaysWhatIsInTheWay:
         node = shutil.which("node")
         if not node:
             pytest.skip("node is not installed")
-        for name in ("pathrecord", "handguide", "ui", "api"):
+        for name in ("pathrecord", "handguide", "ui", "api", "words"):
             shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
         (tmp_path / "package.json").write_text('{"type": "module"}')
         (tmp_path / "run.js").write_text(
@@ -908,7 +908,7 @@ class TestAReplayThePanelCannotStop:
         node = shutil.which("node")
         if not node:
             pytest.skip("node is not installed")
-        for name in ("pathrecord", "handguide", "ui", "api"):
+        for name in ("pathrecord", "handguide", "ui", "api", "words"):
             shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
         (tmp_path / "package.json").write_text('{"type": "module"}')
         (tmp_path / "run.js").write_text(
@@ -950,7 +950,7 @@ class TestAReplayThePanelCannotStop:
         node = shutil.which("node")
         if not node:
             pytest.skip("node is not installed")
-        for name in ("pathrecord", "handguide", "ui", "api"):
+        for name in ("pathrecord", "handguide", "ui", "api", "words"):
             shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
         (tmp_path / "package.json").write_text('{"type": "module"}')
         (tmp_path / "run.js").write_text(
@@ -1115,7 +1115,7 @@ class TestFaultCertainty:
         node = shutil.which("node")
         if not node:
             pytest.skip("node is not installed")
-        for name in ("faultinfo", "ui"):
+        for name in ("faultinfo", "ui", "words"):
             shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
         (tmp_path / "package.json").write_text('{"type": "module"}')
         (tmp_path / "run.js").write_text(
@@ -1590,6 +1590,6 @@ class TestControllerUpdates:
             {"packages": [], "enabled": False}, {"install": None})
         by = {r["label"]: r for r in rows}
         assert by["Joint 1 drive"]["value"] == "J1"
-        assert by["Path"]["value"] == "nothing to do"
+        assert by["Upgrade path"]["value"] == "nothing to do"
         assert by["Installing from FWS"]["value"] == "off"
         assert by["Joint drive firmware"]["value"] == "not from FWS"

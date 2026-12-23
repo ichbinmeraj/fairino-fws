@@ -101,7 +101,12 @@ def main(argv: list[str] | None = None) -> int:
     notice = old_package_notice()
     if notice:
         print(notice, file=sys.stderr, flush=True)
-    return gateway_main(argv, configure_app=configure_app)
+    return gateway_main(
+        argv, configure_app=configure_app, prog="fws-console",
+        description="The FWS gateway with its operator console: the same "
+                    "options as fws, and the console's page at "
+                    f"http://localhost:PORT{MOUNT}/ (a browser that opens / "
+                    "is sent there).")
 
 
 if __name__ == "__main__":  # pragma: no cover

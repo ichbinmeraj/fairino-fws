@@ -62,13 +62,19 @@ export function initCallouts({ view, host, visible, clearTop }) {
     const cy = anchors.reduce((a, p) => a + p[1], 0) / n;
     // Each box leaves its joint away from the middle of the arm, so boxes
     // fan outwards instead of sitting on the links.
+    // The arm's outline on screen, as the box round its joints. The wrist
+    // joints sit close together, so a box set off from its own joint alone
+    // landed on the wrist and the tool; it now goes past the outline.
+    const minX = Math.min(...anchors.map((p) => p[0]));
+    const maxX = Math.max(...anchors.map((p) => p[0]));
     const rects = anchors.map(([x, y], i) => {
       let dx = x - cx, dy = y - cy;
       const len = Math.hypot(dx, dy);
       if (len < 1) { dx = i % 2 ? 1 : -1; dy = -0.4; } else { dx /= len; dy /= len; }
       // Mostly sideways: a box above or below a joint hides the next link.
       const sx = dx >= 0 ? 1 : -1;
-      const bx = x + sx * REACH + (sx > 0 ? 0 : -BOX_W);
+      const bx = sx > 0 ? Math.max(x + REACH, maxX + REACH / 2)
+        : Math.min(x - REACH - BOX_W, minX - REACH / 2 - BOX_W);
       const by = y + dy * REACH * 0.6 - BOX_H / 2;
       return { i, x: bx, y: by, side: sx };
     });

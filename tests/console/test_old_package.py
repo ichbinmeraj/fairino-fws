@@ -58,7 +58,7 @@ def test_the_empty_package_that_points_here_is_left_alone(version):
 def test_the_command_prints_the_notice_and_still_starts(monkeypatch, capsys):
     started = {}
 
-    def gateway_main(argv, configure_app=None):
+    def gateway_main(argv, configure_app=None, **named):
         started["argv"] = argv
         started["hook"] = configure_app
         return 0
@@ -77,7 +77,7 @@ def test_the_command_prints_the_notice_and_still_starts(monkeypatch, capsys):
 
 def test_the_command_is_quiet_on_a_clean_install(monkeypatch, capsys):
     import fws.cli
-    monkeypatch.setattr(fws.cli, "main", lambda argv, configure_app=None: 0)
+    monkeypatch.setattr(fws.cli, "main", lambda argv, configure_app=None, **named: 0)
     monkeypatch.setattr(cli, "distribution", _installed(None))
 
     assert cli.main(["--simulator", "--check"]) == 0

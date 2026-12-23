@@ -516,6 +516,18 @@ def test_a_press_right_after_the_rows_moved_is_not_taken(scripted, taught):
     The point here is one a sequence uses, so the press that is taken ends
     in the page's question and not in a delete."""
     scripted.set_viewport_size({"width": 1440, "height": 3000})
+    # Delete is a write to the gateway's points, so it needs control, as
+    # the gateway does; without it the button is off. The point "from
+    # elsewhere" is then written under this console's own lease, since a
+    # second client cannot hold config beside it.
+    with scripted.expect_response(
+            lambda r: r.url.endswith("/api/v1/control")
+            and r.request.method == "POST") as took:
+        scripted.click("#btn-lease")
+    token = took.value.json()["token"]
+    scripted.wait_for_function(
+        "document.getElementById('lease-title').textContent === 'In control'",
+        timeout=5000)
     _open(scripted, "teach")
     scripted.wait_for_selector(f'[data-show="{LONG_A}"]')
     assert scripted.evaluate(
@@ -529,8 +541,9 @@ def test_a_press_right_after_the_rows_moved_is_not_taken(scripted, taught):
     delete = scripted.locator('tr[data-pt="P7"] [data-del="P7"]')
     delete.wait_for(state="visible")
     top = delete.bounding_box()["y"]
-    with _a_point_from_elsewhere(scripted.gateway, "A_written_above",
-                                 "test-guard"):
+    _call(scripted.gateway, "PUT", "/api/v1/poses/A_written_above", POINT,
+          token)
+    try:
         scripted.say(kind="audit.poses.write", name="A_written_above")
         # Pressed in the page, in the frame the row is seen to have moved:
         # a press sent from here could arrive after the moment has passed.
@@ -556,6 +569,12 @@ def test_a_press_right_after_the_rows_moved_is_not_taken(scripted, taught):
             " === 'Delete P7?'", timeout=3000)
         assert asked and asked[0].endswith("/api/v1/poses/P7/usage")
         scripted.click("#dlg-cancel")
+    finally:
+        with contextlib.suppress(Exception):
+            _call(scripted.gateway, "DELETE", "/api/v1/poses/A_written_above",
+                  token=token)
+        # Release from Teach: the button is on Operate.
+        scripted.evaluate("document.getElementById('btn-lease').click()")
     points = _call(scripted.gateway, "GET", "/api/v1/poses")["poses"]
     assert "P7" in [p["name"] for p in points]
 
