@@ -48,6 +48,13 @@ def test_a_route_with_a_control_is_named_by_the_control(tmp_path):
     ]
 
 
+def test_a_read_the_console_has_a_card_for_is_named_by_the_card(tmp_path):
+    got = _for_people(tmp_path, [
+        "GET /api/v1/files/-/verdicts for the log-fetch budget"])
+    assert got == ["the Lua compile verdicts on Developer \u203a Files for "
+                   "the log-fetch budget"]
+
+
 def test_anything_else_is_left_as_the_gateway_wrote_it(tmp_path):
     texts = ["set again with PUT /api/v1/gripper/config", "no route here",
              "GET /api/v1/robot/mode reads it", "PUT /robot/modes is not it"]
@@ -58,7 +65,7 @@ def test_every_route_named_is_one_the_gateway_has():
     spec = json.loads((ROOT / "openapi.json").read_text())
     have = {(m.upper(), re.sub(r"\{[^}]+\}", "{}", p.replace("/api/v1", "", 1)))
             for p, ops in spec["paths"].items() for m in ops}
-    named = re.findall(r"\['(PUT|POST|DELETE)', '([^']+)'",
+    named = re.findall(r"\['(GET|PUT|POST|DELETE)', '([^']+)'",
                        (JS / "words.js").read_text())
     assert named
     missing = [(m, r) for m, r in named if (m, r) not in have]

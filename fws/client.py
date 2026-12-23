@@ -82,7 +82,8 @@ class NeedsLease(Refused):
         m = _re.search(r"hold the '(\w+)' control lock", text)
         domain = m.group(1) if m else "motion"
         self.args = (f"{self.args[0]} With this client: wrap the call in "
-                     f"`with fws.control(\"{domain}\"):`.",)
+                     f"`with client.control(\"{domain}\"):`, where `client` "
+                     "is your FWS object.",)
 
 
 class HeldByAnother(Refused):

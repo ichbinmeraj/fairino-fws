@@ -37,6 +37,42 @@ function jsonBlock(value, id = '') {
   return `<pre class="jsonview"${id ? ` id="${id}"` : ''}>${esc(j(value))}</pre>`;
 }
 
+/** A gateway answer as rows a person reads: one line per field, a list of
+ * numbers on one line, a nested group under its own name, nothing reported
+ * as a dash. The answer as the gateway sent it stays one tap away. Pure. */
+export function readableHtml(value) {
+  const words = (k) => String(k).replace(/_/g, ' ');
+  const num = (v) => (Number.isInteger(v) ? String(v)
+    : Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(3));
+  const one = (v) => {
+    if (v === null || v === undefined || v === '') return '<span class="faint">—</span>';
+    if (typeof v === 'number') return `<span class="mono">${esc(num(v))}</span>`;
+    if (typeof v === 'boolean') return v ? 'yes' : 'no';
+    if (Array.isArray(v)) {
+      if (!v.length) return '<span class="faint">none</span>';
+      if (v.every((x) => typeof x === 'number')) {
+        return `<span class="mono">${esc(v.map(num).join('  '))}</span>`;
+      }
+      if (v.every((x) => typeof x !== 'object' || x === null)) return esc(v.join(', '));
+      return `<span class="mono small">${esc(JSON.stringify(v))}</span>`;
+    }
+    return esc(String(v));
+  };
+  const rows = (obj) => Object.entries(obj).map(([k, v]) => (
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? (Object.keys(v).length
+        ? `<dt class="kv-group">${esc(words(k))}</dt><dd></dd>${
+          Object.entries(v).map(([k2, v2]) => `<dt class="kv-sub">${esc(words(k2))}</dt><dd>${
+            v2 && typeof v2 === 'object' && !Array.isArray(v2)
+              ? `<span class="mono small">${esc(JSON.stringify(v2))}</span>` : one(v2)}</dd>`).join('')}`
+        : `<dt>${esc(words(k))}</dt><dd><span class="faint">none</span></dd>`)
+      : `<dt>${esc(words(k))}</dt><dd>${one(v)}</dd>`)).join('');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return jsonBlock(value);
+  return `<dl class="kv kv-read">${rows(value)}</dl>
+    <details class="small" style="margin-top:8px"><summary>As the gateway sent it</summary>${
+  jsonBlock(value)}</details>`;
+}
+
 // --- API explorer --------------------------------------------------------
 
 async function api(root, apiClient, log, toast) {
@@ -263,8 +299,8 @@ async function commands(root, apiClient, log, toast) {
         <input id="cmd-q" type="search" placeholder="Filter name…"
                style="width:100%;margin-bottom:8px">
         <div class="row tight" style="margin-bottom:8px">
-          <select id="cmd-danger"><option value="">any danger</option></select>
-          <select id="cmd-kind"><option value="">any kind</option></select>
+          <select id="cmd-danger" aria-label="Danger"><option value="">any danger</option></select>
+          <select id="cmd-kind" aria-label="Kind"><option value="">any kind</option></select>
         </div>
         <div class="scroll" style="flex:1;min-height:0" id="cmd-list"></div>
       </div>
@@ -933,8 +969,8 @@ async function config(root, apiClient, log, toast) {
   };
 
   const reload = async () => {
-    load('/api/v1/robot/state', '#cf-state');
-    load('/api/v1/robot/velocity', '#cf-vel');
+    load('/api/v1/robot/state', '#cf-state', readableHtml);
+    load('/api/v1/robot/velocity', '#cf-vel', readableHtml);
     load('/api/v1/robot/pose/flange', '#cf-flange', (r) => `
       <div class="mono small">${(r.flange || []).map((v) => v.toFixed(3)).join('  ')}</div>
       <div class="small faint" style="margin-top:6px">${esc(r.note || '')}</div>`);

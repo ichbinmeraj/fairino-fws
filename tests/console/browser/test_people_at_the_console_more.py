@@ -122,6 +122,13 @@ def _upload_and_follow(pg):
         "buffer": b"WaitMs(100)\n"}])
     pg.wait_for_selector("#prog-show-gateway", timeout=10000)
     assert "uploaded through this" in pg.inner_text("#prog-elsewhere")
+    # Under the "nothing listed" line, not squeezed in beside it.
+    stacked = pg.evaluate("""() => {
+      const e = document.querySelector('.empty-stack .empty').getBoundingClientRect();
+      const s = document.querySelector('#prog-elsewhere').getBoundingClientRect();
+      return s.top >= e.bottom - 1 && s.width >= e.width - 1;
+    }""")
+    assert stacked
     pg.click("#prog-show-gateway")
     pg.wait_for_selector('tr[data-row="first_try.lua"] [data-load]',
                          state="attached", timeout=10000)

@@ -12,6 +12,7 @@ import { currentFault, faultHtml } from './faultinfo.js';
 import { faultLogDetailHtml, faultLogNotes, faultLogsHtml } from './faultlogs.js';
 import { ioNamesCard, releaseCard } from './release.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
+import { forPeople } from './words.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -348,10 +349,10 @@ async function programs(root, api, log, toast) {
             : ''}
         </td></tr>`;
       }).join('')
-        || `<tr><td colspan="3">${empty('i-inbox', source === 'controller'
+        || `<tr><td colspan="3"><div class="empty-stack">${empty('i-inbox', source === 'controller'
             ? 'nothing listed from the controller: it has no .lua files, or its FTP is off'
             : 'none uploaded through this gateway yet')}<div id="prog-elsewhere"
-            class="small" style="text-align:center"></div></td></tr>`;
+            class="small"></div></div></td></tr>`;
       // An empty controller listing is often FTP being off, not an empty
       // controller. A program just uploaded here is then only under
       // "Uploaded here", and the page said "no .lua files" beside the
@@ -727,8 +728,7 @@ async function force(root, api, log, toast) {
 
   try {
     const st = await api.get('/api/v1/force/strategies');
-    root.querySelector('#f-strat').innerHTML =
-      `<pre class="jsonview">${esc(JSON.stringify(st, null, 2))}</pre>`;
+    root.querySelector('#f-strat').innerHTML = strategiesHtml(st);
   } catch (e) { root.querySelector('#f-strat').textContent = e.message; }
 
   // The gateway takes {state: 0|1}; this used to send {enable}, which the
@@ -769,6 +769,11 @@ const FT_MAKERS = {
   22: 'Weihang Minxin', 23: 'NBIT', 24: 'XJC', 26: 'NSR',
 };
 
+const SENSOR_FIELD_WORDS = {
+  company: 'Maker code', device: 'Device code',
+  softversion: 'Software version code', bus: 'Bus code',
+};
+
 function sensorConfigHtml(c) {
   const v = Array.isArray(c.sensor) ? c.sensor : null;
   if (!v) return `<span class="small">${esc(c.sensor?.unavailable || 'not reported')}</span>`;
@@ -781,7 +786,7 @@ function sensorConfigHtml(c) {
     if (k === 'company' && FT_MAKERS[vals[i]]) {
       extra = ` <span class="faint">${esc(FT_MAKERS[vals[i]])}, per the SDK manual's list</span>`;
     }
-    return `<dt>${esc(k)}</dt><dd>${esc(vals[i] ?? '—')}${extra}</dd>`;
+    return `<dt title="${esc(k)}">${esc(SENSOR_FIELD_WORDS[k] || k)}</dt><dd>${esc(vals[i] ?? '—')}${extra}</dd>`;
   }).join('');
   return `<dl class="kv">${rows}</dl>`;
 }
@@ -1016,7 +1021,7 @@ async function controller(root, api, log) {
     body.innerHTML = groups.map((g) => card(g, `<table class="cap-table ctl-table"><tbody>${
       rows.filter((r) => r.group === g).map((r) => `<tr>
         <td style="text-align:left">${esc(r.label)}
-          ${r.detail ? moreHtml(r, esc(r.detail), 'small faint') : ''}</td>
+          ${r.detail ? moreHtml(r, esc(forPeople(r.detail)), 'small faint') : ''}</td>
         <td style="text-align:right"><span class="tag ${r.tone}">${esc(r.value)}</span></td>
       </tr>`).join('')}</tbody></table>`)).join('');
     log('controller card read', 'ok');
@@ -1074,6 +1079,32 @@ const ACTION_NOW = new Map([
 /** Readings to look at once per cell, then they hold. */
 const CHECK_ONCE = new Set(['Loads a program at power-up',
   'Inputs that can start the arm', 'Robot software', 'Arm model']);
+
+/** The force strategies as a person reads them: what each one is for and
+ * the Lua call that does it. The gateway's own answer stays one tap away.
+ * Pure. */
+export function strategiesHtml(st) {
+  const words = (k) => k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const rows = Object.entries(st.strategies_in_lua || {});
+  const sentence = (t) => (t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : '');
+  return `
+    <p style="margin:0 0 8px">${esc(sentence(st.principle))} So there is no
+      button for them here: write the call into a program, and set the sensor
+      up with the cards above.</p>
+    ${rows.length ? `<div class="scroll"><table>
+      <thead><tr><th style="text-align:left">To do this</th>
+        <th style="text-align:left">Call this in the program</th></tr></thead>
+      <tbody>${rows.map(([k, v]) => `<tr><td style="text-align:left">${esc(words(k))}</td>
+        <td style="text-align:left" class="mono">${esc(v)}</td></tr>`).join('')}</tbody>
+    </table></div>` : ''}
+    ${Object.entries(st.argument_order_conflicts || {}).map(([fn, c]) => `
+      <div class="banner warn small" style="margin-top:8px"><span><b>${esc(fn)}</b> takes
+        ${esc((c.swapped || []).join(' and '))} in a different order in a program
+        than over the SDK. In a program: <span class="mono">${esc(fn)}(${
+  esc((c.lua_order || []).join(', '))})</span>. ${esc(c.consequence || '')}</span></div>`).join('')}
+    <details class="small" style="margin-top:8px"><summary>The gateway's full
+      answer</summary><pre class="jsonview">${esc(JSON.stringify(st, null, 2))}</pre></details>`;
+}
 
 /** The attention rows in three levels, worst first: what needs an action,
  * what to check once, and what is for information. A bad reading is always
@@ -1175,20 +1206,25 @@ async function overview(root, api, log) {
     const rows = attentionRows(all);
     const list = root.querySelector('#ov-list');
     list.className = '';
-    const row = (r) => `<div class="check-row ${r.tone}">
+    const row = (r, level) => `<div class="check-row ${r.tone} ov-${level}">
             <i class="check-mark" aria-hidden="true"></i>
             <b>${esc(r.label)}</b>
             <span class="check-proof">${esc(r.value)}</span></div>
           ${r.todo ? `<div class="small check-sub"><b>${esc(r.todo)}</b></div>` : ''}
-          ${r.detail ? moreHtml(r, `${esc(r.group)}: ${esc(r.detail)}`, 'small dim check-sub')
+          ${r.detail ? moreHtml(r, `${esc(r.group)}: ${esc(forPeople(r.detail))}`, 'small dim check-sub')
     : `<div class="small faint check-sub">${esc(r.group)}</div>`}`;
     const levels = rankAttention(rows);
     list.innerHTML = rows.length
-      ? `<p class="small dim" style="margin:0 0 8px">${rows.length} reading(s) on the
-           <a href="#controller">Controller page</a> are not as they should be,
-           or did not arrive.</p>`
-        + levels.filter(([, rs]) => rs.length).map(([title, rs]) =>
-          `<h3 class="ov-level">${esc(title)}</h3>${rs.map(row).join('')}`).join('')
+      ? `<p class="small dim" style="margin:0 0 8px">${rows.length === 1
+        ? '1 reading' : `${rows.length} readings`} on the
+           <a href="#controller">Controller page</a> ${rows.length === 1 ? 'is' : 'are'}
+           not as ${rows.length === 1 ? 'it' : 'they'} should be, or did not arrive.
+           ${levels[0][1].length} need${levels[0][1].length === 1 ? 's' : ''} an action.</p>`
+        + levels.filter(([, rs]) => rs.length).map(([title, rs], i, shown) => {
+          const level = ['now', 'once', 'info'][levels.findIndex(([t]) => t === title)];
+          return `<h3 class="ov-level">${esc(title)}</h3>${
+            rs.map((r) => row(r, level)).join('')}`;
+        }).join('')
       : '<p class="small dim" style="margin:0">Every reading of the Controller '
         + 'page arrived and none is a warning. This list covers those readings '
         + 'only, not the cell.</p>';

@@ -1066,6 +1066,10 @@ kbd {
   text-align: center; color: var(--faint); font-size: var(--fs-md);
   padding: 28px 12px;
 }
+.empty-stack { display: block; width: 100%; text-align: center; }
+.empty-stack .empty { padding-bottom: 10px; }
+.empty-stack #prog-elsewhere { padding-bottom: 18px; }
+.empty-stack #prog-elsewhere .btn { display: block; margin: 8px auto 0; }
 .empty svg { width: 26px; height: 26px; display: block; margin: 0 auto 8px; opacity: 0.6; }
 
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: var(--fs-md); }
@@ -1676,3 +1680,34 @@ details.more-list > summary::-webkit-details-marker { display: none; }
 details.more-list > summary::after { content: ' ▸'; color: var(--faint); }
 details.more-list[open] > summary::after { content: ' ▾'; }
 details.more-list > div { margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+
+/* Overview: the mark says how much a row asks of the reader. Solid amber is
+   an action, a hollow one is a look, a grey dot is only to know. */
+#ov-list .check-row.warn.ov-once .check-mark {
+  background: none; border: 1.5px solid var(--warn);
+}
+#ov-list .check-row.ov-once b { color: var(--text); }
+#ov-list .check-row.warn.ov-info .check-mark,
+#ov-list .check-row.note.ov-info .check-mark {
+  width: 6px; height: 6px; margin: 4px; border: none; border-radius: 50%;
+  background: var(--faint); transform: none;
+}
+#ov-list .check-row.ov-info b { color: var(--dim); }
+
+/* A finger, on a screen wider than a phone: the pendant tablet. The phone
+   layout already gives 38 px; a 28 px button is a miss with a glove. */
+@media (pointer: coarse) and (min-width: 861px) {
+  .btn, .seg button { min-height: 38px; }
+  .btn.btn-sm { min-height: 36px; }
+  input[type="checkbox"], input[type="radio"] { min-width: 20px; min-height: 20px; }
+}
+
+/* A gateway answer set out as rows (Setup › Config). */
+.kv-read { grid-template-columns: minmax(90px, auto) minmax(0, 1fr); }
+.kv-read dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.kv-read .kv-group {
+  grid-column: 1 / -1; margin-top: 8px; color: var(--faint);
+  font-size: var(--fs-2xs); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.kv-read .kv-group + dd { display: none; }
+.kv-read .kv-sub { padding-left: 10px; }

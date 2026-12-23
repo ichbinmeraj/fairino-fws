@@ -30,6 +30,11 @@
   evidence to the robot software did not reach the CNDE store, because it
   asked for a frame length.
 
+- Console: search (Ctrl K) finds a control by what it does. "payload" or
+  "weight" opens Setup, ahead of the routes with that word in them.
+- Console: every field has a name for a screen reader or a voice control.
+  A label written beside a field is now tied to it.
+
 ### Fixed
 - **An event filter names commands by the word the docs give.** A command
   reaches `/ws/events` and `/api/v1/events/stream` as `audit.<action>`, and
@@ -73,11 +78,29 @@
   way as whole pieces, and the label and the rate are set as a word and a
   unit, not in capitals.
 
+- Console, Programs: the "Show Uploaded here" offer sits under the empty
+  list, not squeezed in beside it.
+- Console: a rejected upload says what became of the file. The gateway's
+  answer already said the bytes are on the controller and have replaced a
+  program of that name; the page dropped that part.
+- Console, on a tablet: buttons are 38 px tall under a finger (they were
+  28 px), and the joint callouts start hidden, where they covered the wrist.
+
 ### Changed
 - `not_finite` names a joint torque that is shown as unconfirmed when a
   number in it is NaN or an infinity, as it already did for the force
   block. Before, an unconfirmed joint torque was never shown, so it was
   never named.
+
+- Console, Diagnose › Overview: the mark says how much a row asks. An
+  action is solid amber, a look is hollow, a thing to know is a grey dot.
+  The summary counts the rows that need an action.
+- Console: the force strategies on Diagnose › Force and the robot state and
+  velocity on Setup › Config are set out as rows, with the gateway's own
+  answer one tap away. The Force page now warns that FT_SpiralSearch takes
+  two arguments in a different order in a program than over the SDK.
+- Console: arm power or mode that is not known reads "unknown" in the
+  header, not "?".
 
 ### Console
 
@@ -140,7 +163,7 @@
 - `fws-console --help` names `fws-console` and says the console is at
   `/console/`.
 - `fws.client`: a refused call without control says to wrap it in
-  `with fws.control("<domain>"):`.
+  `with client.control("<domain>"):`, where `client` is your FWS object.
 - README: the state sample matches what the simulator sends.
 
 ## [0.1.0a18] — 2026-12-23

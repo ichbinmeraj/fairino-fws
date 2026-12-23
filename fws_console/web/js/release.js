@@ -421,7 +421,7 @@ export function sequenceCard(host, api, log, toast, getPoses, onSteps = null) {
       <span class="small faint">an ordered list over the taught points; the
         gateway writes the program</span></h2>
     <div class="field-row" style="margin-top:0">
-      <select id="sq-pick" style="min-width:150px"></select>
+      <select id="sq-pick" aria-label="Sequence" style="min-width:150px"></select>
       <input id="sq-name" class="mono" placeholder="new sequence name" style="width:170px">
       <label>speed %</label>
       <input id="sq-speed" type="number" value="20" min="1" max="100" style="width:64px">
@@ -430,7 +430,7 @@ export function sequenceCard(host, api, log, toast, getPoses, onSteps = null) {
     <div class="scroll" style="max-height:260px"><table>
       <tbody id="sq-rows"></tbody></table></div>
     <div class="field-row">
-      <select id="sq-kind">${Object.entries(STEP_LABEL).map(([k, l]) =>
+      <select id="sq-kind" aria-label="Kind of step">${Object.entries(STEP_LABEL).map(([k, l]) =>
     `<option value="${k}">${l}</option>`).join('')}</select>
       <button class="btn btn-sm" id="sq-add">Add step</button>
       <span class="spacer"></span>
