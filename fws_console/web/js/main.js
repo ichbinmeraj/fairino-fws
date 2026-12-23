@@ -1844,10 +1844,22 @@ function onGatewayEvent(e) {
     // A closed tab's lease runs out with the arm at rest. A red card that
     // stays, saying the arm was STOPPED, then alarmed every console in the
     // room over nothing; it stays for when something was moving.
-    const still = Date.now() - lastMoveAt > 3000 && !programBusy();
+    //
+    // "At rest" is what this page read, so it holds only while the page is
+    // reading: lastMoveAt and the program state stand still when the stream
+    // stops, the gateway repeats an old frame or the robot link is down,
+    // and a joint position that was not a number moves nothing either. Then
+    // the page says that it cannot tell, on the card that stays.
+    const seen = streamState === 'live' && !jointsUnknown;
+    const still = seen && Date.now() - lastMoveAt > 3000 && !programBusy();
     if (still) {
       toast(`Control held by ${e.actor || 'a client'} ran out. The gateway `
             + 'ran its stop routine; the arm was already still.', 'warn');
+    } else if (!seen) {
+      toast(`Control held by ${e.actor || 'a client'} ran out and the `
+            + 'gateway ran its stop routine. This console had no live data '
+            + 'from the robot, so it cannot tell whether the arm was moving. '
+            + 'Check the arm.', 'err', true);
     } else {
       toast(`Watchdog STOPPED the arm — ${e.actor || 'a client'} `
             + `stopped renewing its lease`, 'err', true);

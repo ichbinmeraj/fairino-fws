@@ -115,7 +115,11 @@
 - On a phone the joint callouts start hidden, and on a wider screen they sit
   beside the arm instead of over it.
 - A watchdog stop with the arm already still says so, instead of reading
-  like the arm was stopped mid-move.
+  like the arm was stopped mid-move. The console says it only while it has
+  live data from the robot. When its stream had stopped, the gateway was
+  repeating an old frame, the robot link was down or the joint positions
+  were withheld, the card stays and says that the console cannot tell
+  whether the arm was moving.
 - Programs: an empty controller list says why it can be empty, and offers
   the programs uploaded to this gateway.
 - Faults: a code with no advice yet says to note the code and the program
