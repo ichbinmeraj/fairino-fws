@@ -92,14 +92,21 @@ def test_the_mcp_demo_sends_nothing_to_a_gateway_that_is_not_read_only(
         assert "telemetry age" in proc.stdout      # the reads were answered
 
 
-def test_the_mcp_demo_says_when_a_lua_count_was_probed_on_other_firmware():
-    """The Lua table was probed on one release. On a controller that runs
-    another, the demo must not print the count as if it were measured there."""
+@pytest.mark.parametrize("software, expected", [
+    # Measured on an FR20: the count for THIS software, not the FR5's 33.
+    ("v3.9.8", ["on this 3.9.8", "accepts [30]"]),
+    # Nobody has measured this release: say so, and give no count as fact.
+    ("v3.9.5", ["no count has been measured", "documented, not measured"]),
+])
+def test_the_mcp_demo_gives_the_lua_count_for_the_connected_software(
+        software, expected):
+    """Argument counts differ by robot software. The demo must print the one
+    measured for the connected controller, or say that none was."""
     pytest.importorskip(NEEDS["05_mcp_demo.py"])
     from fws.testing import FakeController, gateway
 
     repo = EXAMPLES.parent
-    fake = FakeController(software_version="v3.9.8")
+    fake = FakeController(software_version=software)
     fake.start()
     try:
         with gateway(controller=fake, **{"server.read_only": True}) as g:
@@ -112,11 +119,13 @@ def test_the_mcp_demo_says_when_a_lua_count_was_probed_on_other_firmware():
     finally:
         fake.stop()
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
-    assert "this controller runs 3.9.8" in proc.stdout
-    assert "not measured" in proc.stdout
-    # Already on the upgrade target: what follows is newer releases, not
-    # the way to a release this controller already runs.
-    assert "on the way to" not in proc.stdout
+    for text in expected:
+        assert text in proc.stdout, proc.stdout[-2500:]
+    assert "on this 3.8.5.1" not in proc.stdout
+    if software == "v3.9.8":
+        # Already on the upgrade target: what follows is newer releases, not
+        # the way to a release this controller already runs.
+        assert "on the way to" not in proc.stdout
 
 
 @pytest.mark.parametrize("answer", [
