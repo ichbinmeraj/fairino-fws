@@ -424,9 +424,14 @@ to its joints, so:
   next target is checked from the target before.
 
 The answer says so under `joint_moves`, and a failed `MoveJ` carries the
-`joints` of its line. `MoveL` and `MoveCart` go to their pose, which is
-solved backwards from where the arm is now. The joints a `MoveL` line
-carries are not read.
+`joints` of its line. `joint_moves.same_place` counts the joint moves whose
+joints are at their pose and gives the largest distance among them
+(`largest`, in mm and degrees; each number is a bound for every one of
+those lines, and it is `null` when there is none). A program written for
+the active tool to three decimals is a few hundredths of a millimetre away;
+a line that passes close to the limit of 1 mm is worth a second look.
+`MoveL` and `MoveCart` go to their pose, which is solved backwards from
+where the arm is now. The joints a `MoveL` line carries are not read.
 
 The program is read the way Lua reads it, so a move Lua would make with one
 of those calls is in the list, or `unchecked` says why the list may be short:
