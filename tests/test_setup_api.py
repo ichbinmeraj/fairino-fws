@@ -455,6 +455,52 @@ class TestWritingToTheController:
         assert r.status_code == 409 and "program is running" in r.json()["detail"]
         assert not _sent(fake, "SetToolCoord")
 
+    def test_a_paused_program_blocks_it_too(self, fake, client):
+        """A paused program goes on from the line it stopped at. A tool
+        changed in between is the tool of its next move, mid-path."""
+        self._tool(client)
+        with fake._lock:
+            fake.state.program_state = 3
+        time.sleep(0.25)
+        r = client.post("/api/v1/cell/tools/gun/apply", headers=_lease(client),
+                        json={"confirm": True, "reason": "commissioning"})
+        assert r.status_code == 409 and "program is paused" in r.json()["detail"]
+        assert not _sent(fake, "SetToolCoord")
+
+    def test_a_paused_program_blocks_a_payload_as_well(self, fake, client):
+        client.put("/api/v1/cell/payloads/sander", json={
+            "slot": 0, "mass_kg": 3.0, "cog_mm": [0, 4, 75],
+            "reason": "weighed"})
+        with fake._lock:
+            fake.state.program_state = 3
+        time.sleep(0.25)
+        r = client.post("/api/v1/cell/payloads/sander/apply",
+                        headers=_lease(client),
+                        json={"confirm": True, "reason": "commissioning"})
+        assert r.status_code == 409 and "program is paused" in r.json()["detail"]
+        assert not _sent(fake, "SetLoadWeight")
+        assert not _sent(fake, "SetLoadCoord")
+
+    def test_a_stopped_program_does_not_block_it(self, fake, client):
+        self._tool(client)
+        with fake._lock:
+            fake.state.program_state = 1
+        time.sleep(0.25)
+        r = client.post("/api/v1/cell/tools/gun/apply", headers=_lease(client),
+                        json={"confirm": True, "reason": "commissioning"})
+        assert r.status_code == 200, r.text
+
+    def test_the_status_says_running_only_of_a_program_that_runs(
+            self, fake, client):
+        """A paused program is in the way of a write, and it is not
+        running. The status keeps the two apart."""
+        with fake._lock:
+            fake.state.program_state = 3
+        time.sleep(0.25)
+        status = client.get("/api/v1/setup/status").json()
+        assert status["program_running"] is False
+        assert status["program_paused"] is True
+
     def test_an_entry_without_a_slot_cannot_be_written(self, client):
         client.put("/api/v1/cell/tools/idea", json={
             "offset": [0, 0, 100, 0, 0, 0], "reason": "not assigned yet"})

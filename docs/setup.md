@@ -19,7 +19,7 @@ flange ended up.
 |---|---|---|
 | `GET /setup/flange`, `POST /setup/*/solve` | nothing | nothing |
 | `PUT /cell/...`, `DELETE /cell/...` | the cell model file on the gateway | a reason; the `config` lease when leases are required |
-| `POST /cell/.../apply` | the **controller** | the `config` lease held by the caller, `confirm: true`, a reason, and no program running |
+| `POST /cell/.../apply` | the **controller** | the `config` lease held by the caller, `confirm: true`, a reason, and no program running or paused |
 
 Saving and applying are separate on purpose. A tool point can be taught,
 saved, reviewed and compared with what the controller holds before anything

@@ -619,6 +619,19 @@ class TestMounting:
         assert r.status_code == 409 and "program is running" in r.text
         assert not _sent(fake, "SetLoadWeight")
 
+    def test_it_is_refused_while_a_program_is_paused(self, client, fake):
+        """A paused program goes on from the line it stopped at, with the
+        tool and the payload it finds then."""
+        h = self._saved(client)
+        with fake._lock:
+            fake.state.program_state = 3
+        time.sleep(0.3)
+        r = client.post(f"{EE}/sander/mount", headers=h,
+                        json={"confirm": True, "reason": "first fit"})
+        assert r.status_code == 409 and "program is paused" in r.text
+        assert not _sent(fake, "SetLoadWeight")
+        assert not _sent(fake, "SetToolCoord")
+
     def test_a_tool_without_a_slot_cannot_be_mounted(self, client, fake):
         h = _lease(client)
         client.put("/api/v1/cell/tools/tip", headers=h, json={

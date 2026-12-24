@@ -103,7 +103,7 @@ X-FWS-Control-Token: <config lease token>
 ```
 
 It needs the `config` lease held by the caller, `confirm: true` and a
-reason, and it is refused while a program runs. Without `confirm` the
+reason, and it is refused while a program runs or is paused. Without `confirm` the
 refusal carries the plan. It writes, in this order:
 
 1. the payload (`SetLoadWeight`, `SetLoadCoord`),

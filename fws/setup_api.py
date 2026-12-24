@@ -30,7 +30,7 @@ Applying writes to the controller: SetToolCoord, SetWObjCoord, SetLoadWeight
 and SetLoadCoord. A wrong tool or frame silently moves every later target; a
 wrong payload weakens collision detection. So it needs the config lease to be
 HELD by the caller, confirm=true and a reason; it is refused while a program
-runs, and it is audited with the value that was there before.
+runs or is paused, and it is audited with the value that was there before.
 
 NOTHING HERE MOVES THE ARM. Teaching is done by jogging the arm from the
 pendant or the jog routes; these routes only read where it ended up.
@@ -278,15 +278,30 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
         return (sm.compose(tcp, sm.invert(offset)),
                 "status stream with the active tool offset removed")
 
-    def _running() -> bool | None:
-        """True/False when it can be told, None when it cannot."""
+    def _program_state() -> int | None:
+        """The controller's program state (2 running, 3 paused), or None
+        when it cannot be told."""
         state = _num(_read("GetProgramState") or [], 1)
         if state is not None:
-            return int(state[0]) == 2
+            return int(state[0])
         snap = _fresh_telemetry()
         if snap is not None and snap.get("program_state") is not None:
-            return int(snap["program_state"]) == 2
+            return int(snap["program_state"])
         return None
+
+    def _running() -> bool | None:
+        """True/False when it can be told, None when it cannot."""
+        state = _program_state()
+        return None if state is None else state == 2
+
+    def _program_in_the_way() -> str | None:
+        """"running" or "paused" while a program would meet a changed tool,
+        frame or payload mid-path. A paused one counts: it goes on from the
+        line it stopped at, with whatever it finds then. None when no
+        program is, and when the state cannot be told."""
+        state = _program_state()
+        return None if state is None else {2: "running",
+                                           3: "paused"}.get(state)
 
     def _refresh_robot() -> None:
         """Note which arm this is, when the controller will say."""
@@ -375,7 +390,7 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
     end_effectors_api.extend(
         router, get_store=get_store, get_control=get_control, audit=audit,
         who=_who, not_held_by_another=_not_held_by_another,
-        must_hold=_must_hold, running=_running,
+        must_hold=_must_hold, program_in_the_way=_program_in_the_way,
         send=lambda *a: _send(*a), refresh_robot=_refresh_robot,
         payload_warnings=lambda *a, **k: _payload_warnings(*a, **k),
         apply_tool=lambda *a: apply_tool(*a),
@@ -659,12 +674,14 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
             except (RobotError, ValueError, TypeError):
                 pass
 
+        program = _program_state()
         return {
             "robot": robot,
             "active": active,
             "active_names": named,
             "drift": drift,
-            "program_running": _running(),
+            "program_running": None if program is None else program == 2,
+            "program_paused": None if program is None else program == 3,
             "firmware_can": {
                 "report_flange_pose": _has("frames.flange_pose"),
                 "look_up_tool_by_number": _has("frames.tool_by_id"),
@@ -702,10 +719,11 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
             raise HTTPException(400, (
                 f"writing {name!r} to controller slot {entry['slot']} "
                 f"{what}. Resend with confirm=true"))
-        if _running() is True:
+        busy = _program_in_the_way()
+        if busy:
             raise HTTPException(409, (
-                "a program is running. Stop it before changing a tool, "
-                "frame or payload: the change would apply mid-path"))
+                f"a program is {busy}. Stop it before changing a tool, "
+                f"frame or payload: the change would apply mid-path"))
         return entry
 
     def _record(section: Section, name: str, body: ApplyBody,
