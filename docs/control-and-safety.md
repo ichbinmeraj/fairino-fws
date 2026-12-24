@@ -409,7 +409,11 @@ site, so a firmware update that moves a field is noticed. Evidence is in
 `telemetry_trust.json` in `server.data_dir`, and for the CNDE source in
 `cnde_trust.json`, where what the comparisons have shown is kept for one
 robot software and dropped when the controller reports another;
-`GET /api/v1/telemetry/layout` shows it. For a frame length with no layout, nothing is parsed, jogs are
+`GET /api/v1/telemetry/layout` shows it. In both files joint torque's
+matches are kept as `agreed`. 0.1.0a19 and 0.1.0a20 kept them as `matches`
+and took three for a confirmation, so under that name a later gateway's
+count would confirm the reading for one of those builds if it were started
+on the same data directory again. For a frame length with no layout, nothing is parsed, jogs are
 refused, and `GET /api/v1/telemetry/raw` serves the frames for analysis with
 `tools/frame_diff.py`.
 
