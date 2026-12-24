@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.1.0a21] — 2026-12-24
+
+What is on the flange becomes one record, a force sensor is set up in five
+steps, and joint torque is shown as the controller reports it. An end
+effector holds its tool point, its weight, a shape, its signals and its
+force sensor settings, with a library of 19 tools read from data sheets and
+a "Mount this tool" step. The controller's own safety settings can be read
+on one card. State, faults and events can go to an MQTT broker, which is
+off by default.
+
+Joint torque loses its unit. On the one arm where it was compared with the
+arm's own weight, an FR20 on robot software 3.9.8, the reading was not N·m
+at the joint, so the gateway no longer confirms it by comparing two of the
+controller's own answers. A client that reads `joint_torque_nm` or
+`joint_torque_unconfirmed_nm` should read "Changed" below.
+
+Left alone, the gateway sends a controller no call that 0.1.0a20 did not
+send, and it asks `GetJointTorques(1)` less often. What is new and writes
+to a controller ("Mount this tool", an end effector's actions) is sent only
+when a person calls it, with a lease and a confirmation. Everything new in
+this release was run on the simulator only; the change to joint torque
+rests on recordings from one FR20.
+
 ### Added
 - Console, Operate: the sander card names the warning the sander reports
   ("warning 32") where it said only that there was one. The number is the
@@ -186,6 +209,10 @@ Search finds a control by what it does, every field has a name for a
 screen reader, buttons are taller under a finger on a tablet, and the
 Diagnose overview shows how much each row asks. Nothing the gateway sends
 to a controller changes.
+
+0.1.0a17, 0.1.0a18 and 0.1.0a19 were not published to PyPI. Coming from
+0.1.0a16, this release brings what their three sections below describe as
+well.
 
 ### Added
 - Console: search (Ctrl K) finds a control by what it does. "payload" or
