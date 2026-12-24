@@ -175,6 +175,9 @@ class Target:
     #: The six joints a joint move begins with, when they are numbers in
     #: the text. None for every other call.
     given: list[float] | None = None
+    #: How far forward kinematics puts those joints from the pose, in mm
+    #: and degrees, when the two were found to be different places.
+    apart: tuple[float, float] | None = None
 
     @property
     def ok(self) -> bool:
@@ -186,6 +189,8 @@ class Unresolved:
     line: int
     call: str
     why: str
+    #: As Target.apart, for a joint move that is listed as unchecked.
+    apart: tuple[float, float] | None = None
 
 
 @dataclass
@@ -293,40 +298,54 @@ def _limit_problems(joints: list[float], limits, margin: float) -> list[str]:
 
 
 def _apart(forward_kin, joints: list[float], pose: list[float]
-           ) -> tuple[str | None, list[float] | None]:
+           ) -> tuple[str | None, list[float] | None,
+                      tuple[float, float] | None]:
     """Whether a joint move's joints are at the pose in its line.
 
-    (None, where the joints are) when forward kinematics puts them within
-    SAME_PLACE_MM and SAME_PLACE_DEG of the pose. Otherwise the reason the
-    line is not passed, and where the joints are when that is known. The
+    (None, where the joints are, None) when forward kinematics puts them
+    within SAME_PLACE_MM and SAME_PLACE_DEG of the pose. Otherwise the
+    reason the line is not passed, and, when that is known, where the
+    joints are and how far that is from the pose in mm and degrees. The
     angles are compared as one turn: -180 and 180 are one direction.
     """
     cannot = "its joints could not be compared with its pose: "
     if forward_kin is None:
-        return cannot + "this check was given no forward kinematics", None
+        return (cannot + "this check was given no forward kinematics",
+                None, None)
     if not finite(pose):
-        return cannot + "a number of its pose is not finite", None
+        return cannot + "a number of its pose is not finite", None, None
     try:
         answer = forward_kin(list(joints))
     except Exception as e:
-        return cannot + f"forward kinematics failed ({e})", None
+        return cannot + f"forward kinematics failed ({e})", None, None
     if (not isinstance(answer, list | tuple) or len(answer) < 6
             or not all(isinstance(v, int | float) and not isinstance(v, bool)
                        for v in answer[:6])
             or not finite([float(v) for v in answer[:6]])):
         return (cannot + f"forward kinematics answered "
-                f"{repr(answer)[:80]}, where six numbers were expected"), None
+                f"{repr(answer)[:80]}, where six numbers were expected",
+                None, None)
     there = [float(v) for v in answer[:6]]
     mm = math.dist(there[:3], pose[:3])
     turn = rotation_angle_deg(mat_mul(
         transpose(rot_from_euler(*there[3:6])), rot_from_euler(*pose[3:6])))
     if mm <= SAME_PLACE_MM and turn <= SAME_PLACE_DEG:
-        return None, there
+        return None, there, None
     return (f"its joints and its pose are not the same place: forward "
             f"kinematics puts the joints {mm:.1f} mm and {turn:.1f} deg "
             f"from the pose in the line, for the tool and the work frame "
             f"that are active now. Which of the two a controller goes to "
-            f"is not established, so the line is not passed"), there
+            f"is not established, so the line is not passed"), there, (mm, turn)
+
+
+def _distance(apart: tuple[float, float] | None) -> dict[str, Any]:
+    """The report's `joints_from_pose` of a joint move whose joints and pose
+    are two places: the distance its text gives, as numbers. Nothing for
+    every other line."""
+    if apart is None:
+        return {}
+    return {"joints_from_pose": {"mm": round(apart[0], 3),
+                                 "deg": round(apart[1], 3)}}
 
 
 def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
@@ -390,7 +409,7 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         own = there = doubt = None
         if joint_move and t.given is not None:
             own = [round(v, 4) for v in t.given]
-            doubt, there = _apart(forward_kin, t.given, t.pose)
+            doubt, there, t.apart = _apart(forward_kin, t.given, t.pose)
         elif joint_move:
             doubt = JOINTS_NOT_IN_THE_TEXT
 
@@ -439,7 +458,7 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
             previous, from_live = t.joints, False
 
         if doubt and not t.problems:
-            in_doubt.append(Unresolved(t.line, t.call, doubt))
+            in_doubt.append(Unresolved(t.line, t.call, doubt, t.apart))
             continue
         if doubt and own is not None:
             t.problems.append(doubt)
@@ -478,9 +497,11 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
                             len(not_run)),
         "failures": [{"line": t.line, "call": t.call, "pose": t.pose,
                       **({} if t.given is None else {"joints": t.given}),
+                      **_distance(t.apart),
                       "problems": t.problems} for t in failed],
         "unchecked_detail": (
-            [{"line": u.line, "call": u.call, "why": u.why} for u in unresolved]
+            [{"line": u.line, "call": u.call, "why": u.why,
+              **_distance(u.apart)} for u in unresolved]
             + ([{"line": None, "call": None,
                  "why": f"{truncated} further targets not checked: the "
                         f"per-request limit is {max_checks}, because each "

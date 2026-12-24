@@ -187,8 +187,9 @@ class RunRequest(FiniteModel):
 # HTTPException to refuse the start. fws/release_api.py registers one.
 RUN_GATES: list[Any] = []
 
-# Set by build(): `check_path(name)` solves a program's literal targets, read
-# back from the controller. Other routers use it so that every path check in
+# Set by build(): `check_path(name)` checks a program's literal targets in
+# the text read back from the controller, `check_source(text)` in a text that
+# has not been sent yet. Other routers use them so that every path check in
 # the gateway applies the same limits.
 HOOKS: dict[str, Any] = {}
 
@@ -449,15 +450,21 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         return out
 
     def _check_path(name: str) -> dict[str, Any]:
-        """Check every literal motion target in a program. Sends no motion:
-        GetInverseKin and GetForwardKin are calculations on the controller."""
-        d = get_driver()
+        """Check every literal motion target in a program, in the text the
+        controller gives back for it: that copy is what is loaded and run."""
         try:
-            src = download_lua(d, name).decode("utf-8", "replace")
+            src = download_lua(get_driver(), name).decode("utf-8", "replace")
         except (TransferError, RobotError) as e:
             raise HTTPException(502, (
                 f"cannot validate {name}: its source could not be read "
                 f"back from the controller ({e})")) from e
+        return _check_source(src)
+
+    def _check_source(src: str) -> dict[str, Any]:
+        """Check every literal motion target in a program's text. Sends no
+        motion and writes nothing: GetInverseKin and GetForwardKin are
+        calculations on the controller."""
+        d = get_driver()
 
         def ik(pose):
             return d.inverse_kin(pose, kind=0, config=-1)
@@ -476,6 +483,7 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                         if get_zone_guard is not None else None))
 
     HOOKS["check_path"] = _check_path
+    HOOKS["check_source"] = _check_source
 
     @router.post("/programs/{name}/validate")
     def validate_program(name: str):

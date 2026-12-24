@@ -124,10 +124,21 @@ refused:
   the move cannot be checked (no fresh position, no body geometry);
 - without `confirm: true`. That refusal lists how far each joint will travel.
 
+Every refusal above the last one comes before it: nobody is asked to confirm
+a move that will not be sent, and nothing is written to the controller for
+one. The answer (409) carries the reason in `message`, which is what the
+console shows, in a dialog that stays until it is closed. For a pose whose
+joints are not at its tool pose the message says how far apart the two are,
+which tool and work frame the pose was saved with and which are active now,
+and `frames` holds the four numbers. `program_written` says whether
+`fws_goto.lua` was written to the controller.
+
 The move does not use the RPC move that once went 300 mm wrong. It is a
-one-line program with a literal `MoveJ`, uploaded as `fws_goto.lua`, path
-checked, loaded and started. **It replaces the loaded program.** The answer
-names the program that was loaded before; load it again before the next run.
+one-line program with a literal `MoveJ`. Its text is path checked before the
+confirmation. After the confirmation it is uploaded as `fws_goto.lua`, the
+copy the controller gives back is path checked again, and that copy is
+loaded and started. **It replaces the loaded program.** The answer names the
+program that was loaded before; load it again before the next run.
 
 ## The release record
 

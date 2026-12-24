@@ -23,12 +23,16 @@ refused and needs nothing, like a stop.
 GO TO sends the arm to an absolute target, so it is off until someone turns
 it on in the workflow policy. It does not use the RPC move that once went
 300 mm wrong. It writes a one-line program with a literal MoveJ, the form the
-production programs use, uploads it as `fws_goto.lua`, runs the gateway's
-path check on it, loads it and starts it. That replaces the loaded program:
-the answer names the one that was loaded before, and the operator loads it
-again afterwards. A go-to is refused in manual mode and when the mode is not
-known, while a program runs, on a fault, on stale telemetry, above the
-policy's speed cap, and when the target is outside the soft limits.
+production programs use, and runs the gateway's path check on that text
+before it asks for the confirmation: a move the check does not pass is
+refused there, with the reason, and nothing is written to the controller.
+After the confirmation it uploads the program as `fws_goto.lua`, runs the
+path check again on the copy the controller gives back, loads it and starts
+it. That replaces the loaded program: the answer names the one that was
+loaded before, and the operator loads it again afterwards. A go-to is refused
+in manual mode and when the mode is not known, while a program runs, on a
+fault, on stale telemetry, above the policy's speed cap, and when the target
+is outside the soft limits.
 
 None of this is a safety function. The first go-to on each robot and each
 firmware is a supervised test with a person at the E-stop.
@@ -217,6 +221,84 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
         return sequences.stepped(body.source)
 
     # ----------------------------------------------------------------- goto
+    def _active_frames() -> dict[str, int | None]:
+        """The numbers of the tool and of the work frame that are active
+        now; None for one the controller does not give."""
+        d = get_driver()
+        out: dict[str, int | None] = {}
+        for key, method in (("tool", "GetActualTCPNum"),
+                            ("work", "GetActualWObjNum")):
+            out[key] = None
+            with contextlib.suppress(RobotError, IndexError, TypeError,
+                                     ValueError):
+                rtn = d._call(method, 1)
+                if rtn[0] == 0 and not isinstance(rtn[1], bool):
+                    out[key] = int(rtn[1])
+        return out
+
+    def _unless_passed(report: dict[str, Any], pose, *,
+                       written: bool) -> None:
+        """Refuse (409) a go-to that the path check does not pass.
+
+        The message carries the reason, because the message is what a person
+        is shown. For a pose whose joints are not at its tool pose it names
+        the tool and the work frame the pose was saved with and the ones
+        that are active: a pose taught with one tool and asked for with
+        another reads exactly that way.
+        """
+        if not report["failed"] and report["complete"]:
+            return
+        detail: dict[str, Any] = {
+            "failures": report["failures"],
+            "unchecked": report["unchecked_detail"],
+            "program_written": written}
+        failed = next(iter(report["failures"]), None)
+        entry = failed or next(iter(report["unchecked_detail"]), None)
+        apart = (entry or {}).get("joints_from_pose")
+        if failed is not None:
+            why = (f"the move to {pose.name} is refused: "
+                   + "; ".join(failed["problems"]))
+        elif apart is not None:
+            active = _active_frames()
+            detail["frames"] = {
+                "saved_with": {"tool": pose.tool, "work": pose.wobj},
+                "active": active}
+            saved = f"tool {pose.tool} and work frame {pose.wobj}"
+            if None in active.values():
+                frames = (f"The pose was saved with {saved}; which are "
+                          f"active now could not be read")
+            elif (active["tool"], active["work"]) == (pose.tool, pose.wobj):
+                frames = (f"The pose was saved with {saved}, the numbers "
+                          f"that are active now, so the values behind them "
+                          f"have changed since, or the pose was not "
+                          f"captured from the arm. Teach the pose again "
+                          f"with the tool that is mounted")
+            else:
+                frames = (f"The pose was saved with {saved}; active now are "
+                          f"tool {active['tool']} and work frame "
+                          f"{active['work']}. If the tool it was taught "
+                          f"with is the one mounted, make that tool and "
+                          f"work frame active; if not, teach the pose again")
+            why = (f"with the tool and work frame that are active now, the "
+                   f"joints of {pose.name} put the tool {apart['mm']:.1f} mm "
+                   f"and {apart['deg']:.1f} deg from the tool pose saved "
+                   f"with them. {frames}. A joint move goes to its joints, and "
+                   f"what a controller does when the pose in the same line "
+                   f"is another place is not established, so the move is "
+                   f"not sent")
+        elif entry is not None:
+            why = (f"the move to {pose.name} could not be checked: "
+                   f"{entry['why']}")
+        else:                                  # pragma: no cover - guard
+            why = report["verdict"]
+        state = (f"The move was not started; {GOTO_PROGRAM} was written to "
+                 f"the controller and is not loaded" if written else
+                 "Nothing was written to the controller and nothing was "
+                 "started")
+        raise HTTPException(409, {
+            "message": f"blocked by the path check: {why}. {state}.",
+            **detail})
+
     def _goto(pose_name: str, speed: float, confirm: bool, token: str | None,
               *, action: str) -> dict[str, Any]:
         settings = get_settings()
@@ -291,6 +373,21 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
                 pose.joints, path="joint", what=f"the move to {pose.name}")
         travel = [round(pose.joints[i] - joints[i], 2) for i in range(6)]
 
+        source = lua_text.join([
+            lua_text.comment(f"generated by FWS: {action} {pose.name}"),
+            sequences.movej(pose, speed)]) + "\n"
+        problems = fatal(lint_text(source))
+        if problems:                           # pragma: no cover - guard
+            raise HTTPException(500, f"generated program failed lint: "
+                                     f"{problems[0]}")
+        # The path check, on the text that is about to be sent, and before
+        # the confirmation for the reason the zones are asked there. It asks
+        # the controller for calculations only, so a move that is not passed
+        # is never written to it.
+        _unless_passed(
+            programs_api.HOOKS["check_source"](heartbeat.wrap(source)),
+            pose, written=False)
+
         if not (confirm or full_access()):
             raise HTTPException(400, {
                 "message": (
@@ -304,14 +401,6 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
                 "target_joints": pose.joints,
                 "target_tcp": pose.tcp})
 
-        source = lua_text.join([
-            lua_text.comment(f"generated by FWS: {action} {pose.name}"),
-            sequences.movej(pose, speed)]) + "\n"
-        problems = fatal(lint_text(source))
-        if problems:                           # pragma: no cover - guard
-            raise HTTPException(500, f"generated program failed lint: "
-                                     f"{problems[0]}")
-
         previous = None
         with contextlib.suppress(RobotError, IndexError, TypeError):
             previous = d._call("GetLoadedProgram")[1] or None
@@ -320,12 +409,10 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
             upload_lua(d, GOTO_PROGRAM, heartbeat.wrap(source).encode())
         except (TransferError, RobotError) as e:
             raise HTTPException(502, f"could not upload the move: {e}") from e
-        report = programs_api.HOOKS["check_path"](GOTO_PROGRAM)
-        if report["failed"] or not report["complete"]:
-            raise HTTPException(409, {
-                "message": f"blocked by the path check: {report['verdict']}",
-                "failures": report["failures"],
-                "unchecked": report["unchecked_detail"]})
+        # What is loaded and started is the controller's copy, so the check
+        # is made again on the text it gives back.
+        _unless_passed(programs_api.HOOKS["check_path"](GOTO_PROGRAM), pose,
+                       written=True)
 
         # Recorded BEFORE anything that moves: if this process dies after
         # the start, the trail still says what was sent.
@@ -353,7 +440,18 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
     @router.post("/teach/goto")
     def goto(body: GotoBody,
              x_fws_control_token: str | None = Header(default=None)):
-        """Move to a taught pose in one joint move. Off by default."""
+        """Move to a taught pose in one joint move. Off by default.
+
+        Without `confirm` the answer is 400 with how far each joint will
+        travel, and nothing is sent. Every check comes before that answer,
+        the path check of the move's one line included, so a move that would
+        be refused is refused (409) and never offered for confirmation, and
+        nothing is written to the controller for it. For a pose whose joints
+        are not at its tool pose under the active tool and work frame, the
+        409 says how far apart the two are, which tool and work frame the
+        pose was saved with and which are active (`frames`), and
+        `program_written` says whether `fws_goto.lua` was written.
+        """
         return _goto(body.pose, body.speed, body.confirm,
                      x_fws_control_token, action="goto")
 

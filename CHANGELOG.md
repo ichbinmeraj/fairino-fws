@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+Run on the simulator only.
+
+### Changed
+- A go-to or return-home that the path check does not pass is refused
+  before the confirmation, with the reason, and nothing is written to the
+  controller for it. Until now the answer without `confirm` was the
+  invitation to confirm; the refusal came after the confirmation and after
+  `fws_goto.lua` had been uploaded, and its message was the path check's
+  verdict without the reason. The path check now reads the text of the
+  one-line program before it is sent. The copy the controller gives back is
+  checked again after the upload, as before. For a pose whose joints are not
+  at its tool pose, the 409 says how far apart the two are, which tool and
+  work frame the pose was saved with and which are active, and what to do.
+  Its `detail` has `program_written` (false before the upload, true after
+  it), `frames` (`saved_with` and `active`) for such a pose, and `failures`
+  and `unchecked` as before. A request without `confirm` now makes the
+  gateway ask the controller for the path check's calculations (the soft
+  limits, `GetActualTCPPose`, `GetForwardKin`, and `GetInverseKin` where the
+  joints and the pose differ), and for `GetActualTCPNum` and
+  `GetActualWObjNum` when it refuses such a pose. None of these calls is
+  new to a controller.
+- Console, Teach: a go-to that is not sent is explained in a dialog that
+  stays until it is closed. It was a toast, gone after six seconds. A
+  confirmation that is cancelled leaves nothing behind; it used to repeat
+  the confirmation's text as an error.
+
+### Added
+- Path check: an unchecked or failed `MoveJ` whose joints and pose are two
+  places carries `joints_from_pose` (`mm`, `deg`), the distance its text
+  gives, as numbers.
+
 ## [0.1.0a22] — 2026-12-24
 
 One change: the path check judges a joint move on the joints its line
