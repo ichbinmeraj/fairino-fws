@@ -34,6 +34,7 @@ class FakeBox:
         self.calls: list[str] = []
         self.target = 0
         self.error_flags = 0
+        self.warning = 0
         self.answer_commands = True
         self._server = serve(self._feed, "127.0.0.1", 0,
                              process_request=self._http)
@@ -63,7 +64,8 @@ class FakeBox:
             "constants": {"serialNumber": "1000000000",
                           "firmwareVersion": "2.0.2"},
             "variable": {
-                "status": 1, "warning": 0, "error_flags": self.error_flags,
+                "status": 1, "warning": self.warning,
+                "error_flags": self.error_flags,
                 "current_rpm": self.target, "target_rpm": self.target,
                 "current_temp_c": 31.5, "motor_power_w": 8 if on else 0,
                 "vibration_g": 0.0, "motor_stopped": not on,
@@ -224,6 +226,51 @@ class TestRoutes:
                    json={"speed_rpm": 4000, "confirm": True})
         assert r.status_code == 409 and "temperature" in r.text
         assert box.calls == []
+
+    def test_a_warning_is_handed_on_as_its_number(self, fake, tmp_path, box):
+        """The box's feed has a number called `warning` beside its fault
+        flags. A sander on firmware 2.0.2 read 32 there while it was off
+        and reported no fault. What the number means is not documented, so
+        the gateway hands it on as it came, and beside it what it would
+        mean if the box used its fault flags for warnings: a guess, under a
+        name that says so."""
+        box.warning = 32
+        c = _client(fake, tmp_path)
+        _setup(c, box.port)
+        live = _wait_live(c)["live"]
+        assert live["warning"] == 32
+        assert live["warning_guess"] == ["30 V supply"]
+        assert live["error_flags"] == 0 and live["errors"] == []
+
+    def test_a_warning_alone_does_not_refuse_a_start(
+            self, fake, tmp_path, box):
+        """The gateway refuses on a fault flag. It does not know what a
+        warning means, so it shows the warning and leaves the decision to
+        the person or the program that starts the sander."""
+        box.warning = 32
+        c = _client(fake, tmp_path)
+        h = _setup(c, box.port)
+        _wait_live(c)
+        r = c.post(f"{P}/sander/on", headers=h,
+                   json={"speed_rpm": 4000, "confirm": True})
+        assert r.status_code == 200, r.text
+        assert box.calls == ["/api/dc/sdr/start/0/4000"]
+
+    def test_no_warning_has_no_guess(self, fake, tmp_path, box):
+        c = _client(fake, tmp_path)
+        _setup(c, box.port)
+        live = _wait_live(c)["live"]
+        assert live["warning"] == 0 and live["warning_guess"] == []
+
+    @pytest.mark.parametrize("sent", ["supply low", True, 2.5, -32],
+                             ids=["text", "yes", "fraction", "negative"])
+    def test_a_warning_that_is_not_a_count_of_flags_gets_no_guess(
+            self, fake, tmp_path, box, sent):
+        box.warning = sent
+        c = _client(fake, tmp_path)
+        _setup(c, box.port)
+        live = _wait_live(c)["live"]
+        assert live["warning"] == sent and live["warning_guess"] == []
 
     def test_off_needs_no_lease_and_is_confirmed(self, fake, tmp_path, box):
         c = _client(fake, tmp_path)

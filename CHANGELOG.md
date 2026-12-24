@@ -3,6 +3,13 @@
 ## [Unreleased]
 
 ### Added
+- Console, Operate: the sander card names the warning the sander reports
+  ("warning 32") where it said only that there was one. The number is the
+  Compute Box's own and is not documented. `GET /sanding/sander` has
+  `live.warning_guess`: what the number would mean if the box used its
+  fault flags for warnings (32 would be the 30 V supply). Nobody has
+  established that it does, so the card shows that line as a guess. A
+  warning alone still does not refuse a start.
 - `GET /api/v1/safety/settings`: the controller's own safety settings,
   read-only. Joint soft limits, mounting, the configurable inputs set to a
   reduced mode or an external E-stop, and the stop on lost communication

@@ -18,6 +18,25 @@ const say = (e) => {
 
 const rpm = (n) => `${Math.round(n).toLocaleString('en-US')} rpm`;
 
+/** What the card says of the sander's warning: the number as the box sends
+ * it, so that it can be written down and looked up. When the gateway offers
+ * one, also what the number would mean if the box used its fault flags for
+ * warnings. Nobody has established that it does, so that line is a guess
+ * and reads as one. */
+export function warningLines(live) {
+  const w = live && live.warning;
+  if (!w) return [];
+  if (w === true) return ['The sander reports a warning.'];
+  if (typeof w !== 'number') return [`The sander reports a warning: ${w}.`];
+  const out = [`The sander reports warning ${w}.`];
+  const guess = (live.warning_guess || []).filter(Boolean);
+  if (guess.length) {
+    out.push(`If the box uses its fault flags for warnings, ${w} is: ${
+      guess.join(', ')}. Whether it does is not known.`);
+  }
+  return out;
+}
+
 /** Speeds offered for a range: every 1000, plus both ends. */
 export function speedChoices(range) {
   const [lo, hi] = range || [];
@@ -89,7 +108,7 @@ export function sanderCard(host, api, log, toast) {
         if (live.target_rpm) bits.push(`set ${rpm(live.target_rpm)}`);
       }
       if (live.temperature_c != null) bits.push(`${live.temperature_c} °C`);
-      if (live.warning) why.push('The sander reports a warning.');
+      why.push(...warningLines(live));
     } else if (live) {
       tag.className = 'tag bad'; tag.textContent = 'state UNKNOWN';
       why.push(`The sander's status feed is not answering${

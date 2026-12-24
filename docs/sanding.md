@@ -101,7 +101,11 @@ With a link set, `sander_output` and `speed_control` are not used:
 - `POST /sander/off` needs no lease and no confirmation, and reports whether
   the feed shows the motor stopped.
 - `GET /sander` returns `live`: speed, target, temperature, vibration and
-  fault flags as the sander reports them, with their age.
+  fault flags as the sander reports them, with their age. `warning` is the
+  box's own number, handed on as it came. What it means is not documented.
+  `warning_guess` names what it would mean if the box used its fault flags
+  for warnings, which nobody has established: it is a guess, and the
+  console shows it as one. A warning alone does not refuse a start.
 - Every gateway stop, including the open stop route and the lease watchdog,
   tells the box to stop the sander at the same moment it drives the safe
   outputs. The result carries `SanderStop`.
