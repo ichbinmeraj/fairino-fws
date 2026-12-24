@@ -11,7 +11,7 @@
 //   * a value the gateway reports as null is shown as unknown, never as off.
 
 import { ApiError } from './api.js';
-import { confirmGateway, dialog } from './ui.js';
+import { confirmGateway, dialog, notice } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -658,24 +658,36 @@ export function sequenceCard(host, api, log, toast, getPoses, onSteps = null) {
 
 /* ---------------------------------------------------------------- go-to */
 
-/** Go to a pose (or home when pose is null), with the gateway's own text. */
+/** Go to a pose (or home when pose is null), with the gateway's own text.
+ *
+ * The answer to "go to" is a dialog either way. A move the gateway will
+ * send is confirmed first. A move it refuses is explained in a dialog that
+ * stays until it is closed: the reason can be a paragraph (a pose taught
+ * with another tool), and a toast is gone in six seconds. */
 export async function goTo(api, log, toast, pose, speed) {
   const path = pose ? '/api/v1/teach/goto' : '/api/v1/teach/return-home';
   const body = pose ? { pose, speed } : { speed };
-  try {
-    let r;
-    try { r = await api.post(path, body, { timeout: 60000 }); } catch (e) {
-      if (!(e instanceof ApiError && e.status === 400
-          && await confirmGateway(say(e), {
-            title: pose ? `Go to ${pose}?` : 'Return home?',
-            confirmLabel: 'Cell is clear — move' }))) throw e;
+  const notSent = (e) => {
+    log(`go to: ${say(e)}`, 'err');
+    return notice(say(e),
+      { title: pose ? `Not going to ${pose}` : 'Not returning home' });
+  };
+  let r;
+  try { r = await api.post(path, body, { timeout: 60000 }); } catch (e) {
+    // 400 is the gateway's invitation to confirm. Anything else is a no.
+    if (!(e instanceof ApiError && e.status === 400)) { await notSent(e); return; }
+    const go = await confirmGateway(say(e), {
+      title: pose ? `Go to ${pose}?` : 'Return home?',
+      confirmLabel: 'Cell is clear — move' });
+    if (!go) return;        // cancelled: nothing was sent, nothing to add
+    try {
       r = await api.post(path, { ...body, confirm: true }, { timeout: 60000 });
-    }
-    log(`moving to ${r.pose} at ${r.speed}%`, 'warn');
-    toast(`Moving to ${r.pose}. ${r.previous_program
-      ? `Load ${r.previous_program.split('/').pop()} again before the next run.`
-      : ''}`, 'warn');
-  } catch (e) { toast(say(e), 'err'); log(`go to: ${say(e)}`, 'err'); }
+    } catch (e2) { await notSent(e2); return; }
+  }
+  log(`moving to ${r.pose} at ${r.speed}%`, 'warn');
+  toast(`Moving to ${r.pose}. ${r.previous_program
+    ? `Load ${r.previous_program.split('/').pop()} again before the next run.`
+    : ''}`, 'warn');
 }
 
 /* ------------------------------------------------------------ I/O names */

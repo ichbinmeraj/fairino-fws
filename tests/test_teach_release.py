@@ -18,8 +18,10 @@ Everything runs against the simulated controller. Nothing here moves a robot.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
+import re
 import time
 
 import pytest
@@ -28,6 +30,7 @@ from fastapi.testclient import TestClient
 from fws import app as app_mod
 from fws import config as config_mod
 from fws import release, sequences
+from fws.driver import RobotError
 from fws.poses import Pose, PoseError
 from fws.poses_api import _movej
 from fws.release import ReleaseError, ReleaseStore
@@ -50,9 +53,10 @@ def _settings(fake, tmp_path, **extra):
     })
 
 
-@pytest.fixture
-def client(fake, tmp_path):
-    app_mod.create_app(_settings(fake, tmp_path))
+@contextlib.contextmanager
+def _running(fake, tmp_path, **extra):
+    """The gateway on the simulator, with a first status frame in."""
+    app_mod.create_app(_settings(fake, tmp_path, **extra))
     with TestClient(app_mod.app) as c:
         app_mod.capabilities.probe()
         app_mod.control._leases.clear()
@@ -62,6 +66,12 @@ def client(fake, tmp_path):
             time.sleep(0.05)
         yield c
         app_mod.control._leases.clear()
+
+
+@pytest.fixture
+def client(fake, tmp_path):
+    with _running(fake, tmp_path) as c:
+        yield c
 
 
 def _pose(name, joints=(10, -80, 90, -100, -90, 0)):
@@ -551,6 +561,19 @@ def _ready_for_goto(client, speed_cap=10):
     assert r.status_code == 200, r.text
 
 
+def _longer(client, fake, **more):
+    """Save `longer`: joints 20 degrees of J1 from here, with a tool pose
+    50 mm above where the active tool is at those joints, as if the pose
+    had been taught with a longer tool."""
+    here = client.get(f"{API}/state").json()["joints"]
+    there = [here[0] + 20, *here[1:]]
+    tcp = fake.state.tcp(there)
+    tcp[2] += 50.0
+    r = client.put(f"{API}/poses/longer",
+                   json={"joints": there, "tcp": tcp, **more})
+    assert r.status_code in (200, 201), r.text
+
+
 class TestGoto:
     def test_off_by_default(self, client, fake):
         client.post(f"{API}/poses/home/capture", json={})
@@ -673,13 +696,7 @@ class TestGoto:
         is another. The move is a MoveJ that carries both, and which of the
         two a controller goes to is not established."""
         _ready_for_goto(client)
-        here = client.get(f"{API}/state").json()["joints"]
-        there = [here[0] + 20, *here[1:]]
-        tcp = fake.state.tcp(there)
-        tcp[2] += 50.0                  # as if taught with a longer tool
-        r = client.put(f"{API}/poses/longer", json={"joints": there,
-                                                    "tcp": tcp})
-        assert r.status_code in (200, 201), r.text
+        _longer(client, fake)
         r = client.post(f"{API}/teach/goto",
                         json={"pose": "longer", "confirm": True})
         assert r.status_code == 409, r.text
@@ -691,6 +708,157 @@ class TestGoto:
         assert "50.0 mm" in line["why"]
         assert not any(c[0] in ("ProgramLoad", "ProgramRun")
                        for c in fake.calls)
+
+    def test_a_move_that_would_be_refused_is_refused_before_it_is_confirmed(
+            self, client, fake):
+        """Nobody is invited to confirm a move that is then refused."""
+        _ready_for_goto(client)
+        _longer(client, fake)
+        r = client.post(f"{API}/teach/goto", json={"pose": "longer"})
+        assert r.status_code == 409, r.text
+        assert "blocked by the path check" in r.json()["detail"]["message"]
+
+    def test_a_refused_move_writes_nothing_to_the_controller(
+            self, client, fake, asked):
+        """The path check reads the text of the move before it is sent. A
+        move it does not pass is never uploaded, confirmed or not."""
+        _ready_for_goto(client)
+        _longer(client, fake)
+        del asked[:]
+        for body in ({"pose": "longer"}, {"pose": "longer", "confirm": True}):
+            r = client.post(f"{API}/teach/goto", json=body)
+            assert r.status_code == 409, r.text
+            assert r.json()["detail"]["program_written"] is False
+            assert "Nothing was written to the controller" in (
+                r.json()["detail"]["message"])
+        assert "fws_goto.lua" not in fake.files
+        assert [name for name in asked if not name.startswith("Get")] == []
+
+    def test_the_refusal_says_how_far_apart_and_under_which_tool(
+            self, client, fake):
+        """The message is what a person is shown, so the reason and the two
+        ways out are in it: the pose's own tool and work frame, and the ones
+        that are active."""
+        _ready_for_goto(client)
+        _longer(client, fake)           # written by hand: tool 0, frame 0
+        detail = client.post(f"{API}/teach/goto",
+                             json={"pose": "longer"}).json()["detail"]
+        message = detail["message"]
+        assert "longer" in message
+        assert "50.0 mm" in message
+        assert "saved with tool 0 and work frame 0" in message
+        assert "active now are tool 1 and work frame 0" in message
+        assert detail["frames"] == {"saved_with": {"tool": 0, "work": 0},
+                                    "active": {"tool": 1, "work": 0}}
+        (line,) = detail["unchecked"]
+        assert line["joints_from_pose"] == {"mm": 50.0, "deg": 0.0}
+
+    def test_a_pose_taught_with_another_tool_names_both_tools(
+            self, client, fake):
+        """The everyday way to get there: a pose is taught, and a longer
+        tool is mounted and made the active one afterwards."""
+        _ready_for_goto(client)
+        assert client.post(f"{API}/poses/taught/capture",
+                           json={}).status_code == 201
+        fake.state.tool_frames[2] = [0.0, 0.0, 250.0, 0.0, 0.0, 0.0]
+        fake.state.tool_num = 2
+        r = client.post(f"{API}/teach/goto", json={"pose": "taught"})
+        assert r.status_code == 409, r.text
+        message = r.json()["detail"]["message"]
+        assert "200.0 mm" in message
+        assert "saved with tool 1 and work frame 0" in message
+        assert "active now are tool 2 and work frame 0" in message
+        assert "fws_goto.lua" not in fake.files
+
+    def test_the_same_numbers_mean_the_values_have_changed(
+            self, client, fake):
+        """Tool 1 then and tool 1 now, and still two places: the number says
+        nothing about the values behind it."""
+        _ready_for_goto(client)
+        _longer(client, fake, tool=1)
+        message = client.post(f"{API}/teach/goto", json={
+            "pose": "longer"}).json()["detail"]["message"]
+        assert "saved with tool 1 and work frame 0" in message
+        assert "the numbers that are active now" in message
+        assert "active now are" not in message
+
+    def test_the_tools_are_left_out_when_the_controller_does_not_say(
+            self, client, fake, monkeypatch):
+        _ready_for_goto(client)
+        _longer(client, fake)
+        real = app_mod.driver._call
+
+        def no_numbers(method, *args, **kw):
+            if method in ("GetActualTCPNum", "GetActualWObjNum"):
+                raise RobotError(f"{method}: no answer")
+            return real(method, *args, **kw)
+
+        monkeypatch.setattr(app_mod.driver, "_call", no_numbers)
+        detail = client.post(f"{API}/teach/goto",
+                             json={"pose": "longer"}).json()["detail"]
+        assert "saved with tool 0 and work frame 0" in detail["message"]
+        assert "could not be read" in detail["message"]
+        assert detail["frames"]["active"] == {"tool": None, "work": None}
+
+    def test_a_target_the_path_check_fails_is_refused_with_its_reason(
+            self, fake, tmp_path):
+        """A failed line and a line in doubt are refused the same way: before
+        the confirmation, with the reason where a person reads it."""
+        with _running(fake, tmp_path,
+                      **{"limits.z_floor_mm": 100000.0}) as client:
+            _ready_for_goto(client)
+            r = client.post(f"{API}/teach/goto", json={"pose": "home"})
+            assert r.status_code == 409, r.text
+            detail = r.json()["detail"]
+            assert "blocked by the path check" in detail["message"]
+            assert "home" in detail["message"]
+            assert "below the configured floor" in detail["message"]
+            assert detail["program_written"] is False
+            assert "frames" not in detail
+            assert "fws_goto.lua" not in fake.files
+
+    def test_what_the_controller_holds_is_checked_again_after_the_upload(
+            self, client, fake):
+        """The check before the confirmation reads the text that is about to
+        be sent. What is loaded and started is the text the controller gives
+        back, and that is checked as well."""
+        _ready_for_goto(client)
+
+        class StoresAnotherLine(dict):
+            def __setitem__(self, name, body):
+                if name == "fws_goto.lua":
+                    body = re.sub(
+                        rb"MoveJ\((-?[\d.]+)",
+                        lambda m: b"MoveJ(%.4f" % (float(m.group(1)) + 30),
+                        body)
+                super().__setitem__(name, body)
+
+        fake.files = StoresAnotherLine(fake.files)
+        r = client.post(f"{API}/teach/goto",
+                        json={"pose": "home", "confirm": True})
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert "blocked by the path check" in detail["message"]
+        assert detail["program_written"] is True
+        assert ("fws_goto.lua was written to the controller and is not "
+                "loaded") in detail["message"]
+        assert "fws_goto.lua" in fake.files
+        assert not any(c[0] in ("ProgramLoad", "ProgramRun")
+                       for c in fake.calls)
+
+    def test_a_move_that_passes_is_still_confirmed_first(
+            self, client, fake, asked):
+        """The check before the confirmation asks the controller for
+        calculations and reads only, and the answer to a move that passes is
+        the invitation it always was."""
+        _ready_for_goto(client)
+        del asked[:]
+        r = client.post(f"{API}/teach/goto", json={"pose": "home"})
+        assert r.status_code == 400, r.text
+        assert "confirm=true" in r.json()["detail"]["message"]
+        assert "GetForwardKin" in asked
+        assert [name for name in asked if not name.startswith("Get")] == []
+        assert "fws_goto.lua" not in fake.files
 
     def test_the_move_is_a_checked_one_line_program(self, client, fake):
         _ready_for_goto(client)

@@ -223,6 +223,45 @@ class TestTheTwoHalvesMustBeOnePlace:
         why = self._unchecked(self._off(p0=2.0))
         assert "2.0 mm and 0.0 deg" in why
 
+    def test_how_far_apart_is_in_the_report_as_numbers(self):
+        """Whoever reads the report with a program has the distance without
+        reading it out of a sentence."""
+        report = check(movej(LIFTED, self._off(p0=2.0, p5=5.0)),
+                       inverse_kin=the_program_s_way)
+        (entry,) = report["unchecked_detail"]
+        assert entry["joints_from_pose"] == {
+            "mm": pytest.approx(2.0, abs=0.001),
+            "deg": pytest.approx(5.0, abs=0.001)}
+
+    def test_a_line_that_fails_in_doubt_carries_the_distance_too(self):
+        pose = forward(LOWER)
+        pose[5] += 5.0
+        report = check(movej(LOWER, pose), zone_check=something_ahead,
+                       inverse_kin=the_other_way_round)
+        (failure,) = report["failures"]
+        assert failure["joints_from_pose"] == {
+            "mm": pytest.approx(0.0, abs=0.001),
+            "deg": pytest.approx(5.0, abs=0.001)}
+
+    def test_no_distance_is_given_where_none_was_measured(self):
+        def no_answer(joints):
+            raise ValueError("no answer")
+
+        report = check(movej(LIFTED), forward_kin=no_answer,
+                       inverse_kin=the_program_s_way)
+        (entry,) = report["unchecked_detail"]
+        assert "could not be compared" in entry["why"]
+        assert "joints_from_pose" not in entry
+
+        report = check("PTP(p1, 30, -1, 0)\n")
+        (entry,) = report["unchecked_detail"]
+        assert "joints_from_pose" not in entry
+
+        # Failed on a limit alone: nothing was asked, so nothing was measured.
+        report = check(movej([-160.0, -105.0, -170.0, -75.0, 90.0, 46.4]))
+        (failure,) = report["failures"]
+        assert "joints_from_pose" not in failure
+
     def test_the_report_says_what_the_joints_were_compared_for(self):
         """Forward kinematics answers for the tool and the work frame that
         are active. A line written for another tool reads as two places,

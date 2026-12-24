@@ -65,6 +65,7 @@ function ensureDialog() {
  * Resolves to false on cancel; true (or the typed string) on confirm.
  * <dialog>.showModal() gives a real focus trap, Esc handling and inert
  * background for free — no hand-rolled focus management to get wrong.
+ * `cancelLabel: null` leaves one button, for a dialog that asks nothing.
  */
 export function dialog({
   title, body = '', confirmLabel = 'Confirm', cancelLabel = 'Cancel',
@@ -86,7 +87,10 @@ export function dialog({
   const ok = $('dlg-ok');
   ok.textContent = confirmLabel;
   ok.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`;
-  $('dlg-cancel').textContent = cancelLabel;
+  // Set on every use: the element is shared, and a dialog that asks nothing
+  // must not leave the next confirmation without its way out.
+  $('dlg-cancel').hidden = cancelLabel === null;
+  $('dlg-cancel').textContent = cancelLabel ?? '';
 
   const wrap = $('dlg-input-wrap');
   const field = $('dlg-input');
@@ -117,6 +121,17 @@ export function confirmGateway(message, { title = 'Confirm', danger = true,
     title,
     body: `<p class="dlg-quote">${esc(forPeople(message))}</p>`,
     confirmLabel, danger,
+  });
+}
+
+/** The gateway's own words for something it did not do, shown until the
+ * dialog is closed. For an answer that takes longer to read than a toast
+ * stays, or that says what to do next. Nothing is asked. */
+export function notice(message, { title = 'Not done' } = {}) {
+  return dialog({
+    title,
+    body: `<p class="dlg-quote">${esc(forPeople(message))}</p>`,
+    confirmLabel: 'Close', cancelLabel: null,
   });
 }
 

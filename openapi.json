@@ -15748,7 +15748,7 @@
     },
     "/api/v1/teach/goto": {
       "post": {
-        "description": "Move to a taught pose in one joint move. Off by default.",
+        "description": "Move to a taught pose in one joint move. Off by default.\n\nWithout `confirm` the answer is 400 with how far each joint will\ntravel, and nothing is sent. Every check comes before that answer,\nthe path check of the move's one line included, so a move that would\nbe refused is refused (409) and never offered for confirmation, and\nnothing is written to the controller for it. For a pose whose joints\nare not at its tool pose under the active tool and work frame, the\n409 says how far apart the two are, which tool and work frame the\npose was saved with and which are active (`frames`), and\n`program_written` says whether `fws_goto.lua` was written.",
         "operationId": "goto_api_v1_teach_goto_post",
         "parameters": [
           {

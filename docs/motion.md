@@ -413,8 +413,9 @@ to its joints, so:
 - what a controller does with a `MoveJ` whose joints and pose are two
   different places is **not established**: no such line has been run on
   purpose. Such a line is not passed. It is listed in `unchecked` with how
-  far apart the two are, and both places are checked, its joints and its
-  pose solved backwards. A problem at either fails it;
+  far apart the two are, in words and as numbers (`joints_from_pose`, in mm
+  and degrees), and both places are checked, its joints and its pose solved
+  backwards. A problem at either fails it;
 - a `MoveJ` whose joints are names goes to a place that is not in the text.
   Its pose is solved backwards and checked, and where that finds nothing
   the line is in `unchecked`;
