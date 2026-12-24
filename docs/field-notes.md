@@ -110,6 +110,13 @@ The FR20 went from 3.8.1.1 to 3.9.8 through 3.8.2.1 in December 2026.
   SDKs a payload is numbered and tied to a tool.
 - In hand-guide mode, a joint reaching its soft limit raised fault 3/6, and
   the controller left hand-guide mode by itself (FR20, 3.9.8).
+- Joint torque was not N·m at the joint (FR20, 3.9.8). The SDK gives it in
+  N·m. Compared with the arm's own weight, one unit of it stood for about
+  140 N·m on joints 2 and 3, and the same six numbers arrived as the motor
+  current and as the driver torque. `GetJointTorques` answers that same
+  number, so it is no check on it. FWS shows the reading without a unit
+  until a person has compared it with a known torque:
+  [Joint torque](joint-torque.md).
 
 ## How to add your own
 

@@ -1018,6 +1018,29 @@ NO_POSITION_TO_COMPARE = ("skipped: the position in the status frame is not "
                           "a finite number")
 
 
+def _frame_after_this(wait_s: float = 0.5) -> dict[str, typing.Any] | None:
+    """The status data as soon as one more frame is in, or None if none
+    came within `wait_s`.
+
+    For the comparisons with the controller's RPC answers, which call it
+    the moment the answer is in: the reading it returns then arrived after
+    the answer. A frame that came in while the controller was still
+    working on the answer does not do, though it is newer than the reading
+    taken before the question. The arm can start to move, or the load on
+    it change, after that frame and before the answer is made, and the
+    comparison would count a difference that the frame never had.
+    """
+    seen = telemetry.snapshot().get("frames")
+    deadline = time.monotonic() + wait_s
+    while True:
+        now = telemetry.snapshot()
+        if now.get("fresh") and now.get("frames") != seen:
+            return now
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.02)
+
+
 def _cross_check_once() -> str:
     """Compare the joints and TCP in the status frame with what the
     controller answers over RPC, and record the result as evidence.
@@ -1067,13 +1090,8 @@ def _cross_check_once() -> str:
         return "skipped: the controller did not answer"
     # A frame that arrived after the RPC answers, so the two readings
     # bracket them.
-    deadline = time.monotonic() + 0.5
-    after = telemetry.snapshot()
-    while (after.get("frames") == before.get("frames")
-           and time.monotonic() < deadline):
-        time.sleep(0.02)
-        after = telemetry.snapshot()
-    if not after.get("fresh") or after.get("frames") == before.get("frames"):
+    after = _frame_after_this()
+    if after is None:
         return "skipped: no new frame"
     if after.get("raw_joints") is None or after.get("raw_tcp") is None:
         return NO_POSITION_TO_COMPARE
@@ -1103,13 +1121,18 @@ torque_asked = torque_check.Asked()
 
 
 def _torque_check_once() -> str:
-    """Compare a joint torque nobody has confirmed yet with what the
+    """Compare the joint torque in the status data with what the
     controller answers over RPC, and record the result as evidence
-    (fws/torque_check.py says what counts).
+    (fws/torque_check.py says what counts, and what a match is worth:
+    agreement about where the number comes from, never confirmation of
+    what it measures).
 
-    Only while the reading is unconfirmed. One that was checked on site,
-    is confirmed or was contradicted is settled, and its controller is
-    never asked: an FR5 on the 433-byte frame gets no call from this.
+    Only while there is something to learn. A reading that a person
+    confirmed or that was contradicted is settled; one that was compared
+    on site (the FR5's 433-byte frame) or that already matched three times
+    agrees, and its controller is not asked again. After a comparison that
+    settled nothing the controller is asked again only once the arm stands
+    somewhere else.
 
     When to ask, and how, are the position check's rules above: not while
     a program runs, only if the link is free at that moment, and with the
@@ -1125,7 +1148,10 @@ def _torque_check_once() -> str:
     # between the controller would be asked once more for nothing.
     if telemetry.trust.level(before.get("frame_len"),
                              "joint_torque") != frames.DOCUMENTED:
-        return said("skipped: nothing to confirm")
+        return said("skipped: nothing to compare")
+    if telemetry.trust.agrees(before.get("frame_len"), "joint_torque"):
+        return said("skipped: already compared, and the status data holds "
+                    "the controller's own answer")
     first = torque_check.six(before.get("joint_torque_unconfirmed"))
     if first is None or before.get("raw_joints") is None:
         # Withheld by the reader: a number in it is not finite.
@@ -1138,13 +1164,17 @@ def _torque_check_once() -> str:
         # nothing and cost a connection each time.
         return said(f"skipped: this controller does not answer "
                     f"GetJointTorques ({torque_asked.unanswered})")
+    if torque_check.same_pose(before["raw_joints"], torque_asked.nothing_at):
+        # The reading at rest depends on the pose, so this pose would say
+        # what it said last time.
+        return said("skipped: the arm stands where the last comparison "
+                    "settled nothing")
     if driver.busy():
         return said("skipped: driver busy")
     try:
         # The argument is the one the call answered with on site (robot
-        # software 3.8.1.1 and 3.8.5.1). The vendor's Python SDK for robot
-        # software 3.7.6 to 4.0.2 sends no such call, and whether a later
-        # robot software answers it is not known.
+        # software 3.8.1.1, 3.8.5.1 and 3.9.8). The vendor's Python SDK for
+        # robot software 3.7.6 to 4.0.2 sends no such call.
         answer = driver._ok(driver._call("GetJointTorques", 1,
                                          lock_wait_s=0,
                                          timeout_s=BACKGROUND_TIMEOUT_S),
@@ -1165,13 +1195,8 @@ def _torque_check_once() -> str:
         return said("skipped: the controller's answer is not six finite "
                     "numbers")
     # A frame that arrived after the answer, so two readings bracket it.
-    deadline = time.monotonic() + 0.5
-    after = telemetry.snapshot()
-    while (after.get("frames") == before.get("frames")
-           and time.monotonic() < deadline):
-        time.sleep(0.02)
-        after = telemetry.snapshot()
-    if not after.get("fresh") or after.get("frames") == before.get("frames"):
+    after = _frame_after_this()
+    if after is None:
         return said("skipped: no new frame")
     second = torque_check.six(after.get("joint_torque_unconfirmed"))
     if second is None or after.get("raw_joints") is None:
@@ -1184,16 +1209,19 @@ def _torque_check_once() -> str:
     if verdict.kind == torque_check.UNSTEADY:
         return said(f"skipped: the joint torque is not steady: "
                     f"{verdict.detail}")
+    settled = verdict.kind in (torque_check.MATCH, torque_check.MISMATCH)
+    torque_asked.nothing_at = None if settled else list(after["raw_joints"])
+    if not settled:
+        if verdict.kind == torque_check.UNLOADED:
+            return said(f"compared: all six are near zero, so that they "
+                        f"agree says nothing ({verdict.detail})")
+        return said(f"compared: neither the same nor far apart, which "
+                    f"settles nothing ({verdict.detail})")
     telemetry.trust.compare(
         after.get("frame_len"), "joint_torque",
-        verdict.kind != torque_check.MISMATCH,
-        informative=verdict.kind == torque_check.MATCH,
-        detail=verdict.detail)
+        verdict.kind == torque_check.MATCH, detail=verdict.detail)
     if verdict.kind == torque_check.MATCH:
         return said(f"compared: joint torque matches, {verdict.detail}")
-    if verdict.kind == torque_check.UNLOADED:
-        return said(f"compared: no joint carries load, so the match says "
-                    f"nothing ({verdict.detail})")
     return said(f"compared: joint torque does NOT match, {verdict.detail}")
 
 

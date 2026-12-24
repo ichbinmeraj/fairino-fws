@@ -335,6 +335,7 @@
     "Lua argument counts that compile and ran on the FR20: MoveL 30, MoveJ 29, FT_Control 24, FT_Guard 26, FT_FindSurface 7 (8 is refused as a wrong argument count)",
     "the status frame cuts the loaded program's name at 20 characters: FWS reports it as loaded_program_truncated",
     "the command channel is typed: one whole number sent as an integer in a list of doubles is answered with fault -501, 'Value of type INT supplied where type DOUBLE was expected' (GetForwardKin once and GetInverseKinRef three times, on the FR20, 23 Dec 2026); the integer type argument of GetInverseKinRef is accepted as an integer. POST /invoke sends a list in the type FAIRINO's SDK sends it, however the caller wrote its numbers",
+    "joint torque in the status data is not N·m at the joint: compared with the arm's own weight on the FR20 (recordings of 18 and 19 Dec 2026), one unit stood for about 140 N·m on joints 2 and 3, and over CNDE the same six numbers arrive as motor current and as driver torque (23 Dec 2026). GetJointTorques answers that same number. FWS shows it without a unit until a person has compared it with a known torque: docs/joint-torque.md",
     "run on the FR20, 17 to 22 Dec 2026: 48 program starts through FWS, one of them a program FWS generated (a go-to that ended within 0.02 mm). One stop of a moving program was timed (program stopped after 0.07 s, standstill after 0.27 s, from a 10 Hz log, before the CNDE source); a repeat at full rate is still owed, so this release is not marked verified"
    ]
   },
@@ -799,7 +800,7 @@
   {
    "bytes": 433,
    "seen_on": "v3.8.5.1",
-   "note": "FR5. Positions, torque, program and force were compared with the Get* RPCs on site.",
+   "note": "FR5. Positions, torque, program and force were compared with the Get* RPCs on site. For joint torque that shows that the frame holds the controller's own number, not what the number measures, so it is handed on labelled and nothing relies on it (docs/joint-torque.md).",
    "byte_order": "little",
    "fields": [
     {
@@ -856,7 +857,7 @@
      "format": "6d",
      "size": 48,
      "trust_key": "joint_torque",
-     "trust": "checked"
+     "trust": "documented"
     },
     {
      "field": "program_name",

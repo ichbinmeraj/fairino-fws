@@ -126,6 +126,44 @@ class TestExplicitRecordings:
         assert "j1" in csv.splitlines()[0]
         assert "7.5" in csv.splitlines()[1]
 
+    def test_csv_keeps_a_torque_nobody_confirmed_in_columns_of_its_own(
+            self, tmp_path):
+        """torque1..6 are N·m, so they stay empty for a reading nobody has
+        confirmed. The numbers the controller reported stand beside them
+        under a name that says what they are: a spreadsheet of a run must
+        not lose them, and must not pass them off as N·m either
+        (docs/joint-torque.md)."""
+        reported = [0.0, 2.4048, 0.5358, 0.078, -0.003, 0.013]
+        rec = FlightRecorder(tmp_path)
+        rec.start("csv")
+        rec.feed({**_frame(), "joint_torque": None,
+                  "joint_torque_unconfirmed": reported})
+        rec.feed({**_frame(), "joint_torque": reported,
+                  "joint_torque_unconfirmed": None})
+        rec.stop()
+        header, labelled, confirmed = rec.as_csv("csv.jsonl").splitlines()
+        cols = header.split(",")
+        assert [c for c in cols if c.startswith("torque")] == [
+            *(f"torque{i}" for i in range(1, 7)),
+            *(f"torque_unconfirmed{i}" for i in range(1, 7))]
+        row = dict(zip(cols, labelled.split(","), strict=True))
+        assert [row[f"torque{i}"] for i in range(1, 7)] == [""] * 6
+        assert row["torque_unconfirmed2"] == "2.4048"
+        row = dict(zip(cols, confirmed.split(","), strict=True))
+        assert row["torque2"] == "2.4048"
+        assert [row[f"torque_unconfirmed{i}"] for i in range(1, 7)] == [""] * 6
+
+    def test_a_recording_without_the_labelled_torque_still_exports(
+            self, tmp_path):
+        """Rows written by an older gateway have no such key."""
+        rec = FlightRecorder(tmp_path)
+        rec.start("csv")
+        rec.feed(_frame(7.5))
+        rec.stop()
+        header, row = rec.as_csv("csv.jsonl").splitlines()
+        cells = dict(zip(header.split(","), row.split(","), strict=True))
+        assert cells["torque_unconfirmed1"] == ""
+
 
 class TestNamesFromUrlsCannotEscape:
     @pytest.mark.parametrize("bad", ["../../etc/passwd", "../secret.jsonl",

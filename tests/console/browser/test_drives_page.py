@@ -2,12 +2,15 @@
 
 - Robot software 3.9.8 read over CNDE: the controller sends joint speed,
   motor current and drive temperature, and joint torque that nothing has
-  confirmed. The page shows all four, per joint, and marks the torque.
+  confirmed. The page shows all four, per joint, and marks the torque. The
+  simulator sends what an FR20 on that release sent, the same numbers as
+  current and as torque: the page says that they are one reading and puts
+  a unit over neither (docs/joint-torque.md).
 - The same, with a controller that refuses the name for the temperature, as
   a release does that predates it: the column is empty and the page says so.
 - The simulator as it comes (an FR5 read on port 8083): the gateway reads
-  none of the three there. The page shows the torque and says where the
-  others come from.
+  none of the three there. The page shows the torque, marked, and says
+  where the others come from.
 
 The last two tests stand between the page and the gateway's stream to hold
 frames back and to age them, and hold the page to saying that its numbers
@@ -55,6 +58,12 @@ TABLE = """(keys) => Object.fromEntries(keys.map((k) => [k,
     .map((td) => td.textContent)]))"""
 NOTES = ("() => [...document.querySelectorAll('#dr-notes p')]"
          ".map((p) => p.textContent)")
+UNITS = """(keys) => Object.fromEntries(keys.map((k) => [k,
+  document.querySelector(`#dr-table [data-dr-unit="${k}"]`).textContent]))"""
+SAME_NOTE = (
+    "Current and torque are the same numbers: this robot software sends "
+    "one reading under both names. One number cannot be both amperes and "
+    "N·m, so the current column has no unit.")
 TORQUE_DRAWN = ("() => { const td = document.querySelector("
                 "'#dr-table td[data-dr=\"joint_torque\"]');"
                 " return td && /\\d/.test(td.textContent); }")
@@ -125,18 +134,20 @@ def test_every_column_shows_what_the_controller_sends(browser, cnde):
         frame = page.evaluate(ONE_FRAME)
         assert frame["source"] == "cnde"
         shown = page.evaluate(TABLE, KEYS)
-        for key, digits in (("joint_vel", 2), ("joint_current", 2),
+        for key, digits in (("joint_vel", 2), ("joint_current", 3),
                             ("joint_temp", 1)):
             sent = frame["dynamics"][key]
             assert len(sent) == 6
             assert shown[key] == [fixed(v, digits) for v in sent], key
         torque = frame["joint_torque_unconfirmed"]
-        assert shown["joint_torque"] == [fixed(v, 2) for v in torque]
+        assert shown["joint_torque"] == [fixed(v, 3) for v in torque]
         # Each joint has a number of its own: the simulator's J2 carries
         # more than its J5, and the page shows what was sent.
         assert len(set(shown["joint_torque"])) > 1
         assert shown["joint_temp"] == ["30.0"] * 6
-        assert page.evaluate(NOTES) == []
+        # One reading under two names, as the FR20 sent it.
+        assert shown["joint_current"] == shown["joint_torque"]
+        assert page.evaluate(NOTES) == [SAME_NOTE]
         assert page.locator("#dr-stale").is_hidden()
         assert page.evaluate(
             "() => [...document.querySelectorAll('#dr-table tbody tr')]"
@@ -154,8 +165,27 @@ def test_a_torque_nothing_confirmed_is_marked_in_its_column(browser, cnde):
         assert tag.text_content() == "unconfirmed"
         head = page.locator("#dr-table thead th").nth(4)
         assert "Torque" in head.text_content()
-        assert "N·m" in head.text_content()
         assert "nothing relies on it" in head.get_attribute("title")
+        assert "without a unit" in head.get_attribute("title")
+    finally:
+        page.close()
+
+
+def test_a_unit_stands_only_where_something_supports_it(browser, cnde):
+    """No "N·m" over a torque nobody has confirmed, and no "A" over a
+    current that is the torque's number."""
+    page = open_drives(browser, cnde)
+    try:
+        page.wait_for_function(
+            "() => document.querySelectorAll('#dr-notes p').length > 0",
+            timeout=8000)
+        assert page.evaluate(UNITS, KEYS) == {
+            "joint_vel": "°/s", "joint_current": "", "joint_temp": "°C",
+            "joint_torque": ""}
+        heads = page.locator("#dr-table thead th")
+        assert "N·m" not in heads.nth(4).text_content()
+        assert re.sub(r"\s+", " ", heads.nth(2).text_content()).strip() == (
+            "Current")
     finally:
         page.close()
 
@@ -253,7 +283,7 @@ def test_a_name_the_robot_software_refuses_is_said(browser, no_temperature):
             fixed(v, 2) for v in frame["dynamics"]["joint_vel"]]
         assert page.evaluate(NOTES) == [
             "Temperature: this robot software does not send it (the "
-            "controller refused the name actual_joint_temp)."]
+            "controller refused the name actual_joint_temp).", SAME_NOTE]
     finally:
         page.close()
 
@@ -266,10 +296,14 @@ def test_on_8083_the_page_says_where_the_readings_come_from(browser, on_8083):
         shown = page.evaluate(TABLE, KEYS)
         for key in ("joint_vel", "joint_current", "joint_temp"):
             assert shown[key] == ["—"] * 6
-        # This frame's joint torque was compared on site: no mark.
+        # This frame's joint torque was compared with the controller's
+        # call on site. That shows where the number comes from, not what
+        # it measures, so it is marked here too.
+        assert frame["joint_torque"] is None
         assert shown["joint_torque"] == [
-            fixed(v, 2) for v in frame["joint_torque"]]
-        assert page.locator("#dr-unconfirmed").is_hidden()
+            fixed(v, 3) for v in frame["joint_torque_unconfirmed"]]
+        assert page.locator("#dr-unconfirmed").is_visible()
+        assert page.evaluate(UNITS, KEYS)["joint_torque"] == ""
         note, = page.evaluate(NOTES)
         assert note == (
             "Speed, current and temperature: the gateway reads these from "

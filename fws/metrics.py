@@ -100,12 +100,26 @@ def render(*, telemetry_snapshot: dict[str, Any], errors: dict[str, Any],
         for i, v in enumerate(joints, start=1):
             add(_line("fws_joint_position_degrees", v, f'{{joint="j{i}"}}'))
 
+    # Two names for joint torque. _nm is filled only by a reading a person
+    # confirmed to be N·m at the joint. _reported is the controller's
+    # number either way, for a dashboard that plots what the arm says:
+    # an alert that needs N·m must not read it (docs/joint-torque.md).
     torques = telemetry_snapshot.get("joint_torque") or []
     if torques:
-        add("# HELP fws_joint_torque_nm Live joint torques.\n")
+        add("# HELP fws_joint_torque_nm Live joint torques, once a person "
+            "has confirmed the reading.\n")
         add("# TYPE fws_joint_torque_nm gauge\n")
         for i, v in enumerate(torques, start=1):
             add(_line("fws_joint_torque_nm", v, f'{{joint="j{i}"}}'))
+    reported = (torques
+                or telemetry_snapshot.get("joint_torque_unconfirmed") or [])
+    if reported:
+        add("# HELP fws_joint_torque_reported Joint torque as the "
+            "controller reports it: no unit until a person has confirmed "
+            "one.\n")
+        add("# TYPE fws_joint_torque_reported gauge\n")
+        for i, v in enumerate(reported, start=1):
+            add(_line("fws_joint_torque_reported", v, f'{{joint="j{i}"}}'))
 
     # -- the safety layer --------------------------------------------------
     # The watchdog being unhealthy means a client that disconnects mid-move

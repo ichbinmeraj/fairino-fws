@@ -9,7 +9,7 @@
 
 | Topic | Type | From | Notes |
 |---|---|---|---|
-| `joint_states` | `sensor_msgs/JointState` | `/ws/state` `joints`, `joint_torque` | radians; names from the URDF FWS serves (`j1`..`j6`); `effort` in N·m when FWS trusts the torque, else empty; `velocity` always empty |
+| `joint_states` | `sensor_msgs/JointState` | `/ws/state` `joints`, `joint_torque` | radians; names from the URDF FWS serves (`j1`..`j6`); `effort` in N·m once a person has confirmed the joint torque ([Joint torque](joint-torque.md)), else empty; `velocity` always empty |
 | `tcp_pose` | `geometry_msgs/PoseStamped` | `/ws/state` `tcp` | metres, stamped `base_link`; **only while work frame 0 is active**, or the source does not name the work frame |
 | `/tf` | `base_link` → `fws_tcp` | `/ws/state` `tcp` | the tool pose as the controller reports it; same condition as `tcp_pose` |
 | `wrench` | `geometry_msgs/WrenchStamped` | `/ws/state` `force` | **only when FWS trusts the force on this firmware** |

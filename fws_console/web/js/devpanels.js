@@ -982,8 +982,11 @@ async function config(root, apiClient, log, toast) {
         <span class="tag warn">unconfirmed</span> ${esc(r.trust_note || '')}</div>` : ''}
       ${r.last_comparison ? `<div class="small faint" style="margin-bottom:6px">
         Last comparison with the controller: ${esc(r.last_comparison)}</div>` : ''}
-      <dl class="kv">${Object.entries(r.joint_torque_nm || {})
-        .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${Number(v).toFixed(3)} Nm</dd>`).join('')}</dl>
+      <dl class="kv">${Object.entries(r.joint_torque_reported || {})
+        .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${Number(v).toFixed(3)}${
+          r.unit ? ` ${esc(r.unit)}` : ''}</dd>`).join('')}</dl>
+      ${r.unit_note ? `<div class="small faint" style="margin-top:6px">
+        ${esc(r.unit_note)}</div>` : ''}
       <div class="small faint" style="margin-top:6px">${esc(r.source || '')}</div>`);
     loadSlots();
     load('/api/v1/gripper', '#cf-grip', (r) => `

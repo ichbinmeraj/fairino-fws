@@ -370,27 +370,37 @@ How a field becomes `confirmed`:
   the controller does not answer within the short background timeout
   (0.4 s) is skipped: it is neither a match nor a mismatch, and the next
   turn asks again.
-- **Joint torque**, where nothing has confirmed it on this robot software
-  (over CNDE, and in the 657-byte frame): three matches with the
-  controller's answer to `GetJointTorques(1)`. The gateway asks every
-  `cross_check_s` while the reading is unconfirmed, no program runs and the
-  arm is still, under the same rules as the position cross-check. Two
-  readings of a joint agree within 1 N·m or 10 %, whichever is larger. A
-  match counts only when a joint carries at least 5 N·m: six numbers near
-  zero agree with six numbers near zero in any unit, sign and order. The
-  stream is read before and after the controller answers, and if its own two
-  readings differ by more than that tolerance the turn is skipped, so noise
-  cannot contradict a reading that is right. Once the reading is confirmed,
-  contradicted or was checked on site, the controller is not asked.
+- **Joint torque** is the one reading that a match with the RPC answer
+  does not confirm. `GetJointTorques(1)` answers the number the status data
+  carries, so a match shows where the number comes from and not what it
+  measures. On an FR20 with robot software 3.9.8 the two agreed, and one
+  unit of them was about 140 N·m at the joint
+  ([Joint torque](joint-torque.md)). Only a person confirms this reading,
+  with `POST /api/v1/telemetry/trust/joint_torque/attest`, after comparing
+  it with a torque that is known.
+
+  The gateway still compares the two, every `cross_check_s` while no
+  program runs and the arm is still, under the same rules as the position
+  cross-check. Two sets of six numbers are the same when no joint differs
+  by more than 10 % of the largest number compared, and far apart when one
+  differs by more than 50 %. Three matches are kept as evidence that the
+  stream holds the controller's own answer, and the controller is then not
+  asked again. Three comparisons in a row that are far apart take the
+  reading off the screen. In between nothing is settled, and nothing is
+  settled when the largest number is below 1.0: six numbers near zero agree
+  with six numbers near zero on any scale, in any sign and order. The
+  stream is read before and after the controller answers, and if its own
+  two readings are not the same the turn is skipped, so noise cannot
+  contradict a reading that is right. After a turn that settled nothing the
+  controller is asked again only once the arm stands somewhere else.
 
   The vendor's Python SDK for robot software 3.7.6 to 4.0.2 does not send
   `GetJointTorques`; in the newest, the function of that name reads the
-  status data. The controller answered the call in N·m on robot software
-  3.8.1.1 and 3.8.5.1, on site; whether a later robot software answers it
-  is not known. A controller that answers with a fault is not
-  asked again while the gateway runs, and then only a person can confirm
-  the reading. `GET /api/v1/sensors/joint_torques` says which of these
-  applies in `trust_note`, and what the last turn said in `last_comparison`.
+  status data. The controller answered the call on robot software 3.8.1.1,
+  3.8.5.1 and 3.9.8, on site. A controller that answers with a fault is not
+  asked again while the gateway runs. `GET /api/v1/sensors/joint_torques`
+  says which of these applies in `trust_note`, and what the last turn said
+  in `last_comparison`.
 - **E-stop state**: only a person can exercise it. After the supervised test,
   record it with `POST /api/v1/telemetry/trust/estop/attest`.
 

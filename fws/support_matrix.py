@@ -194,6 +194,13 @@ _RELEASES: tuple[Release, ...] = (
         "GetInverseKinRef is accepted as an integer. POST /invoke sends "
         "a list in the type FAIRINO's SDK sends it, however the caller "
         "wrote its numbers",
+        "joint torque in the status data is not N·m at the joint: "
+        "compared with the arm's own weight on the FR20 (recordings of "
+        "18 and 19 Dec 2026), one unit stood for about 140 N·m on joints "
+        "2 and 3, and over CNDE the same six numbers arrive as motor "
+        "current and as driver torque (23 Dec 2026). GetJointTorques "
+        "answers that same number. FWS shows it without a unit until a "
+        "person has compared it with a known torque: docs/joint-torque.md",
         "run on the FR20, 17 to 22 Dec 2026: 48 program starts through "
         "FWS, one of them a program FWS generated (a go-to that ended "
         "within 0.02 mm). One stop of a moving program was timed (program "

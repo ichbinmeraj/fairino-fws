@@ -60,5 +60,5 @@ software version with the results.
 5. **Blending.** A blended sequence with and without the heartbeat: compare
    the paths and times.
 
-Record the results in knowledge-base file 14 and in `CHANGELOG.md`; switch
-`[heartbeat] enabled` on for that arm only once steps 1 to 3 pass.
+Record the results in `CHANGELOG.md`; switch `[heartbeat] enabled` on for
+that arm only once steps 1 to 3 pass.

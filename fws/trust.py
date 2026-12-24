@@ -10,6 +10,10 @@ running system and decides whether the controller agrees:
 * A field the controller also answers over RPC (joints, TCP, fault codes) is
   CONFIRMED after repeated matches on values that carry information. Zero
   fault codes matching zero is not information.
+* Joint torque is compared with the RPC too, and the matches are kept as
+  agreement (agrees()) and confirm nothing: the RPC answers the same number,
+  and what that number measures is the open question
+  (frames.RPC_IS_NOT_PROOF). A person confirms it.
 * A field only a person can exercise (the physical E-stop) is CONFIRMED when
   someone at the cell attests that the display followed the button.
 
@@ -118,13 +122,32 @@ class FieldTrust:
         if base == frames.CONTRADICTED:
             return base
         if (len(rec["followed"]) >= 2
-                or rec["matches"] >= MATCHES_TO_CONFIRM
+                or (rec["matches"] >= MATCHES_TO_CONFIRM
+                    and key not in frames.RPC_IS_NOT_PROOF)
                 or rec["attested"]):
             return frames.CONFIRMED
         return base
 
     def trusted(self, frame_len: int | None, key: str) -> bool:
         return self.level(frame_len, key) in frames.TRUSTED
+
+    def agrees(self, frame_len: int | None, key: str) -> bool:
+        """Whether the frame's `key` holds what the controller's own RPC
+        answers: compared on site for this layout, or matched by the
+        gateway as often as confirms another field. For a key of
+        frames.RPC_IS_NOT_PROOF this is all a comparison can say, and it is
+        not trust."""
+        lay = frames.layout_for(frame_len) if frame_len else None
+        if lay is None or key not in lay.trust_keys():
+            return False
+        if self._level_in(lay, frame_len, key) == frames.CONTRADICTED:
+            return False
+        if key in lay.checked:
+            return True
+        with self._lock:
+            rec = (self._data.get(str(frame_len), {}).get("keys", {})
+                   .get(key))
+        return rec is not None and rec["matches"] >= MATCHES_TO_CONFIRM
 
     def levels(self, frame_len: int | None) -> dict[str, str]:
         lay = frames.layout_for(frame_len) if frame_len else None
@@ -142,12 +165,15 @@ class FieldTrust:
     # ------------------------------------------------------------ evidence
     def _note(self, frame_len: int, key: str,
               change: Callable[[dict[str, Any]], None], why: str) -> None:
-        before = self.level(frame_len, key)
+        def taken_for() -> tuple[str | None, bool]:
+            return self.level(frame_len, key), self.agrees(frame_len, key)
+
+        before = taken_for()
         with self._lock:
             rec = self._rec(frame_len, key)
             change(rec)
             rec["last"] = {"at": round(time.time(), 1), "what": why}
-        if self.level(frame_len, key) != before:
+        if taken_for() != before:
             with self._lock:
                 self._save()
 
