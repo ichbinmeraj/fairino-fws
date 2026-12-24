@@ -44,7 +44,12 @@ from typing import Any
 
 from . import frames
 from .finite import Withheld
-from .trust import MATCHES_TO_CONFIRM, MISSES_TO_CONTRADICT
+from .trust import (
+    AGREED,
+    MATCHES_TO_CONFIRM,
+    MISSES_TO_CONTRADICT,
+    kept_count,
+)
 
 PORT = 20005
 HEAD = b"\x5a\x5a"
@@ -373,9 +378,10 @@ class CndeTrust:
                     self._software = kept.get("software") or None
                     for key, rec in (kept.get("keys") or {}).items():
                         if key in COMPARED:
-                            self._matches[key] = int(rec.get("matches", 0))
-                            self._mismatch[key] = int(
-                                rec.get("mismatches", 0))
+                            self._matches[key] = kept_count(
+                                rec, AGREED, "matches")
+                            self._mismatch[key] = kept_count(
+                                rec, "mismatches")
 
     def _save(self) -> None:
         if self.path is None:
@@ -386,7 +392,7 @@ class CndeTrust:
                 "attested": self._attested,
                 "compared": {
                     "software": self._software,
-                    "keys": {k: {"matches": self._matches[k],
+                    "keys": {k: {AGREED: self._matches[k],
                                  "mismatches": self._mismatch[k]}
                              for k in sorted(COMPARED)
                              if self._matches[k] or self._mismatch[k]}},

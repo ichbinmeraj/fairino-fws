@@ -45,6 +45,39 @@ MATCHES_TO_CONFIRM = 3
 MISSES_TO_CONTRADICT = 3
 EXPECT_WITHIN_S = 1.5        # frames arrive every 0.1 s by default
 
+#: What the matches of a frames.RPC_IS_NOT_PROOF key are called on disk,
+#: in this store's file and in the CNDE store's. Up to 0.1.0a20 they were
+#: kept as "matches" like every other key's, and those builds took three of
+#: them for a confirmation. This gateway counts a match from a smaller
+#: reading than they did, so its three are kept under a name they do not
+#: read: a build of then, started again on the same data directory to undo
+#: an install, gets no confirmed joint torque out of them.
+AGREED = "agreed"
+
+
+def kept_count(rec: Any, *names: str) -> int:
+    """The counts a kept record holds under `names`, added up. Whatever is
+    not a whole number above zero counts as nothing: the file is read at
+    startup, and a damaged one must not stop the gateway."""
+    if not isinstance(rec, dict):
+        return 0
+    total = 0
+    for name in names:
+        n = rec.get(name, 0)
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            total += n
+    return total
+
+
+def _records_of(data: dict[str, Any], keys: frozenset[str]) -> list[Any]:
+    """The kept records of `keys`, for every frame length in `data`."""
+    found = []
+    for entry in data.values():
+        kept = entry.get("keys") if isinstance(entry, dict) else None
+        if isinstance(kept, dict):
+            found += [kept[k] for k in keys if isinstance(kept.get(k), dict)]
+    return found
+
 
 class FieldTrust:
     def __init__(self, path: Path | None = None):
@@ -66,13 +99,28 @@ class FieldTrust:
                 self._data = data
         except (OSError, ValueError):
             self._data = {}
+        # In memory a match is a match for every key, and level() and
+        # agrees() say what it is worth. Only the file tells them apart
+        # (AGREED). Matches an older build left there count as well.
+        for rec in _records_of(self._data, frames.RPC_IS_NOT_PROOF):
+            if AGREED in rec:
+                rec["matches"] = kept_count(rec, AGREED, "matches")
+                del rec[AGREED]
 
     def _save(self) -> None:
         if self.path is None:
             return
+        out: dict[str, Any] = json.loads(json.dumps(self._data))
+        for rec in _records_of(out, frames.RPC_IS_NOT_PROOF):
+            agreed = kept_count(rec, "matches")
+            if agreed:
+                rec[AGREED] = agreed
+            # Still there, because an older build reads it without asking
+            # whether it is.
+            rec["matches"] = 0
         with contextlib.suppress(OSError):
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._data, indent=1, sort_keys=True))
+            tmp.write_text(json.dumps(out, indent=1, sort_keys=True))
             os.replace(tmp, self.path)
 
     def _rec(self, frame_len: int, key: str) -> dict[str, Any]:
