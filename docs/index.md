@@ -50,4 +50,4 @@ curl http://127.0.0.1:8000/api/v1/state
 - **[Deployment](reference-and-deployment.md)** — binding, authentication, and the two-network host model FWS expects.
 
 !!! warning "Pre-1.0"
-    FWS is early alpha. The API surface does not change silently — `openapi.json` is committed and CI fails on drift — but pin an exact alpha while pre-1.0, e.g. `fairino-fws==0.1.0a21`. FWS is an independent project and is not affiliated with or endorsed by Fairino / FAIR Innovation.
+    FWS is early alpha. The API surface does not change silently — `openapi.json` is committed and CI fails on drift — but pin an exact alpha while pre-1.0, e.g. `fairino-fws==0.1.0a22`. FWS is an independent project and is not affiliated with or endorsed by Fairino / FAIR Innovation.

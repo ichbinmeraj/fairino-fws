@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## [0.1.0a22] — 2026-12-24
+
+One change: the path check judges a joint move on the joints its line
+gives. It read the pose of a `MoveJ` only and solved that backwards, which
+can answer in another configuration of the arm than the program's. A joint
+move could then pass or fail for joints it never goes to.
+
+A client that reads the path check's answer should read "Changed" below.
+`POST /teach/goto` is now refused for a pose whose joints are not at its
+tool pose under the tool and the work frame that are active, where it was
+sent before.
+
+Left alone, the gateway sends a controller no call that 0.1.0a21 did not
+send. When a check is asked for, it asks `GetForwardKin` once for a joint
+move whose joints are numbers inside the soft limits, where it asked
+`GetInverseKin`. It asks `GetInverseKin` as well where the two halves of
+the line turn out to be different places, and the program builder asks
+both. Neither call is new to a controller: 0.1.0a21 sends `GetForwardKin`
+at every start and `GetInverseKin` at every check. Run on the simulator
+only. When this was cut, 0.1.0a21 was not on PyPI: this release holds
+everything in its section below as well.
+
 ### Fixed
 - The path check judged a `MoveJ` on the wrong joints. A `MoveJ` line names
   one place twice: six joints, then the pose of the tool there, and a joint
