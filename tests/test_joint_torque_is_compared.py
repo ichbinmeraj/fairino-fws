@@ -560,7 +560,7 @@ class TestWhatIsKeptDoesNotConfirmItForAnOlderBuild:
 
     def test_the_evidence_route_counts_as_before(self, tmp_path):
         """What the file calls it is the file's business: a caller of
-        GET /telemetry/trust reads `matches`, on both sources."""
+        GET /telemetry/layout reads `matches`, on both sources."""
         t = trust_mod.FieldTrust(tmp_path / "telemetry_trust.json")
         c = cnde.CndeTrust(tmp_path / "cnde_trust.json")
         for _ in range(2):

@@ -169,7 +169,7 @@ rests on recordings from one FR20.
   joint 2, which they never counted. Under the old name, a data directory
   this gateway had run on would have made one of those builds show a
   confirmed joint torque in N·m when an install was undone. A file they
-  wrote is read as before, and `GET /telemetry/trust` shows `matches` as
+  wrote is read as before, and `GET /telemetry/layout` shows `matches` as
   before.
 - Simulator: over CNDE the motor current carries the joint torque's
   numbers, as an FR20 on robot software 3.9.8 sent them. It was zeros
