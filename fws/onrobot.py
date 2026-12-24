@@ -73,6 +73,20 @@ def decode_errors(flags: int) -> list[str]:
     return [name for bit, name in ERROR_BITS.items() if flags & bit]
 
 
+def guess_warning(value: Any) -> list[str]:
+    """What a warning number would mean if the box used its fault flags for
+    warnings.
+
+    Nothing establishes that it does. The feed's `warning` is not
+    documented; a Sander on firmware 2.0.2 read 32 there while it was off
+    and no fault flag was set, and 32 is the flag ERROR_BITS names "30 V
+    supply". So this is a guess, and it is named as one wherever it is
+    shown. Anything but a whole number above zero gets none."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return []
+    return decode_errors(value)
+
+
 def parse_frame(text: str) -> tuple[str, Any]:
     """One Engine.IO v4 text frame -> (kind, payload).
 
@@ -189,6 +203,7 @@ class OnRobotSander:
             "motor_power_w": v.get("motor_power_w"),
             "vibration_g": v.get("vibration_g"),
             "warning": v.get("warning"),
+            "warning_guess": guess_warning(v.get("warning")),
             "error_flags": flags,
             "errors": decode_errors(flags),
             "button_pressed": bool(v.get("button_pressed")),
