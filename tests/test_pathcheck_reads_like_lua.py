@@ -218,6 +218,8 @@ class TestTheMovesLuaMakesAreInTheList:
         report = pathcheck.validate(
             CODE_THAT_USED_TO_HIDE["a move in the arguments of a move"][0],
             inverse_kin=lambda p: [0.0] * 6,
+            # The inner move is a MoveJ: its joints are at its pose.
+            forward_kin=lambda joints: list(pose(20)),
             joint_limits=lambda: [(-175.0, 175.0)] * 6)
         assert report["motion_calls_found"] == 2 and report["checked"] == 2
 

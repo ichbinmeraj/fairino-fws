@@ -381,6 +381,7 @@ class TestProgramsAreChecked:
             report = pathcheck.validate(
                 self._program(bad),
                 inverse_kin=lambda pose: d.inverse_kin(pose, 0, -1),
+                forward_kin=d.forward_kin,
                 joint_limits=d.joint_limits,
                 zone_check=app_mod.zone_guard.program_checker())
             assert report["failed"] == 1 and not report["safe_to_run"]
@@ -397,9 +398,11 @@ class TestProgramsAreChecked:
             report = pathcheck.validate(
                 self._program([j[0] - 10, *j[1:]]),
                 inverse_kin=lambda pose: d.inverse_kin(pose, 0, -1),
+                forward_kin=d.forward_kin,
                 joint_limits=d.joint_limits,
                 zone_check=app_mod.zone_guard.program_checker())
             assert report["failed"] == 0, report["failures"]
+            assert report["passed"] == 1, report["unchecked_detail"]
             assert report["zones"]["paths_checked"] == 1
 
     def test_with_no_zones_validate_is_unchanged(self, fake, tmp_path):

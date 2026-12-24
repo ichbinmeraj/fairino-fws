@@ -273,7 +273,7 @@ diffable, readable by any client, usable from CI.
     This firmware cannot write a single named point into a controller point
     table. More importantly, the generated program uses **literal joint
     targets, never point-table names** — and that is exactly what lets
-    `POST /programs/{name}/validate` solve every target backwards through the
+    `POST /programs/{name}/validate` check every target with the
     controller's kinematics before anything moves. A program referring to named
     points on the controller cannot be checked that way. For whole-file
     transfers see `/api/v1/points/tables`.
@@ -373,11 +373,12 @@ rejects the source, you get a 422 with the compiler's verdict — note that the
 bytes were still transferred and any prior program under that name is
 overwritten.
 
-**Validate** (`POST /programs/{name}/validate`) solves each *literal* motion
-target through the controller's kinematics against its soft limits and floor,
-without sending motion. `run` performs the same check automatically unless you
-pass `skip_validation: true` with a `validation_note` (recorded in the audit
-log); a failed target blocks the run with 409 and the list of failures.
+**Validate** (`POST /programs/{name}/validate`) checks each *literal* motion
+target with the controller's own kinematics against its soft limits, the
+floor and the [zones](zones.md), without sending motion. `run` performs the
+same check automatically unless you pass `skip_validation: true` with a
+`validation_note` (recorded in the audit log); a failed target blocks the
+run with 409 and the list of failures.
 
 !!! note "`unchecked` is the part nobody verified"
     Validation can only check literal targets. Point names, computed poses and
@@ -395,6 +396,36 @@ when the target is literal numbers), and `Lin`, `PTP`, `ARC`, `MoveC`,
 always unchecked as well: the moves of the other file are not in this
 program's text, so check that file on its own. Other motion functions, the
 spline and external-axis moves among them, are not looked for.
+
+**A joint move is checked on the joints it gives.** A `MoveJ` line names one
+place twice: six joints, then the pose of the tool there. A joint move goes
+to its joints, so:
+
+- the joint limits, and the zones along the joint path from the target
+  before, are checked on the joints in the line. Solving the pose backwards
+  instead can answer in another configuration of the arm (the base turned
+  half round, the elbow the other way), whose limits and zones are not the
+  program's;
+- the controller's forward kinematics of those joints has to be the pose in
+  the same line, within 1 mm and 0.5°. It answers for the tool and the work
+  frame that are active when the check runs, so a line written for another
+  tool reads as two places;
+- what a controller does with a `MoveJ` whose joints and pose are two
+  different places is **not established**: no such line has been run on
+  purpose. Such a line is not passed. It is listed in `unchecked` with how
+  far apart the two are, and both places are checked, its joints and its
+  pose solved backwards. A problem at either fails it;
+- a `MoveJ` whose joints are names goes to a place that is not in the text.
+  Its pose is solved backwards and checked, and where that finds nothing
+  the line is in `unchecked`;
+- joints past a soft limit, or a joint that is no finite number, fail the
+  line on that alone. Nothing else is asked about them, and the path to the
+  next target is checked from the target before.
+
+The answer says so under `joint_moves`, and a failed `MoveJ` carries the
+`joints` of its line. `MoveL` and `MoveCart` go to their pose, which is
+solved backwards from where the arm is now. The joints a `MoveL` line
+carries are not read.
 
 The program is read the way Lua reads it, so a move Lua would make with one
 of those calls is in the list, or `unchecked` says why the list may be short:

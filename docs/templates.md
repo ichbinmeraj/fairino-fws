@@ -19,8 +19,9 @@ controller is the Lua the gateway writes.
 | `POST /api/v1/templates/{id}/deploy` | builds again on the gateway, then uploads. Needs the `program` lease |
 | `GET /api/v1/templates/builds` | what was deployed: form values, recipe, program hash |
 
-Building asks the controller three read-only questions (inverse kinematics,
-soft limits, active tool). It sends no motion and switches no output.
+Building asks the controller four read-only questions (inverse kinematics,
+forward kinematics for the joint moves it wrote, soft limits, active tool).
+It sends no motion and switches no output.
 Deploying uploads a file. **Nothing here loads or runs a program**: that is
 still `POST /api/v1/programs/{name}/load` and `POST /api/v1/execution/run`.
 

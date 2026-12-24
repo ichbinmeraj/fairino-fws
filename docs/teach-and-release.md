@@ -113,6 +113,13 @@ refused:
 - when the last status frame is stale;
 - above `goto_max_speed_pct` (default 10 %);
 - when the target is outside the soft limits or fails the path check;
+- when the pose's joints are not at its tool pose for the tool and the work
+  frame that are active now, within 1 mm and 0.5°. A pose taught with
+  another tool or work frame reads that way, and so does one taught before
+  the tool's centre point was changed. The move is a `MoveJ` that carries
+  both, and what a controller does when the two are different places is
+  not established ([the path check](motion.md#the-program-loop)). Make the
+  pose's tool and work frame active again, or teach the pose again;
 - when the swept arm or tool would enter a keep-out zone, or zones exist and
   the move cannot be checked (no fresh position, no body geometry);
 - without `confirm: true`. That refusal lists how far each joint will travel.
@@ -127,7 +134,7 @@ names the program that was loaded before; load it again before the next run.
 | Check | What it is |
 |---|---|
 | `lint` | static firmware-legality check |
-| `path` | every literal motion target solved through the controller's kinematics against the soft limits and the floor |
+| `path` | every literal motion target checked with the controller's kinematics against the soft limits, the floor and the zones; a `MoveJ` on the joints in its line |
 | `preview` | a named person says they watched the 3D preview of this version |
 | `approval` | a named person releases this version, optionally with a speed cap |
 
@@ -135,7 +142,10 @@ names the program that was loaded before; load it again before the next run.
   controller in the meantime, the step is refused.
 - Motion calls the path check cannot solve (computed poses, arcs) block the
   approval until someone accepts them with `accept_unchecked: true` and a
-  note. So does every place where the program could make a move that is not
+  note. So does a `MoveJ` whose joints are not at the pose in its line for
+  the tool and the work frame that are active when the check runs: check a
+  program with its own tool and work frame active. So does every place
+  where the program could make a move that is not
   written as a call: a motion function kept under another name, `load`,
   `_G` ([what the check reads](motion.md#the-program-loop)).
 - The 3D preview draws the `MoveJ` and `MoveL` calls whose joint targets are

@@ -12215,7 +12215,7 @@
     },
     "/api/v1/programs/{name}/validate": {
       "post": {
-        "description": "Check a program's motion targets without running it.\n\nSolves each literal motion target backwards through the controller's\nkinematics against its soft limits. Read `unchecked` before trusting\n`safe_to_run`: point names and computed poses cannot be checked.",
+        "description": "Check a program's motion targets without running it.\n\nEach literal motion target is checked with the controller's own\nkinematics against its soft limits and the zones: a linear move\nsolved backwards from its pose, a joint move (MoveJ) on the joints\nit gives, which have to be at the pose in the same line. Read\n`unchecked` before trusting `safe_to_run`: point names, computed\nposes and a joint move whose joints and pose are two places cannot\nbe passed.",
         "operationId": "validate_program_api_v1_programs__name__validate_post",
         "parameters": [
           {

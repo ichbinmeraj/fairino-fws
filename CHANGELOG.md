@@ -2,6 +2,67 @@
 
 ## [Unreleased]
 
+### Fixed
+- The path check judged a `MoveJ` on the wrong joints. A `MoveJ` line names
+  one place twice: six joints, then the pose of the tool there, and a joint
+  move goes to its joints. The check read the pose only and solved it
+  backwards. The joints that came out could be another configuration of the
+  arm than the line's, with the base turned half round or the elbow the
+  other way, and the joint limits and the zones were then checked on a
+  configuration the program never asks for. A line whose own joints were
+  clear was failed for a zone that only the solved configuration crossed.
+  A line whose own joints crossed a zone, or stood inside the band kept
+  free at a soft limit, passed whenever the solved configuration was clear.
+  Found with a program of 29 joint moves written for an FR20: checked
+  offline with a solver seeded elsewhere, 10 of them failed for a zone that
+  the joints in the file stay clear of. `POST /programs/{name}/validate`,
+  the release check and the check before a start now:
+  - check the joint limits, and the zones along the joint path from the
+    target before, on the joints the line gives. `GetInverseKin` is not
+    asked about such a line;
+  - ask the controller's `GetForwardKin` for those joints. Its answer has
+    to be the pose in the same line within 1 mm and 0.5 degrees, for the
+    tool and the work frame that are active when the check runs;
+  - do not pass a line where the two are different places. What a
+    controller does with one is not established: no such line has been run
+    on purpose. It is listed under `unchecked` with how far apart the two
+    are, and both places are checked, so a problem at either fails it;
+  - solve a `MoveJ` whose joints are names from its pose, as before. Where
+    that found nothing, the line is now `unchecked` and no longer passed:
+    where it goes is not in the text.
+
+  A start is still refused for a failed target only. A program that started
+  before is refused now when one of its joint moves has a joint inside the
+  band at a soft limit, or a joint path through a zone. `MoveL` and
+  `MoveCart` go to their pose and are checked and answered as before; the
+  joints a `MoveL` line carries are not read. Tested on the simulator only.
+
+  What follows from it, where a line must be checked and not only free of
+  failures:
+  - forward kinematics answers for the tool and the work frame that are
+    active when the check runs. A program whose joint moves were written
+    for another tool has them all under `unchecked`: check it with its own
+    tool and work frame active;
+  - `POST /teach/goto` and `POST /teach/return-home` are refused (409) for
+    a pose whose joints are not at its tool pose for the active tool and
+    work frame: one taught with another tool or work frame, or before the
+    tool's centre point was changed. The gateway's own limit and zone
+    checks of such a move were made on the pose's joints before and are
+    unchanged;
+  - a release needs `accept_unchecked` for such lines, as it does for a
+    computed pose;
+  - building from a template or a plan asks `GetForwardKin` once for each
+    joint move it wrote.
+- A `MoveJ` whose joints are past a soft limit, or no finite number (a run
+  of digits long enough is infinity), fails on that alone. Nothing else is
+  asked about such joints: not the controller's kinematics, and not the
+  zones, whose check of a joint path grows with its length.
+
+### Changed
+- The path check's answer has a new key, `joint_moves`: how many joint
+  moves the program has, and the two limits above. A failed `MoveJ`
+  carries the `joints` of its line beside its `pose`.
+
 ## [0.1.0a21] — 2026-12-24
 
 What is on the flange becomes one record, a force sensor is set up in five
