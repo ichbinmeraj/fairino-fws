@@ -201,7 +201,7 @@ fws.execution()                                       # GET /api/v1/execution
 ```
 
 - `upload_program(name, source, *, overwrite=True)` uploads and compiles. A rejection carries the compiler's *real* complaint, recovered from the controller log — read `.detail` on the raised `Refused`. Requires a lease; uses the slow (120 s) timeout.
-- `validate_program(name)` solves every literal motion target with inverse kinematics *before* you run it. No lease needed; slow timeout.
+- `validate_program(name)` checks every literal motion target with the controller's kinematics *before* you run it: a `MoveL` from its pose, a `MoveJ` on the joints it gives ([Motion](motion.md)). No lease needed; slow timeout.
 - `run_program(name)` loads the program and starts execution (both confirmed). Requires a lease.
 - `execution()` reports current execution state.
 

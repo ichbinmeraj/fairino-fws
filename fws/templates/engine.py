@@ -11,10 +11,11 @@ a language model fills in numbers and pose names; the only Lua that reaches
 the controller is the Lua written here. `build_plan` takes a plan directly,
 for a caller that has no template for its job but still wants the checks.
 
-NOTHING HERE MOVES THE ARM. Building asks the controller three read-only
-questions (inverse kinematics, soft limits, active tool) and sends no motion
-and no output. Uploading is a separate route with its own lease, and running
-stays where it always was: /execution/run, with its own gate.
+NOTHING HERE MOVES THE ARM. Building asks the controller four read-only
+questions (inverse kinematics, forward kinematics for the joint moves it
+wrote, soft limits, active tool) and sends no motion and no output.
+Uploading is a separate route with its own lease, and running stays where
+it always was: /execution/run, with its own gate.
 
 WHAT THE CHECKS DO NOT PROVE is in every result (`not_proven`), because a
 green list reads as more than it is. The path check follows straight lines
@@ -823,7 +824,9 @@ def build_plan(steps: Any, ctx: Context, *, tool: int = 0, wobj: int = 0,
             f"{counts_checked_against(software)})")))
 
     # The same call the run gate makes, on the same text, so a program that
-    # builds here is not then refused by /execution/run for its targets.
+    # builds here is not then refused by /execution/run for its targets. A
+    # joint move is checked on the joints written into it, which the
+    # controller's forward kinematics has to put at its pose (fws/pathcheck).
     cache = {tuple(round(v, 3) for v in s["pose"]): s["joints"]
              for _, s, _ in walk(plan) if s["op"] in ("move_j", "move_l")}
 
@@ -833,7 +836,8 @@ def build_plan(steps: Any, ctx: Context, *, tool: int = 0, wobj: int = 0,
 
     try:
         report = validate_path(
-            source, inverse_kin=ik, joint_limits=ctx.driver.joint_limits,
+            source, inverse_kin=ik, forward_kin=ctx.driver.forward_kin,
+            joint_limits=ctx.driver.joint_limits,
             limit_margin_deg=ctx.settings.limits.limit_margin_deg,
             z_floor=ctx.settings.limits.z_floor_mm)
     except (RobotError, OSError) as e:

@@ -449,7 +449,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         return out
 
     def _check_path(name: str) -> dict[str, Any]:
-        """Solve every literal motion target in a program. Sends no motion."""
+        """Check every literal motion target in a program. Sends no motion:
+        GetInverseKin and GetForwardKin are calculations on the controller."""
         d = get_driver()
         try:
             src = download_lua(d, name).decode("utf-8", "replace")
@@ -465,8 +466,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         with contextlib.suppress(RobotError):
             current = d._call("GetActualTCPPose", 1)[1:]
         return validate_path(
-            src, inverse_kin=ik, joint_limits=d.joint_limits,
-            current_pose=current,
+            src, inverse_kin=ik, forward_kin=d.forward_kin,
+            joint_limits=d.joint_limits, current_pose=current,
             limit_margin_deg=get_settings().limits.limit_margin_deg,
             # pathcheck has always supported the floor; nothing passed it, so
             # a configured z_floor_mm silently protected nothing.
@@ -480,9 +481,13 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
     def validate_program(name: str):
         """Check a program's motion targets without running it.
 
-        Solves each literal motion target backwards through the controller's
-        kinematics against its soft limits. Read `unchecked` before trusting
-        `safe_to_run`: point names and computed poses cannot be checked.
+        Each literal motion target is checked with the controller's own
+        kinematics against its soft limits and the zones: a linear move
+        solved backwards from its pose, a joint move (MoveJ) on the joints
+        it gives, which have to be at the pose in the same line. Read
+        `unchecked` before trusting `safe_to_run`: point names, computed
+        poses and a joint move whose joints and pose are two places cannot
+        be passed.
         """
         name = _safe_name(name)
         report = _check_path(name)

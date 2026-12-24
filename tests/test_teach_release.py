@@ -491,6 +491,38 @@ class TestSequencesApi:
         assert view["record"]["path"]["failed"] == 0
         assert len(view["preview_waypoints"]) == 3
 
+    def test_a_pose_taught_with_another_tool_needs_a_person_to_accept_it(
+            self, client, fake):
+        """Its line is not failed and not passed, so the release waits for
+        someone to accept it in writing, as it does for a computed pose."""
+        here = client.get(f"{API}/state").json()["joints"]
+        tcp = fake.state.tcp(here)
+        tcp[2] += 50.0
+        r = client.put(f"{API}/poses/longer", json={"joints": here,
+                                                    "tcp": tcp})
+        assert r.status_code in (200, 201), r.text
+        client.put(f"{API}/sequences/one", json={"steps": [
+            {"kind": "move", "pose": "longer"}]})
+        out = client.post(f"{API}/sequences/one/program", json={}).json()
+        _upload(client, "one.lua", out["source"])
+        view = client.post(f"{API}/release/programs/one.lua/check").json()
+        path = view["record"]["path"]
+        assert (path["failed"], path["unchecked"], path["complete"]) \
+            == (0, 1, False), path
+        sha = view["sha256"]
+        r = client.post(f"{API}/release/programs/one.lua/preview",
+                        json={"sha256": sha, "by": "the one who watched"})
+        assert r.status_code == 200, r.text
+        r = client.post(f"{API}/release/programs/one.lua/approve",
+                        json={"sha256": sha, "by": "the one who releases"})
+        assert r.status_code == 409, r.text
+        assert "1 motion call(s) could not be checked" in r.json()["detail"]
+        r = client.post(f"{API}/release/programs/one.lua/approve", json={
+            "sha256": sha, "by": "the one who releases",
+            "accept_unchecked": True,
+            "note": "taught with the long tool, checked by hand"})
+        assert r.status_code == 200, r.text
+
     def test_linear_needs_the_switch(self, client):
         client.post(f"{API}/poses/a/capture", json={})
         client.put(f"{API}/sequences/line", json={"steps": [
@@ -633,6 +665,32 @@ class TestGoto:
                         json={"pose": "home", "confirm": True})
         assert r.status_code == 200, r.text
         assert r.json()["zones"]["allowed"]
+
+    def test_a_pose_whose_joints_are_not_at_its_tool_pose_is_not_sent(
+            self, client, fake):
+        """A pose taught with another tool reads this way: for the tool that
+        is active now its joints are one place and the pose saved with them
+        is another. The move is a MoveJ that carries both, and which of the
+        two a controller goes to is not established."""
+        _ready_for_goto(client)
+        here = client.get(f"{API}/state").json()["joints"]
+        there = [here[0] + 20, *here[1:]]
+        tcp = fake.state.tcp(there)
+        tcp[2] += 50.0                  # as if taught with a longer tool
+        r = client.put(f"{API}/poses/longer", json={"joints": there,
+                                                    "tcp": tcp})
+        assert r.status_code in (200, 201), r.text
+        r = client.post(f"{API}/teach/goto",
+                        json={"pose": "longer", "confirm": True})
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert "blocked by the path check" in detail["message"]
+        assert detail["failures"] == []
+        (line,) = detail["unchecked"]
+        assert "not the same place" in line["why"]
+        assert "50.0 mm" in line["why"]
+        assert not any(c[0] in ("ProgramLoad", "ProgramRun")
+                       for c in fake.calls)
 
     def test_the_move_is_a_checked_one_line_program(self, client, fake):
         _ready_for_goto(client)

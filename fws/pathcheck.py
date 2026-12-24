@@ -27,20 +27,89 @@ make is in the list, or the report says that something could not be checked:
     move after it. The report names it under `written_not_run`. Text in a
     string can be run with load(), and the report says so where load is
     used.
+
+A JOINT MOVE IS CHECKED ON THE JOINTS IT GIVES. A MoveJ line names one place
+twice: six joints, then the pose of the tool there. The joints are what a
+joint move goes to: FAIRINO's Python SDK (v2.3.2, Robot.py, MoveJ) calls
+`joint_pos` the target and fills `desc_pos` from it by forward kinematics
+when it is left at zeros. Solving the pose backwards instead can answer in
+another configuration of the arm than the line's (the base turned half
+round, the elbow the other way), and the limits and zones of that
+configuration are not the program's. So:
+
+    the joint limits, and the zones along the joint path from the target
+    before, are checked on the line's own joints;
+    forward kinematics of those joints has to be the pose in the same line,
+    within SAME_PLACE_MM and SAME_PLACE_DEG. It answers for the tool and the
+    work frame that are active when the check runs, so a line written for
+    another tool reads as two places;
+    what a controller does with a MoveJ whose joints and pose are two
+    places is NOT ESTABLISHED: no such line has been run on purpose. Such a
+    line is not passed. It is listed as unchecked with how far apart the
+    two are, and both places are checked: its joints, and its pose solved
+    backwards as before. A problem at either fails it;
+    a MoveJ whose joints are not numbers in the text goes to a place that
+    is not in the text. Its pose is solved backwards and checked as before,
+    and where that finds nothing the line is unchecked, not passed;
+    joints that are no finite number, or past a soft limit, fail the line
+    there and then. Nothing is asked about them: not the controller's
+    kinematics, and not the zones. The path to the target after such a
+    line is checked from the target before it;
+    the path to the target after a line whose two halves differ is checked
+    from that line's joints.
+
+A linear move goes to its pose, and MoveCart is given nothing else. Those
+are solved backwards from where the arm is now, as they always were. The
+joints a MoveL line carries are not read.
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import lua_read
+from .finite import finite
+from .setup_math import mat_mul, rot_from_euler, rotation_angle_deg, transpose
 
 # Motion calls whose target is a literal pose that can be extracted.
 #   MoveL(j1..j6, x, y, z, rx, ry, rz, ...)      33 args
 #   MoveJ(j1..j6, x, y, z, rx, ry, rz, ...)      29 args
 # Both put the Cartesian pose at argument index 6..11.
 COORDINATE_FORMS = {"MoveL": 6, "MoveJ": 6, "MoveCart": 0}
+
+#: Calls that go to the six joints they begin with (arguments 0..5). The
+#: pose that follows names the same place and is compared with them.
+JOINT_MOVES = frozenset({"MoveJ"})
+
+#: Forward kinematics of a joint move's joints and the pose in the same line
+#: are one place within these. A program written to three decimals is far
+#: inside them (0.0007 mm and 0.0005 degrees at worst over the 29 joint
+#: moves of one such program for an FR20); a pose that is another place is
+#: far outside. Between the two, a millimetre is less than any zone margin
+#: or limit band decides on.
+SAME_PLACE_MM = 1.0
+SAME_PLACE_DEG = 0.5
+
+JOINTS_NOT_IN_THE_TEXT = (
+    "its joints are not literal numbers -- computed at run time, and a "
+    "joint move goes to its joints, so where it goes is not in the program "
+    "text. Its pose was solved backwards and checked, as before")
+
+NOT_A_FINITE_JOINT = "a joint in the line is not a finite number"
+AT_THE_POSE = "at the pose in the line: "
+AT_THE_POSE_SOLVED = "at the pose in the line, solved backwards: "
+AT_THE_JOINTS = "at the joints in the line: "
+
+JOINT_MOVES_NOTE = (
+    "a joint move (MoveJ) goes to the joints it gives, so its joint limits "
+    "and zones are checked on those and not on a solution of its pose. "
+    "Forward kinematics of the joints has to be the pose in the same line, "
+    "for the tool and the work frame that are active now. What a controller "
+    "does with a line where the two are different places is not "
+    "established: such a line is listed as unchecked, and both places are "
+    "checked.")
 
 # Motion calls that are recognised but cannot be resolved, and why. Reported,
 # never silently dropped.
@@ -103,6 +172,9 @@ class Target:
     pose: list[float]
     joints: list[float] | None = None
     problems: list[str] = field(default_factory=list)
+    #: The six joints a joint move begins with, when they are numbers in
+    #: the text. None for every other call.
+    given: list[float] | None = None
 
     @property
     def ok(self) -> bool:
@@ -199,15 +271,75 @@ def _read(src: str) -> tuple[list[Target], list[Unresolved], list[NotRun]]:
                 "its target is not literal numbers -- computed at run "
                 "time, so its value is not in the program text"))
             continue
-        targets.append(Target(use.line, name, [float(a) for a in window]))
+        given = None
+        if name in JOINT_MOVES and all(_NUM.match(a) for a in args[:6]):
+            given = [float(a) for a in args[:6]]
+        targets.append(Target(use.line, name, [float(a) for a in window],
+                              given=given))
     return targets, unresolved, not_run
+
+
+def _limit_problems(joints: list[float], limits, margin: float) -> list[str]:
+    out = []
+    for k, (lo, hi) in enumerate(limits):
+        v = joints[k]
+        if not (lo + margin <= v <= hi - margin):
+            # Two decimals, and few digits for a number no joint has.
+            shown = f"{v:.2f}" if abs(v) < 1e6 else f"{v:.3g}"
+            out.append(
+                f"J{k + 1} would be {shown}deg, outside its safe band "
+                f"[{lo + margin:.1f}, {hi - margin:.1f}]")
+    return out
+
+
+def _apart(forward_kin, joints: list[float], pose: list[float]
+           ) -> tuple[str | None, list[float] | None]:
+    """Whether a joint move's joints are at the pose in its line.
+
+    (None, where the joints are) when forward kinematics puts them within
+    SAME_PLACE_MM and SAME_PLACE_DEG of the pose. Otherwise the reason the
+    line is not passed, and where the joints are when that is known. The
+    angles are compared as one turn: -180 and 180 are one direction.
+    """
+    cannot = "its joints could not be compared with its pose: "
+    if forward_kin is None:
+        return cannot + "this check was given no forward kinematics", None
+    if not finite(pose):
+        return cannot + "a number of its pose is not finite", None
+    try:
+        answer = forward_kin(list(joints))
+    except Exception as e:
+        return cannot + f"forward kinematics failed ({e})", None
+    if (not isinstance(answer, list | tuple) or len(answer) < 6
+            or not all(isinstance(v, int | float) and not isinstance(v, bool)
+                       for v in answer[:6])
+            or not finite([float(v) for v in answer[:6]])):
+        return (cannot + f"forward kinematics answered "
+                f"{repr(answer)[:80]}, where six numbers were expected"), None
+    there = [float(v) for v in answer[:6]]
+    mm = math.dist(there[:3], pose[:3])
+    turn = rotation_angle_deg(mat_mul(
+        transpose(rot_from_euler(*there[3:6])), rot_from_euler(*pose[3:6])))
+    if mm <= SAME_PLACE_MM and turn <= SAME_PLACE_DEG:
+        return None, there
+    return (f"its joints and its pose are not the same place: forward "
+            f"kinematics puts the joints {mm:.1f} mm and {turn:.1f} deg "
+            f"from the pose in the line, for the tool and the work frame "
+            f"that are active now. Which of the two a controller goes to "
+            f"is not established, so the line is not passed"), there
 
 
 def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
              limit_margin_deg: float = 2.0, z_floor: float | None = None,
-             max_checks: int = 200, zone_check=None) -> dict[str, Any]:
-    """Check every resolvable target; sends no motion. inverse_kin and
-    joint_limits are injected to keep this module driver-free and testable."""
+             max_checks: int = 200, zone_check=None,
+             forward_kin=None) -> dict[str, Any]:
+    """Check every resolvable target; sends no motion. inverse_kin,
+    forward_kin and joint_limits are injected to keep this module
+    driver-free and testable.
+
+    `forward_kin(joints) -> [x, y, z, rx, ry, rz]` is what a joint move's
+    joints are compared with its pose by (see the module's text). Without
+    it no joint move is passed."""
     targets, unresolved, not_run = _read(src)
     limits = joint_limits()
 
@@ -225,36 +357,102 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
     from_live = previous is not None
     zone_segments = 0
 
-    for t in targets:
-        try:
-            t.joints = [round(v, 4) for v in inverse_kin(t.pose)]
-        except Exception as e:
-            t.problems.append(f"unreachable: no inverse-kinematics solution ({e})")
+    def zone_problem(joints: list[float], call: str) -> str | None:
+        problem = zone_check(previous, joints, call)
+        if problem and from_live:
+            problem += " (the first move starts from where the arm is now)"
+        return problem
+
+    found = len(targets)
+    read, targets = targets, []
+    # Joint moves that are neither failed nor passed, and why.
+    in_doubt: list[Unresolved] = []
+
+    for t in read:
+        joint_move = t.call in JOINT_MOVES
+        if joint_move and t.given is not None and not finite(t.given):
+            # A run of digits long enough is infinity to float(). There is
+            # no such place: nothing is asked about it, and the path to the
+            # next target does not start there.
+            t.problems.append(NOT_A_FINITE_JOINT)
+            targets.append(t)
             continue
-        for k, (lo, hi) in enumerate(limits):
-            v = t.joints[k]
-            if not (lo + limit_margin_deg <= v <= hi - limit_margin_deg):
-                t.problems.append(
-                    f"J{k + 1} would be {v:.2f}deg, outside its safe band "
-                    f"[{lo + limit_margin_deg:.1f}, {hi - limit_margin_deg:.1f}]")
+        if (joint_move and t.given is not None
+                and any(not lo <= v <= hi for v, (lo, hi)
+                        in zip(t.given, limits, strict=False))):
+            # Past a soft limit the arm cannot be there, and the limit says
+            # so. Nothing else is asked about such joints: not the
+            # controller, and not the zones, whose check of a joint path
+            # grows with its length.
+            t.problems += _limit_problems(t.given, limits, limit_margin_deg)
+            targets.append(t)
+            continue
+        own = there = doubt = None
+        if joint_move and t.given is not None:
+            own = [round(v, 4) for v in t.given]
+            doubt, there = _apart(forward_kin, t.given, t.pose)
+        elif joint_move:
+            doubt = JOINTS_NOT_IN_THE_TEXT
+
+        # The pose, solved backwards: all there is to check of a move that
+        # goes to its pose, and the other place a joint move in doubt may
+        # go to.
+        solved = None
+        at_pose: list[str] = []
+        if own is None or doubt:
+            try:
+                solved = [round(v, 4) for v in inverse_kin(t.pose)]
+            except Exception as e:
+                at_pose.append(
+                    f"unreachable: no inverse-kinematics solution ({e})")
+        if own is None and solved is None:
+            t.problems += at_pose
+            targets.append(t)
+            continue
+
+        t.joints = own if own is not None else solved
+        t.problems += _limit_problems(t.joints, limits, limit_margin_deg)
         if z_floor is not None and t.pose[2] < z_floor:
             t.problems.append(
-                f"Z {t.pose[2]:.1f} is below the configured floor {z_floor:.1f}")
+                f"{AT_THE_POSE if own is not None and doubt else ''}"
+                f"Z {t.pose[2]:.1f} is below the configured floor "
+                f"{z_floor:.1f}")
         if zone_check is not None:
-            problem = zone_check(previous, t.joints, t.call)
-            if problem and from_live:
-                problem += (" (the first move starts from where the arm is "
-                            "now)")
+            problem = zone_problem(t.joints, t.call)
             if problem:
                 t.problems.append(problem)
+        if own is not None and doubt:
+            if (there is not None and z_floor is not None
+                    and there[2] < z_floor):
+                t.problems.append(
+                    f"{AT_THE_JOINTS}Z {there[2]:.1f} is below the "
+                    f"configured floor {z_floor:.1f}")
+            if solved is not None:
+                at_pose += _limit_problems(solved, limits, limit_margin_deg)
+                if zone_check is not None:
+                    problem = zone_problem(solved, t.call)
+                    if problem:
+                        at_pose.append(problem)
+            t.problems += [AT_THE_POSE_SOLVED + p for p in at_pose]
+        if zone_check is not None:
             zone_segments += previous is not None
             previous, from_live = t.joints, False
+
+        if doubt and not t.problems:
+            in_doubt.append(Unresolved(t.line, t.call, doubt))
+            continue
+        if doubt and own is not None:
+            t.problems.append(doubt)
+        targets.append(t)
+
+    if in_doubt:
+        unresolved = sorted(unresolved + in_doubt, key=lambda u: u.line)
 
     failed = [t for t in targets if not t.ok]
 
     opening: dict[str, Any] | None = None
-    if current_pose and targets:
-        first = targets[0].pose
+    if current_pose and read:
+        first = read[0].pose
         pairs = zip(current_pose[:3], first[:3], strict=False)
         dist = sum((a - b) ** 2 for a, b in pairs) ** 0.5
         opening = {
@@ -269,7 +467,7 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
 
     complete = not unresolved and not truncated
     return {
-        "motion_calls_found": len(targets) + len(unresolved),
+        "motion_calls_found": found + len(unresolved) - len(in_doubt),
         "checked": len(targets),
         "passed": len(targets) - len(failed),
         "failed": len(failed),
@@ -278,8 +476,9 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         "complete": complete,
         "verdict": _verdict(failed, unresolved, truncated, len(targets),
                             len(not_run)),
-        "failures": [{"line": t.line, "call": t.call,
-                      "pose": t.pose, "problems": t.problems} for t in failed],
+        "failures": [{"line": t.line, "call": t.call, "pose": t.pose,
+                      **({} if t.given is None else {"joints": t.given}),
+                      "problems": t.problems} for t in failed],
         "unchecked_detail": (
             [{"line": u.line, "call": u.call, "why": u.why} for u in unresolved]
             + ([{"line": None, "call": None,
@@ -296,6 +495,11 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         "opening_transit": opening,
         "limits_used": [[round(lo, 1), round(hi, 1)] for lo, hi in limits],
         "limit_margin_deg": limit_margin_deg,
+        "joint_moves": {
+            "count": sum(1 for t in read if t.call in JOINT_MOVES),
+            "same_place_within": {"mm": SAME_PLACE_MM, "deg": SAME_PLACE_DEG},
+            "note": JOINT_MOVES_NOTE,
+        },
         "zones": (None if zone_check is None else {
             "checked": True,
             "revision": getattr(zone_check, "revision", None),
