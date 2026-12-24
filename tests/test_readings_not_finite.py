@@ -828,8 +828,11 @@ def cross_check() -> str:
 
 class TestThePositionCrossCheck:
     def evidence(self):
+        """What has been counted for or against the frame. Not the robot
+        software the store ties the frame to: the gateway finds that out
+        by itself a moment after it starts."""
         n = app_mod.telemetry.snapshot()["frame_len"]
-        return json.dumps(app_mod.telemetry.trust.evidence(n),
+        return json.dumps(app_mod.telemetry.trust.evidence(n).get("keys", {}),
                           sort_keys=True)
 
     def test_it_compares_when_all_is_well(self, gateway):
@@ -858,11 +861,27 @@ class TestThePositionCrossCheck:
         good = app_mod.telemetry.snapshot()
         bad = {**good, "frames": good["frames"] + 1, reading: None}
         del asked[:]
-        monkeypatch.setattr(
-            app_mod.telemetry, "snapshot",
-            lambda: bad if "GetActualTCPPose" in asked else good)
+        looks = []
+
+        def snapshot():
+            if "GetActualTCPPose" not in asked:
+                return good
+            # The answers are in. The first look still finds the frame
+            # from before; the bad one comes in after that.
+            looks.append(1)
+            return good if len(looks) == 1 else bad
+
+        def turn():
+            del asked[:], looks[:]
+            return app_mod._cross_check_once()
+
         before = self.evidence()
-        assert cross_check() == NO_POSITION
+        monkeypatch.setattr(app_mod.telemetry, "snapshot", snapshot)
+        out, deadline = turn(), time.monotonic() + 5.0
+        while out in IN_THE_WAY and time.monotonic() < deadline:
+            time.sleep(0.05)
+            out = turn()
+        assert out == NO_POSITION
         assert self.evidence() == before
 
     @pytest.mark.parametrize("command,at", [
