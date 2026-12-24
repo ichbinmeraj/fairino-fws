@@ -127,6 +127,11 @@ by the gateway itself and is always current:
 curl http://127.0.0.1:8000/openapi.json | jq '.paths | keys'
 ```
 
+The gateway builds the specification once, in a thread of its own when it
+starts, and sends it as stored bytes. Asking for it during a run costs the
+`/ws/state` stream nothing. Built inside the first request, as the web
+framework does it, it stopped the stream for 0.3 s on a Raspberry Pi 5.
+
 The WebSocket streams (`/ws/state`, `/ws/events`) are **not** in the OpenAPI
 spec — OpenAPI cannot describe WebSockets — so their frames are documented
 separately in [WebSocket streams](websockets.md) and pinned by tests.
