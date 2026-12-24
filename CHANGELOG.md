@@ -33,6 +33,29 @@ Run on the simulator only.
   places carries `joints_from_pose` (`mm`, `deg`), the distance its text
   gives, as numbers.
 
+### Fixed
+- The first `GET /openapi.json` of a gateway process stopped everything
+  else the gateway does for about 0.3 s: the `/ws/state` stream sent no
+  frame, and a stop request would have waited as long. The web framework
+  builds the description of all routes (249 paths, 251 kB of JSON) inside
+  that first request, on the event loop, and serialises it there again at
+  every later one. Measured on a Raspberry Pi 5 with an FR20's stream at
+  125 Hz (0.1.0a22): the request took 0.307 s, the largest gap between two
+  frames was 0.305 s where it is 8 ms, and the gateway's own watch counted
+  one stall. Nobody had to open `/docs` for it: the console asks for this
+  URL the first time its command palette is opened and in its API explorer,
+  and `fws-mcp` reads it for its `fws://openapi` resource. The gateway now
+  serves the description itself (`fws/api_description.py`): it is built in
+  a thread of its own when the gateway starts, once, and sent as stored
+  bytes. What a client reads is the same, byte for byte. While it is being
+  built, threads take turns of 0.5 ms and not Python's 5 ms, so that the
+  build does not hold up the gateway's start either. Measured on the
+  simulator, five new processes each: one gap of 279 to 297 ms before; now
+  the largest gap after the request is 9 to 11 ms, which is what the stream
+  has when nothing is asked, and the request takes 3 to 4 ms where the
+  first took 280 to 293 ms. Not measured on a robot's computer yet. An
+  install asks the controller nothing new for this.
+
 ## [0.1.0a22] — 2026-12-24
 
 One change: the path check judges a joint move on the joints its line

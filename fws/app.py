@@ -31,11 +31,11 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import Field, FiniteFloat
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from . import api_description, frames, logsafe, lua_api, stopping, torque_check
 from . import capabilities as caps_mod
 from . import cnde as cnde_mod
 from . import config as config_mod
 from . import faults as faults_mod
-from . import frames, logsafe, lua_api, stopping, torque_check
 from . import heartbeat as heartbeat_mod
 from . import mqtt as mqtt_mod
 from . import release as release_mod
@@ -238,6 +238,11 @@ async def _lifespan(_: FastAPI):
             bus.publish, _stop_all,
             lambda action, **kw: audit.record(action, **kw), done),
         daemon=True).start()
+    # The description of the API, built now and off the loop, so that the
+    # first request for it in the middle of a run finds it ready. It asks
+    # the controller nothing, and nothing waits for it.
+    threading.Thread(target=_describe_api, daemon=True,
+                     name=api_description.AT_START).start()
     lag_task = asyncio.create_task(_watch_event_loop())
     try:
         yield
@@ -288,6 +293,11 @@ app = FastAPI(
     ),
     version=_pkg_version(),
 )
+# The framework builds /openapi.json on the event loop at the first request,
+# which stopped the stream for 0.3 s on a Raspberry Pi 5. The gateway serves
+# it itself and never builds it on the loop (fws/api_description.py). The
+# function this returns builds it now; _lifespan runs it at every start.
+_describe_api = api_description.install(app)
 
 
 # A route that lets a wire error escape used to answer 500 with a traceback
