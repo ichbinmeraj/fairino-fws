@@ -27,6 +27,7 @@ What counts as evidence:
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
 import xmlrpc.client
@@ -437,6 +438,155 @@ class TestTheFrameOn8083:
         assert not t.agrees(None, "joint_torque")
         assert not t.agrees(1234, "joint_torque")
         assert not t.agrees(657, "no_such_field")
+
+
+# -------------------------------------------------- an older build, again
+def _0_1_0a20_would_confirm_from_the_cnde_file(path) -> bool:
+    """How 0.1.0a19 and 0.1.0a20 read cnde_trust.json: three kept matches
+    of joint torque, short of three mismatches, were a confirmation."""
+    kept = json.loads(path.read_text()).get("compared") or {}
+    rec = (kept.get("keys") or {}).get("joint_torque") or {}
+    return (int(rec.get("mismatches", 0)) < 3
+            and int(rec.get("matches", 0)) >= 3)
+
+
+def _0_1_0a20_would_confirm_from_the_8083_file(path, frame_len) -> bool:
+    """How every build up to 0.1.0a20 read telemetry_trust.json: it takes
+    the record's own fields, so they all have to be there, and three
+    matches confirmed any field."""
+    rec = json.loads(path.read_text())[str(frame_len)]["keys"]["joint_torque"]
+    if rec["misses"] >= 3 or rec["mismatches"] >= 3:
+        return False
+    return bool(len(rec["followed"]) >= 2 or rec["matches"] >= 3
+                or rec["attested"])
+
+
+class TestWhatIsKeptDoesNotConfirmItForAnOlderBuild:
+    """0.1.0a19 and 0.1.0a20 took three kept matches of joint torque for a
+    confirmation and showed the reading as N·m. This gateway counts a
+    match from a smaller reading than they did (an FR20 at rest reads 2.4
+    on joint 2, which they never counted), so after a minute on such an
+    arm its file holds three. Whoever goes back to one of those builds on
+    the same data directory, to undo an install for one, must not get a
+    confirmed joint torque out of that."""
+
+    def test_the_cnde_file(self, tmp_path):
+        path = tmp_path / "cnde_trust.json"
+        t = cnde.CndeTrust(path)
+        t.set_software(None, "V3.9.8")
+        for _ in range(trust_mod.MATCHES_TO_CONFIRM + 2):
+            t.compare(None, "joint_torque", True)
+        assert t.agrees(None, "joint_torque")
+        assert not _0_1_0a20_would_confirm_from_the_cnde_file(path)
+        # ... and this gateway still reads its own file.
+        assert cnde.CndeTrust(path).agrees(None, "joint_torque")
+
+    def test_the_cnde_file_after_a_contradiction_that_was_made_up_for(
+            self, tmp_path):
+        path = tmp_path / "cnde_trust.json"
+        t = cnde.CndeTrust(path)
+        for _ in range(3):
+            t.compare(None, "joint_torque", False)
+        for _ in range(3):
+            t.compare(None, "joint_torque", True)
+        assert t.agrees(None, "joint_torque")
+        assert not _0_1_0a20_would_confirm_from_the_cnde_file(path)
+
+    def test_the_8083_file(self, tmp_path):
+        path = tmp_path / "telemetry_trust.json"
+        t = trust_mod.FieldTrust(path)
+        for _ in range(trust_mod.MATCHES_TO_CONFIRM + 2):
+            t.compare(657, "joint_torque", True)
+        assert t.agrees(657, "joint_torque")
+        assert not _0_1_0a20_would_confirm_from_the_8083_file(path, 657)
+        # ... and this gateway still reads its own file.
+        again = trust_mod.FieldTrust(path)
+        assert again.agrees(657, "joint_torque")
+        assert again.level(657, "joint_torque") == frames.DOCUMENTED
+
+    def test_a_contradiction_is_still_one_for_an_older_build(self, tmp_path):
+        """Three mismatches in a row hide the reading. That is the careful
+        direction, and an older build should keep it."""
+        path = tmp_path / "telemetry_trust.json"
+        t = trust_mod.FieldTrust(path)
+        for _ in range(3):
+            t.compare(657, "joint_torque", False)
+        rec = json.loads(path.read_text())["657"]["keys"]["joint_torque"]
+        assert rec["mismatches"] == 3
+
+        path = tmp_path / "cnde_trust.json"
+        c = cnde.CndeTrust(path)
+        for _ in range(3):
+            c.compare(None, "joint_torque", False)
+        rec = json.loads(path.read_text())["compared"]["keys"]["joint_torque"]
+        assert rec["mismatches"] == 3
+
+    def test_a_position_is_kept_as_it_always_was(self, tmp_path):
+        """A match with the RPC is proof of a position, in every build."""
+        path = tmp_path / "telemetry_trust.json"
+        t = trust_mod.FieldTrust(path)
+        for _ in range(trust_mod.MATCHES_TO_CONFIRM):
+            t.compare(657, "joints", True)
+        rec = json.loads(path.read_text())["657"]["keys"]["joints"]
+        assert rec["matches"] == trust_mod.MATCHES_TO_CONFIRM
+        assert "agreed" not in rec
+        assert trust_mod.FieldTrust(path).level(657, "joints") == (
+            frames.CONFIRMED)
+
+    def test_matches_an_older_build_left_in_the_8083_file_are_agreement(
+            self, tmp_path):
+        path = tmp_path / "telemetry_trust.json"
+        path.write_text(json.dumps({"657": {"software": "V3.9.8", "keys": {
+            "joint_torque": {"followed": {}, "misses": 0, "matches": 3,
+                             "mismatches": 0, "attested": None,
+                             "last": None}}}}))
+        t = trust_mod.FieldTrust(path)
+        assert t.agrees(657, "joint_torque")
+        assert t.level(657, "joint_torque") == frames.DOCUMENTED
+
+    def test_the_count_goes_on_from_what_either_build_left(self, tmp_path):
+        """An older build that ran in between keeps what it does not know
+        in the record and adds its own matches. Both are agreement."""
+        path = tmp_path / "telemetry_trust.json"
+        path.write_text(json.dumps({"657": {"software": "V3.9.8", "keys": {
+            "joint_torque": {"followed": {}, "misses": 0, "matches": 1,
+                             "mismatches": 0, "attested": None,
+                             "last": None, "agreed": 1}}}}))
+        t = trust_mod.FieldTrust(path)
+        assert not t.agrees(657, "joint_torque")
+        t.compare(657, "joint_torque", True)
+        assert t.agrees(657, "joint_torque")
+        assert not _0_1_0a20_would_confirm_from_the_8083_file(path, 657)
+
+    def test_the_evidence_route_counts_as_before(self, tmp_path):
+        """What the file calls it is the file's business: a caller of
+        GET /telemetry/trust reads `matches`, on both sources."""
+        t = trust_mod.FieldTrust(tmp_path / "telemetry_trust.json")
+        c = cnde.CndeTrust(tmp_path / "cnde_trust.json")
+        for _ in range(2):
+            t.compare(657, "joint_torque", True)
+            c.compare(None, "joint_torque", True)
+        assert t.evidence(657)["keys"]["joint_torque"]["matches"] == 2
+        assert "agreed" not in t.evidence(657)["keys"]["joint_torque"]
+        assert c.evidence()["compared"]["joint_torque"]["matches"] == 2
+
+    def test_a_file_with_something_else_in_the_count_is_still_read(
+            self, tmp_path):
+        path = tmp_path / "telemetry_trust.json"
+        path.write_text(json.dumps({"657": {"software": "V3.9.8", "keys": {
+            "joint_torque": {"followed": {}, "misses": 0, "matches": 0,
+                             "mismatches": 0, "attested": None,
+                             "last": None, "agreed": "three"}}}}))
+        t = trust_mod.FieldTrust(path)
+        assert not t.agrees(657, "joint_torque")
+        assert t.level(657, "joint_torque") == frames.DOCUMENTED
+
+        path = tmp_path / "cnde_trust.json"
+        path.write_text('{"attested": {}, "compared": {"software": "V3.9.8", '
+                        '"keys": {"joint_torque": {"agreed": "three"}}}}')
+        c = cnde.CndeTrust(path)
+        assert not c.agrees(None, "joint_torque")
+        assert c.level(None, "joint_torque") == frames.DOCUMENTED
 
 
 # ------------------------------------------------------------- the gateway

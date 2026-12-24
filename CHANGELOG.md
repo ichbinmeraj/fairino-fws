@@ -162,6 +162,15 @@ rests on recordings from one FR20.
   asked again. After a comparison that settled nothing it is asked again
   only once the arm stands somewhere else. The gateway sends no call it
   did not send before, and this one less often.
+- The trust files (`cnde_trust.json`, `telemetry_trust.json`) keep joint
+  torque's matches as `agreed`. 0.1.0a19 and 0.1.0a20 kept them as
+  `matches` and took three for a confirmation, and this gateway counts a
+  match from a smaller reading than they did: an FR20 at rest read 2.4 on
+  joint 2, which they never counted. Under the old name, a data directory
+  this gateway had run on would have made one of those builds show a
+  confirmed joint torque in N·m when an install was undone. A file they
+  wrote is read as before, and `GET /telemetry/trust` shows `matches` as
+  before.
 - Simulator: over CNDE the motor current carries the joint torque's
   numbers, as an FR20 on robot software 3.9.8 sent them. It was zeros
   before. The simulator's torque numbers are fixed and follow no load.
