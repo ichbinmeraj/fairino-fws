@@ -163,6 +163,12 @@
   count is known from a real arm: it showed as a test that failed now and
   then under load (7 of 160 runs on the code of 0.1.0a20, none of 400
   after).
+- A paused program refuses what a running one refuses: writing a tool, a
+  frame or a payload to the controller (`POST /cell/.../apply`) and "Mount
+  this tool". Until now only a running program did. A paused program goes
+  on from the line it stopped at, so a tool or payload changed in between
+  would have been the one of its next move. `GET /setup/status` has
+  `program_paused` beside `program_running`. Seen on the simulator only.
 
 ## [0.1.0a20] — 2026-12-23
 

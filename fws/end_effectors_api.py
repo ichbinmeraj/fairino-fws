@@ -16,7 +16,8 @@
 The record and its checks are in fws/end_effectors.py. These routes live on
 the setup router (fws/setup_api.py) and use its gates: saving changes a file
 and needs a reason; mounting writes to the controller and needs the config
-lease held, confirm=true and a reason, and is refused while a program runs.
+lease held, confirm=true and a reason, and is refused while a program runs
+or is paused.
 
 MOUNTING SENDS NOTHING NEW. It is the payload write, then the tool point
 write, of the cell model's own apply routes, then (when the record has
@@ -174,7 +175,8 @@ class ActionBody(FiniteModel):
 
 
 def extend(router: APIRouter, *, get_store, get_control, audit, who,
-           not_held_by_another, must_hold, running, send, refresh_robot,
+           not_held_by_another, must_hold, program_in_the_way, send,
+           refresh_robot,
            payload_warnings, apply_tool, apply_payload, apply_body,
            get_signal_io=None) -> None:
     """Add the end effector routes to the setup router. The callables are
@@ -672,9 +674,9 @@ def extend(router: APIRouter, *, get_store, get_control, audit, who,
         order, and record it as the mounted end effector.
 
         Needs the config lease held, confirm=true and a reason; refused
-        while a program runs. Moves nothing, switches no signal and does
-        not zero a force sensor. If a step fails the answer says which
-        steps the controller already took.
+        while a program runs or is paused. Moves nothing, switches no
+        signal and does not zero a force sensor. If a step fails the
+        answer says which steps the controller already took.
         """
         must_hold(x_fws_control_token)
         store: CellStore = get_store()
@@ -712,10 +714,11 @@ def extend(router: APIRouter, *, get_store, get_control, audit, who,
                       "weakens collision detection. Resend with "
                       "confirm=true"),
                 "plan": plan})
-        if running() is True:
+        busy = program_in_the_way()
+        if busy:
             raise HTTPException(409, (
-                "a program is running. Stop it before mounting a tool: "
-                "the change would apply mid-path"))
+                f"a program is {busy}. Stop it before mounting a tool: "
+                f"the change would apply mid-path"))
         if (tool.get("payload") or None) != entry.get("payload"):
             store.update("tools", entry["tool"], payload=entry["payload"])
 
