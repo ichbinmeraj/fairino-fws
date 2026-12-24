@@ -296,7 +296,7 @@ reviewed commit; [`VERSIONING.md`](https://github.com/ichbinmeraj/fairino-fws/bl
 additive (any release) and which are breaking (changelog + CI classification).
 The WebSocket streams, which OpenAPI cannot describe, are documented in
 [`WEBSOCKETS.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/WEBSOCKETS.md). Pin an exact alpha while pre-1.0:
-`fairino-fws==0.1.0a21`.
+`fairino-fws==0.1.0a22`.
 
 ## Development
 
