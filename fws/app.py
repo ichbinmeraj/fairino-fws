@@ -142,25 +142,39 @@ _ERROR_POLL_INTERVAL_S = 0.5
 logsafe.install()
 
 
-#: How late the event loop may wake before it counts as stalled. While it is
-#: stalled no HTTP request is handled, POST /motion/stop included.
+#: How long the event loop may go without running before it counts as
+#: stalled. While it is stalled no HTTP request is handled, POST /motion/stop
+#: included.
 LOOP_STALL_S = 0.25
+#: How often the watch looks. It is also how exactly a pause is known: one
+#: that begins just after a look is seen one look shorter than it was.
+LOOP_LOOK_S = 0.02
 _loop_stalls: dict[str, typing.Any] = {"count": 0, "worst_s": 0.0, "last": None}
 
 
-async def _watch_event_loop(tick_s: float = 0.1) -> None:
+async def _watch_event_loop(look_s: float = LOOP_LOOK_S) -> None:
     """Notice when something blocks the event loop, and say so.
 
     A blocked loop answers nothing: not the stop, not a status poll. That
     was invisible until a stop took 2.5 s to be handled (16 Dec 2026). Each
     stall is counted, shown in GET /system/health, and published as a
     gateway.stall event so it lands in the history next to what it delayed.
+
+    A stall is counted when LOOP_STALL_S or more lie between two looks. The
+    loop did not run for at least that time less one look, so every pause of
+    LOOP_STALL_S or longer is counted, whenever it begins, and none that is
+    more than one look shorter. What is reported as its length is the least
+    it was; it was at most one look longer. Until 0.1.0a22 the watch looked
+    every 0.1 s and counted when it woke more than LOOP_STALL_S late: a
+    pause of 0.25 to 0.35 s was counted or not by where between two looks it
+    began (three of five on the simulator).
     """
     while True:
         before = time.monotonic()
-        await asyncio.sleep(tick_s)
-        late = time.monotonic() - before - tick_s
-        if late > LOOP_STALL_S:
+        await asyncio.sleep(look_s)
+        between = time.monotonic() - before
+        late = between - look_s
+        if between >= LOOP_STALL_S:
             _loop_stalls["count"] += 1
             _loop_stalls["worst_s"] = max(_loop_stalls["worst_s"],
                                           round(late, 3))
@@ -1636,9 +1650,11 @@ def health():
         "frame_hz": t.get("frame_hz"),
         "control_watchdog": wd,
         "controller_watchdog": cw,
-        # Times the event loop woke late: while it is blocked no request is
-        # handled, a stop included.
-        "event_loop_stalls": dict(_loop_stalls, threshold_s=LOOP_STALL_S),
+        # Times the event loop did not run for threshold_s or longer: while
+        # it is blocked no request is handled, a stop included. A stall
+        # lasted between its late_s and that plus looks_every_s.
+        "event_loop_stalls": dict(_loop_stalls, threshold_s=LOOP_STALL_S,
+                                  looks_every_s=LOOP_LOOK_S),
         # Connects to the RPC port the controller did not accept in time.
         # Each one used to cost a whole call timeout behind the one lock.
         "controller_connect_stalls": dict(

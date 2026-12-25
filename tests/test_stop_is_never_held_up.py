@@ -279,6 +279,57 @@ class TestStallsAreSeen:
         assert d["event_loop_stalls"]["threshold_s"] == app_mod.LOOP_STALL_S
 
 
+def _pause(block_s, after_s=0.0):
+    """The watch as the gateway starts it, and one thing that blocks its
+    loop for `block_s`, `after_s` after the watch went to sleep. Returns how
+    many stalls the watch counted and what it reported last."""
+    before = app_mod._loop_stalls["count"]
+
+    async def run():
+        task = asyncio.create_task(app_mod._watch_event_loop())
+        await asyncio.sleep(0)         # the watch has just gone to sleep
+        if after_s:
+            await asyncio.sleep(after_s)
+        time.sleep(block_s)            # something blocks the loop
+        await asyncio.sleep(0.15)      # the watch wakes and looks
+        task.cancel()
+
+    asyncio.run(run())
+    return (app_mod._loop_stalls["count"] - before,
+            app_mod._loop_stalls["last"])
+
+
+class TestAPauseIsCountedWheneverItStarts:
+    """The watch sleeps, wakes and sees how late it woke. A pause that
+    starts just after it went to sleep makes it late by the pause less one
+    sleep, so with a sleep of 0.1 s and a count above 0.25 s late, a pause of
+    0.25 to 0.35 s was counted or not by where in a sleep it began. Measured
+    on the simulator: three of five pauses of 0.28 to 0.30 s were counted.
+    A count of none must mean that there was none."""
+
+    @pytest.mark.parametrize("after_s", [0.0, 0.01, 0.03, 0.06, 0.09])
+    def test_a_pause_as_long_as_the_threshold_is_counted(self, after_s):
+        counted, _ = _pause(app_mod.LOOP_STALL_S + 0.01, after_s)
+        assert counted == 1
+
+    def test_how_long_it_was_is_known_to_within_one_look(self):
+        counted, last = _pause(0.4)
+        assert counted == 1
+        assert 0.4 - app_mod.LOOP_LOOK_S <= last["late_s"] < 1.0
+
+    @pytest.mark.parametrize("after_s", [0.0, 0.01, 0.03])
+    def test_a_short_pause_is_not_counted(self, after_s):
+        counted, _ = _pause(0.05, after_s)
+        assert counted == 0
+
+    def test_health_says_how_often_the_watch_looks(self, client):
+        stalls = client.get("/api/v1/system/health").json()["event_loop_stalls"]
+        assert stalls["looks_every_s"] == app_mod.LOOP_LOOK_S
+        # One look is a small part of what counts as a stall: what is
+        # counted below the threshold is never far below it.
+        assert app_mod.LOOP_LOOK_S <= app_mod.LOOP_STALL_S / 10
+
+
 class TestStandstillMeansStill:
     """The old check passed any joint slower than 0.05 deg per frame."""
 

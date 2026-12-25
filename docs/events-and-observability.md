@@ -155,6 +155,8 @@ Every message carries `kind`, `seq`, `ts`, and fields specific to the kind:
 | `force.control_may_be_on` | a force-group fault (1/113..118, 1/149) latched or followed | `main`, `sub`, `what_to_do` |
 | `program.state` | program state changes | `was`, `now` |
 | `telemetry.down` / `telemetry.up` | the 8083 link drops / returns | — |
+| `gateway.stall` | the gateway's event loop did not run for 0.25 s or longer, so no request was handled in that time, a stop included ([below](#when-the-gateway-itself-pauses)) | `late_s` |
+| `driver.slow_call` | one call to the controller held the shared request link for more than 0.5 s | `method`, `held_s` |
 | `recording.dumped` | the flight recorder wrote a fault dump | `file`, `main`, `sub` |
 | `keepalive` | ~1 s of quiet | — |
 
@@ -207,6 +209,39 @@ the gateway does. Detecting edges once, in one place, means one definition of
     FWS starts while the arm is *already* faulted, that pre-existing fault emits
     no `fault.latched` and triggers no dump — there is no prior "clear" state to
     transition from.
+
+### When the gateway itself pauses
+
+Everything the gateway serves runs on one event loop. While something holds
+that loop, no request is handled, `POST /api/v1/motion/stop` included, and
+`/ws/state` sends no frame. The gateway watches for this itself: it looks at
+the clock 50 times a second, and when 0.25 s or more lie between two looks
+it counts a stall, publishes `gateway.stall` and keeps the worst and the
+latest in `GET /api/v1/system/health`:
+
+```json
+"event_loop_stalls": {
+  "count": 1,
+  "worst_s": 0.282,
+  "last": {"at": 1798100000.0, "late_s": 0.282},
+  "threshold_s": 0.25,
+  "looks_every_s": 0.02
+}
+```
+
+- Every pause of `threshold_s` or longer is counted, whenever it begins.
+  None that is more than `looks_every_s` shorter is.
+- `late_s` is the least the pause lasted. It lasted at most `looks_every_s`
+  longer.
+- A count above zero is about the gateway or the computer it runs on, never
+  about the arm: code that computes on the loop, a process that was
+  suspended, a machine that swaps. The event lands in the history beside
+  what it delayed.
+
+Until 0.1.0a22 the watch looked every 0.1 s and counted when it woke more
+than 0.25 s late, so a pause of 0.25 to 0.35 s was counted or not by when
+between two looks it began. A count of zero from those versions does not
+say that no such pause happened.
 
 ---
 
