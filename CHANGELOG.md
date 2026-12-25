@@ -40,6 +40,18 @@ Run on the simulator only.
   call is added.
 
 ### Fixed
+- The gateway's own count of stalls (`event_loop_stalls` in
+  `GET /api/v1/system/health`, and the `gateway.stall` event) missed pauses.
+  The watch looked every 0.1 s and counted when it woke more than 0.25 s
+  late, so a pause of 0.25 to 0.35 s was counted or not by when between two
+  looks it began: three of five pauses of 0.28 to 0.30 s were counted on the
+  simulator. It now looks every 0.02 s and counts when 0.25 s or more lie
+  between two looks. Every pause of 0.25 s or longer is counted, whenever it
+  begins, and none shorter than 0.23 s. `late_s` is the least the pause
+  lasted; it lasted at most 0.02 s longer. Health says how often the watch
+  looks, in `looks_every_s`. The count is stricter than it was: a gateway
+  that showed zero stalls on an earlier version can show some on this one
+  for the same behaviour.
 - The first `GET /openapi.json` of a gateway process stopped everything
   else the gateway does for about 0.3 s: the `/ws/state` stream sent no
   frame, and a stop request would have waited as long. The web framework
