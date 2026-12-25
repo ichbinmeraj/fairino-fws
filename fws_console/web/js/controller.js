@@ -35,6 +35,15 @@ const sentence = (text) => {
 
 const mm = (v) => `${Number(v)} mm`;
 
+/** Whether this robot software has the CNDE status channel: true from
+ * 3.9.5, false before it, null when the version cannot be read. */
+export function offersCnde(software) {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(software || ''));
+  if (!m) return null;
+  const [a, b, c] = m.slice(1).map(Number);
+  return a !== 3 ? a > 3 : b !== 9 ? b > 9 : c >= 5;
+}
+
 /** The two "Arm model" rows: whether the link lengths in use were compared
  * with this controller, and where the flange distance comes from. */
 function modelRows(model, add) {
@@ -136,11 +145,23 @@ export function controllerRows({ firmware, health, heartbeat, force,
         'Frames of the wrong size are dropped, never read.');
     }
   } else if (h) {
-    if (h.telemetry_source) {
+    const note = typeof h.telemetry_source_note === 'string'
+      ? h.telemetry_source_note : '';
+    if (h.telemetry_source && note) {
+      // robot.telemetry_source auto, and the controller has not accepted
+      // CNDE: the 8083 frame stands in, about 10 Hz. That is slow data to
+      // warn about only where the robot software has CNDE.
+      const has = offersCnde(fw.software);
+      add('Status frame', 'Source', '8083 · standing in for CNDE',
+        has ? 'warn' : '',
+        note + (has === false
+          ? ' This robot software is from before 3.9.5, which brought '
+            + 'CNDE: set robot.telemetry_source to 8083 and the gateway '
+            + 'stops asking.'
+          : ''));
+    } else if (h.telemetry_source) {
       add('Status frame', 'Source', '8083 · fixed frame', '',
-        h.telemetry_source_decision === '8083'
-          ? 'This controller does not offer CNDE (robot software before 3.9.5).'
-          : 'Fields are found by position and earn trust by evidence.');
+        'Fields are found by position and earn trust by evidence.');
     }
     add('Status frame', 'Layout',
       h.frame_len ? `${h.frame_len} bytes · ${h.frame_layout || 'unknown layout'}` : null,

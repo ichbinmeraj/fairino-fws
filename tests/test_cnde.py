@@ -246,12 +246,13 @@ class TestProbe:
 
 
 class TestAuto:
-    def _auto(self, c, decide_s=2.0):
+    def _auto(self, c, decide_s=2.0, **kw):
         from fws.telemetry import Telemetry
         a = cnde.AutoTelemetry(
             cnde.CndeTelemetry(c.host, c.cnde_port, period_ms=20,
                                connect_timeout_s=0.5),
-            lambda: Telemetry(c.host, port=c.stream_port), decide_s=decide_s)
+            lambda: Telemetry(c.host, port=c.stream_port), decide_s=decide_s,
+            **kw)
         a.start()
         return a
 
@@ -295,6 +296,191 @@ class TestAuto:
                 assert s["source"] == "8083" and s["frame_len"] == 433
             finally:
                 a.close()
+
+
+class TestAutoWhenTheControllerComesLater:
+    """The choice is not made on a controller that is not there.
+
+    A gateway that starts before its controller answers (a power cut that
+    took both, a cable, a controller still starting) used to settle on the
+    8083 frame after 6 s, for the life of the process: about 10 Hz where the
+    controller offers 125, until somebody restarted the gateway. Seen on an
+    FR20 cell on 24 Dec 2026."""
+
+    def _auto(self, c, **kw):
+        from fws.telemetry import Telemetry
+        kw.setdefault("decide_s", 0.5)
+        kw.setdefault("ask_again_s", 0.2)
+        a = cnde.AutoTelemetry(
+            cnde.CndeTelemetry(c.host, c.cnde_port, period_ms=20,
+                               connect_timeout_s=0.5),
+            lambda: Telemetry(c.host, port=c.stream_port), **kw)
+        a.start()
+        return a
+
+    def _standing_in(self, a):
+        _wait(lambda: a.decision == "8083", timeout=6.0,
+              what="the 8083 frame standing in")
+        _wait(lambda: a.snapshot()["fresh"], timeout=6.0,
+              what="a fresh 8083 frame")
+
+    def test_cnde_is_taken_when_the_controller_offers_it_later(self):
+        with FakeController.for_release("v3.9.8", has_cnde=False) as c:
+            a = self._auto(c)
+            try:
+                self._standing_in(a)
+                assert a.snapshot()["source"] == "8083"
+                c.has_cnde = True
+                _wait(lambda: a.decision == "cnde", timeout=6.0,
+                      what="CNDE to be taken")
+                s = a.snapshot()
+                assert s["source"] == "cnde" and s["fresh"]
+                assert s["joints"] is not None
+            finally:
+                a.close()
+
+    def test_status_never_goes_stale_at_the_switch(self):
+        """CNDE becomes the source once it has a fresh frame, not before:
+        a client of /ws/state sees no hole where the two meet."""
+        with FakeController.for_release("v3.9.8", has_cnde=False) as c:
+            a = self._auto(c)
+            try:
+                self._standing_in(a)
+                c.has_cnde = True
+                stale = []
+                deadline = time.monotonic() + 6.0
+                while a.decision != "cnde":
+                    assert time.monotonic() < deadline, "CNDE was not taken"
+                    s = a.snapshot()
+                    if not s["fresh"]:
+                        stale.append((s["source"], s.get("age_s")))
+                    time.sleep(0.005)
+                assert a.snapshot()["fresh"]
+                assert stale == []
+            finally:
+                a.close()
+
+    def test_cnde_is_not_the_source_before_its_first_fresh_frame(self):
+        """Accepted is not yet read. Between the two the CNDE reader has
+        nothing to show, and the 8083 frame goes on being the source."""
+
+        class Reader:
+            def __init__(self, source):
+                self.source, self.fresh, self.closed = source, False, False
+                self.ever_configured, self.refused, self.port = False, 0, 1
+                self.retry_s = 0.25
+
+            def start(self):
+                pass
+
+            def close(self):
+                self.closed = True
+
+            def snapshot(self):
+                return {"fresh": self.fresh, "error": None}
+
+        asked, frame = Reader("cnde"), Reader("8083")
+        frame.fresh = True
+        a = cnde.AutoTelemetry(asked, lambda: frame, decide_s=0.1,
+                               ask_again_s=0.1)
+        a.start()
+        try:
+            _wait(lambda: a.decision == "8083", what="8083 standing in")
+            asked.ever_configured = True          # accepted, no frame yet
+            time.sleep(0.4)
+            s = a.snapshot()
+            assert (a.decision, s["source"], s["fresh"]) == ("8083", "8083", True)
+            assert not frame.closed
+            asked.fresh = True                    # its first frame
+            _wait(lambda: a.decision == "cnde", what="CNDE to be taken")
+            assert a.snapshot()["source"] == "cnde"
+            _wait(lambda: frame.closed, what="the 8083 reader to be closed")
+        finally:
+            a.close()
+
+    def test_the_8083_connection_is_given_back(self):
+        """8083 serves one client. Once CNDE is the source the gateway
+        holds no 8083 connection, so the port is free for another reader."""
+        with FakeController.for_release("v3.9.8", has_cnde=False) as c:
+            a = self._auto(c)
+            try:
+                self._standing_in(a)
+                assert c._stream_client_connected
+                c.has_cnde = True
+                _wait(lambda: a.decision == "cnde", timeout=6.0)
+                _wait(lambda: not c._stream_client_connected, timeout=8.0,
+                      what="the 8083 connection to be closed")
+            finally:
+                a.close()
+
+    def test_a_closed_port_is_asked_again(self):
+        """Nothing listening is an answer for now, not for good: the port
+        of a controller that is still starting is closed too."""
+        from fws.telemetry import Telemetry
+        with FakeController.for_release("v3.9.8") as c:
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            closed = s.getsockname()[1]
+            s.close()
+            reader = cnde.CndeTelemetry(c.host, closed, period_ms=20,
+                                        connect_timeout_s=0.5)
+            a = cnde.AutoTelemetry(
+                reader, lambda: Telemetry(c.host, port=c.stream_port),
+                decide_s=30.0, ask_again_s=0.2)
+            a.start()
+            try:
+                self._standing_in(a)
+                reader.port = c.cnde_port     # the CNDE service is up now
+                _wait(lambda: a.decision == "cnde", timeout=6.0,
+                      what="CNDE to be taken")
+                assert a.snapshot()["source"] == "cnde"
+            finally:
+                a.close()
+
+    def test_it_asks_again_at_its_own_pace(self):
+        """Four tries a second are for the first seconds of a start. A
+        controller without CNDE is asked again every `ask_again_s`."""
+        with FakeController.for_release("v3.9.8", has_cnde=False) as c:
+            a = self._auto(c, decide_s=0.3, ask_again_s=1.0)
+            try:
+                self._standing_in(a)
+                time.sleep(0.3)               # a try in flight ends
+                before = a._cnde.attempts
+                time.sleep(1.5)
+                assert 1 <= a._cnde.attempts - before <= 2
+            finally:
+                a.close()
+
+    def test_it_says_why_cnde_is_not_the_source(self):
+        with FakeController.for_release("v3.9.8", has_cnde=False) as c:
+            a = self._auto(c, ask_again_s=0.5)
+            try:
+                self._standing_in(a)
+                note = a.snapshot()["source_note"]
+                assert "CNDE" in note and "0.5 s" in note
+                c.has_cnde = True
+                _wait(lambda: a.decision == "cnde", timeout=6.0)
+                assert a.snapshot()["source_note"] is None
+            finally:
+                a.close()
+
+    def test_cnde_once_taken_is_never_left(self, fake):
+        """A controller that offered CNDE and then stops is a fault to
+        show. The gateway does not go to a second channel mid-run."""
+        a = self._auto(fake)
+        try:
+            _wait(lambda: a.decision == "cnde")
+            _wait(lambda: a.snapshot()["fresh"])
+            fake.has_cnde = False
+            a._cnde._sock.shutdown(socket.SHUT_RDWR)
+            _wait(lambda: not a.snapshot()["fresh"], what="CNDE gone")
+            time.sleep(1.2)
+            s = a.snapshot()
+            assert s["source"] == "cnde" and a.decision == "cnde"
+            assert not s["fresh"]
+            assert not fake._stream_client_connected
+        finally:
+            a.close()
 
 
 # -------------------------------------------------------------- the gateway
@@ -368,6 +554,81 @@ class TestTheGatewayOnCnde:
         s = client.get("/api/v1/robot/state").json()
         assert s["force_torque"] is None
         assert s["force_torque_trust"] == "documented"
+
+
+@pytest.fixture
+def late(tmp_path, monkeypatch):
+    """A gateway on `auto` whose controller does not offer CNDE yet, and
+    the controller."""
+    monkeypatch.setattr(cnde.AutoTelemetry, "DECIDE_S", 0.5)
+    monkeypatch.setattr(cnde.AutoTelemetry, "ASK_AGAIN_S", 0.3)
+    with FakeController.for_release("v3.9.8", has_cnde=False,
+                                    jog_start_latency_s=0.05,
+                                    transfer_port_delay_s=0.05) as c:
+        app_mod.create_app(config_mod.load(**{
+            "robot.ip": c.host,
+            "robot.rpc_port": c.rpc_port,
+            "robot.telemetry_port": c.stream_port,
+            "robot.cnde_port": c.cnde_port,
+            "robot.telemetry_source": "auto",
+            "robot.cnde_period_ms": 20,
+            "robot.upload_port": c.upload_port,
+            "robot.download_port": c.download_port,
+            "server.data_dir": str(tmp_path),
+        }))
+        with TestClient(app_mod.app) as client:
+            app_mod.control._leases.clear()
+            _wait(lambda: app_mod.telemetry.snapshot()["fresh"]
+                  and app_mod.telemetry.decision == "8083", timeout=8.0,
+                  what="the 8083 frame standing in")
+            yield client, c
+            app_mod.control._leases.clear()
+
+
+class TestTheGatewayWhenCndeComesLater:
+    """`auto`, and the controller accepts CNDE only after the gateway has
+    started: it was not reachable, or still starting."""
+
+    def _health(self, client):
+        return client.get("/api/v1/system/health").json()
+
+    def test_health_says_that_8083_stands_in_and_why(self, late):
+        client, _ = late
+        h = self._health(client)
+        assert h["telemetry_source"] == "8083"
+        assert h["telemetry_source_decision"] == "8083"
+        assert "asked again every 0.3 s" in h["telemetry_source_note"]
+
+    def test_the_gateway_takes_cnde_without_a_restart(self, late):
+        client, c = late
+        c.has_cnde = True
+        _wait(lambda: self._health(client)["telemetry_source"] == "cnde",
+              timeout=8.0, what="CNDE to be taken")
+        h = self._health(client)
+        assert h["telemetry_source_decision"] == "cnde"
+        assert h["telemetry_source_note"] is None
+        assert h["stream_fresh"]
+        _wait(lambda: (self._health(client)["frame_hz"] or 0) > 20,
+              timeout=6.0, what="the CNDE rate")
+
+    def test_an_open_stream_goes_on_through_the_switch(self, late):
+        client, c = late
+        with client.websocket_connect("/ws/state") as ws:
+            seen = ws.receive_json()
+            assert seen["source"] == "8083" and seen["source_note"]
+            c.has_cnde = True
+            deadline = time.monotonic() + 8.0
+            while seen["source"] != "cnde":
+                assert time.monotonic() < deadline, "CNDE was not taken"
+                seen = ws.receive_json()
+                assert seen["fresh"], seen["source"]
+            assert seen["source_note"] is None
+            assert seen["joints"] is not None
+
+    def test_a_plain_source_has_no_note(self, client):
+        h = client.get("/api/v1/system/health").json()
+        assert h["telemetry_source"] == "cnde"
+        assert h["telemetry_source_note"] is None
 
 
 class TestTheStatusDocument:

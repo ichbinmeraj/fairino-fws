@@ -536,6 +536,11 @@ class CndeTelemetry:
         self.attempts = 0
         #: Connections refused outright (nothing listening on the port).
         self.refused = 0
+        #: Seconds between tries until a configuration has been accepted.
+        #: Quick, so that `auto` can tell a closed port from a slow one in
+        #: well under a second; `auto` slows it once the 8083 frame stands
+        #: in.
+        self.retry_s = 0.25
 
     # -- lifecycle -------------------------------------------------------
     def start(self) -> None:
@@ -681,10 +686,9 @@ class CndeTelemetry:
                 if sock is not None:
                     with contextlib.suppress(OSError):
                         sock.close()
-            # Quick retries until a configuration has been accepted once,
-            # so `auto` can tell a closed port from a slow one in well under
-            # a second; then the usual back-off.
-            if self._stop.wait(2.0 if self.ever_configured else 0.25):
+            # Until a configuration has been accepted once, retry_s; then
+            # the usual back-off.
+            if self._stop.wait(2.0 if self.ever_configured else self.retry_s):
                 return
 
     def _on_data(self, decoder: Decoder, data: bytes) -> None:
@@ -818,25 +822,54 @@ def probe(ip: str, port: int = PORT, timeout_s: float = 2.0) -> dict[str, Any]:
 
 
 class AutoTelemetry:
-    """CNDE when the controller offers it, the 8083 frame otherwise.
+    """CNDE when the controller offers it, the 8083 frame until then.
 
-    The choice is made once, at start: CNDE is tried for `decide_s`. If no
-    configuration is accepted in that time, the CNDE reader is closed and
-    the 8083 reader started, for the life of the process. Once CNDE has
-    been accepted it stays the source, reconnecting like any reader: a
-    controller that offered CNDE once and then stops is a fault to show,
-    not a reason to switch to a second channel mid-run.
+    CNDE is asked first, alone, for `decide_s`. Once a configuration has
+    been accepted CNDE is the source for the life of the process,
+    reconnecting like any reader: a controller that offered CNDE once and
+    then stops is a fault to show, not a reason to switch to a second
+    channel mid-run.
+
+    While no configuration has been accepted the 8083 reader stands in. It
+    is started when the port is closed (two refusals) or when `decide_s`
+    has passed, so that status is there whatever the controller offers.
+    CNDE keeps being asked, every `ask_again_s`: a controller that was not
+    reachable, was still starting or has had its robot software upgraded
+    since is found that way. When it accepts and its first frame is fresh,
+    CNDE becomes the source and the 8083 connection is closed, which frees
+    the one client 8083 serves. That is the only switch there is, and it
+    goes one way.
+
+    Until 0.1.0a22 the choice was made once, `decide_s` after the start,
+    for the life of the process, whether the controller had answered or
+    not. A gateway that started before its controller was reachable stayed
+    on the 8083 frame, about 10 Hz where the controller offers 125, until
+    it was restarted (an FR20 cell after a power cut, 24 Dec 2026), and
+    its health said the controller does not offer CNDE.
 
     Everything else is delegated to whichever reader is active."""
 
+    #: Seconds CNDE is asked alone at the start, and seconds between tries
+    #: once the 8083 frame stands in.
+    DECIDE_S = 6.0
+    ASK_AGAIN_S = 5.0
+
     def __init__(self, cnde_reader: CndeTelemetry, fallback_factory,
-                 decide_s: float = 6.0):
+                 decide_s: float | None = None,
+                 ask_again_s: float | None = None):
         self._cnde = cnde_reader
         self._fallback_factory = fallback_factory
         self._active: Any = cnde_reader
-        self.decide_s = decide_s
+        #: The 8083 reader while it stands in, else None.
+        self._standin: Any = None
+        self.decide_s = self.DECIDE_S if decide_s is None else decide_s
+        self.ask_again_s = (self.ASK_AGAIN_S if ask_again_s is None
+                            else ask_again_s)
+        #: None while CNDE is asked alone, then "8083" (it stands in, and
+        #: CNDE is asked again) or "cnde" (for good).
         self.decision: str | None = None
         self._stop = threading.Event()
+        self._lock = threading.Lock()
 
     @property
     def source(self) -> str:
@@ -853,30 +886,64 @@ class AutoTelemetry:
             if self._cnde.ever_configured:
                 self.decision = "cnde"
                 return
-            # A closed port is an answer: no need to wait out the window.
-            if (self._cnde.refused >= 2
-                    and not self._cnde.ever_configured):
+            # A closed port is an answer for now: no need to wait out the
+            # window before status is read from 8083.
+            if self._cnde.refused >= 2:
                 break
             time.sleep(0.05)
-        if self._stop.is_set() or self._cnde.ever_configured:
-            self.decision = "cnde" if self._cnde.ever_configured else None
+        if self._cnde.ever_configured:
+            self.decision = "cnde"
             return
-        self._cnde.close()
-        fallback = self._fallback_factory()
-        fallback.start()
-        self._active = fallback
-        self.decision = "8083"
+        if self._stop.is_set():
+            return
+        standin = self._fallback_factory()
+        with self._lock:
+            if self._stop.is_set():
+                return
+            self._cnde.retry_s = self.ask_again_s
+            standin.start()
+            self._standin = standin
+            self._active = standin
+            self.decision = "8083"
+        while not self._stop.wait(0.05):
+            # Fresh, not only accepted: status has no hole at the switch.
+            if (self._cnde.ever_configured
+                    and self._cnde.snapshot()["fresh"]):
+                with self._lock:
+                    if self._stop.is_set():
+                        return
+                    self._active = self._cnde
+                    self._standin = None
+                    self.decision = "cnde"
+                standin.close()
+                return
 
     def close(self) -> None:
-        self._stop.set()
-        self._active.close()
-        if self._active is not self._cnde:
-            self._cnde.close()
+        with self._lock:
+            self._stop.set()
+            standin = self._standin
+        self._cnde.close()
+        if standin is not None:
+            standin.close()
+
+    def _note(self) -> str | None:
+        """Why CNDE is not the source, in words, while 8083 stands in."""
+        if self._standin is None or self.decision != "8083":
+            return None
+        last = self._cnde.snapshot().get("error")
+        return (
+            "The 8083 frame stands in: the controller has not accepted a "
+            f"CNDE configuration on port {self._cnde.port}"
+            + (f" (last try: {last})" if last else "")
+            + f". It is asked again every {self.ask_again_s:g} s, and CNDE "
+            "becomes the source when it accepts.")
 
     def snapshot(self) -> dict[str, Any]:
-        s = self._active.snapshot()
-        s["source"] = self.source
+        active = self._active
+        s = active.snapshot()
+        s["source"] = getattr(active, "source", "8083")
         s["source_decision"] = self.decision or "deciding"
+        s["source_note"] = self._note()
         return s
 
     def __getattr__(self, name: str) -> Any:

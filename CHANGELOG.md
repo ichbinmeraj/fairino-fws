@@ -73,6 +73,27 @@ Run on the simulator only.
   has when nothing is asked, and the request takes 3 to 4 ms where the
   first took 280 to 293 ms. Not measured on a robot's computer yet. An
   install asks the controller nothing new for this.
+- `robot.telemetry_source: auto` settled on the 8083 frame for the life of
+  the process when the controller had not answered within 6 s of the
+  gateway's start. A gateway that started before its controller was
+  reachable (a power cut that took both, a cable, a controller still
+  starting) read status at about 10 Hz where the controller offers 125,
+  until somebody restarted it, and its console said "This controller does
+  not offer CNDE". Seen on an FR20 cell on 24 Dec 2026. The 8083 frame now
+  only stands in. CNDE is asked again every 5 s, and when the controller
+  accepts a configuration and the first CNDE frame is fresh, CNDE becomes
+  the source: no restart, no gap in the status, and `/ws/state` clients
+  stay connected. The gateway's 8083 connection is closed then, which frees
+  the one client that port serves. A closed port is no longer an answer for
+  good either: the port of a controller that is still starting is closed
+  too. The switch goes one way, as before: once CNDE has been accepted it
+  stays the source. While 8083 stands in, health says why in
+  `telemetry_source_note`, `/ws/state` carries it as `source_note`, and the
+  console's Controller page shows it, as a warning on robot software 3.9.5
+  or later. On robot software before 3.9.5 `auto` now asks the closed port
+  every 5 s for as long as the gateway runs; use `8083` there. Run on the
+  simulator only. An install asks a controller nothing it was not asked
+  before: the CNDE configuration is the one sent at every start.
 
 ## [0.1.0a22] — 2026-12-24
 

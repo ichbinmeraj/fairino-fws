@@ -1641,6 +1641,9 @@ def health():
         # fields on TCP 20005); see docs/cnde.md.
         "telemetry_source": t.get("source", "8083"),
         "telemetry_source_decision": t.get("source_decision"),
+        # With robot.telemetry_source auto: why CNDE is not the source
+        # while the 8083 frame stands in, and that it is asked again.
+        "telemetry_source_note": t.get("source_note"),
         "cnde_refused_fields": t.get("refused_fields"),
         "cnde_bad_frames": t.get("bad_frames"),
         "frame_len": t.get("frame_len"),
