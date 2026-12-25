@@ -18,6 +18,8 @@ The rules, all from FWS's own contract (WEBSOCKETS.md):
 * The socket can repeat a frame (it sends on a timer, the controller on its
   own clock). A repeat is dropped, so every message on /joint_states is a
   distinct controller frame.
+* A stamp the bridge works out itself is newer than the one before it. See
+  stamp_in_order().
 
 Units: FWS sends degrees and millimetres; ROS wants radians and metres.
 Fairino's rx, ry, rz compose as R = Rz . Ry . Rx (fws/setup_math.py,
@@ -83,9 +85,13 @@ class WrenchSample:
 @dataclass
 class StateOutputs:
     """What one /ws/state message turns into. `reason` says why a part is
-    missing, for the diagnostics and the log."""
+    missing, for the diagnostics and the log. `stamp_s` is the one stamp
+    every part carries; `stamp_moved` says it was put after the stamp
+    before it (stamp_in_order)."""
     fresh: bool
     reason: str = ""
+    stamp_s: float | None = None
+    stamp_moved: bool = False
     joints: JointSample | None = None
     pose: PoseSample | None = None
     wrench: WrenchSample | None = None
@@ -172,14 +178,52 @@ def stamp_for(msg: dict[str, Any], cfg: BridgeConfig, now_s: float) -> float:
     return now_s - float(msg.get("age_s") or 0.0)
 
 
+#: How far after the stamp before it a stamp is put. A double holds today's
+#: date to about a quarter of a microsecond, so a whole microsecond survives
+#: both that and the split into seconds and nanoseconds.
+STAMP_STEP_S = 1e-6
+
+
+def stamp_in_order(t: float, last_s: float | None, cfg: BridgeConfig) -> float:
+    """`t`, or the instant just after `last_s` when `t` is not newer than it.
+
+    A "receive" stamp is the local clock minus the frame's age. A bridge
+    that was held up handles the frames that waited for it within a
+    millisecond of each other, and a frame can have waited longer at the
+    gateway than the one before it. Its stamp then comes out a few
+    milliseconds older than the one before, though the frame is newer.
+
+    Two fresh frames cannot be further the wrong way round than
+    `stale_after_s`. A larger step back is the clock's own, and is followed:
+    holding the stamps at the old time would give every frame since the
+    same instant."""
+    if last_s is None or t > last_s or last_s - t > cfg.stale_after_s:
+        return t
+    return last_s + STAMP_STEP_S
+
+
+def sec_nanosec(t: float) -> tuple[int, int]:
+    """A stamp as the seconds and nanoseconds of a ROS time."""
+    sec = int(t)
+    return sec, min(int((t - sec) * 1e9), 999_999_999)
+
+
 def convert_state(msg: dict[str, Any], cfg: BridgeConfig, now_s: float,
-                  joint_names: tuple[str, ...] = DEFAULT_JOINT_NAMES
-                  ) -> StateOutputs:
+                  joint_names: tuple[str, ...] = DEFAULT_JOINT_NAMES,
+                  last_stamp_s: float | None = None) -> StateOutputs:
+    """`last_stamp_s` is the stamp of the message published before this
+    one, when there was one."""
     fresh, why = freshness(msg, cfg)
     if not fresh:
         return StateOutputs(fresh=False, reason=why)
     out = StateOutputs(fresh=True)
     t = stamp_for(msg, cfg, now_s)
+    if cfg.stamp != "frame":
+        # The bridge's own estimate. With "frame" the stamp is the
+        # gateway's, and not the bridge's to alter.
+        worked_out, t = t, stamp_in_order(t, last_stamp_s, cfg)
+        out.stamp_moved = t != worked_out
+    out.stamp_s = t
 
     joints = _six(msg.get("joints"))
     if joints is None:

@@ -1,6 +1,7 @@
 """The FWS side of the bridge against a real FWS gateway on the simulated
 controller (fws.testing). No ROS. Skipped when fairino-fws or websockets is
 not installed."""
+import itertools
 import math
 import threading
 import time
@@ -88,6 +89,36 @@ def test_each_frame_is_published_once(running):
     assert len(stamps) >= 5
     keys = {convert.frame_key(m) for m in got.raw}
     assert core.published == len(keys)
+
+
+def test_a_bridge_that_is_held_up_still_stamps_in_order(gw):
+    """A busy machine holds the stream thread up, and the frames that
+    waited for it are then handled within a millisecond of each other. On
+    this simulator that used to put about every second such frame's stamp
+    a few milliseconds before the stamp of the frame before it."""
+    core = BridgeCore(BridgeConfig())
+    stamps = []
+
+    def on_message(msg):
+        out = core.on_message(msg, time.time())
+        if out is not None and out.joints is not None:
+            stamps.append(out.joints.stamp_s)
+            if len(stamps) % 4 == 0:
+                time.sleep(0.35)
+
+    s = stream.StateStream(gw.url, hz=125, on_message=on_message,
+                           on_status=core.on_socket_status).start()
+    try:
+        end = time.time() + 15.0
+        while len(stamps) < 24 and time.time() < end:
+            time.sleep(0.05)
+    finally:
+        s.stop()
+    assert len(stamps) >= 24
+    back = [a - b for a, b in itertools.pairwise(stamps) if b <= a]
+    assert not back, (f"{len(back)} of {len(stamps) - 1} stamps are not "
+                      f"newer than the one before, by up to "
+                      f"{max(back) * 1000:.3f} ms")
 
 
 def test_force_from_the_simulated_sensor(running):

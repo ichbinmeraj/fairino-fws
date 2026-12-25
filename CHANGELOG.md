@@ -40,6 +40,17 @@ Run on the simulator only.
   call is added.
 
 ### Fixed
+- ROS 2 bridge: a stamp on `joint_states`, `tcp_pose`, `wrench` and the
+  transform could be a few milliseconds older than the stamp before it. The
+  stamp is the local clock minus the frame's age. A bridge that had been held
+  up handled the frames that waited for it within a millisecond of each
+  other, and one of them could have waited longer at the gateway than the
+  one before. On the simulator, a bridge held up for 0.35 s after every
+  fourth frame stamped 8 or 9 of 23 frames that way, by up to 3.7 ms. Such
+  a stamp is now put one microsecond after the one before it, and counted
+  as `stamps_put_in_order` in the `fws: telemetry` diagnostics. A step back
+  of more than `stale_after_s` is the clock's own and is followed.
+  `stamp:=frame` passes the gateway's timestamps on unchanged, as before.
 - The gateway's own count of stalls (`event_loop_stalls` in
   `GET /api/v1/system/health`, and the `gateway.stall` event) missed pauses.
   The watch looked every 0.1 s and counted when it woke more than 0.25 s
