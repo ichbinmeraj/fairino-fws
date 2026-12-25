@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 from fws import app as app_mod
 from fws import cnde
 from fws import config as config_mod
+from fws.global_speed import GlobalSpeed
 from fws.telemetry import Telemetry
 from fws.testing import FakeController
 
@@ -239,7 +240,9 @@ class TestWhenCndeIsTakenLater:
 
 class TestTheReadersCountTheirConnections:
     """`links`: how many status connections a reader has made. It changes
-    when, and only when, a new connection is made."""
+    when, and only when, a new connection is made. `link()` is the
+    connection a reader has now: its source with that number, or None
+    without one."""
 
     def test_the_8083_reader(self, fake):
         t = Telemetry(fake.host, port=fake.stream_port)
@@ -272,6 +275,41 @@ class TestTheReadersCountTheirConnections:
             finally:
                 t.close()
 
+    def test_the_8083_reader_names_the_connection_it_has(self, fake):
+        t = Telemetry(fake.host, port=fake.stream_port)
+        assert t.link() is None
+        t.start()
+        try:
+            _wait(lambda: t.snapshot()["fresh"], what="8083 status")
+            assert t.link() == ("8083", 1)
+            fake.drop_status_clients()
+            _wait(lambda: not t.snapshot()["connected"],
+                  what="the 8083 reader to see its connection end")
+            assert t.link() is None
+            _wait(lambda: t.snapshot()["fresh"],
+                  what="the 8083 reader to connect again")
+            assert t.link() == ("8083", 2)
+        finally:
+            t.close()
+
+    def test_the_cnde_reader_names_the_connection_it_has(self):
+        with FakeController.for_release("v3.9.8") as c:
+            t = cnde.CndeTelemetry(c.host, c.cnde_port, period_ms=20)
+            assert t.link() is None
+            t.start()
+            try:
+                _wait(lambda: t.snapshot()["fresh"], what="CNDE status")
+                assert t.link() == ("cnde", 1)
+                c.drop_status_clients()
+                _wait(lambda: not t.snapshot()["connected"],
+                      what="the CNDE reader to see its connection end")
+                assert t.link() is None
+                _wait(lambda: t.snapshot()["fresh"],
+                      what="the CNDE reader to connect again")
+                assert t.link() == ("cnde", 2)
+            finally:
+                t.close()
+
     def test_a_try_that_fails_is_not_a_connection(self):
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
@@ -284,3 +322,93 @@ class TestTheReadersCountTheirConnections:
             assert t.links == 0
         finally:
             t.close()
+
+
+class _Reader:
+    """As much of a status reader as `auto` and the link need: connected,
+    with a source and the number of its connection. `during_a_read` runs
+    once, while a read of this reader is under way."""
+
+    def __init__(self, source, links):
+        self.source, self.links = source, links
+        self.ever_configured = False
+        self.refused = 0
+        self.retry_s = 0.25
+        self.port = 0
+        self.during_a_read = None
+
+    def start(self):
+        pass
+
+    def close(self):
+        pass
+
+    def _read_under_way(self):
+        then, self.during_a_read = self.during_a_read, None
+        if then is not None:
+            then()
+
+    def snapshot(self):
+        s = {"connected": True, "fresh": True, "error": None}
+        self._read_under_way()
+        return s
+
+    def link(self):
+        got = (self.source, self.links)
+        self._read_under_way()
+        return got
+
+
+@pytest.fixture
+def standing_in():
+    """`auto` with the 8083 reader standing in on its first connection:
+    the CNDE port was closed at the start."""
+    fast, slow = _Reader("cnde", 0), _Reader("8083", 1)
+    fast.refused = 2
+    auto = cnde.AutoTelemetry(fast, lambda: slow, decide_s=0.2,
+                              ask_again_s=0.05)
+    auto.start()
+    try:
+        _wait(lambda: auto.decision == "8083",
+              what="the 8083 frame standing in")
+        yield auto, fast, slow
+    finally:
+        auto.close()
+
+
+def _cnde_is_taken(auto, fast):
+    """The controller accepts CNDE on a first connection, and `auto` makes
+    it the source."""
+    fast.links, fast.ever_configured = 1, True
+    _wait(lambda: auto.decision == "cnde", what="CNDE to be taken")
+
+
+class TestTheLinkIsReadInOnePiece:
+    """`robot.telemetry_source: auto` changes readers once, from the 8083
+    stand-in to CNDE. A link read across that instant takes its source and
+    the number of its connection from one reader, never one from each: both
+    readers count from 1, so a mixed pair can be the very link a speed was
+    set under."""
+
+    def test_auto_names_the_connection_of_the_reader_it_reads_from(
+            self, standing_in):
+        auto, fast, _slow = standing_in
+        assert auto.link() == ("8083", 1)
+        _cnde_is_taken(auto, fast)
+        assert auto.link() == ("cnde", 1)
+
+    def test_a_read_at_the_switch_does_not_vouch_for_the_speed(
+            self, standing_in, tmp_path):
+        auto, fast, slow = standing_in
+        speed = GlobalSpeed(tmp_path, lambda: auto)
+        speed.remember(100)
+        assert speed.read()["known"] is True
+        # The controller restarts: the stand-in is on its second
+        # connection. Then CNDE is accepted, on its first, while the
+        # link is being read.
+        slow.links = 2
+        slow.during_a_read = lambda: _cnde_is_taken(auto, fast)
+        got = speed.read()
+        assert auto.decision == "cnde"      # the switch fell inside the read
+        assert got["known"] is False and got["percent"] is None
+        assert "status connection" in got["why"]

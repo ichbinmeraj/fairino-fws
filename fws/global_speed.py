@@ -41,7 +41,7 @@ from .workflow import JsonFile
 FILENAME = "robot_speed.json"
 
 #: Which status connection: the reader's source and the number of its
-#: connection (`links` on a reader).
+#: connection (`link()` on a reader).
 Link = tuple[str, int]
 
 NEVER_SET = "The global speed has not been set through this gateway."
@@ -81,14 +81,12 @@ class GlobalSpeed:
 
     def _link(self) -> Link | None:
         """The status connection the gateway has to the controller now.
-        None without one."""
+        None without one. The reader gives both parts at once: asked for
+        one after the other, they could come from two readers while
+        `robot.telemetry_source: auto` changes from the 8083 frame to
+        CNDE."""
         reader = self._get_telemetry() if self._get_telemetry else None
-        if reader is None:
-            return None
-        snap = reader.snapshot()
-        if not snap.get("connected"):
-            return None
-        return (str(snap.get("source")), int(reader.links))
+        return None if reader is None else reader.link()
 
     def remember(self, percent: int) -> None:
         """The controller has just accepted this value. It is kept on disk

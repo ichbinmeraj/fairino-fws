@@ -130,6 +130,16 @@ class Telemetry:
                           and age <= self.fresh_s)
         return s
 
+    def link(self) -> tuple[str, int] | None:
+        """The status connection this reader has now: its source and the
+        number of the connection (`links`), or None without one. Both are
+        read at once. `links` goes up only for a connection made after
+        this one has ended, so a connected reader's number is its own."""
+        with self._lock:
+            if not self._state.get("connected"):
+                return None
+            return (self.source, self.links)
+
     def wait_fresh(self, timeout_s: float = 0.4) -> dict[str, Any]:
         """A snapshot, waiting up to timeout_s for a fresh one. The caller
         still has to read `fresh`: this rides out one late frame, it does not
