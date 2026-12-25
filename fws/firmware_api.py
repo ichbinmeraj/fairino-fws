@@ -176,7 +176,8 @@ def build(get_driver: Any, get_telemetry: Any, get_capabilities: Any,
 #: GetTLSEnableState over XML-RPC, and refuses to connect when its own
 #: setting disagrees (error -22). FWS uses neither 8080 nor 20007, so it is
 #: not blocked; the state is reported so a person knows what other tools
-#: on the cell need. Sources: knowledge base file 15, section 3.
+#: on the cell need. Sources: the vendor's release notes for 4.0.0 and the
+#: source of its 4.0.2 SDK.
 TLS_FROM = (4, 0, 0)
 
 

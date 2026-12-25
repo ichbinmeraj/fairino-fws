@@ -168,14 +168,14 @@ class TestTheReader:
         s = reader.snapshot()
         assert s["trust"]["ft"] == frames.DOCUMENTED
         assert s["ft"] is None and s["joint_torque"] is None
-        reader.trust.attest(None, "ft", "Meri", "pushed the tool")
+        reader.trust.attest(None, "ft", "Alex", "pushed the tool")
         _wait(lambda: reader.snapshot()["ft"] is not None)
         assert reader.snapshot()["trust"]["ft"] == frames.CONFIRMED
         assert reader.snapshot()["ft_unconfirmed"] is None
 
     def test_an_attestation_survives_a_restart(self, fake, tmp_path):
         path = tmp_path / "cnde_trust.json"
-        cnde.CndeTrust(path).attest(None, "ft", "Meri", "pushed the tool")
+        cnde.CndeTrust(path).attest(None, "ft", "Alex", "pushed the tool")
         assert cnde.CndeTrust(path).level(None, "ft") == frames.CONFIRMED
         t = cnde.CndeTrust(path)
         t.forget(None, "ft")
@@ -547,7 +547,7 @@ class TestTheGatewayOnCnde:
     def test_robot_state_says_why_force_is_null(self, client, fake):
         """Until a person attests the force block, /robot/state carries it
         as force_torque_unconfirmed and says so, rather than a bare null
-        (a sanding watcher read the null as 'no force', 21 Dec 2026)."""
+        (a recorder on a cell read the null as 'no force', 21 Dec 2026)."""
         fake.state.ft = [1.0, 2.0, -90.0, 0.1, 0.2, 0.3]
         _wait(lambda: (client.get("/api/v1/robot/state").json()
                        .get("force_torque_unconfirmed") or [0])[0] == 1.0)

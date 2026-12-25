@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+- Wording only, in tests, comments and docs. Test data and one documented
+  example use a sample name; references to notes outside this repository are
+  removed, or replaced by the public source where there is one; the "Today"
+  table on the firmware page names the arm alone. Nothing behaves
+  differently. `openapi.json` changes in one description
+  (`GET /api/v1/safety/heartbeat`).
+
 ## [0.1.0a23] — 2026-12-25
 
 Two things a gateway got wrong after a restart, both seen on one cell on
@@ -2140,8 +2148,7 @@ record, newest first.
 ### Changed (global speed before a replay)
 - A replay now sends the global speed again, right before it starts, with the
   value its duration and confirmation were worked out from. The pendant or
-  WebApp can change it unseen and 3.8 cannot read it back (knowledge base 14,
-  G12).
+  WebApp can change it unseen and 3.8 cannot read it back.
 - A replay is refused below a global speed of 10 % (`global_speed_too_low`):
   at 5 % an FR20 replay of a 20 s path ran 22 minutes with the controller
   answering no command. Slow the replay with its own speed instead.
@@ -2186,8 +2193,9 @@ record, newest first.
   likely cause) and feeds it to the force-control record.
 ### Added (the sander's tail in the recipe check)
 - The FR20 sander's tail hangs 11 mm above the pad face, out to 192 mm
-  from the pad axis; a tilt lowers part of it (KB 13 sec. 4.10, modelled
-  as a full ring by Meri's choice). The sanding hardware profile gains
+  from the pad axis; a tilt lowers part of it (modelled as a full ring,
+  because the tail's direction is only roughly known). The sanding
+  hardware profile gains
   `tail_ring_outer_mm` and `tail_ring_above_pad_mm`, and the recipe check
   blocks a tilt at or past the angle where that ring reaches a flat
   surface (about 4.9 deg for the FR20 sander with a 127 mm pad), and
@@ -2736,7 +2744,7 @@ record, newest first.
 - **Every write needs a lease** (`[safety] require_lease_for_writes`, default
   true): 428 without a token even when the domain is unheld. All routers use
   one gate, `ControlLock.gate`. **Breaking change** for clients that write
-  without a lease (the FR5 paint dashboard did): set the option to false until
+  without a lease (an older dashboard did): set the option to false until
   they are updated.
 - **Breaking a `motion` or `program` lease runs the stop routine.**
 - `POST /safety/stop` needs no API key, like `/motion/stop`.

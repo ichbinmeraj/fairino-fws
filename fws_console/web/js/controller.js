@@ -2,7 +2,7 @@
 //
 // There is no teach pendant on the FR20, so the console is the only window
 // onto the controller. This card gathers in one place what the gateway
-// already knows (knowledge base 14, gap G9): robot software and how well it
+// already knows: robot software and how well it
 // is proven, the status frame and how fresh it is, calls whose shape does
 // not fit this firmware, the stops that work without the gateway, and calls
 // that held the controller up.

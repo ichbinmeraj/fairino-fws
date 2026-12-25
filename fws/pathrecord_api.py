@@ -39,7 +39,7 @@ PREFIX = "/api/v1"
 REPLAY_PROGRAM = "fws_replay.lua"
 #: The lowest global speed a replay starts at. At 5 % an FR20 replay of a
 #: 20 s path ran 22 minutes and the controller answered no command, stops
-#: included, until it ended (knowledge base 14, G12).
+#: included, until it ended.
 MIN_REPLAY_GLOBAL_PCT = 10
 
 
@@ -508,7 +508,7 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
               samples=len(samples), zones_checked=zones_checked,
               previous_program=previous, mode_source=mode_source)
         # The pendant or WebApp can change the global speed without this
-        # gateway seeing, and 3.8 cannot read it back (G12): send the value
+        # gateway seeing, and 3.8 cannot read it back: send the value
         # every number above was worked out from, right before the start.
         try:
             err = d._call("SetSpeed", int(gs["percent"]))

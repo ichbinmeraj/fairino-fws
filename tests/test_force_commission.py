@@ -103,7 +103,7 @@ class TestTheSteps:
         s = fc.summary(
             mount=held(1, slot=10, offset=[0, 0, 35, 0, 0, 12],
                        mount_angle_deg=12, install="robot end",
-                       written_by="meri"),
+                       written_by="alex"),
             reference=held(2, frame="base"),
             payload=held(3, mass_kg=1.2, cog_mm=[0, 0, 40]),
             zero=held(4, joints=[1] * 6, reading=[0] * 6),

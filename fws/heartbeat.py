@@ -1,4 +1,4 @@
-"""A heartbeat inside the programs FWS generates (knowledge base 14, gap G3).
+"""A heartbeat inside the programs FWS generates.
 
 On robot software 3.8 the controller has no comms-loss stop
 (`SetRobotStopOnComDisc` first appears for 3.9.4). If the Pi, the network or
@@ -23,7 +23,7 @@ How it works:
   main body   before every move the program checks the flag. If it is
               raised it drives the safe outputs again and ends with error():
               an error raised while a move executes kills that move
-              (observed on 3.8.5.1, knowledge base 14 sec. 4), which here is
+              (observed on 3.8.5.1), which here is
               the point.
 
 What is NOT proven, and why `[heartbeat] enabled` is false by default:
@@ -37,9 +37,10 @@ What is NOT proven, and why `[heartbeat] enabled` is false by default:
   * MoveTPD (a replay) is ONE move: the check runs before it only, and the
     watcher can turn the outputs off but cannot end that move.
 The bench test in docs/heartbeat.md settles each of them, in the air, with
-Meri's OK. Until it has passed, generated programs carry no heartbeat.
+the cell owner's OK. Until it has passed, generated programs carry no
+heartbeat.
 
-Timing: the FR20 stalls about 1.22 s every 15 s (gap G2), during which the
+Timing: the FR20 stalls about 1.22 s every 15 s, during which the
 gateway's writes wait. The default timeout (3 s) is above that stall with
 margin; lower it only once the stall is understood.
 """

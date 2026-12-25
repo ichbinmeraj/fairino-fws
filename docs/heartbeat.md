@@ -25,7 +25,7 @@ path replays, template builds and prompt builds. Programs you upload
 yourself are never changed. `GET /api/v1/safety/heartbeat` shows the
 settings and whether the gateway's writes are succeeding.
 
-The default timeout is above the FR20's 1.22 s stall every 15 s (gap G2).
+The default timeout is above the FR20's 1.22 s stall every 15 s.
 Do not lower it until that stall is understood.
 
 ## Known limits
@@ -38,7 +38,7 @@ Do not lower it until that stall is understood.
 - A gateway that comes back does not clear a raised flag: the program still
   ends at its next check. Nothing resumes on its own.
 
-## Bench test (needs Meri's OK; in the air, nothing in reach, a person at the E-stop)
+## Bench test (needs the cell owner's OK; in the air, nothing in reach, a person at the E-stop)
 
 Run each step on the arm the heartbeat will run on, and record the robot
 software version with the results.

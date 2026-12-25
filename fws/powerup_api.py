@@ -5,7 +5,7 @@ its own (the web app's auto-load setting, LoadDefaultProgConfig), and its
 configurable inputs (CI0-CI7) can be set to start, resume or enable. Put
 together, a power-up can leave a program loaded that one button or one
 input runs. On the FR5 the default program was `force_test.lua`, which
-moves the arm and runs a 5 N force search (knowledge base 02 §5).
+moves the arm and runs a 5 N force search.
 
 This reports the loaded program, the program state and the CI functions.
 The auto-load flag has a setter in the SDK but no getter; on request it is

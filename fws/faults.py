@@ -239,7 +239,7 @@ SEEN_ON: dict[tuple[int, int], dict[str, str]] = {
 # Faults the manual of an older firmware does not list. The 3.9.2 meaning is
 # then not given at all: it would be a label from another firmware.
 NOT_IN_MANUAL: dict[str, frozenset[tuple[int, int]]] = {
-    # The 3.8.1 manual has no 1/149 (checked 16 Dec 2026, sanding thread).
+    # The 3.8.1 manual has no 1/149 (checked 16 Dec 2026).
     "3.8.1": frozenset({(1, 149)}),
 }
 

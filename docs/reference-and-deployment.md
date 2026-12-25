@@ -526,7 +526,7 @@ optional audit label after a space:
 ```
 # /etc/fws/api-keys  (chmod 600, owned by the fws user)
 3f9c1b…longrandomkey    ci-runner
-a17d90…anotherkey       meraj-laptop
+a17d90…anotherkey       office-laptop
 ```
 
 Generate a key with real entropy:

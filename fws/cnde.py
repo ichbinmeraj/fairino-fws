@@ -8,7 +8,7 @@ controller answers with their types, then sends exactly those fields, in
 that order, at the period asked for. A name the controller does not know is
 refused, not silently read from the wrong place.
 
-Sources (knowledge base, file 15):
+Sources:
   * the CNDE manual, RobotCommunication/cnde_*.html (frame, types, messages)
   * the vendor SDKs' CNDE clients (field names and wire types)
 

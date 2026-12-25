@@ -48,7 +48,7 @@ def _guide(c):
     confirmation, as the page sends them. Returns the lease's header."""
     assert _until(lambda: c.get("/api/v1/state").json().get("joints"))
     h = {"X-FWS-Control-Token": c.post("/api/v1/control", json={
-        "client_id": "meri", "domains": ["motion", "config"]}).json()["token"]}
+        "client_id": "alex", "domains": ["motion", "config"]}).json()["token"]}
     r = c.put("/api/v1/robot/mode", headers=h,
               json={"mode": "manual", "confirm": True})
     assert r.status_code == 200, r.text

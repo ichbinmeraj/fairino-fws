@@ -38,7 +38,7 @@ def client(fake, tmp_path):
 
 def _lease(c):
     tok = c.post(f"{API}/control", json={
-        "client_id": "meri", "domains": ["motion", "config"],
+        "client_id": "alex", "domains": ["motion", "config"],
     }).json()["token"]
     return {"X-FWS-Control-Token": tok}
 
@@ -131,7 +131,7 @@ class TestEntering:
         r = _enter(client, h)
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["active"] is True and body["session"]["by"] == "meri"
+        assert body["active"] is True and body["session"]["by"] == "alex"
         assert _switches(fake) == [(1,)] and fake.state.drag_teach
         state = client.get(f"{API}/handguide").json()
         assert state["active"] is True and state["session"]["points"] == []
