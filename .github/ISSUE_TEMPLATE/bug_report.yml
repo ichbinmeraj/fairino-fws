@@ -1,0 +1,93 @@
+name: Bug report
+description: The gateway, the console or a tool did something it should not have.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. FWS talks to a machine that moves, so
+        a report that names the arm, its robot software and the FWS version
+        is one that can be acted on.
+
+        **Not here:** anything that could be used to move a robot or to reach
+        a controller without control. The [security policy](https://github.com/ichbinmeraj/fairino-fws/security/policy)
+        says how to send that in private.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got. If a route is involved, give the request and the answer.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      description: The shortest way you know. If it shows on the simulator, say so. That is the quickest way for anyone else to see it.
+      placeholder: |
+        1. fws --simulator
+        2. ...
+  - type: input
+    id: fws-version
+    attributes:
+      label: FWS version
+      description: What `fws --version` prints, or the commit if you run from source.
+    validations:
+      required: true
+  - type: dropdown
+    id: ran-on
+    attributes:
+      label: Where it ran
+      options:
+        - The simulator
+        - A real arm
+        - Both
+    validations:
+      required: true
+  - type: input
+    id: arm
+    attributes:
+      label: Arm model
+      description: For a real arm. FR3, FR5, FR10, FR16, FR20, FR30 or another.
+      placeholder: FR5
+  - type: input
+    id: robot-software
+    attributes:
+      label: Robot software version
+      description: For a real arm. What `GET /api/v1/system/version` answers, or the version the teach pendant shows.
+      placeholder: "3.9.8"
+  - type: dropdown
+    id: status-source
+    attributes:
+      label: Status source
+      description: For a real arm. It is `telemetry_source` in the answer of `GET /api/v1/system/health`.
+      options:
+        - "8083"
+        - cnde
+        - Not sure
+  - type: input
+    id: host
+    attributes:
+      label: Host and Python
+      description: The computer the gateway runs on, its system and its Python version.
+      placeholder: Raspberry Pi 5, Raspberry Pi OS Bookworm, Python 3.11
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines and answers
+      description: The gateway's log around the moment, and the body of the answer if there is one. It is shown as you paste it.
+      render: text
+  - type: textarea
+    id: bundle
+    attributes:
+      label: Support bundle
+      description: Optional. `GET /api/v1/system/support-bundle` gives one zip of the gateway's read-only answers and its configuration. It keeps serial numbers and addresses, so look it over before you drag it here.
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you send
+      options:
+        - label: This report holds no way to move a robot or to reach a controller without control. That goes the private way that [SECURITY.md](https://github.com/ichbinmeraj/fairino-fws/security/policy) describes.
+          required: true
+        - label: I have looked over what I pasted and attached, and it holds nothing I want to keep to myself.
+          required: true

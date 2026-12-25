@@ -1,0 +1,72 @@
+name: What a controller did
+description: Your arm or its robot software answered differently from what FWS or its pages say, or it is a release this project has not met.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        FWS keeps a record of what each robot software release was seen to
+        do, and nothing goes into that record without a source. A report here
+        can be that source. Say what you saw on the controller, word for word
+        where you can. A guess is welcome as long as it is marked as one.
+
+        **Not here:** anything that could be used to move a robot or to reach
+        a controller without control. The [security policy](https://github.com/ichbinmeraj/fairino-fws/security/policy)
+        says how to send that in private.
+  - type: input
+    id: arm
+    attributes:
+      label: Arm model
+      placeholder: FR10
+    validations:
+      required: true
+  - type: input
+    id: robot-software
+    attributes:
+      label: Robot software version
+      description: What `GET /api/v1/system/version` answers, or the version the teach pendant shows.
+      placeholder: "3.9.5"
+    validations:
+      required: true
+  - type: input
+    id: fws-version
+    attributes:
+      label: FWS version
+      description: What `fws --version` prints. Write "without FWS" if you saw it with the vendor's SDK or on the teach pendant alone.
+    validations:
+      required: true
+  - type: textarea
+    id: seen
+    attributes:
+      label: What the controller did
+      description: The route or the command, what was sent, and the answer as it came. It is shown as you paste it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: differs
+    attributes:
+      label: What FWS or its pages say instead
+      description: The page, or the line of `GET /api/v1/system/support` or `GET /api/v1/system/firmware` that does not fit what you saw.
+  - type: textarea
+    id: bundle
+    attributes:
+      label: Support bundle
+      description: Optional. `GET /api/v1/system/support-bundle` gives one zip with what the gateway found on this controller. It keeps serial numbers and addresses, so look it over before you drag it here.
+  - type: dropdown
+    id: moved
+    attributes:
+      label: Did the arm move for this
+      options:
+        - It did not move
+        - It moved
+    validations:
+      required: true
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you send
+      options:
+        - label: I saw this myself, on the controller named above.
+          required: true
+        - label: This report holds no way to move a robot or to reach a controller without control. That goes the private way that [SECURITY.md](https://github.com/ichbinmeraj/fairino-fws/security/policy) describes.
+          required: true

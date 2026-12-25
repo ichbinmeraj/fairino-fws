@@ -1,0 +1,56 @@
+name: Feature request
+description: Something you want to do on a cell that FWS does not let you do yet.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Say what you want to get done on the cell. A request that starts from
+        the work is easier to get right than one that starts from a route.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you want to do
+      description: The task on the cell, and who does it today.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What stops you today
+      description: What you tried with FWS, the vendor's software or your own code, and where it ended.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you have in mind
+      description: Optional. A route, a page of the console, a setting.
+  - type: dropdown
+    id: reach
+    attributes:
+      label: How far it reaches
+      description: FWS reads freely and commands deliberately, so this decides how the request is looked at.
+      options:
+        - It only reads
+        - It writes to the controller
+        - It moves the arm
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: fws-version
+    attributes:
+      label: FWS version
+      description: If you have tried it with FWS. What `fws --version` prints.
+  - type: input
+    id: arm
+    attributes:
+      label: Arm model and robot software version
+      description: If the request is about one arm or one release.
+      placeholder: FR5, 3.9.8
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you send
+      options:
+        - label: This request holds no way to move a robot or to reach a controller without control. That goes the private way that [SECURITY.md](https://github.com/ichbinmeraj/fairino-fws/security/policy) describes.
+          required: true
