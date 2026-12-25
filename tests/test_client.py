@@ -23,7 +23,9 @@ from fws.client import (
     LeaseLost,
     NeedsConfirm,
     NeedsLease,
+    OvertakenByStop,
     Refused,
+    _refusal,
 )
 from fws.testing import gateway
 
@@ -118,6 +120,47 @@ class TestRefusalsCarryTheirReason:
         assert issubclass(NeedsLease, Refused)
         assert issubclass(HeldByAnother, Refused)
         assert issubclass(NeedsConfirm, Refused)
+        assert issubclass(OvertakenByStop, Refused)
+
+    def test_a_command_that_a_stop_overtook_raises_OvertakenByStop(self):
+        """The gateway does not send a command while a stop runs, or after
+        one that came later than the command's request. It says which
+        command, and that nothing was sent."""
+        with gateway() as g, FwsClient(g.url) as fws:
+            g.controller.answer_late("StopMotion", 1.5)
+            stopping = threading.Thread(
+                target=FwsClient(g.url).stop, daemon=True)
+            stopping.start()
+            deadline = time.monotonic() + 5.0
+            while not g.controller.unanswered and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert g.controller.unanswered, "the stop never went out"
+            with fws.control("motion"), pytest.raises(OvertakenByStop) as e:
+                fws.put("/api/v1/io/digital/outputs/3",
+                        {"value": 1, "confirm": True})
+            stopping.join(20)
+            assert e.value.status == 409
+            assert e.value.call == "SetDO"
+            assert e.value.detail["code"] == "overtaken_by_stop"
+            # The sentence, not the JSON it came in.
+            assert str(e.value) == (
+                "409 on /api/v1/io/digital/outputs/3: SetDO: not sent: a "
+                "stop is running. Ask again when it is done, if this is "
+                "still wanted.")
+            # After the stop the same request is carried out.
+            with fws.control("motion"):
+                fws.put("/api/v1/io/digital/outputs/3",
+                        {"value": 1, "confirm": True})
+
+    def test_any_other_409_is_a_plain_refusal(self):
+        for detail in ("no program is loaded",
+                       {"code": "global_speed_unknown", "message": "..."},
+                       {"message": "x", "holder": {"client_id": "a"}}):
+            e = _refusal(409, detail, "/api/v1/execution/run")
+            assert type(e) is Refused, detail
+        # And the code alone decides, whatever the status of the answer.
+        assert type(_refusal(409, {"code": "overtaken_by_stop"},
+                             "/x")) is OvertakenByStop
 
 
 class TestTheLease:

@@ -494,6 +494,12 @@ for). It drives no safe output, ends no jog and aborts no path runner, and
 with API keys configured it needs one. `POST /api/v1/motion/stop` does all
 of that, stops the program too, and needs no key.
 
+While either of them runs, only a stop's calls are sent to the controller.
+A command that another request asked for before the stop had ended is not
+sent after it: that request is answered `409` with `detail.code`
+`overtaken_by_stop`, and its caller sends it again if it is still wanted.
+See [What a stop overtakes](control-and-safety.md#what-a-stop-overtakes).
+
 !!! danger "What stop cannot reach"
     Its span of control is the motion FWS itself started. It does **not** stop
     motion started from the teach pendant, a Lua program already running on the

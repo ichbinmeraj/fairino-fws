@@ -94,6 +94,23 @@ class NeedsConfirm(Refused):
     """400 with a consequence stated. Re-send with confirm=true if you mean it."""
 
 
+class OvertakenByStop(Refused):
+    """409 with `detail.code` "overtaken_by_stop" -- the command was not
+    sent: a stop is running, or one has run since this request reached the
+    gateway. What was asked for before a stop is not carried out after it.
+
+    Nothing is wrong with the request or the controller. Decide again
+    whether it is still wanted, and send it again if it is: this client
+    never does that by itself. `call` is the controller command that was
+    not sent."""
+
+    def __init__(self, status: int, detail: Any, path: str) -> None:
+        super().__init__(status, detail, path)
+        self.call = detail.get("call")
+        if isinstance(detail.get("message"), str):
+            self.args = (f"{status} on {path}: {detail['message']}",)
+
+
 class LeaseLost(FwsError):
     """A heartbeat failed. The gateway's watchdog is about to stop the arm."""
 
@@ -430,4 +447,6 @@ def _refusal(status: int, detail: Any, path: str) -> Refused:
         return HeldByAnother(status, detail, path)
     if status == 400:
         return NeedsConfirm(status, detail, path)
+    if isinstance(detail, dict) and detail.get("code") == "overtaken_by_stop":
+        return OvertakenByStop(status, detail, path)
     return Refused(status, detail, path)

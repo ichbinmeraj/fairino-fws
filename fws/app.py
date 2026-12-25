@@ -56,10 +56,12 @@ from .driver import (
     GivenUp,
     LockBusy,
     NotAsked,
+    Overtaken,
     RobotDriver,
     RobotError,
     TransportError,
     Unsendable,
+    asked_now,
     background_calls,
 )
 from .eventbus import EdgeDetector, EventBus
@@ -342,6 +344,17 @@ async def _say_why(request: Request, exc: StarletteHTTPException):
     was asked to change something, and for every 5xx. The path is logged
     without its query string; a refusal text names no credential.
     """
+    late = _overtaken_behind(exc)
+    if late is not None:
+        # The route caught the driver's refusal and answered in words of
+        # its own, as it does for a controller that refuses (502) or does
+        # not answer (503). Neither is what happened. Its words stay, and
+        # whatever else it said (what became of a file).
+        said = (dict(exc.detail) if isinstance(exc.detail, dict)
+                else {"message": str(exc.detail)})
+        exc = StarletteHTTPException(
+            409, {**said, "code": OVERTAKEN, "call": late.call},
+            headers=exc.headers)
     if exc.status_code >= 500 or (exc.status_code >= 400
                                   and request.method not in ("GET", "HEAD")):
         refusal_log.warning("%s %s -> %s: %s", request.method,
@@ -354,6 +367,36 @@ async def _say_why(request: Request, exc: StarletteHTTPException):
             404, "Not Found: no route here. GET /openapi.json lists every "
                  "route, and /docs shows them.", headers=exc.headers)
     return await http_exception_handler(request, exc)
+
+
+#: `detail.code` of the answer to a command that was not sent because of a
+#: stop (driver.Overtaken). The status is 409.
+OVERTAKEN = "overtaken_by_stop"
+
+
+def _overtaken_behind(exc: BaseException) -> Overtaken | None:
+    """The driver's refusal that `exc` was raised from, if it was one."""
+    seen: set[int] = set()
+    at: BaseException | None = exc
+    while at is not None and id(at) not in seen:
+        if isinstance(at, Overtaken):
+            return at
+        seen.add(id(at))
+        at = at.__cause__ or at.__context__
+    return None
+
+
+@app.exception_handler(Overtaken)
+async def _overtaken(request: Request, exc: Overtaken):
+    """A command that was not sent, because a stop is running or has run
+    since the request arrived: 409. The request was in order and nothing is
+    wrong with the controller; the caller sends it again if it is still
+    wanted. `detail.code` is the same every time, so that a program can
+    tell this from the other reasons a route has for 409."""
+    refusal_log.warning("%s %s -> 409: %s", request.method,
+                        request.url.path, logsafe.redact(str(exc)))
+    return JSONResponse(status_code=409, content={"detail": {
+        "code": OVERTAKEN, "call": exc.call, "message": str(exc)}})
 
 
 @app.exception_handler(TransportError)
@@ -1878,6 +1921,34 @@ async def _read_only_middleware(request: Request, call_next):
     return await call_next(request)
 
 
+class _WhenAsked:
+    """Notes when each request arrived, for whatever it sends to the
+    controller afterwards (driver.asked_now): a command is not sent when a
+    stop has run since. The note goes with the request into the thread
+    that runs its route, and into the threads kept for stops.
+
+    Not for the WebSockets, which send the controller no command.
+
+    Plain ASGI and the outermost of the three, so the time is read before
+    the request has waited for anything in here.
+    """
+
+    def __init__(self, inner: typing.Any) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope: typing.Any, receive: typing.Any,
+                       send: typing.Any) -> None:
+        if scope["type"] != "http":
+            await self.inner(scope, receive, send)
+            return
+        with asked_now():
+            await self.inner(scope, receive, send)
+
+
+# Added last, therefore around the two above.
+app.add_middleware(_WhenAsked)
+
+
 # ------------------------------------------------------------- control lock
 class AcquireRequest(FiniteModel):
     client_id: str = Field(min_length=1, max_length=120)
@@ -2447,6 +2518,12 @@ async def stop():
     had the connection during the longest wait, or null), `ended` (true
     when that was a read the gateway ended for this stop, false when it
     was a command the stop waited for) and `took_s` (the whole routine).
+
+    While the routine runs, only a stop's calls are sent to the controller.
+    A command that another request asked for before the routine had ended
+    is not sent: that request is answered 409 with `detail.code`
+    "overtaken_by_stop", and its caller sends it again if it is still
+    wanted.
     """
     def now() -> dict:
         out = _stop_all()

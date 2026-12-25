@@ -63,6 +63,14 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   `stopping.on_a_stop_thread`, so that it never waits for one of the worker
   threads every other route shares. Nothing but a stop uses those threads.
   `tests/test_a_stop_has_a_thread_of_its_own.py` reads the package for both.
+- A stop routine runs inside `RobotDriver.a_stop()`, which
+  `stopping.safe_stop` and `stopping.stop_program` enter: the link is kept
+  for it, and a command that a request asked for before it ended is refused
+  with `driver.Overtaken` (409, `overtaken_by_stop`). So a step of a stop
+  sends through `RobotDriver.stop_call` and nothing else, a new stop routine
+  goes through one of those two functions, and a route that catches
+  `RobotError` raises its `HTTPException` inside that `except`, where the
+  answer keeps the code.
 - Firmware facts live in `fws/support_matrix.py`. Change them only with a
   source (release note, manual page or a measurement).
 - Text that came from outside is never code. A comment in a program the

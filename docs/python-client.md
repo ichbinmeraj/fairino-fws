@@ -244,7 +244,8 @@ FWS says a great deal through its refusals — which bound was exceeded, which l
 
 ```python
 from fws.client import (
-    FwsError, Refused, NeedsLease, HeldByAnother, NeedsConfirm, LeaseLost,
+    FwsError, Refused, NeedsLease, HeldByAnother, NeedsConfirm,
+    OvertakenByStop, LeaseLost,
 )
 ```
 
@@ -253,6 +254,7 @@ from fws.client import (
 | `NeedsLease` | 428 | `Refused` | You are not holding the required control lease | Wrap the call in `control(...)` |
 | `HeldByAnother` | 423 | `Refused` | Another client holds this domain — or you hold only a subset | Wait for it, or acquire every domain the block needs |
 | `NeedsConfirm` | 400 | `Refused` | The command has a stated consequence | Re-send with `confirm=true` if you mean it |
+| `OvertakenByStop` | 409 | `Refused` | The command was not sent: a stop is running, or has run since the request reached the gateway | Decide again whether it is still wanted; the client never re-sends it by itself. `.call` is the command |
 | `Refused` | other | `FwsError` | Any other refusal | Read `.detail` and act on it |
 | `LeaseLost` | — | `FwsError` | A heartbeat failed; the watchdog is about to stop the arm | Stop commanding; re-acquire |
 
