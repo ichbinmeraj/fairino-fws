@@ -253,29 +253,86 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+#: How long a gateway has to come up, and how often one is started when the
+#: port it was given turned out to be taken.
+_START_S = 30.0
+_STARTS = 3
+#: What a gateway says once it has its port (uvicorn's line), and what it
+#: says when another program holds that port (asyncio's wording).
+_RUNNING = "Uvicorn running on http://127.0.0.1:{port} "
+_PORT_TAKEN = "error while attempting to bind on address"
+
+
+def _tail(said: str, lines: int = 25) -> str:
+    return "\n".join(said.splitlines()[-lines:]) or "(nothing)"
+
+
+def _came_up(proc, log: pathlib.Path, port: int) -> tuple[bool, str]:
+    """Whether the process said it is running on the port, and all it said.
+
+    Its own word, and not an answer on the port: between `_free_port()`
+    and the process asking for the port, about a second passes, and
+    another program can take the port meanwhile. Then something answers
+    there that is not this gateway."""
+    running = _RUNNING.format(port=port)
+    deadline = time.monotonic() + _START_S
+    while True:
+        # Asked before its words are read, so that the last of them are in.
+        ended = proc.poll() is not None
+        said = log.read_text("utf-8", errors="replace")
+        if running in said:
+            return True, said
+        if ended or time.monotonic() > deadline:
+            return False, said
+        time.sleep(0.1)
+
+
+def _ended_by_itself(proc, log: pathlib.Path) -> str:
+    return ("the gateway ended by itself while its tests ran (exit code "
+            f"{proc.returncode}). It said:\n"
+            + _tail(log.read_text("utf-8", errors="replace")))
+
+
 @contextlib.contextmanager
 def _started(command, folder):
-    port = _free_port()
-    proc = subprocess.Popen(
-        [*command, "--port", str(port)], cwd=folder, env=_as_installed(),
-        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    try:
-        deadline = time.time() + 30
-        while time.time() < deadline:
+    with tempfile.TemporaryDirectory(prefix="fws-test-gateway-") as kept:
+        for attempt in range(1, _STARTS + 1):
+            port = _free_port()
+            log = pathlib.Path(kept) / f"said-{attempt}.txt"
+            with log.open("ab") as out:
+                proc = subprocess.Popen(
+                    [*command, "--port", str(port)], cwd=folder,
+                    env=_as_installed(), stdout=out, stderr=subprocess.STDOUT)
             try:
-                with socket.create_connection(("127.0.0.1", port), 0.5):
-                    break
-            except OSError:
-                time.sleep(0.3)
-        else:
-            pytest.fail("the simulator gateway did not start")
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+                up, said = _came_up(proc, log, port)
+                if up:
+                    try:
+                        yield f"http://127.0.0.1:{port}"
+                    except Exception as inside:
+                        # A failure in there is the test's own, unless the
+                        # gateway is gone: then that is what to read first.
+                        if proc.poll() is None:
+                            raise
+                        raise pytest.fail.Exception(
+                            _ended_by_itself(proc, log)) from inside
+                    if proc.poll() is not None:
+                        pytest.fail(_ended_by_itself(proc, log))
+                    return
+                if proc.poll() is None:
+                    pytest.fail(
+                        f"the gateway did not say it is running within "
+                        f"{_START_S:g} s. It said:\n{_tail(said)}")
+                if _PORT_TAKEN not in said or attempt == _STARTS:
+                    pytest.fail(
+                        "the gateway ended before its tests began (exit "
+                        f"code {proc.returncode}). It said:\n{_tail(said)}")
+                # Another program took the port first: once more, elsewhere.
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
 
 
 @pytest.fixture(scope="session")
@@ -284,7 +341,11 @@ def start_gateway():
     package starts it.
 
     `with start_gateway(command, folder) as url:` runs `command --port N` in
-    `folder` until the block ends, and yields the address once it listens.
+    `folder` until the block ends, and yields the address once that process
+    says it is running on it. A port another program took first is not
+    handed out: the gateway is started again on another one. A gateway
+    that does not come up, or ends while the block runs, fails the test
+    with what it said.
 
     This run has settings of its own for FWS (the top of this file): a write
     needs no lease, and site state goes to the run's scratch folder. A
@@ -294,7 +355,7 @@ def start_gateway():
     the next file's gateway and for the in-process tests of the same worker.
     So every FWS_* variable is left out, and the gateway keeps its files in
     the folder it is started in. tests/console/browser/
-    test_gateway_as_installed.py holds the starter to that, and to being the
-    only one the browser tests use.
+    test_gateway_as_installed.py holds the starter to all of that, and to
+    being the only one the browser tests use.
     """
     return _started
