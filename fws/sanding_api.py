@@ -848,50 +848,62 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                 "confirmed": False, "extraction": ext}
 
     @api.post("/sander/off")
-    def sander_off(request: Request):
+    async def sander_off(request: Request):
         """Switch the sander off. Never gated by a lease or a confirmation,
         and sent on the stop path so it is not queued behind other calls.
 
         This switches the sander and is deliberately not named a stop: it
         does not touch motion. POST /api/v1/motion/stop needs no key and
         switches the sander off as the first step of a full stop.
+
+        It does not wait for a worker thread either: it runs on threads
+        kept for switching a tool off, which are not the ones a stop runs
+        on.
         """
-        hw = _store().hardware()
-        link = _link(hw)
-        has_output = (hw.sander_output is not None
-                      and hw.sander_output.kind == "digital")
-        if link is None and not has_output:
-            raise HTTPException(409, "no sander output or network link is "
-                                     "configured")
-        results: list[str] = []
-        confirmed = False
-        live = None
-        if link is not None:
-            try:
-                link.stop()
-                results.append("ok")
-            except SanderLinkError as e:
-                results.append(f"error: {e}")
-            live = link.wait_for(lambda st: st["stopped"]
-                                 and st["target_rpm"] == 0, 3.0)
-            confirmed = bool(live["fresh"] and live.get("stopped"))
-        if has_output:
-            try:
-                get_driver().set_safe_digital(hw.sander_output.index, 0)
-                results.append("ok")
-            except (RobotError, OSError) as e:
-                results.append(f"error: {e}")
-        bad = [r for r in results if r != "ok"]
-        result = "; ".join(bad) if bad else "ok"
-        _remember(commanded="off" if not bad else "off (failed)",
-                      at=time.time(), by=_actor(request))
-        audit("sanding.sander.off", actor=_actor(request), result=result,
-              output=hw.sander_output.index if has_output else None,
-              link=link.host if link else None, confirmed=confirmed)
-        out = {"commanded": "off", "result": result, "confirmed": confirmed}
-        if live is not None:
-            out["live"] = live
-        return out
+        def now() -> dict:
+            hw = _store().hardware()
+            link = _link(hw)
+            has_output = (hw.sander_output is not None
+                          and hw.sander_output.kind == "digital")
+            if link is None and not has_output:
+                raise HTTPException(409, "no sander output or network link is "
+                                         "configured")
+            results: list[str] = []
+            confirmed = False
+            live = None
+            if link is not None:
+                try:
+                    link.stop()
+                    results.append("ok")
+                except SanderLinkError as e:
+                    results.append(f"error: {e}")
+                live = link.wait_for(lambda st: st["stopped"]
+                                     and st["target_rpm"] == 0, 3.0)
+                confirmed = bool(live["fresh"] and live.get("stopped"))
+            if has_output:
+                try:
+                    get_driver().set_safe_digital(hw.sander_output.index, 0)
+                    results.append("ok")
+                except (RobotError, OSError) as e:
+                    results.append(f"error: {e}")
+            bad = [r for r in results if r != "ok"]
+            result = "; ".join(bad) if bad else "ok"
+            _remember(commanded="off" if not bad else "off (failed)",
+                          at=time.time(), by=_actor(request))
+            audit("sanding.sander.off", actor=_actor(request), result=result,
+                  output=hw.sander_output.index if has_output else None,
+                  link=link.host if link else None, confirmed=confirmed)
+            out = {"commanded": "off", "result": result, "confirmed": confirmed}
+            if live is not None:
+                out["live"] = live
+            return out
+
+        # Not on the worker threads every route shares: with those all
+        # waiting for the controller this waited with them (9.5 s on the
+        # simulator). And not on the threads kept for stops: one of these
+        # can wait three seconds for the sander's own box, and a dozen can
+        # arrive at once.
+        return await stopping.on_a_tool_off_thread(now)
 
     # ----------------------------------------------------------- readiness
     @api.get("/readiness")

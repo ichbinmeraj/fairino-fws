@@ -32,8 +32,14 @@ is on the wire it ends; a command that is on the wire it waits for, up to the
 call timeout. Before 0.1.0a25 it waited for a read as well, and on one arm
 the `ProgramStop` of a stop went out 5.1 s after the stop was asked for.
 Whether a controller serves a stop at once while it still owes the answer to
-a read has not been measured (`docs/field-notes.md`). The physical stop
-depends on none of this.
+a read that was ended early has not been measured (`docs/field-notes.md`).
+
+A stop request also needs a thread of the gateway's web server to run on.
+Since 0.1.0a25 stops have threads that nothing else uses. Before, a stop
+shared them with every other request, and on the simulator it waited 9.9 s
+for one while 45 requests were waiting for the controller. A stop that has
+reached the gateway is sent even when its client hangs up before the answer.
+The physical stop depends on none of this.
 
 ## Signals, grippers and other machines
 

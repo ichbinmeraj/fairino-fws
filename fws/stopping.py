@@ -42,13 +42,85 @@ interlock are the safety functions; this is the layer above them.
 """
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import contextlib
+import contextvars
+import functools
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from .driver import RobotError, stop_waits
 from .finite import finite
+
+#: How many stops can run at the same moment on threads of their own. More
+#: than that wait for one of those to end, which is what they would do at
+#: the link to the controller in any case: a stop waits for another stop's
+#: call.
+STOP_THREADS = 8
+#: The same for a request that switches a tool off. It has threads apart
+#: from the stops', because it can wait seconds for the tool's own box to
+#: say that it has stopped, and a stop must not wait for that. More of them
+#: than a stop has: programs that watch a run each repeat their "off" after
+#: a stop, a dozen within three seconds on one cell, and none of those
+#: should wait for another to hear back from the tool.
+TOOL_OFF_THREADS = 16
+_stop_threads = concurrent.futures.ThreadPoolExecutor(
+    max_workers=STOP_THREADS, thread_name_prefix="fws-stop")
+_tool_off_threads = concurrent.futures.ThreadPoolExecutor(
+    max_workers=TOOL_OFF_THREADS, thread_name_prefix="fws-tool-off")
+
+
+async def _on(threads: concurrent.futures.ThreadPoolExecutor,
+              fn: Callable[[], Any]) -> Any:
+    loop = asyncio.get_running_loop()
+    context = contextvars.copy_context()
+    sent = loop.run_in_executor(threads, functools.partial(context.run, fn))
+    # Shielded: a request that ends early (its client hung up, the server
+    # gave up on it) has still asked. Without this, one that was waiting
+    # for a thread was taken out of the line and never sent.
+    sent.add_done_callback(_heard)
+    return await asyncio.shield(sent)
+
+
+def _heard(sent: asyncio.Future[Any]) -> None:
+    """Take note of what a call on one of these threads raised.
+
+    When its request has ended early nobody else does, and asyncio then
+    writes "Future exception was never retrieved" into the log. The request
+    that is still there gets the exception as before.
+    """
+    if not sent.cancelled():
+        sent.exception()
+
+
+async def on_a_stop_thread(fn: Callable[[], Any]) -> Any:
+    """Run `fn` on a thread that is kept for stops, and wait for it without
+    holding the event loop. For the stop routes and nothing else.
+
+    The web framework runs a route that is a plain function on a worker
+    thread, and all routes share forty of those (anyio's default). A request
+    that asks the controller something keeps its thread while it waits for
+    the one link, for up to ten seconds. With forty of them waiting, a stop
+    that arrived had no thread to run on, and it got as far as the link only
+    when enough of the others were done: 9.9 s on the simulator, behind 45
+    requests for a read the simulator answered 4 s late. A controller that
+    answers late does not open the driver's circuit breaker, which is what
+    keeps the threads free when a controller is gone.
+
+    So a stop does not share those threads. What it runs on is here, and
+    nothing but another stop uses it.
+    """
+    return await _on(_stop_threads, fn)
+
+
+async def on_a_tool_off_thread(fn: Callable[[], Any]) -> Any:
+    """The same for a request that switches a tool off (the sander): it
+    does not wait for one of the shared worker threads, and it does not
+    take a stop's."""
+    return await _on(_tool_off_threads, fn)
 
 NO_SAFE_OUTPUTS = (
     "no safe outputs are configured ([safety] safe_outputs is empty), so this "
@@ -192,6 +264,34 @@ def _link(waits: list[dict[str, Any]], took_s: float) -> dict[str, Any]:
             "behind": longest["behind"] if longest else None,
             "ended": longest["ended"] if longest else None,
             "took_s": round(took_s, 3)}
+
+
+def stop_program(driver) -> dict[str, Any]:
+    """What POST /execution/stop sends: ProgramStop, then StopMotion.
+
+    Each goes on the stop path (RobotDriver.stop_call): to the front of the
+    queue for the link, past the circuit breaker, and a read that has the
+    link is ended for it. They were ordinary calls until 0.1.0a25, so the
+    button that stops a program waited behind every read that was there
+    before it, and was refused without being sent while the breaker held
+    the controller for gone.
+
+    Each is attempted whatever became of the other. Never raises; returns
+    the two `results` and `link`, what the calls waited for (see _link).
+    It is not the stop routine: it drives no safe output and ends no jog.
+    """
+    started = time.monotonic()
+    results: dict[str, str] = {}
+    with stop_waits() as waits:
+        for name, send in (("ProgramStop", driver.program_stop),
+                           ("StopMotion", driver.stop_motion)):
+            try:
+                send()
+                results[name] = "ok"
+            except Exception as e:      # the other call is still sent
+                results[name] = _error(e)
+    return {"results": results,
+            "link": _link(waits, time.monotonic() - started)}
 
 
 def safe_stop(driver, safe_outputs, abortables=None, *,

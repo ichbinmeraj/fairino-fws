@@ -486,6 +486,13 @@ stream and reports it in `confirmed`.
 
 `POST /api/v1/execution/stop` stops a running program (`ProgramStop` +
 `StopMotion`). Like every stop in FWS, it is neither lockable nor confirmable.
+Both calls go on the stop path: to the front of the queue for the one
+connection to the controller, past the circuit breaker, and a read that has
+the connection is ended for them. The answer has `results` (what came of
+each call; the route answers 200 either way) and `link` (what the two waited
+for). It drives no safe output, ends no jog and aborts no path runner, and
+with API keys configured it needs one. `POST /api/v1/motion/stop` does all
+of that, stops the program too, and needs no key.
 
 !!! danger "What stop cannot reach"
     Its span of control is the motion FWS itself started. It does **not** stop

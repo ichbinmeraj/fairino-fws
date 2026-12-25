@@ -59,6 +59,10 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   gating, or `SAFETY.md` needs a safety note in the PR (see
   [CONTRIBUTING.md](CONTRIBUTING.md)). The stop path is never gated, never
   authenticated, and always returns 200.
+- A stop route is a coroutine that runs its work through
+  `stopping.on_a_stop_thread`, so that it never waits for one of the worker
+  threads every other route shares. Nothing but a stop uses those threads.
+  `tests/test_a_stop_has_a_thread_of_its_own.py` reads the package for both.
 - Firmware facts live in `fws/support_matrix.py`. Change them only with a
   source (release note, manual page or a measurement).
 - Text that came from outside is never code. A comment in a program the

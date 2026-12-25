@@ -94,6 +94,37 @@
   down a socket that another thread is reading may not wake that thread.
   A command that was waiting for the link when the stop came is still sent
   after it, as before; this change does not touch that.
+- **A stop no longer waits for a thread of the web server.** Routes that
+  are plain functions share forty worker threads, and a request that asks
+  the controller something keeps its thread while it waits for the link,
+  for up to about 10 s. With forty of them waiting, a stop that arrived had
+  no thread to run on. On the simulator, with 45 requests waiting for a
+  read that was answered 4 s late, `POST /api/v1/motion/stop` was answered
+  after 9.9 s, `POST /api/v1/sanding/sander/off` after 9.5 s, and
+  `POST /api/v1/control/heartbeat` after 9.6 s. A lease shorter than that
+  would have lapsed meanwhile, and a lapse stops the arm. Found on the
+  simulator while testing the fix above; not seen on a cell.
+
+  The stop routes now run on eight threads that only a stop uses, the
+  sander's "off" on sixteen of its own, and the heartbeat is answered by
+  the event loop itself. In the same test: 0.4 s for `/motion/stop` (0.01 s
+  for its routine; the rest is its look at the status stream for
+  standstill), 0.02 s for the sander, under 0.01 s for the heartbeat. A
+  stop that has reached the gateway is carried out even when its client
+  hangs up before the answer, also while it waits for one of the eight
+  threads. Every other request still shares the forty and can still wait
+  about 10 s for one when the controller answers late.
+- `POST /api/v1/execution/stop`, which the console's program card sends,
+  sent `ProgramStop` and `StopMotion` as ordinary calls. They waited in the
+  queue for the link behind whatever was there (3.99 s on the simulator,
+  behind a read answered 4 s late), and while the circuit breaker held the
+  controller for unreachable they were refused without being sent. Both now
+  go on the stop path, as the calls of `POST /api/v1/motion/stop` do. The
+  answer has `link`, and so has the audit entry `execution.stop`. A call
+  that fails for a reason nobody foresaw is an entry in `results` and the
+  answer is still 200, where it was a 500, and the text of a call the
+  controller refused no longer begins with `502: `. What the route sends,
+  and that it needs an API key when keys are configured, is as it was.
 - `GET /api/v1/handguide` took the arm's payload from an answer that carried
   an error code: the number after the code was shown on the Teach page and
   in the confirmation before hand-guiding. Such an answer now gives no

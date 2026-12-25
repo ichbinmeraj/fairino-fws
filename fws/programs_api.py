@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import Field
 
-from . import support_matrix
+from . import stopping, support_matrix
 from .access import full_access
 from .control import LeaseRefused
 from .driver import RobotError
@@ -625,17 +625,26 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                          methods=["POST"])
 
     @router.post("/execution/stop")
-    def stop_program():
+    async def stop_program():
         """Stop the running program. Not lockable or confirmable, like
-        every stop in FWS."""
-        results: dict[str, str] = {}
-        for method in ("ProgramStop", "StopMotion"):
-            try:
-                _ok(get_driver()._call(method), method)
-                results[method] = "ok"
-            except (RobotError, HTTPException) as e:
-                results[method] = f"error: {e}"
-        audit("execution.stop", results=results)
-        return {"stop_requested": True, "results": results}
+        every stop in FWS.
+
+        Sends ProgramStop, then StopMotion, each on the stop path: to the
+        front of the queue for the one connection to the controller, and a
+        read that has the connection is ended for it. Each is attempted
+        whatever became of the other; `results` says what came of each, and
+        the route answers 200 either way. `link` says what the two waited
+        for, as in POST /motion/stop.
+
+        It drives no safe output and ends no jog. POST /motion/stop does.
+        """
+        def now() -> dict:
+            out = stopping.stop_program(get_driver())
+            audit("execution.stop", results=out["results"], link=out["link"])
+            return {"stop_requested": True, "results": out["results"],
+                    "link": out["link"]}
+
+        # On a thread kept for stops, as POST /motion/stop is.
+        return await stopping.on_a_stop_thread(now)
 
     return router
