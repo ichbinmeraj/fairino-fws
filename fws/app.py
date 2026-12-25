@@ -70,6 +70,7 @@ from .firmware_api import build as build_firmware_api
 from .firmware_api import tie_frame_to_firmware
 from .force_api import build as build_force_api
 from .force_control import FORCE_STATE_FILENAME, ForceControlState
+from .global_speed import GlobalSpeed
 from .gripper_api import build as build_gripper_api
 from .grippers import Gripper
 from .handguide import HandGuide
@@ -667,6 +668,10 @@ handguide = HandGuide(lambda: driver, lambda: telemetry, lambda: control,
 
 
 
+# The global speed as far as the gateway vouches for it: what this process
+# set, while it has kept the controller in view (fws/global_speed.py).
+global_speed = GlobalSpeed(settings.server.data_dir, lambda: telemetry)
+
 # Hand-guided paths: the controller records, the gateway keeps a copy it
 # can show and check (fws/pathrecord.py).
 PATHS_DIRNAME = "handguide_paths"
@@ -738,7 +743,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
     global poses, recorder, records, snapshots, sanding, cell
-    global path_store
+    global path_store, global_speed
     global modbus_pool, signals, signal_io, gripper, force_state
     global fault_evidence, torque_asked
     if new_settings is not None:
@@ -766,6 +771,9 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
                              connect_attempts=(
                                  settings.robot.rpc_connect_attempts))
         telemetry = _make_telemetry()
+        # A new gateway vouches for no speed an earlier one set.
+        global_speed = GlobalSpeed(settings.server.data_dir,
+                                   lambda: telemetry)
         keys = KeyStore(settings.auth.api_keys_file)
         capabilities = Capabilities(driver)
         LIMIT_MARGIN = settings.limits.limit_margin_deg
@@ -2548,6 +2556,7 @@ app.include_router(build_control_api(
     lambda: control, _audit, lambda: abortables,
     lambda: telemetry, lambda sent_at: _confirm_outputs(sent_at),
     get_signals=lambda: signal_io,
+    get_global_speed=lambda: global_speed,
 ))
 _status_router = build_status_api(
     lambda: driver, lambda: telemetry, lambda: settings, lambda: control,
@@ -2673,7 +2682,7 @@ app.include_router(build_pathrecord_api(
     lambda: path_recorder, lambda: path_store, lambda: handguide,
     lambda: driver, lambda: telemetry, lambda: poses, lambda: settings,
     lambda: control, _audit, _limits, lambda: LIMIT_MARGIN,
-    lambda: zone_guard,
+    lambda: zone_guard, get_global_speed=lambda: global_speed,
 ))
 app.include_router(build_release_api(
     lambda: driver, lambda: settings, lambda: control, _audit,

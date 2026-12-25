@@ -1,0 +1,286 @@
+"""The global speed: what the gateway says it knows, and until when.
+
+No robot software FWS has met has a read for the global speed, so the
+gateway can only say what was set through it. It said so for good. After a
+cell's computer and its controller had both restarted, the gateway answered
+"100, known" from a value it had stored the day before (an FR20 cell, 24 Dec
+2026). Whether a controller keeps its global speed over a
+restart is not known here.
+
+The gateway now vouches for the value only while it has kept the controller
+in view since the value was set: this process set it, and the status
+connection the gateway had to the controller then is the one it has now. A
+controller that restarts cannot keep a connection.
+
+Everything runs against the simulated controller.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import socket
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fws import app as app_mod
+from fws import cnde
+from fws import config as config_mod
+from fws.telemetry import Telemetry
+from fws.testing import FakeController
+
+API = "/api/v1"
+SPEED = f"{API}/robot/speed"
+
+
+def _wait(pred, timeout=6.0, what="condition"):
+    deadline = time.monotonic() + timeout
+    while not pred():
+        assert time.monotonic() < deadline, f"timed out waiting for {what}"
+        time.sleep(0.02)
+
+
+@contextlib.contextmanager
+def _gateway(fake, data_dir, with_status=True, **over):
+    """A gateway on this controller that keeps its files in `data_dir`.
+    Starting one again on the same folder is a restart of the gateway."""
+    app_mod.create_app(config_mod.load(**{
+        "robot.ip": fake.host, "robot.rpc_port": fake.rpc_port,
+        "robot.telemetry_port": fake.stream_port,
+        "server.data_dir": str(data_dir), **over}))
+    with TestClient(app_mod.app) as c:
+        app_mod.control._leases.clear()
+        if with_status:
+            _wait(lambda: app_mod.telemetry.snapshot()["fresh"],
+                  what="status from the controller")
+        yield c
+        app_mod.control._leases.clear()
+    # 8083 serves one client: the next gateway on this controller gets
+    # frames only once this one has let go.
+    _wait(lambda: not fake._stream_client_connected,
+          what="the gateway to let go of 8083")
+
+
+@pytest.fixture
+def client(fake, tmp_path):
+    with _gateway(fake, tmp_path) as c:
+        yield c
+
+
+def _lease(c):
+    tok = c.post(f"{API}/control", json={
+        "client_id": "a test", "domains": ["motion"]}).json()["token"]
+    return {"X-FWS-Control-Token": tok}
+
+
+def _set(c, percent):
+    r = c.put(SPEED, headers=_lease(c), json={"percent": percent})
+    assert r.status_code == 200, r.text
+
+
+def _the_controller_restarts(fake):
+    """Every status connection ends, and the gateway's reader has made a
+    new one that carries fresh status."""
+    before = app_mod.telemetry.links
+    assert fake.drop_status_clients() >= 1
+    _wait(lambda: app_mod.telemetry.links > before
+          and app_mod.telemetry.snapshot()["fresh"],
+          what="the reader to connect again")
+
+
+class TestWhatIsKnown:
+    def test_nothing_until_it_is_set_from_here(self, client):
+        got = client.get(SPEED).json()
+        assert got["known"] is False and got["percent"] is None
+        assert got["last_set"] is None
+        assert "has not been set through this gateway" in got["why"]
+
+    def test_the_value_set_from_here(self, client):
+        _set(client, 40)
+        got = client.get(SPEED).json()
+        assert got["known"] is True and got["percent"] == 40
+        assert got["why"] is None
+        assert got["age_s"] < 5 and got["set_at"] == pytest.approx(
+            time.time(), abs=5)
+        assert got["last_set"]["percent"] == 40
+
+    def test_it_still_says_that_the_pendant_can_change_it(self, client):
+        _set(client, 40)
+        assert "pendant" in client.get(SPEED).json()["note"]
+
+
+class TestAControllerThatMayHaveRestarted:
+    def test_the_gateway_does_not_vouch_for_the_speed_it_set_before(
+            self, client, fake):
+        _set(client, 100)
+        _the_controller_restarts(fake)
+        got = client.get(SPEED).json()
+        assert got["known"] is False
+        # Not under the key a start check reads: "is it 100" must fail.
+        assert got["percent"] is None and got["set_at"] is None
+        assert got["age_s"] is None
+        assert "status connection" in got["why"]
+        assert "restart" in got["why"]
+
+    def test_what_was_last_set_is_still_shown(self, client, fake):
+        _set(client, 100)
+        _the_controller_restarts(fake)
+        last = client.get(SPEED).json()["last_set"]
+        assert last["percent"] == 100 and last["age_s"] < 30
+        assert last["set_at"] == pytest.approx(time.time(), abs=30)
+
+    def test_not_while_the_connection_is_down_either(self, client, fake):
+        _set(client, 100)
+        fake.drop_status_clients()
+        _wait(lambda: not app_mod.telemetry.snapshot()["connected"],
+              what="the reader to see its connection end")
+        assert client.get(SPEED).json()["known"] is False
+
+    def test_setting_it_again_makes_it_known(self, client, fake):
+        _set(client, 100)
+        _the_controller_restarts(fake)
+        _set(client, 60)
+        got = client.get(SPEED).json()
+        assert got["known"] is True and got["percent"] == 60
+        assert got["why"] is None
+
+    def test_late_frames_are_not_a_restart(self, client, fake):
+        """Status that is late on a connection that holds says nothing
+        about a restart: a controller that had restarted would not be on
+        the other end of it."""
+        _set(client, 100)
+        fake.stream_period = 1.5
+        _wait(lambda: not app_mod.telemetry.snapshot()["fresh"],
+              what="the status to go stale")
+        assert app_mod.telemetry.snapshot()["connected"]
+        got = client.get(SPEED).json()
+        assert got["known"] is True and got["percent"] == 100
+
+
+class TestAGatewayThatWasRestarted:
+    """It was not running, so it cannot say what the controller did
+    meanwhile. A power cut takes both."""
+
+    def test_it_does_not_vouch_for_what_it_stored(self, fake, tmp_path):
+        with _gateway(fake, tmp_path) as c:
+            _set(c, 100)
+            assert c.get(SPEED).json()["known"] is True
+        with _gateway(fake, tmp_path) as c:
+            got = c.get(SPEED).json()
+        assert got["known"] is False and got["percent"] is None
+        assert "restarted" in got["why"]
+        assert got["last_set"]["percent"] == 100
+
+    def test_the_stored_value_is_kept_on_disk(self, fake, tmp_path):
+        with _gateway(fake, tmp_path) as c:
+            _set(c, 70)
+        stored = json.loads((tmp_path / "robot_speed.json").read_text())
+        assert stored["percent"] == 70 and stored["set_at"] > 0
+
+    def test_setting_it_from_the_new_gateway_makes_it_known(
+            self, fake, tmp_path):
+        with _gateway(fake, tmp_path) as c:
+            _set(c, 100)
+        with _gateway(fake, tmp_path) as c:
+            _set(c, 80)
+            got = c.get(SPEED).json()
+        assert got["known"] is True and got["percent"] == 80
+
+
+class TestWithoutAStatusConnection:
+    def test_a_speed_set_then_is_not_vouched_for(self, fake, tmp_path):
+        """The controller took the value, and the gateway has nothing to
+        tell it by whether the controller restarts afterwards."""
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        closed = s.getsockname()[1]
+        s.close()
+        with _gateway(fake, tmp_path, with_status=False,
+                      **{"robot.telemetry_port": closed}) as c:
+            _set(c, 50)
+            assert ("SetSpeed", [50]) in [
+                (name, list(args)) for name, args, *_ in fake.calls]
+            got = c.get(SPEED).json()
+        assert got["known"] is False and got["percent"] is None
+        assert "no status connection" in got["why"]
+        assert got["last_set"]["percent"] == 50
+
+
+class TestWhenCndeIsTakenLater:
+    """`robot.telemetry_source: auto`: the 8083 frame stands in until the
+    controller accepts CNDE. The status connection is another one after
+    that, so the gateway does not carry its word over the switch."""
+
+    def test_a_speed_set_while_8083_stood_in_has_to_be_set_again(
+            self, tmp_path, monkeypatch):
+        monkeypatch.setattr(cnde.AutoTelemetry, "DECIDE_S", 0.5)
+        monkeypatch.setattr(cnde.AutoTelemetry, "ASK_AGAIN_S", 0.3)
+        with (FakeController.for_release("v3.9.8", has_cnde=False) as c,
+              _gateway(c, tmp_path, **{
+                  "robot.telemetry_source": "auto",
+                  "robot.cnde_port": c.cnde_port,
+                  "robot.cnde_period_ms": 20}) as client):
+            _wait(lambda: app_mod.telemetry.decision == "8083"
+                  and app_mod.telemetry.snapshot()["fresh"],
+                  timeout=8.0, what="the 8083 frame standing in")
+            _set(client, 100)
+            assert client.get(SPEED).json()["known"] is True
+            c.has_cnde = True
+            _wait(lambda: app_mod.telemetry.snapshot()["source"] == "cnde",
+                  timeout=8.0, what="CNDE to be taken")
+            got = client.get(SPEED).json()
+            assert got["known"] is False and got["percent"] is None
+            assert "status connection" in got["why"]
+            assert got["last_set"]["percent"] == 100
+            _set(client, 100)
+            assert client.get(SPEED).json()["known"] is True
+
+
+class TestTheReadersCountTheirConnections:
+    """`links`: how many status connections a reader has made. It changes
+    when, and only when, a new connection is made."""
+
+    def test_the_8083_reader(self, fake):
+        t = Telemetry(fake.host, port=fake.stream_port)
+        assert t.links == 0
+        t.start()
+        try:
+            _wait(lambda: t.snapshot()["fresh"], what="8083 status")
+            assert t.links == 1
+            time.sleep(0.4)                 # frames arrive; nothing new
+            assert t.links == 1
+            fake.drop_status_clients()
+            _wait(lambda: t.links == 2 and t.snapshot()["fresh"],
+                  what="the 8083 reader to connect again")
+        finally:
+            t.close()
+
+    def test_the_cnde_reader(self):
+        with FakeController.for_release("v3.9.8") as c:
+            t = cnde.CndeTelemetry(c.host, c.cnde_port, period_ms=20)
+            assert t.links == 0
+            t.start()
+            try:
+                _wait(lambda: t.snapshot()["fresh"], what="CNDE status")
+                assert t.links == 1
+                time.sleep(0.3)
+                assert t.links == 1
+                c.drop_status_clients()
+                _wait(lambda: t.links == 2 and t.snapshot()["fresh"],
+                      what="the CNDE reader to connect again")
+            finally:
+                t.close()
+
+    def test_a_try_that_fails_is_not_a_connection(self):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        closed = s.getsockname()[1]
+        s.close()
+        t = cnde.CndeTelemetry("127.0.0.1", closed, period_ms=20)
+        t.start()
+        try:
+            _wait(lambda: t.attempts >= 2, what="two tries")
+            assert t.links == 0
+        finally:
+            t.close()

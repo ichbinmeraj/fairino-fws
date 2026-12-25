@@ -6,7 +6,6 @@ feature check the capability map first and return 501 if it is absent.
 from __future__ import annotations
 
 import contextlib
-import pathlib
 import time
 from typing import Any, Literal
 
@@ -23,7 +22,6 @@ from .frames import DOCUMENTED, TRUSTED
 from .protocol.error_codes import ERROR_CODES, describe
 from .status import robot_status
 from .stopping import safe_stop
-from .workflow import JsonFile
 
 router = APIRouter(prefix="/api/v1", tags=["control-layer"])
 
@@ -83,29 +81,6 @@ class WorkFrameRequest(FiniteModel):
 
 #: Tool-flange digital inputs, by the vendor SDK's range for GetToolDI.
 TOOL_DI = (0, 1)
-SPEED_FILENAME = "robot_speed.json"
-
-
-def remember_speed(data_dir, percent: int) -> None:
-    """Keep the global speed that was just set, across restarts. A failure
-    to write is not a failure of the command that was sent."""
-    f = JsonFile(pathlib.Path(data_dir) / SPEED_FILENAME, {})
-    f.data.update({"percent": int(percent), "set_at": time.time()})
-    with contextlib.suppress(OSError):
-        f.save()
-
-
-def last_speed(data_dir) -> dict[str, Any]:
-    f = JsonFile(pathlib.Path(data_dir) / SPEED_FILENAME, {})
-    pct, at = f.data.get("percent"), f.data.get("set_at")
-    return {
-        "percent": pct, "set_at": at,
-        "age_s": None if at is None else round(time.time() - at, 1),
-        "known": pct is not None,
-        "source": "last value set through this gateway",
-        "note": ("not read from the controller; the pendant can change the "
-                 "global speed without this gateway seeing it"),
-    }
 
 
 class SpeedRequest(FiniteModel):
@@ -121,7 +96,8 @@ class ModeRequest(FiniteModel):
 
 def build(get_driver, get_settings, get_caps, get_control, audit,
           get_abortables=None, get_telemetry=None,
-          confirm_outputs=None, get_signals=None) -> APIRouter:
+          confirm_outputs=None, get_signals=None,
+          get_global_speed=None) -> APIRouter:
     """Resolve dependencies at call time so create_app can rebind them."""
 
     def _lock(domain: str, token: str | None) -> None:
@@ -714,16 +690,28 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         _lock("motion", x_fws_control_token)
         _ok(get_driver()._call("SetSpeed", int(req.percent)), "SetSpeed")
         audit("robot.speed", percent=req.percent)
-        remember_speed(get_settings().server.data_dir, int(req.percent))
+        get_global_speed().remember(int(req.percent))
         return {"percent": int(req.percent)}
 
     @router.get("/robot/speed")
     def get_speed():
-        """The global speed LAST SET THROUGH THIS GATEWAY, with its age.
-        The controller is not asked: no read of it is known on this
-        firmware, and the pendant can change it without the gateway
-        seeing. Unknown until it has been set from here once."""
-        return last_speed(get_settings().server.data_dir)
+        """The global speed as far as this gateway vouches for it.
+
+        The controller is not asked: no read of it is known on any robot
+        software FWS has met, and the pendant can change it without the
+        gateway seeing. `percent` is the value set through this gateway,
+        and only while the gateway has kept the controller in view since:
+        this gateway process set it, and the status connection it had to
+        the controller then is the one it has now. A controller that
+        restarts cannot keep that connection.
+
+        Otherwise `known` is false, `percent` is null and `why` says which
+        of these it is: never set from here, set before the gateway was
+        restarted, set without a status connection, or the connection has
+        ended since. `last_set` holds what was last set through this
+        gateway either way, for a person to read. Set it again with
+        `PUT /robot/speed`."""
+        return get_global_speed().read()
 
     # ---------------------------------------------------- recovered from RPC
     @router.get("/robot/velocity")

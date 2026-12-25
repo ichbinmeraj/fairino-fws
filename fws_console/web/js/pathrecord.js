@@ -60,18 +60,28 @@ export function replayBanner(r) {
       <span class="small">${esc(text)}</span></div>`;
 }
 
+const ago = (s) => (s == null ? '' : s < 120
+  ? `${Math.round(s)} s ago` : s < 7200
+    ? `${Math.round(s / 60)} min ago`
+    : `${Math.round(s / 3600)} h ago`);
+
 /** What the card says about the global speed and the replay it gives.
  * MEASURED on the FR20: Play's percentage multiplies the global speed, and
- * the gateway only knows the value last set through it. */
+ * the gateway only knows the value last set through it, and that only
+ * while it has kept the controller in view since (gs.why says when not). */
 export function speedLine(gs, playPct, durationS) {
   if (!gs || !gs.known) {
+    const last = gs && gs.last_set;
+    if (last && last.percent != null) {
+      // Set from here once, and not vouched for now: no sums with it.
+      return `unknown. ${gs.why || ''} It was last set from here to `
+        + `${last.percent}% (${ago(last.age_s)}). Set it again before `
+        + 'Play: the replay percentage multiplies it.';
+    }
     return 'not set from here yet, so unknown. Set it before Play: the '
       + 'replay percentage multiplies it.';
   }
-  const age = gs.age_s == null ? '' : gs.age_s < 120
-    ? `${Math.round(gs.age_s)} s ago` : gs.age_s < 7200
-      ? `${Math.round(gs.age_s / 60)} min ago`
-      : `${Math.round(gs.age_s / 3600)} h ago`;
+  const age = ago(gs.age_s);
   let out = `last set from here: ${gs.percent}% (${age}); the pendant can `
     + 'have changed it.';
   if (playPct && durationS) {

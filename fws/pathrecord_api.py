@@ -27,7 +27,6 @@ from . import heartbeat, programs_api, workflow
 from . import pathrecord as pr
 from .access import full_access
 from .control import LeaseRefused
-from .control_api import last_speed, remember_speed
 from .driver import RobotError
 from .faults import summary
 from .files import TransferError, upload_lua
@@ -94,7 +93,8 @@ def _fault(d) -> dict | None:
 
 def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
           get_poses, get_settings, get_control, audit, get_limits=None,
-          get_margin=None, get_zone_guard=None) -> APIRouter:
+          get_margin=None, get_zone_guard=None,
+          get_global_speed=None) -> APIRouter:
     router = APIRouter(prefix=PREFIX, tags=["handguide"])
 
     def _gate(domain: str, token: str | None) -> None:
@@ -431,13 +431,15 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     prev = s[1:]
                 zones_checked = True
 
-        gs = last_speed(settings.server.data_dir)
+        gs = get_global_speed().read()
         if not gs["known"]:
             raise HTTPException(409, {
                 "code": "global_speed_unknown",
+                "why": gs["why"],
+                "last_set": gs["last_set"],
                 "message": (
-                    "the robot's global speed has not been set from here, "
-                    "and the replay percentage multiplies it: at a global "
+                    f"the robot's global speed is not known. {gs['why']} "
+                    "The replay percentage multiplies it: at a global "
                     "speed of 5% an FR20 took 22 minutes for a 20 s path "
                     "and answered no command meanwhile. "
                     "Set it first with PUT /api/v1/robot/speed.")})
@@ -518,7 +520,7 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
             raise HTTPException(502, (
                 f"the controller refused SetSpeed({gs['percent']}) with "
                 f"error {err}; the replay did not start"))
-        remember_speed(settings.server.data_dir, int(gs["percent"]))
+        get_global_speed().remember(int(gs["percent"]))
         programs_api.load_on_controller(d, REPLAY_PROGRAM)
         programs_api.run_on_controller(d)
         # "Seen running" is not "moving": the controller can start the
