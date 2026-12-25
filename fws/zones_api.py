@@ -134,7 +134,7 @@ class ZoneGuard:
         if z.model != "auto":
             body = zones_mod.body_for(z.model, **kw)
         else:
-            if self._model_string is None:
+            if self._known_model() is None:
                 try:
                     self._model_string = str(
                         self._driver().version().hardware)
@@ -145,6 +145,19 @@ class ZoneGuard:
         shape = self.tool_shape() if body is not None else None
         return body if shape is None else dataclasses.replace(
             body, tool_shape=shape)
+
+    def _known_model(self) -> str | None:
+        """The controller's model string if this process has it already,
+        without asking: told by the start-up arm check (remember_model),
+        or kept by the driver, which notes it from every answer to
+        GetSoftwareVersion, whoever asked. The driver is the one the
+        process holds now, so the answer is its controller's."""
+        if self._model_string is None:
+            with contextlib.suppress(Exception):
+                heard = getattr(self._driver(), "hardware", None)
+                if isinstance(heard, str):
+                    self._model_string = heard
+        return self._model_string
 
     def _body_for_a_pass(self) -> zones_mod.Body | None:
         """body() for the monitor, which nobody waits on.
@@ -157,8 +170,10 @@ class ZoneGuard:
         not be asked is not asked on the next pass but when
         MODEL_ASK_AGAIN_S have passed. A route asks whenever it is called,
         because a person waits on it, and what it learns is used here at
-        once. So is what the start-up arm check learns (remember_model)."""
-        if (self._model_string is None and self._could_not_ask_at is not None
+        once. So is what the start-up arm check learns (remember_model),
+        and what the driver heard when anyone else asked (_known_model):
+        the wait is for a question, and with an answer there is none."""
+        if (self._known_model() is None and self._could_not_ask_at is not None
                 and time.monotonic() - self._could_not_ask_at
                 < MODEL_ASK_AGAIN_S):
             return None

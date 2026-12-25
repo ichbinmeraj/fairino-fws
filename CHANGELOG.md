@@ -10,6 +10,14 @@
   differently. `openapi.json` changes in one description
   (`GET /api/v1/safety/heartbeat`).
 
+### Fixed
+- At a start, a gateway with zones stored asked the controller for its
+  version once more than it needed to. The zone monitor asked which arm this
+  is, although the driver already held the answer from the start-up sweep.
+  The monitor now takes that answer, and so does the zone check of a motion
+  route. On the simulator the version is read twice at a start again, as
+  before 0.1.0a23, where it was read three times.
+
 ## [0.1.0a23] — 2026-12-25
 
 Two things a gateway got wrong after a restart, both seen on one cell on
