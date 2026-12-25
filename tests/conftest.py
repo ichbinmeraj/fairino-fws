@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import gc
 import os
 import pathlib
 import socket
@@ -101,6 +102,47 @@ def _no_state_left_by_the_last_test():
     clear()
     yield
     clear()
+
+
+@pytest.fixture
+def no_collection():
+    """Python's garbage collector does not start by itself while a test
+    counts the pauses of an event loop.
+
+    A full collection keeps the interpreter for as long as it runs, and
+    with it every event loop in the process: to the gateway's watch that
+    is a stall like any other. In a process that runs this suite the heap
+    is large. Over one run on four workers (Python 3.13, 25 Dec 2026) 36
+    collections took 50 ms or more, all of them full ones: 0.07 to 0.34 s,
+    ten of them 0.23 s or more, on whichever thread happened to allocate,
+    the one that builds the API description among them. The watch counts
+    0.25 s between two looks. A test that says "no stall was counted"
+    failed once in two such runs; in the run that recorded them the watch
+    counted two stalls in tests that block nothing, each at the same
+    instant as a full collection of 0.24 and 0.23 s.
+
+    That is this process, with some six thousand tests in it. A gateway
+    started against the simulator held about 130 000 objects, and a full
+    collection took it 0.05 to 0.06 s on the same machine. What one costs a
+    gateway on a robot's computer is not measured.
+
+    What was garbage before stays until the test is over.
+    """
+    with collector_off():
+        yield
+
+
+@contextlib.contextmanager
+def collector_off():
+    """The switch behind `no_collection`. It is one for the whole process,
+    so it is put back as it was, whatever the test did."""
+    was_on = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_on:
+            gc.enable()
 
 
 @pytest.fixture

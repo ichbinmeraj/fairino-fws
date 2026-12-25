@@ -100,7 +100,8 @@ def _stalls(client) -> int:
 
 
 class TestAtTheStart:
-    def test_it_is_built_before_anyone_asks(self, fake, tmp_path, builds):
+    def test_it_is_built_before_anyone_asks(self, fake, tmp_path, builds,
+                                            no_collection):
         """A gateway is normally started while the arm is idle. That is the
         time to pay for the description, so that the first person to open the
         console's command palette in the middle of a run costs the stream
@@ -154,7 +155,10 @@ class TestTheFirstRequest:
         assert "/api/v1/safety/stop" in r.json()["paths"]
         assert builds == [False]
 
-    def test_the_gateway_s_own_watch_counts_no_stall(self, client, builds):
+    def test_the_gateway_s_own_watch_counts_no_stall(self, client, builds,
+                                                     no_collection):
+        """`no_collection`: a pause of this test process that is not the
+        gateway's is not counted against it (tests/conftest.py)."""
         before = _stalls(client)
         assert client.get("/openapi.json").status_code == 200
         assert builds, "the description was not built in this test"

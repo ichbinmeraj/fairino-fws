@@ -9,12 +9,14 @@ so a slow call holding the driver lock blocked every request.
 from __future__ import annotations
 
 import asyncio
+import gc
 import socket
 import threading
 import time
 import types
 
 import pytest
+from conftest import collector_off
 from fastapi.testclient import TestClient
 
 from fws import app as app_mod
@@ -258,6 +260,39 @@ class TestTheStateStreamNeverCallsTheRobotOnTheLoop:
         assert got == [[-1.0, 1.0]] * 6
 
 
+class TestACountOfStallsIsTheGatewaysOwn:
+    """A full garbage collection of the test process stalls every event
+    loop in it, and the tests that count stalls keep the collector from
+    starting meanwhile (`no_collection` in conftest.py, with what was
+    measured). The switch is the whole process's: left off, the process
+    would only grow."""
+
+    def test_the_collector_is_off_inside_and_on_again_after(self):
+        assert gc.isenabled()
+        with collector_off():
+            assert not gc.isenabled()
+        assert gc.isenabled()
+
+    def test_also_after_a_test_that_fails(self):
+        with pytest.raises(RuntimeError, match="the test failed"), \
+                collector_off():
+            raise RuntimeError("the test failed")
+        assert gc.isenabled()
+
+    def test_one_that_was_off_before_stays_off(self):
+        gc.disable()
+        try:
+            with collector_off():
+                pass
+            assert not gc.isenabled()
+        finally:
+            gc.enable()
+
+    def test_the_fixture_is_that_switch(self, no_collection):
+        assert not gc.isenabled()
+
+
+@pytest.mark.usefixtures("no_collection")
 class TestStallsAreSeen:
     def test_a_blocked_loop_is_counted(self):
         before = app_mod._loop_stalls["count"]
@@ -299,6 +334,7 @@ def _pause(block_s, after_s=0.0):
             app_mod._loop_stalls["last"])
 
 
+@pytest.mark.usefixtures("no_collection")
 class TestAPauseIsCountedWheneverItStarts:
     """The watch sleeps, wakes and sees how late it woke. A pause that
     starts just after it went to sleep makes it late by the pause less one
