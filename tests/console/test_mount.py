@@ -1232,13 +1232,66 @@ class TestControllerCard:
         assert "Layout" not in rows
         assert rows["Frames dropped"]["tone"] == "warn"
 
-    def test_an_older_robot_says_why_it_is_on_8083(self, tmp_path):
-        rows = self._rows(tmp_path, {"health": {
+    # With robot.telemetry_source auto the 8083 frame stands in until the
+    # controller accepts CNDE, and the gateway says so in a note. Until
+    # 0.1.0a22 the row read "This controller does not offer CNDE" whenever
+    # the gateway had settled on 8083, also on an FR20 that offers it and
+    # was not reachable when the gateway started (24 Dec 2026).
+    NOTE = ("The 8083 frame stands in: the controller has not accepted a "
+            "CNDE configuration on port 20005 (last try: TimeoutError: "
+            "timed out). It is asked again every 5 s, and CNDE becomes the "
+            "source when it accepts.")
+
+    def _standing_in(self, tmp_path, software):
+        arg = {"health": {
             "telemetry_source": "8083", "telemetry_source_decision": "8083",
+            "telemetry_source_note": self.NOTE,
             "frame_len": 433, "frame_layout": "v3.8.5.1", "frame_hz": 10,
-            "stream_fresh": True, "status_fields_unconfirmed": []}})
+            "stream_fresh": True, "status_fields_unconfirmed": []}}
+        if software:
+            arg["firmware"] = {"software": software, "level": "verified"}
+        return self._rows(tmp_path, arg)
+
+    def test_an_older_robot_says_why_it_is_on_8083(self, tmp_path):
+        rows = self._standing_in(tmp_path, "v3.8.5.1")
+        assert rows["Source"]["tone"] == ""
         assert "before 3.9.5" in rows["Source"]["detail"]
+        assert "asked again every 5 s" in rows["Source"]["detail"]
         assert rows["Layout"]["tone"] == "ok"
+
+    def test_slow_data_on_a_robot_that_offers_cnde_is_a_warning(self, tmp_path):
+        rows = self._standing_in(tmp_path, "v3.9.8")
+        assert rows["Source"]["value"] == "8083 · standing in for CNDE"
+        assert rows["Source"]["tone"] == "warn"
+        assert "asked again every 5 s" in rows["Source"]["detail"]
+        assert "does not offer" not in rows["Source"]["detail"]
+        assert "before 3.9.5" not in rows["Source"]["detail"]
+
+    def test_standing_in_on_unknown_robot_software_claims_nothing(self, tmp_path):
+        rows = self._standing_in(tmp_path, None)
+        assert rows["Source"]["value"] == "8083 · standing in for CNDE"
+        assert rows["Source"]["tone"] == ""
+        assert rows["Source"]["detail"] == self.NOTE
+
+    def test_which_robot_software_has_cnde(self, tmp_path):
+        got = self._call(
+            tmp_path,
+            "['v3.9.5', 'V3.9.8', 'v3.10.0', 'v4.0.2', 'v3.9.4', "
+            "'v3.8.5.1', 'v2.9.9', '', 'unknown'].map(m.offersCnde)")
+        assert got == [True, True, True, True, False, False, False,
+                       None, None]
+
+    def test_8083_by_setting_is_not_called_a_stand_in(self, tmp_path):
+        rows = self._rows(tmp_path, {
+            "firmware": {"software": "v3.9.8", "level": "verified"},
+            "health": {
+                "telemetry_source": "8083", "telemetry_source_decision": None,
+                "telemetry_source_note": None,
+                "frame_len": 657, "frame_layout": "v3.9.8", "frame_hz": 10,
+                "stream_fresh": True, "status_fields_unconfirmed": []}})
+        assert rows["Source"]["value"] == "8083 · fixed frame"
+        assert rows["Source"]["tone"] == ""
+        assert "earn trust by evidence" in rows["Source"]["detail"]
 
     def test_the_tab_is_wired(self):
         assert 'data-tab="controller"' in (WEB / "index.html").read_text()

@@ -6,7 +6,7 @@ FWS can read the robot's live status in two ways:
 |---|---|---|---|
 | `8083` (default) | TCP 8083 | By position in a fixed frame whose layout changes between releases (`fws/frames.py`) | Each field earns trust by evidence: three matching cross-checks, commands it followed, or a person's attestation (`fws/trust.py`) |
 | `cnde` | TCP 20005 | **By name.** FWS sends the names it wants, the controller accepts them by name and replies with their types, then streams exactly those fields | `named`: trusted from the first frame. A cross-check mismatch streak still marks a field `contradicted` |
-| `auto` (recommended from 3.9.5) | both | CNDE if the controller accepts a configuration within 6 s of start, otherwise 8083, for the life of the process. A closed port (anything before 3.9.5) falls back at once | as above |
+| `auto` (recommended from 3.9.5) | both | CNDE as soon as the controller accepts a configuration. Until then the 8083 frame stands in: at once when the port is closed, otherwise after 6 s. CNDE is asked again every 5 s, and once accepted it stays the source for the life of the process ([below](#auto-when-the-controller-is-not-there-yet)) | as above |
 
 CNDE is Fairino's own status protocol from robot software **3.9.5**. Its
 manual is at `RobotCommunication/cnde_intro.html` in the Fairino docs, and the
@@ -61,6 +61,45 @@ server:
   state_stream_max_hz: 50     # the fastest /ws/state may push (?hz=N), up to 125
   recorder_hz: 10             # flight recorder sample rate, up to 125
 ```
+
+### `auto` when the controller is not there yet
+
+With `auto` the gateway asks for CNDE first, alone, for 6 s. If no
+configuration has been accepted by then, or at once when the port is closed,
+the 8083 frame stands in, so that status is there whatever the controller
+offers. CNDE is asked again every 5 s. When the controller accepts a
+configuration and the first CNDE frame is fresh, CNDE becomes the source and
+the gateway's 8083 connection is closed, which frees the one client that port
+serves. Clients of `/ws/state` stay connected: `source` in the stream changes
+from `8083` to `cnde` and the rate goes up.
+
+This is the case of a gateway that starts before its controller answers: both
+came back from a power cut, a cable was out, the controller was still
+starting. The gateway does not have to be restarted.
+
+While 8083 stands in, `GET /api/v1/system/health` says so:
+
+```json
+"telemetry_source": "8083",
+"telemetry_source_decision": "8083",
+"telemetry_source_note": "The 8083 frame stands in: the controller has not accepted a CNDE configuration on port 20005 (last try: TimeoutError: timed out). It is asked again every 5 s, and CNDE becomes the source when it accepts."
+```
+
+`/ws/state` carries the same sentence as `source_note`, and the console's
+Controller page shows it. On robot software 3.9.5 or later it is a warning
+there: the data is slow where it could be fast.
+
+The switch goes one way. Once CNDE has been accepted it stays the source for
+the life of the process. A controller that offered CNDE and then stops is
+shown as stale status, not covered by a second channel in the middle of a
+run.
+
+On robot software before 3.9.5, which has no CNDE, `auto` asks the closed
+port every 5 s for as long as the gateway runs. Use `8083` there.
+
+Until 0.1.0a22 the choice was made once, 6 s after the start, for the life of
+the process: a gateway that started while its controller was not reachable
+stayed on the 8083 frame, about 10 Hz, until it was restarted.
 
 ### Dynamics
 
