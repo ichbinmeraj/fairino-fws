@@ -26,7 +26,7 @@ class TransferError(RuntimeError):
 
 
 # The controller has one file-transfer service. Two transfers at once collided
-# on site (KB 14 sec. 1), and an upload into a busy service once wedged the
+# on site, and an upload into a busy service once wedged the
 # controller until a reboot. Every transfer in the gateway -- Lua programs,
 # point tables, the controller log -- takes this one slot. Re-entrant, so a
 # transfer that calls another in the same thread does not deadlock.

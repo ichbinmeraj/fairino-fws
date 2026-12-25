@@ -1,4 +1,4 @@
-"""One file transfer at a time (KB 14 sec. 1: two transfers collided)."""
+"""One file transfer at a time (two transfers once collided on a cell)."""
 from __future__ import annotations
 
 import threading

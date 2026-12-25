@@ -211,7 +211,7 @@ computer, and that is the approval.
 curl -s -X POST localhost:8000/api/v1/backups/20261210-231921/restore \
      -H 'content-type: application/json' -H "X-FWS-Control-Token: $TOKEN" \
      -d '{"plan_id": "…", "approval_code": "123456",
-          "approved_by": "Meri", "reason": "bad edit on the pendant",
+          "approved_by": "Alex", "reason": "bad edit on the pendant",
           "confirm": true}'
 ```
 

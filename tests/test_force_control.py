@@ -104,9 +104,9 @@ class TestState:
     def test_off_clears_it(self):
         s = ForceControlState()
         s.note_fault(1, 116)
-        s.note_off("Meri")
+        s.note_off("Alex")
         d = s.as_dict()
-        assert d["state"] == "off_sent" and "Meri" in d["reason"]
+        assert d["state"] == "off_sent" and "Alex" in d["reason"]
         assert "what_to_do" not in d
 
     def test_off_source_only_where_measured(self):
@@ -344,10 +344,10 @@ class TestForceMotionApi:
         with _client_for(fr20) as c:
             self._block(c, fr20)
             r = c.post(f"{API}/force/control/restarted",
-                       json={"note": "power-cycled by Meri"})
+                       json={"note": "power-cycled by Alex"})
             assert r.status_code == 422
             r = c.post(f"{API}/force/control/restarted",
-                       json={"confirm": True, "note": "power-cycled by Meri"})
+                       json={"confirm": True, "note": "power-cycled by Alex"})
             assert r.status_code == 200 and r.json()["cleared"] is True
             assert not c.get(f"{API}/force/control").json()["force_motion"]["blocked"]
             assert _run(c, "press.lua",
@@ -414,7 +414,7 @@ class TestFaultBursts:
             followed = [e for e in seen if e["kind"] == "fault.followed"]
             assert followed and followed[0]["after"] == "1/20"
 class TestBlockByHandAndVerify:
-    """The sanding thread's way back: the controller was not restarted since
+    """The way back on a cell: the controller was not restarted since
     17:39, and a restart is not a production fix. Set the block by hand,
     let one small in-air verify move through, and clear only if no force
     fault follows it."""

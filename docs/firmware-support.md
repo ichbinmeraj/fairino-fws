@@ -25,9 +25,9 @@ curl -s localhost:8000/api/v1/system/profile | jq .support   # the short form
 
 | Robot software | Arm | Status | Controller comms-loss stop |
 |---|---|---|---|
-| 3.8.5.1 | FR5 (painting) | verified | no |
-| 3.8.1.1 | FR20 (sanding), until 17 Dec 2026 | verified | no |
-| 3.9.8 | FR20 (sanding), since 17 Dec 2026 | upgrade target, measured in part (see its row below) | yes |
+| 3.8.5.1 | FR5 | verified | no |
+| 3.8.1.1 | FR20, until 17 Dec 2026 | verified | no |
+| 3.9.8 | FR20, since 17 Dec 2026 | upgrade target, measured in part (see its row below) | yes |
 | 3.7.6 – 4.0.2 (others) | — | documented | from 3.9.4 |
 
 ## Every release

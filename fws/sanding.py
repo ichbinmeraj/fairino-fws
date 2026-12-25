@@ -376,7 +376,7 @@ def tail_tilt_limit_deg(hw: SandingHardware) -> float | None:
     Tilted by t and pressing on its low edge (radius R), a point of the ring
     at radius r on the low side sits h*cos(t) - (r - R)*sin(t) above the
     surface, h being the ring's underside above the pad face. A full ring
-    (KB 13 sec. 4.10: chosen over a direction, because the tail's azimuth is
+    (chosen over a direction, because the tail's azimuth is
     only roughly known) always has such a point at its outer radius.
     """
     r_out, h = hw.tail_ring_outer_mm, hw.tail_ring_above_pad_mm

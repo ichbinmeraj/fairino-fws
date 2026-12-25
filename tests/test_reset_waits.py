@@ -2,7 +2,8 @@
 
 16 Dec 2026, FR20: after a force-control travel limit (1/115) the console's
 reset answered "still faulted" because the code was read at once; the fault
-cleared a moment later. Meri pressed reset about six times.
+cleared a moment later. The person at the cell pressed reset about six
+times.
 """
 from __future__ import annotations
 

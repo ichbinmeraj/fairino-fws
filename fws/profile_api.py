@@ -1,5 +1,5 @@
 """The controller profile: one document with everything a program generator
-or a local agent must know about THIS controller (knowledge base 14 sec. 11).
+or a local agent must know about THIS controller.
 
 Today these facts live in several modules -- the call shapes per firmware,
 the measured Lua table, the status-frame layout and its field trust, the
@@ -32,9 +32,8 @@ from .protocol.lua_firmware import LUA_FIRMWARE
 
 PROFILE_VERSION = 1
 
-#: Things that froze or wedged a controller on site (knowledge base 14 sec.
-#: 9). Every generator and agent must avoid them; most are also refused by
-#: the gateway itself.
+#: Things that froze or wedged a controller on site. Every generator and
+#: agent must avoid them; most are also refused by the gateway itself.
 NEVER_DO = (
     "XML-RPC introspection (system.listMethods): left the controller needing "
     "a restart",

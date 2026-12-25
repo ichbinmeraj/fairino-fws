@@ -41,7 +41,7 @@ def client(fake, tmp_path):
 
 def _lease(c):
     tok = c.post(f"{API}/control", json={
-        "client_id": "meri", "domains": ["motion", "config", "program"],
+        "client_id": "alex", "domains": ["motion", "config", "program"],
     }).json()["token"]
     return {"X-FWS-Control-Token": tok}
 
@@ -252,7 +252,7 @@ class TestARecordingStoredUnderANameNoLongerTaken:
 class TestReplay:
     def _allow(self, c, h):
         r = c.put(f"{API}/workflow/policy", headers=h,
-                  json={"goto_enabled": True, "by": "meri",
+                  json={"goto_enabled": True, "by": "alex",
                         "reason": "supervised test", "confirm": True})
         assert r.status_code == 200, r.text
 
@@ -336,7 +336,7 @@ class TestAReplayThatFaults:
     def _ready(self, c, fake, h):
         saved = _record(c, fake, h)
         r = c.put(f"{API}/workflow/policy", headers=h,
-                  json={"goto_enabled": True, "by": "meri",
+                  json={"goto_enabled": True, "by": "alex",
                         "reason": "supervised test", "confirm": True})
         assert r.status_code == 200, r.text
         _mode(c, h, "auto")
@@ -472,7 +472,7 @@ class TestARecordingTheControllerFaultedOn:
         fake.clear_fault()
         client.post(f"{API}/handguide/exit")
         r = client.put(f"{API}/workflow/policy", headers=h,
-                       json={"goto_enabled": True, "by": "meri",
+                       json={"goto_enabled": True, "by": "alex",
                              "reason": "supervised test", "confirm": True})
         assert r.status_code == 200, r.text
         r = client.post(f"{REC}/demo/replay", headers=h,
@@ -536,7 +536,7 @@ class TestTheStartIsTheControllersFirstPoint:
         rec["start_joints"] = rec["samples"][0][1:]
         app_mod.path_store.save(rec)
         r = client.put(f"{API}/workflow/policy", headers=h,
-                       json={"goto_enabled": True, "by": "meri",
+                       json={"goto_enabled": True, "by": "alex",
                              "reason": "supervised test", "confirm": True})
         assert r.status_code == 200, r.text
         _mode(client, h, "auto")
@@ -558,7 +558,7 @@ class TestTheGlobalSpeedIsPartOfAReplay:
     def _ready(self, c, fake, h):
         saved = _record(c, fake, h)
         r = c.put(f"{API}/workflow/policy", headers=h,
-                  json={"goto_enabled": True, "by": "meri",
+                  json={"goto_enabled": True, "by": "alex",
                         "reason": "supervised test", "confirm": True})
         assert r.status_code == 200, r.text
         r = c.put(f"{API}/robot/mode", headers=h,

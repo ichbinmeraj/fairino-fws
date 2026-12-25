@@ -1,4 +1,4 @@
-"""The heartbeat inside FWS-generated programs (gap G3).
+"""The heartbeat inside FWS-generated programs.
 
 Robot software 3.8 has no controller-side comms-loss stop, so the only stop
 that survives the Pi or the gateway dying is one inside the running program.

@@ -225,7 +225,7 @@ class TestEvidence:
         path = tmp_path / "trust.json"
         t = FieldTrust(path)
         t.set_software(429, "v3.8.1.1")
-        t.attest(429, "estop", "Meri", "pressed the button, display followed")
+        t.attest(429, "estop", "Alex", "pressed the button, display followed")
         assert FieldTrust(path).level(429, "estop") == "confirmed"
         again = FieldTrust(path)
         again.set_software(429, "v3.8.9")
@@ -535,7 +535,7 @@ class TestTheMotionGuard:
 
     def test_an_attested_estop_refuses_a_jog(self, client, robot):
         url = "/api/v1/telemetry/trust/estop/attest"
-        body = {"who": "Meri", "note": "pressed it, the display followed"}
+        body = {"who": "Alex", "note": "pressed it, the display followed"}
         assert client.post(url, json=body).status_code == 400
         r = client.post(url, json={**body, "confirm": True})
         assert r.json() == {"key": "estop", "trust": "confirmed"}

@@ -477,7 +477,7 @@ class TestSanderRecordSurvivesARestart:
         assert c.get(f"{P}/sander").json()["state"]["value"] == "unknown"
 class TestTailRing:
     """The FR20 sander's tail: a full ring 70-192 mm out, 11 mm above the
-    pad face (KB 13 sec. 4.10). A tilt lowers part of it."""
+    pad face. A tilt lowers part of it."""
 
     RING = types.MappingProxyType(
         {"tail_ring_outer_mm": 192, "tail_ring_above_pad_mm": 11})

@@ -181,7 +181,7 @@ def _code(tmp_path) -> str:
 
 def _restore_body(plan, tmp_path, **over):
     return {"plan_id": plan["plan_id"], "approval_code": _code(tmp_path),
-            "approved_by": "Meri", "reason": "bad edit on the pendant",
+            "approved_by": "Alex", "reason": "bad edit on the pendant",
             "confirm": True, **over}
 
 
@@ -882,7 +882,7 @@ class TestRestore:
             url = f"/api/v1/backups/{snap}/restore"
             assert c.post(url, json=body).status_code == 428
             token = c.post("/api/v1/control", json={
-                "client_id": "meri", "domains": ["config", "program"]}
+                "client_id": "alex", "domains": ["config", "program"]}
             ).json()["token"]
             r = c.post(url, json=body,
                        headers={"X-FWS-Control-Token": token})

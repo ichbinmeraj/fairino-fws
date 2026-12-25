@@ -630,7 +630,7 @@ class TestApprovalByAPerson:
         base = "/api/v1/release/programs/visit.lua"
         view = client.post(f"{base}/check", headers=headers).json()
         r = client.post(f"{base}/preview", headers=headers,
-                        json={"sha256": view["sha256"], "by": "Meri"})
+                        json={"sha256": view["sha256"], "by": "Alex"})
         assert r.status_code == 200, r.text
         return base, view
 
@@ -648,7 +648,7 @@ class TestApprovalByAPerson:
 
         base, view = self._checked_and_previewed(client, OTHER)
         assert view["sha256"] == d["sha256"]
-        body = {"sha256": view["sha256"], "by": "Meri",
+        body = {"sha256": view["sha256"], "by": "Alex",
                 "note": "watched the preview", "accept_unchecked": True}
         same = client.post(f"{base}/approve", json=body, headers=ASKER)
         assert same.status_code == 409 and "same API key" in same.text
@@ -663,7 +663,7 @@ class TestApprovalByAPerson:
         client, _ = self._deployed(cell, model, tmp_path)
         base, view = self._checked_and_previewed(client, OTHER)
         client.post(f"{base}/approve", headers=OTHER, json={
-            "sha256": view["sha256"], "by": "Meri", "note": "ok",
+            "sha256": view["sha256"], "by": "Alex", "note": "ok",
             "accept_unchecked": True})
         slower = json.loads(json.dumps(PLAN))
         slower["steps"][0]["speed_pct"] = 5

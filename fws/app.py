@@ -2095,7 +2095,7 @@ RESET_POLL_S = 0.2
 
 @app.get("/api/v1/safety/heartbeat")
 def heartbeat_status():
-    """The heartbeat inside FWS-generated programs (gap G3).
+    """The heartbeat inside FWS-generated programs.
 
     On robot software 3.8 nothing outside the controller can stop a running
     program once the Pi or the gateway dies. With [heartbeat] enabled, the

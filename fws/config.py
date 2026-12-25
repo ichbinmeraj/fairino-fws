@@ -712,7 +712,7 @@ class HeartbeatSettings(FiniteModel):
     timeout_ms: int = Field(
         default=3000, ge=500, le=30000,
         description="How long the counter may stand still before the program "
-                    "stops. Above the FR20's 1.22 s stall (gap G2) with "
+                    "stops. Above the FR20's 1.22 s stall with "
                     "margin.")
 
 

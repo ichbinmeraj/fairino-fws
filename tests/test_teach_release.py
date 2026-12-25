@@ -215,17 +215,17 @@ class TestReleaseStore:
     def test_nothing_is_approved_before_the_checks_and_preview(self, tmp_path):
         s = ReleaseStore(tmp_path / "releases.json")
         with pytest.raises(ReleaseError, match="run the checks first"):
-            s.approve("p.lua", "a" * 64, by="Meri", key=None, note="",
+            s.approve("p.lua", "a" * 64, by="Alex", key=None, note="",
                       speed_cap_pct=None, accept_unchecked=False)
         s = self._checked(tmp_path)
         with pytest.raises(ReleaseError, match="preview"):
-            s.approve("p.lua", "a" * 64, by="Meri", key=None, note="",
+            s.approve("p.lua", "a" * 64, by="Alex", key=None, note="",
                       speed_cap_pct=None, accept_unchecked=False)
 
     def test_the_full_flow_releases_exactly_one_hash(self, tmp_path):
         s = self._checked(tmp_path)
-        s.record_preview("p.lua", "a" * 64, by="Meri", key=None)
-        rec = s.approve("p.lua", "a" * 64, by="Meri", key=None, note="ok",
+        s.record_preview("p.lua", "a" * 64, by="Alex", key=None)
+        rec = s.approve("p.lua", "a" * 64, by="Alex", key=None, note="ok",
                         speed_cap_pct=25, accept_unchecked=False)
         assert release.status_of(rec, require_approval=True) == "released"
         assert s.get("p.lua", "b" * 64) is None
@@ -234,8 +234,8 @@ class TestReleaseStore:
             self, tmp_path):
         s = self._checked(tmp_path, {"failed": 0, "complete": False,
                                      "unchecked": 2})
-        s.record_preview("p.lua", "a" * 64, by="Meri", key=None)
-        kw = dict(by="Meri", key=None, speed_cap_pct=None)
+        s.record_preview("p.lua", "a" * 64, by="Alex", key=None)
+        kw = dict(by="Alex", key=None, speed_cap_pct=None)
         with pytest.raises(ReleaseError, match="could not be checked"):
             s.approve("p.lua", "a" * 64, note="", accept_unchecked=False, **kw)
         with pytest.raises(ReleaseError, match="needs a note"):
@@ -246,15 +246,15 @@ class TestReleaseStore:
     def test_a_failed_path_check_cannot_be_approved(self, tmp_path):
         s = self._checked(tmp_path, {"failed": 1, "complete": True,
                                      "unchecked": 0})
-        s.record_preview("p.lua", "a" * 64, by="Meri", key=None)
+        s.record_preview("p.lua", "a" * 64, by="Alex", key=None)
         with pytest.raises(ReleaseError, match="path check failed"):
-            s.approve("p.lua", "a" * 64, by="Meri", key=None, note="x",
+            s.approve("p.lua", "a" * 64, by="Alex", key=None, note="x",
                       speed_cap_pct=None, accept_unchecked=True)
 
     def test_a_new_check_run_clears_the_old_approval(self, tmp_path):
         s = self._checked(tmp_path)
-        s.record_preview("p.lua", "a" * 64, by="Meri", key=None)
-        s.approve("p.lua", "a" * 64, by="Meri", key=None, note="",
+        s.record_preview("p.lua", "a" * 64, by="Alex", key=None)
+        s.approve("p.lua", "a" * 64, by="Alex", key=None, note="",
                   speed_cap_pct=None, accept_unchecked=False)
         rec = s.record_checks("p.lua", "a" * 64, lint=LINT_OK, path=PATH_OK,
                               size=10)
@@ -263,8 +263,8 @@ class TestReleaseStore:
     def test_revoked_stays_revoked_even_without_required_approval(
             self, tmp_path):
         s = self._checked(tmp_path)
-        s.record_preview("p.lua", "a" * 64, by="Meri", key=None)
-        rec = s.revoke("p.lua", "a" * 64, by="Meri", reason="hit the jig")
+        s.record_preview("p.lua", "a" * 64, by="Alex", key=None)
+        rec = s.revoke("p.lua", "a" * 64, by="Alex", reason="hit the jig")
         assert release.missing(rec, require_approval=False)
         assert release.status_of(rec, require_approval=False) == "revoked"
 
@@ -272,14 +272,14 @@ class TestReleaseStore:
         s = self._checked(tmp_path)
         s.register_origin("p.lua", "a" * 64, origin="generated", ref="d1",
                           key="agent")
-        s.record_preview("p.lua", "a" * 64, by="Meri", key="meri")
+        s.record_preview("p.lua", "a" * 64, by="Alex", key="alex")
         rec = s.get("p.lua", "a" * 64)
         assert release.missing(rec, require_approval=False) == [
             "it has not been approved"]
         with pytest.raises(ReleaseError, match="same API key"):
             s.approve("p.lua", "a" * 64, by="bot", key="agent", note="",
                       speed_cap_pct=None, accept_unchecked=False)
-        s.approve("p.lua", "a" * 64, by="Meri", key="meri", note="",
+        s.approve("p.lua", "a" * 64, by="Alex", key="alex", note="",
                   speed_cap_pct=None, accept_unchecked=False)
         with pytest.raises(ReleaseError, match="that mark stays"):
             s.register_origin("p.lua", "a" * 64, origin="manual")
@@ -310,7 +310,7 @@ def _upload(client, name="job.lua", content=SAFE_LUA):
 
 def _policy(client, **changes):
     r = client.put(f"{API}/workflow/policy", json={
-        **changes, "by": "Meri", "reason": "test setup", "confirm": True})
+        **changes, "by": "Alex", "reason": "test setup", "confirm": True})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -319,9 +319,9 @@ def _release(client, name="job.lua"):
     view = client.post(f"{API}/release/programs/{name}/check").json()
     sha = view["sha256"]
     client.post(f"{API}/release/programs/{name}/preview",
-                json={"sha256": sha, "by": "Meri"})
+                json={"sha256": sha, "by": "Alex"})
     r = client.post(f"{API}/release/programs/{name}/approve",
-                    json={"sha256": sha, "by": "Meri"})
+                    json={"sha256": sha, "by": "Alex"})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -335,7 +335,7 @@ class TestReleaseFlow:
 
     def test_a_policy_change_needs_confirm_and_is_logged(self, client):
         r = client.put(f"{API}/workflow/policy", json={
-            "release_mode": "enforce", "by": "Meri", "reason": "go live"})
+            "release_mode": "enforce", "by": "Alex", "reason": "go live"})
         assert r.status_code == 400
         _policy(client, release_mode="enforce")
         p = client.get(f"{API}/workflow/policy").json()
@@ -383,7 +383,7 @@ class TestReleaseFlow:
             f"{API}/release/programs/job.lua/check").json()["sha256"]
         _upload(client, content=SAFE_LUA + "local y = 2\n")
         r = client.post(f"{API}/release/programs/job.lua/preview",
-                        json={"sha256": sha, "by": "Meri"})
+                        json={"sha256": sha, "by": "Alex"})
         assert r.status_code == 409 and "changed since" in r.json()["detail"]
 
     def test_lint_errors_block_the_release(self, client, fake):
@@ -412,7 +412,7 @@ class TestReleaseFlow:
         _release(client)
         r = client.post(f"{API}/execution/run", json={"confirm": True})
         assert r.status_code == 200
-        assert r.json()["release"]["approved_by"] == "Meri"
+        assert r.json()["release"]["approved_by"] == "Alex"
         run = [e for e in client.get(f"{API}/events").json()["events"]
                if e["action"] == "execution.run"][-1]
         assert len(run["release"]["sha256"]) == 64     # the hash of the job
@@ -460,7 +460,7 @@ class TestReleaseFlow:
         sha = client.post(
             f"{API}/release/programs/job.lua/check").json()["sha256"]
         client.post(f"{API}/release/programs/job.lua/preview",
-                    json={"sha256": sha, "by": "Meri"})
+                    json={"sha256": sha, "by": "Alex"})
         _policy(client, approvers=["engineer"])
         r = client.post(f"{API}/release/programs/job.lua/approve",
                         json={"sha256": sha, "by": "Someone"})
@@ -473,7 +473,7 @@ class TestReleaseFlow:
         sha = _release(client)["sha256"]
         app_mod.control.acquire("someone-else", ["program", "motion"])
         r = client.post(f"{API}/release/programs/job.lua/revoke", json={
-            "sha256": sha, "by": "Meri", "reason": "clipped the fixture"})
+            "sha256": sha, "by": "Alex", "reason": "clipped the fixture"})
         assert r.status_code == 200 and r.json()["status"] == "revoked"
 
 

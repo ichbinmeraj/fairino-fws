@@ -51,7 +51,7 @@ CHANGE_LOG = ("https://fairino-doc-en.readthedocs.io/latest/CobotsManual/"
               "version_intro.html")
 DOWNLOADS = "https://www.welectron.com/Fairino-Download-Center_EN"
 
-#: Calls FWS does not send today but plans around (upgrade plan, KB 14).
+#: Calls FWS does not send today but plans around (upgrade plan).
 WATCHED = {"SetRobotStopOnComDisc", "GetRobotStopOnComDisc",
            "GetToolCoordWithID", "GetWObjCoordWithID", "GetTargetPayloadWithID",
            "FT_Control", "FT_Guard", "FT_FindSurface", "MoveL", "MoveJ",

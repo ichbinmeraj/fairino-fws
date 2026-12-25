@@ -1174,7 +1174,7 @@ class TestFaultCertainty:
 
 
 class TestControllerCard:
-    """One place for what the controller is and how far to trust it (G9)."""
+    """One place for what the controller is and how far to trust it."""
 
     js = WEB / "js"
 

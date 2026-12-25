@@ -3,7 +3,7 @@
 On the FR20 (v3.8.1.1, 429-byte frame) the force block sits where the
 manual puts it, but nothing had confirmed it, so the gateway dropped it:
 the console's Wrist F/T card and GET /sensors/force stayed empty all day
-while the sanding watchers read the same bytes from /telemetry/raw.
+while the cell's recorders read the same bytes from /telemetry/raw.
 
 A person may see a documented reading as long as it is labelled. A guard
 may not use it: guards read `ft`, which stays trusted-only.

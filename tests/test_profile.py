@@ -1,5 +1,5 @@
 """GET /system/profile: one versioned document with what a generator or an
-agent must know about this controller (knowledge base 14 sec. 11)."""
+agent must know about this controller."""
 from __future__ import annotations
 
 import time
