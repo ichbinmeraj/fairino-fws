@@ -2,7 +2,37 @@
 
 ## [Unreleased]
 
-Run on the simulator only.
+## [0.1.0a23] — 2026-12-25
+
+Two things a gateway got wrong after a restart, both seen on one cell on
+24 Dec 2026. `GET /api/v1/robot/speed` said the global speed was known,
+from a value stored before the restart; the gateway now vouches for a speed
+only while it has kept the controller in view since it set it. And with
+`robot.telemetry_source: auto`, a gateway that started before its
+controller was reachable read status at about 10 Hz until it was restarted;
+it now takes CNDE as soon as the controller accepts it.
+
+A client that reads `GET /api/v1/robot/speed` should read "Fixed" below:
+`percent` is null whenever the gateway does not vouch for the value, and
+that is so after every start of the gateway, an update included, until the
+speed has been set again. A hand-guided replay is refused until then; a
+program start is not. A client of `POST /teach/goto` should read "Changed":
+a go-to that the path check does not pass is refused before the
+confirmation.
+
+Also here: the first `GET /openapi.json` no longer stops the stream for
+0.3 s, the gateway's count of its own stalls counts every pause of 0.25 s
+or longer, the path check says how close the joints of a joint move are to
+its pose, and a stamp of the ROS 2 bridge is no longer older than the one
+before it.
+
+Left alone, the gateway sends a controller no call that 0.1.0a22 did not
+send. One of them can be sent once more at a start, `GetSoftwareVersion`
+by the zone monitor; the `/openapi.json` entry below says why. With `auto`,
+a controller that has not accepted CNDE yet is asked for it again every
+5 s. Run on the simulator only. When this was cut, PyPI's newest release
+was 0.1.0a20: this release holds everything in the sections of 0.1.0a21
+and 0.1.0a22 below as well.
 
 ### Changed
 - A go-to or return-home that the path check does not pass is refused
@@ -83,7 +113,18 @@ Run on the simulator only.
   the largest gap after the request is 9 to 11 ms, which is what the stream
   has when nothing is asked, and the request takes 3 to 4 ms where the
   first took 280 to 293 ms. Not measured on a robot's computer yet. An
-  install asks the controller nothing new for this.
+  install sends a controller no call it was not sent before, and can send
+  one of them once more at a start. The description is built while the
+  start-up sweep asks the controller its questions, and the two share the
+  interpreter: on the simulator the arm check that follows the sweep
+  asked its first question 0.22 to 0.28 s after the sweep's question for
+  the robot software, where it was 0.03 s after it. A zone monitor that
+  has a zone to watch makes its first pass in between, has not been told
+  yet which arm this is, and asks `GetSoftwareVersion` itself, as it
+  always did when it had not been told. With zones stored, six of six
+  starts asked it three times; six of six starts of 0.1.0a22 asked twice,
+  and so did six of six of this version with the build at the start
+  taken out. With no zone stored it is asked twice, as before.
 - `robot.telemetry_source: auto` settled on the 8083 frame for the life of
   the process when the controller had not answered within 6 s of the
   gateway's start. A gateway that started before its controller was
@@ -105,7 +146,6 @@ Run on the simulator only.
   every 5 s for as long as the gateway runs; use `8083` there. Run on the
   simulator only. An install asks a controller nothing it was not asked
   before: the CNDE configuration is the one sent at every start.
-
 - `GET /api/v1/robot/speed` answered `"known": true` with the stored
   percentage for good once the speed had been set through the gateway:
   also after the controller had restarted, and after the gateway had. No
@@ -113,11 +153,12 @@ Run on the simulator only.
   a controller keeps it over a restart is not known here. Seen on an FR20
   cell on 24 Dec 2026: after the cell's computer and its controller had
   both restarted, the gateway answered "100, known" from a value stored the
-  day before, and a start check that asks "is it 100" would have passed. The gateway now vouches for the value only while
-  it has kept the controller in view since: this gateway process set it,
-  and the status connection it had to the controller then is the one it
-  has now. A controller that restarts cannot keep a connection; late
-  status on a connection that holds changes nothing. For a client: when
+  day before, and a start check that asks "is it 100" would have passed.
+  The gateway now vouches for the value only while it has kept the
+  controller in view since: this gateway process set it, and the status
+  connection it had to the controller then is the one it has now. A
+  controller that restarts cannot keep a connection; late status on a
+  connection that holds changes nothing. For a client: when
   `known` is false, `percent`, `set_at` and `age_s` are null, the new
   `why` says which case it is, and the new `last_set` holds what was last
   set through the gateway. A hand-guided replay is refused with
