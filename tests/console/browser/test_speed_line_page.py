@@ -10,10 +10,16 @@ Two gateways. The simulator of robot software 3.9.8 read over CNDE
 (release_sim.py), whose status carries the two values the vendor's SDK names
 as the global speed, and the plain simulator, whose 8083 frame carries
 neither.
+
+On that release, in automatic mode with no program running, the gateway
+compares the automatic-mode value with the speed set through it, and the
+line says what came of it. The simulator starts in manual mode, where the
+value is shown and not compared.
 Needs Playwright with Chromium, like test_boot.py.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -37,8 +43,14 @@ SIMULATOR = [sys.executable, "-m", "fws_console.cli", "--simulator"]
 
 UNKNOWN = ("not set from here yet, so unknown. Set it before Play: the "
            "replay percentage multiplies it.")
-REPORTED = (" The controller's status reads 1 for automatic mode and 0.2 for "
-            "manual mode; whether that is the global speed is not confirmed.")
+READS = " The controller's status reads {auto} for automatic mode and 0.2 " \
+        "for manual mode"
+REPORTED = READS.format(auto=1) + "; the gateway does not take that as the " \
+                                  "speed."
+NOT_COMPARED = (
+    "; not compared with the speed set: measured in automatic mode only, "
+    "and the status does not say that the controller is in automatic mode.")
+AGREES = "; the automatic-mode value agrees with the speed set."
 SPOKEN = "() => document.getElementById('pr-gs-now').textContent.length > 0"
 
 
@@ -100,7 +112,9 @@ def test_the_simulators_are_the_cases_this_is_about(cnde, on_8083):
     assert reported["speed_scale_auto"] == 1.0
     assert reported["speed_scale_manual"] == 0.2
     assert reported["confirmed"] is False
+    assert reported["agrees"] is None
     assert _get(on_8083, "/api/v1/robot/speed")["reported"] is None
+    assert _get(cnde, "/api/v1/robot/status")["mode"]["value"] == "manual"
 
 
 def test_the_line_speaks_before_any_path_is_recorded(browser, cnde):
@@ -143,37 +157,81 @@ def test_a_status_without_the_two_values_adds_no_sentence(browser, on_8083):
         page.close()
 
 
+@contextlib.contextmanager
+def another_console(gateway):
+    """A second client with control of motion: `put(path, body)` writes
+    through the gateway as it would."""
+    req = urllib.request.Request(
+        f"{gateway}/api/v1/control", method="POST",
+        data=json.dumps({"client_id": "another console",
+                         "domains": ["motion"], "ttl_s": 30}).encode(),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        token = json.loads(r.read())["token"]
+
+    def put(path, body):
+        req = urllib.request.Request(
+            f"{gateway}{path}", method="PUT", data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json",
+                     "X-FWS-Control-Token": token})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            assert r.status == 200
+
+    try:
+        yield put
+    finally:
+        req = urllib.request.Request(
+            f"{gateway}/api/v1/control", method="DELETE",
+            headers={"X-FWS-Control-Token": token})
+        urllib.request.urlopen(req, timeout=10).close()
+
+
 def test_the_line_follows_the_gateway_while_the_page_is_open(browser, cnde):
     """Set from another console, with no path recorded here: the line says
-    so within the card's slow tick, without the page being opened again."""
+    so within the card's slow tick, without the page being opened again.
+    The simulator is in manual mode, so what its status reads is shown and
+    not compared, and the line says why."""
     page = open_teach(browser, cnde)
     try:
         page.wait_for_function(SPOKEN, timeout=15000)
         assert page.text_content("#pr-gs-now").startswith("not set from here")
-        req = urllib.request.Request(
-            f"{cnde}/api/v1/control", method="POST",
-            data=json.dumps({"client_id": "another console",
-                             "domains": ["motion"],
-                             "ttl_s": 30}).encode(),
-            headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            token = json.loads(r.read())["token"]
-        try:
-            req = urllib.request.Request(
-                f"{cnde}/api/v1/robot/speed", method="PUT",
-                data=json.dumps({"percent": 40}).encode(),
-                headers={"Content-Type": "application/json",
-                         "X-FWS-Control-Token": token})
-            with urllib.request.urlopen(req, timeout=10) as r:
-                assert r.status == 200
-        finally:
-            req = urllib.request.Request(
-                f"{cnde}/api/v1/control", method="DELETE",
-                headers={"X-FWS-Control-Token": token})
-            urllib.request.urlopen(req, timeout=10).close()
+        with another_console(cnde) as put:
+            put("/api/v1/robot/speed", {"percent": 40})
         page.wait_for_function(
             "() => document.getElementById('pr-gs-now').textContent"
             ".startsWith('last set from here: 40%')", timeout=15000)
-        assert page.text_content("#pr-gs-now").endswith(REPORTED)
+        line = page.text_content("#pr-gs-now")
+        assert "; the pendant can have changed it." in line
+        assert line.endswith(READS.format(auto=0.4) + NOT_COMPARED)
+    finally:
+        page.close()
+
+
+def test_in_automatic_mode_the_line_says_that_the_controller_agrees(
+        browser, cnde):
+    """Robot software 3.9.8, automatic mode, no program running: a couple
+    of seconds after a speed is set, the status has been compared with it.
+    The line says that the two agree, and no longer that the pendant can
+    have changed it."""
+    page = open_teach(browser, cnde)
+    try:
+        page.wait_for_function(SPOKEN, timeout=15000)
+        with another_console(cnde) as put:
+            put("/api/v1/robot/mode", {"mode": "auto", "confirm": True})
+            try:
+                put("/api/v1/robot/speed", {"percent": 60})
+                page.wait_for_function(
+                    "() => document.getElementById('pr-gs-now').textContent"
+                    f".endsWith({json.dumps(AGREES)})", timeout=20000)
+                line = page.text_content("#pr-gs-now")
+                assert line.startswith("last set from here: 60% (")
+                assert "the pendant can have changed it" not in line
+                assert line.endswith(READS.format(auto=0.6) + AGREES)
+                got = _get(cnde, "/api/v1/robot/speed")
+                assert got["known"] is True and got["percent"] == 60
+                assert got["reported"]["agrees"] is True
+                assert page.script_errors == []
+            finally:
+                put("/api/v1/robot/mode", {"mode": "manual"})
     finally:
         page.close()

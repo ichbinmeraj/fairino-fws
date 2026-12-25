@@ -47,6 +47,15 @@ PROGRAM_LOAD_NAME_ONLY_FROM = "3.9.7"
 #: arm runs it; then its exact build goes into firmware.SITE_VERIFIED.
 UPGRADE_TARGET = "3.9.8"
 
+#: Releases on which the CNDE status's value for the global speed in
+#: automatic mode (speed_scaling_auto) was measured to follow SetSpeed. An
+#: FR20 on 3.9.8, 25 Dec 2026, in automatic mode with no program running: it
+#: read 0.5 at 50 and 1.0 at 100, each within a second of the change, and
+#: the manual-mode value (speed_scaling_man) stayed 0.2. Not measured on
+#: another release, in manual mode, while a program runs, or after a
+#: controller restart. fws/global_speed.py compares only where this says so.
+GLOBAL_SPEED_IN_STATUS_MEASURED_ON = ("3.9.8",)
+
 # -- status ------------------------------------------------------------------
 VERIFIED = "verified"
 TARGET = "upgrade_target"
@@ -367,10 +376,31 @@ def lua_counts_of(name: str) -> dict[str, LuaCall]:
             if name in table}
 
 
+def global_speed_in_status(version: fw.FirmwareVersion | None
+                           ) -> bool | None:
+    """True where the status's automatic-mode speed value was measured to
+    follow SetSpeed, on a build of one of those releases. None anywhere
+    else: not measured there, which is not the same as measured not to."""
+    if (version is not None
+            and version.release in GLOBAL_SPEED_IN_STATUS_MEASURED_ON):
+        return True
+    return None
+
+
 def facts(version: fw.FirmwareVersion | None) -> dict[str, Any]:
     """Per-firmware behaviour other modules switch on. Each fact says how
     it is known."""
     return {
+        "global_speed_in_status": {
+            "value": global_speed_in_status(version),
+            "measured_on": list(GLOBAL_SPEED_IN_STATUS_MEASURED_ON),
+            "known_by": ("measured on an FR20 on 3.9.8 (25 Dec 2026), in "
+                         "automatic mode with no program running: the CNDE "
+                         "value speed_scaling_auto read 0.5 at 50 and 1.0 "
+                         "at 100; not measured on another release, in "
+                         "manual mode, while a program runs, or after a "
+                         "controller restart"),
+        },
         "comms_loss_stop": {
             "value": (None if version is None
                       else version.parts >= _key(COMMS_LOSS_STOP_FROM)),

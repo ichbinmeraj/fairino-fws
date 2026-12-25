@@ -108,26 +108,58 @@ Otherwise the answer says so (shortened):
  "last_set": {"percent": 100, "set_at": 1798044180.0, "age_s": 68412.3}}
 ```
 
-`why` is one of four: never set through this gateway; set before the gateway
+`why` is one of five: never set through this gateway; set before the gateway
 was restarted; set while the gateway had no status connection; the connection
-has ended since. A check that reads `percent` for a number then fails, and a
-hand-guided replay is refused with `global_speed_unknown` until the speed has
-been set again. That includes the first replay after the gateway itself was
-restarted or updated: a gateway that was not running cannot say what the
-controller did meanwhile, and a power cut takes both.
-
-The pendant can change the global speed at any time without the gateway
-seeing it. `note` in the answer says so, whatever `known` is.
+has ended since; the controller's own status says another speed (below). A
+check that reads `percent` for a number then fails, and a hand-guided replay
+is refused with `global_speed_unknown` until the speed has been set again.
+That includes the first replay after the gateway itself was restarted or
+updated: a gateway that was not running cannot say what the controller did
+meanwhile, and a power cut takes both.
 
 `reported` in the same answer holds what the controller's own status carries
 over CNDE: `speed_scale_auto` and `speed_scale_manual`, the two values the
 vendor's SDK names as the global speed percentage in automatic and in manual
 mode, with `fresh` and `age_s` of that status. They come as the controller
-sends them, 1.0 and 0.2 on an FR20 on 3.9.8 with its global speed at 100.
-`confirmed` is false: they are not confirmed as the speed `SetSpeed` sets, and
-`percent` and `known` never go by them. What has been measured is in the
-[field notes](field-notes.md#smaller-surprises). `reported` is null on the
-8083 frame, which has no such values.
+sends them. Neither is ever taken as the speed: `percent` is only a value
+that was set through the gateway, and `confirmed` is false. `reported` is null
+on the 8083 frame, which has no such values.
+
+On an FR20 on robot software 3.9.8, in automatic mode with no program
+running, the automatic-mode value followed the speed that was set, as a
+fraction of 1: 0.5 at 50 and 1.0 at 100, within a second. The manual-mode
+value stayed 0.2 ([field notes](field-notes.md#smaller-surprises)). In that
+one situation the gateway compares the automatic-mode value with the speed it
+set, in status that arrived at least 2 s after the set:
+
+- `reported.agrees` is `true` when the two are within half a percent.
+- It is `false` when they are not. The speed was changed somewhere else, or
+  the controller did not keep it; the gateway cannot tell which. It does not
+  vouch for the speed it set: `known` is false and `why` names both values.
+  A replay is refused, and the gateway does not put its own value back. Set
+  the speed again, or set it back where it was changed: the answer is worked
+  out anew each time, and nothing is held against a value that agrees again.
+- Anywhere else `agrees` is `null` and `reported.not_compared` says why: other
+  robot software, another mode, a program running or paused, status that is
+  not fresh, or a speed set a moment ago.
+
+Set to 100 through the gateway and to 30 somewhere else, the answer reads
+(shortened):
+
+```json
+{"percent": null, "known": false,
+ "why": "The controller's status carries 30% as the global speed in automatic mode, and 100% was last set through this gateway. The gateway does not vouch for a speed that the controller's own status contradicts.",
+ "last_set": {"percent": 100, "set_at": 1798206950.0, "age_s": 412.6},
+ "reported": {"speed_scale_auto": 0.3, "speed_scale_manual": 0.2,
+              "fresh": true, "age_s": 0.004, "agrees": false,
+              "not_compared": null}}
+```
+
+The comparison can only take the gateway's word away. A reported value never
+makes a speed known: after a restart of the gateway or of the controller the
+speed is unknown until it is set, whatever the status reads. Wherever the
+gateway did not compare, the pendant can change the global speed without the
+gateway seeing it. `note` in the answer says so, whatever `known` is.
 
 ## Hand-guide mode
 

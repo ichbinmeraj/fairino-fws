@@ -113,14 +113,26 @@ The FR20 went from 3.8.1.1 to 3.9.8 through 3.8.2.1 in December 2026.
 - Over CNDE the controller's status carries two values the vendor's SDK
   names as the global speed percentage: `speed_scaling_auto` for automatic
   mode and `speed_scaling_man` for manual mode. On an FR20 on 3.9.8
-  (December 2026) the manual-mode value read 0.2 in every frame of two
-  recorded runs, one with the global speed set to 5 and one with it set to
-  100, so it is not the speed `SetSpeed` sets. The automatic-mode value read
-  1.0 on two days when the speed last set was 100, once after the controller
-  had restarted since. That fits a fraction of 1 rather than a percentage.
-  It has not been read at another speed, so whether it follows `SetSpeed` is
-  not known. `GET /robot/speed` shows both under `reported` and goes by
-  neither.
+  (December 2026):
+    - The automatic-mode value follows `SetSpeed` as a fraction of 1. In
+      automatic mode, with the arm at rest and no program running, the speed
+      was set to 50 and then to 100 through the gateway while both values
+      were read once a second. The automatic-mode value read 1.0 before, 0.5
+      in the first sample after the 50 (0.02 s after it) and 1.0 again in
+      the sample 0.35 s after the 100. It had read 1.0 on two earlier days
+      when the speed last set was 100, once after the controller had
+      restarted since.
+    - The manual-mode value read 0.2 throughout, and in every frame of two
+      recorded runs before, one with the global speed set to 5 and one with
+      it set to 100. It is not the speed `SetSpeed` sets.
+    - Not tested: manual mode, a change made at the pendant or by a program,
+      a program running, the value after a controller restart, any other
+      speed than 50 and 100, and any other robot software.
+
+  So `GET /robot/speed` compares the automatic-mode value with the speed
+  that was set through the gateway on 3.9.8, in automatic mode with no
+  program running, and nowhere else. It never takes either value as the
+  speed.
 - A wrong payload weakens collision detection and force control. From the 3.9
   SDKs a payload is numbered and tied to a tool.
 - In hand-guide mode, a joint reaching its soft limit raised fault 3/6, and

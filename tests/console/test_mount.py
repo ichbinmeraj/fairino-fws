@@ -997,6 +997,8 @@ class TestAReplayThePanelCannotStop:
 
     def test_what_the_controller_reports_is_said_beside_a_known_speed(
             self, tmp_path):
+        """An answer without the comparison, as a gateway before it gave:
+        the two values, and that they are not confirmed."""
         out = self._speed_line(tmp_path, [
             {"known": True, "percent": 50, "age_s": 10,
              "reported": self._reported()}, 25, 20.8])
@@ -1004,6 +1006,71 @@ class TestAReplayThePanelCannotStop:
         assert ("The controller's status reads 0.5 for automatic mode and "
                 "0.2 for manual mode") in out
         assert "is not confirmed" in out
+
+    def test_a_status_that_agrees_is_said_and_the_pendant_is_not_blamed(
+            self, tmp_path):
+        """The controller says the speed that was set: the card says so,
+        and drops the caution that the pendant can have changed it."""
+        out = self._speed_line(tmp_path, [
+            {"known": True, "percent": 50, "age_s": 10,
+             "reported": self._reported(agrees=True, not_compared=None)},
+            25, 20.8])
+        assert out.startswith("last set from here: 50% (10 s ago). ")
+        assert "the pendant can have changed it" not in out
+        assert out.endswith(
+            " The controller's status reads 0.5 for automatic mode and 0.2 "
+            "for manual mode; the automatic-mode value agrees with the "
+            "speed set.")
+        assert "12.5% of the recorded speed" in out
+
+    def test_a_status_that_was_not_compared_is_said_with_the_reason(
+            self, tmp_path):
+        why_not = ("measured in automatic mode only, and the status does "
+                   "not say that the controller is in automatic mode")
+        out = self._speed_line(tmp_path, [
+            {"known": True, "percent": 50, "age_s": 10,
+             "reported": self._reported(agrees=None,
+                                        not_compared=why_not)},
+            25, 20.8])
+        assert "the pendant can have changed it" in out
+        assert out.endswith(
+            "for manual mode; not compared with the speed set: "
+            f"{why_not}.")
+
+    def test_a_status_that_says_another_speed_is_said_once(self, tmp_path):
+        """The gateway's reason names both values. The card adds what the
+        status reads and no second verdict."""
+        why = ("The controller's status carries 30% as the global speed "
+               "in automatic mode, and 100% was last set through this "
+               "gateway. The gateway does not vouch for a speed that the "
+               "controller's own status contradicts.")
+        out = self._speed_line(tmp_path, [
+            {"known": False, "percent": None, "why": why,
+             "last_set": {"percent": 100, "set_at": 1.0, "age_s": 300},
+             "reported": self._reported(speed_scale_auto=0.3, agrees=False,
+                                        not_compared=None)}, 25, 20.8])
+        assert out.startswith(f"unknown. {why} It was last set from here "
+                              "to 100% (5 min ago). Set it again before "
+                              "Play")
+        assert out.endswith(" The controller's status reads 0.3 for "
+                            "automatic mode and 0.2 for manual mode.")
+        assert "agrees" not in out and "not confirmed" not in out
+        assert "of the recorded speed" not in out
+
+    def test_beside_an_unknown_speed_it_is_not_taken_as_the_speed(
+            self, tmp_path):
+        nothing = ("the gateway vouches for no speed now, so there is "
+                   "nothing to compare with")
+        for gs in ({"known": False, "reported": self._reported(
+                        agrees=None, not_compared=nothing)},
+                   {"known": False, "why": "It has ended.",
+                    "last_set": {"percent": 100, "age_s": 60},
+                    "reported": self._reported(
+                        agrees=None, not_compared=nothing)}):
+            out = self._speed_line(tmp_path, [gs, 25, 20.8])
+            assert out.endswith("for manual mode; the gateway does not "
+                                "take that as the speed.")
+            assert "nothing to compare" not in out
 
     def test_and_beside_an_unknown_one(self, tmp_path):
         for gs in ({"known": False, "reported": self._reported()},

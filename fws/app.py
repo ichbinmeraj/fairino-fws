@@ -678,7 +678,8 @@ handguide = HandGuide(lambda: driver, lambda: telemetry, lambda: control,
 
 # The global speed as far as the gateway vouches for it: what this process
 # set, while it has kept the controller in view (fws/global_speed.py).
-global_speed = GlobalSpeed(settings.server.data_dir, lambda: telemetry)
+global_speed = GlobalSpeed(settings.server.data_dir, lambda: telemetry,
+                           lambda: driver.firmware)
 
 # Hand-guided paths: the controller records, the gateway keeps a copy it
 # can show and check (fws/pathrecord.py).
@@ -781,7 +782,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         telemetry = _make_telemetry()
         # A new gateway vouches for no speed an earlier one set.
         global_speed = GlobalSpeed(settings.server.data_dir,
-                                   lambda: telemetry)
+                                   lambda: telemetry,
+                                   lambda: driver.firmware)
         keys = KeyStore(settings.auth.api_keys_file)
         capabilities = Capabilities(driver)
         LIMIT_MARGIN = settings.limits.limit_margin_deg

@@ -698,28 +698,40 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         """The global speed as far as this gateway vouches for it.
 
         The controller is not asked: FWS knows no command that reads the
-        global speed back, and the pendant can change it without the
-        gateway seeing. `percent` is the value set through this gateway,
-        and only while the gateway has kept the controller in view since:
-        this gateway process set it, and the status connection it had to
-        the controller then is the one it has now. A controller that
-        restarts cannot keep that connection.
+        global speed back. `percent` is the value set through this
+        gateway, and only while the gateway has kept the controller in
+        view since: this gateway process set it, and the status connection
+        it had to the controller then is the one it has now. A controller
+        that restarts cannot keep that connection.
 
         Otherwise `known` is false, `percent` is null and `why` says which
         of these it is: never set from here, set before the gateway was
-        restarted, set without a status connection, or the connection has
-        ended since. `last_set` holds what was last set through this
-        gateway either way, for a person to read. Set it again with
+        restarted, set without a status connection, the connection has
+        ended since, or the controller's own status says another speed
+        (below). `last_set` holds what was last set through this gateway
+        either way, for a person to read. Set it again with
         `PUT /robot/speed`.
 
         `reported` holds what the controller's own status carries, as it
         comes: `speed_scale_auto` and `speed_scale_manual`, the CNDE fields
         the vendor's SDK names as the global speed percentage in automatic
-        and in manual mode, with `fresh` and `age_s` of that status. They
-        are not confirmed as the speed `SetSpeed` sets (`confirmed` is
-        false), and `percent` and `known` never go by them. `reported` is
-        null where the status has no such values: the 8083 frame, or a
-        controller that refused both fields."""
+        and in manual mode, with `fresh` and `age_s` of that status.
+        Neither is ever taken as the speed (`confirmed` is false):
+        `percent` is only ever a value set through this gateway. `reported`
+        is null where the status has no such values: the 8083 frame, or a
+        controller that refused both fields.
+
+        On robot software 3.9.8, in automatic mode with no program running,
+        the automatic-mode value was measured to follow the speed that is
+        set, as a fraction of 1. There, and nowhere else, the gateway
+        compares it with the speed it set, in status that arrived at least
+        2 s after the set. `reported.agrees` is true when the two are
+        within half a percent. When they are not it is false, and the
+        gateway does not vouch for the speed it set: `known` is false and
+        `why` names both values, until the two agree again or the speed is
+        set again. Where it did not compare, `agrees` is null and
+        `reported.not_compared` says why, and the pendant can change the
+        speed without the gateway seeing it, as `note` says."""
         return get_global_speed().read()
 
     # ---------------------------------------------------- recovered from RPC
