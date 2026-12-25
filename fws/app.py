@@ -211,6 +211,14 @@ async def _lifespan(_: FastAPI):
     # app they were started for and kept polling whatever driver and status
     # reader came next.
     done = threading.Event()
+    # One answer to the fault poll per run, too. The record is the module's
+    # and kept the last answer of the run before, so a second app in one
+    # process (a test suite, fws.testing.harness used again) said that until
+    # its own poller was first answered: a fault its controller did not
+    # have, or "no fault" for one that had one. A run starts as the process
+    # does, told nothing. This comes before the publisher and the loops
+    # below, which read the record.
+    _errors.update(main=0, sub=0, ok=False, msg=None, at=None)
     heartbeat_mod.configure(settings)
     ticker = None
     if settings.heartbeat.enabled:

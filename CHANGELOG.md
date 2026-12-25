@@ -25,6 +25,22 @@
   quotes went to the terminal and the journal. The gateway's own refusals
   still name what they are about: an address that is not one, a file that is
   not there.
+- A second gateway in the same process said what the one before it had been
+  told about a fault, until its own controller had first answered: a fault
+  that controller did not have, or "no fault" for one that had one. It said
+  so in the MQTT `fault` message, which a broker retains, in the `/ws/state`
+  frame (`error_main`, `error_sub`), in the metrics (`fws_robot_faulted`,
+  `fws_robot_error_code`) and in the recorder's rows, and a `fault.followed`
+  event could name a fault of the gateway before as the likely cause of
+  this one's. The last answer to the fault poll was kept in the process when
+  a gateway ended. A start now holds no answer, as the first start of a
+  process always did: the MQTT message says `known: false` until the
+  controller has answered, and the frame, the metrics and the rows say
+  code 0. A gateway in service is the one gateway of its process and was
+  not affected. A test suite that starts several was, with
+  `fws.testing.harness` or without. Found by a test of the MQTT topic that
+  failed once on GitHub: the test before it on the same worker had ended
+  with its simulator in a fault.
 
 ### Changed
 - The repository, not the package: an issue starts from a form and a pull
