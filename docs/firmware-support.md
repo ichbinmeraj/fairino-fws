@@ -79,6 +79,12 @@ The table is generated from `fws/support_matrix.py` with
   connection drops (`SetRobotStopOnComDisc`, from 3.9.4).
 - `program_load`: `full_path` (`/fruser/x.lua`, measured on 3.8) or
   `name_only` (from 3.9.7, per Fairino's change log, not measured).
+- `global_speed_in_status`: `true` where the CNDE status's automatic-mode
+  speed value was measured to follow `SetSpeed` (an FR20 on 3.9.8, in
+  automatic mode with no program running), and `null` on every other
+  release: not measured there. `GET /robot/speed` compares that value with
+  the speed set through the gateway only where this is `true`
+  ([teach and release](teach-and-release.md)).
 
 ## Lua argument counts
 

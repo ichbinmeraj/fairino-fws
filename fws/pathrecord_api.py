@@ -458,6 +458,11 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                 "min_global_speed": MIN_REPLAY_GLOBAL_PCT})
         expected_s = round(float(rec.get("duration_s") or 0.0) * 100.0
                            / body.speed * 100.0 / gs["percent"], 1)
+        # Where the controller's status was compared with that speed and
+        # agrees, say so. Anywhere else the gateway has only its own word.
+        since = ("the controller's status says the same now"
+                 if (gs.get("reported") or {}).get("agrees") is True
+                 else "the pendant can have changed it since")
         if not (body.confirm or full_access()):
             raise HTTPException(400, {
                 "message": (
@@ -475,8 +480,8 @@ def build(get_recorder, get_store, get_guide, get_driver, get_telemetry,
                     f"E-stop or the pendant only. "
                     f"The percentage multiplies the robot's global speed. "
                     f"That was last set from here to {gs['percent']}% "
-                    f"({gs['age_s'] / 60:.0f} min ago; the pendant can "
-                    f"have changed it since), so the arm moves at about "
+                    f"({gs['age_s'] / 60:.0f} min ago; {since}), so the "
+                    f"arm moves at about "
                     f"{body.speed * gs['percent'] / 100:g}% of the "
                     f"recorded speed and the replay takes about "
                     f"{_minutes(rec.get('duration_s'), body.speed, gs['percent'])}. "

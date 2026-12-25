@@ -66,25 +66,43 @@ const ago = (s) => (s == null ? '' : s < 120
     : `${Math.round(s / 3600)} h ago`);
 
 /** What the controller's own status carries as the global speed, in words
- * (gs.reported). Not confirmed as the speed that is set, so it is said
- * beside the speed and no sum is done with it. */
-function reportedLine(rep) {
+ * (gs.reported), and what the gateway made of it. It is said beside the
+ * speed and no sum is done with it: the gateway never takes it as the
+ * speed. Where it was measured to follow the speed that is set, the gateway
+ * compares the two (reported.agrees), and says why when it did not
+ * (reported.not_compared). */
+function reportedLine(gs) {
+  const rep = gs && gs.reported;
   if (!rep) return '';
   const said = (v) => (v == null ? 'nothing' : String(+Number(v).toFixed(3)));
   const stale = rep.fresh ? ''
     : ` in status that is ${rep.age_s == null ? 'not fresh'
       : `${Math.round(rep.age_s)} s old`}`;
+  let made;
+  if (rep.agrees === true) {
+    made = '; the automatic-mode value agrees with the speed set.';
+  } else if (rep.agrees === false) {
+    made = '.';                     // gs.why names both values already
+  } else if (rep.agrees === undefined && rep.not_compared === undefined) {
+    // A gateway from before the comparison.
+    made = '; whether that is the global speed is not confirmed.';
+  } else if (gs.known && rep.not_compared) {
+    made = `; not compared with the speed set: ${rep.not_compared}.`;
+  } else {
+    made = '; the gateway does not take that as the speed.';
+  }
   return ` The controller's status reads ${said(rep.speed_scale_auto)} for `
     + `automatic mode and ${said(rep.speed_scale_manual)} for manual mode`
-    + `${stale}; whether that is the global speed is not confirmed.`;
+    + `${stale}${made}`;
 }
 
 /** What the card says about the global speed and the replay it gives.
  * MEASURED on the FR20: Play's percentage multiplies the global speed, and
  * the gateway only knows the value last set through it, and that only
- * while it has kept the controller in view since (gs.why says when not). */
+ * while it has kept the controller in view since and the controller's own
+ * status does not say another speed (gs.why says when not). */
 export function speedLine(gs, playPct, durationS) {
-  const reported = reportedLine(gs && gs.reported);
+  const reported = reportedLine(gs);
   if (!gs || !gs.known) {
     const last = gs && gs.last_set;
     if (last && last.percent != null) {
@@ -97,8 +115,10 @@ export function speedLine(gs, playPct, durationS) {
       + `replay percentage multiplies it.${reported}`;
   }
   const age = ago(gs.age_s);
-  let out = `last set from here: ${gs.percent}% (${age}); the pendant can `
-    + 'have changed it.';
+  // The caution holds wherever the controller's status was not compared.
+  const agreed = !!(gs.reported && gs.reported.agrees === true);
+  let out = `last set from here: ${gs.percent}% (${age})`
+    + (agreed ? '.' : '; the pendant can have changed it.');
   if (playPct && durationS) {
     const eff = playPct * gs.percent / 100;
     const took = durationS * 100 / playPct * 100 / gs.percent;

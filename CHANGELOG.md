@@ -13,6 +13,41 @@
   begins with "NOT IN FORCE", because full access lifts every one of these
   limits. `fws --check` prints one line more; its other lines are unchanged.
 
+- `GET /api/v1/robot/speed` compares the controller's own status with the
+  speed that was set through the gateway, where that status was measured to
+  follow it: robot software 3.9.8, automatic mode, no program running. On an
+  FR20 on 3.9.8 the CNDE value for automatic mode (`speed_scaling_auto`)
+  read 0.5 with the speed set to 50 and 1.0 with it set to 100, each within
+  a second; the value for manual mode stayed 0.2. `reported.agrees` says
+  what came of it, and `reported.not_compared` says why when the two were
+  not compared: other robot software, another mode, a program running or
+  paused, status that is not fresh, or a speed set less than 2 s before.
+  `GET /api/v1/system/support` has the fact `global_speed_in_status`, with
+  the release it was measured on.
+
+  **When the two differ, the gateway no longer vouches for the speed it
+  set.** `known` is false, `percent` is null and `why` names both values:
+  the speed was changed at the pendant, on the controller's own page or by a
+  program, or the controller did not keep it. A hand-guided replay is then
+  refused with `global_speed_unknown`, where it used to send the gateway's
+  own value again and start. Set the speed again, or set it back where it
+  was changed; the answer is worked out anew each time. The comparison can
+  only take the gateway's word away. A reported value never makes a speed
+  known, so after a restart of the gateway or of the controller the speed
+  is still unknown until it is set. The controller is asked nothing for
+  this: the value comes with the status the gateway already receives.
+  Not tested on the arm: manual mode, a change made at the pendant, a
+  program running, and any speed other than 50 and 100.
+- The console's replay card says what came of that comparison. When the
+  controller's status agrees with the speed set, the line says so and no
+  longer says that the pendant can have changed it. When the status was not
+  compared, the line gives the reason.
+- The simulator's automatic-mode speed value over CNDE follows `SetSpeed`,
+  as the FR20's did. It was the constant 1.0. The manual-mode value stays
+  0.2. The simulator sends the same in manual mode, while a program runs
+  and as every release that has CNDE, none of which is measured; a test
+  changes the speed as a pendant would with `state.global_speed_pct`.
+
 ### Fixed
 - A setting the gateway does not know is refused, as the deployment page has
   said since the first release. It was true of a section the gateway does

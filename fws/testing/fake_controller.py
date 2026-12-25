@@ -46,13 +46,17 @@ N·m at the joint: one unit of it was about 140 N·m (docs/joint-torque.md).
 The fake sends the same numbers as the target torque; on that FR20 the
 target differed from the actual reading.
 
-Over CNDE it sends `speed_scaling_auto` 1.0 and `speed_scaling_man` 0.2, the
-two values the vendor's SDK names as the global speed percentage in
-automatic and in manual mode. That is what an FR20 on 3.9.8 sent with its
-global speed at 100. They are constants here: SetSpeed changes neither. On
-that FR20 the manual-mode value stayed 0.2 with the global speed at 5 and at
-100, and the automatic-mode value has not been read at another speed
-(docs/field-notes.md).
+Over CNDE it sends `speed_scaling_auto` and `speed_scaling_man`, the two
+values the vendor's SDK names as the global speed percentage in automatic
+and in manual mode. The automatic-mode value is the speed last given to
+SetSpeed as a fraction of 1, and the manual-mode value is 0.2 always. That
+is what an FR20 on 3.9.8 sent in automatic mode with no program running:
+0.5 at 50 and 1.0 at 100, within a second of the change, and 0.2 at 5, 50
+and 100 (docs/field-notes.md). The fake sends the same in manual mode, while
+a program runs and as every release that has CNDE, none of which is
+measured, and it follows at once. It starts at 100, which is the fake's own
+choice: what a controller holds after a restart is not known. A test changes
+the speed as a pendant would by setting `state.global_speed_pct`.
 
 A fake of 3.9.8 or later waits up to 0.1 s for a half-close before the first
 frame of a connection, so that a client which hangs up at once gets no frame
@@ -266,6 +270,9 @@ class RobotState:
         default_factory=lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
     enabled: bool = False
     manual_mode: bool = True
+    #: The global speed in percent: what SetSpeed last took, or what a test
+    #: set as a pendant would. Goes out over CNDE (module docstring).
+    global_speed_pct: float = 100.0
     drag_teach: bool = False
     error_main: int = 0
     error_sub: int = 0
@@ -1060,6 +1067,7 @@ class FakeController:
 
         def SetSpeed(vel):
             self._record("SetSpeed", int(vel))
+            self.state.global_speed_pct = float(int(vel))
             return 0
 
         def MoveL(*args):
@@ -1887,9 +1895,9 @@ class FakeController:
             "rbt_enable_state": ("INT32", 1 if st.enabled else 0),
             "tool_coord": ("DOUBLE_6", [0.0] * 6),
             "payload": ("DOUBLE", float(st.payload_kg)),
-            # As an FR20 on 3.9.8 sent them with its global speed at 100.
-            # Constants: SetSpeed changes neither here (module docstring).
-            "speed_scaling_auto": ("DOUBLE", 1.0),
+            # As an FR20 on 3.9.8 sent them in automatic mode: the speed
+            # that was set as a fraction of 1, and 0.2 (module docstring).
+            "speed_scaling_auto": ("DOUBLE", st.global_speed_pct / 100.0),
             "speed_scaling_man": ("DOUBLE", 0.2),
             "line_number": ("INT32", st.current_line),
             "abnormal_stop": ("UINT8", 0),

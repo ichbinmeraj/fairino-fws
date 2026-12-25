@@ -12,7 +12,15 @@ in view since the value was set: this process set it, and the status
 connection the gateway had to the controller then is the one it has now. A
 controller that restarts cannot keep a connection.
 
-Everything runs against the simulated controller.
+The controller's own status carries a value for the global speed in
+automatic mode. On an FR20 on 3.9.8, at rest in automatic mode, it followed
+the speed set (0.5 at 50, 1.0 at 100; 25 Dec 2026). There, and only there,
+the gateway compares that value with the speed it set and stops vouching
+when the two differ. The value never stands in for a speed that was set.
+
+Everything runs against the simulated controller, or against a stand-in for
+its status reader where a test needs a state the simulator has no switch
+for.
 """
 from __future__ import annotations
 
@@ -27,6 +35,7 @@ from fastapi.testclient import TestClient
 from fws import app as app_mod
 from fws import cnde
 from fws import config as config_mod
+from fws import firmware as fw
 from fws.global_speed import GlobalSpeed
 from fws.telemetry import Telemetry
 from fws.testing import FakeController
@@ -242,8 +251,8 @@ class TestWhatTheControllerReports:
     """The CNDE status carries two values the vendor's SDK names as the
     global speed percentage, one for automatic and one for manual mode
     (`speed_scaling_auto`, `speed_scaling_man`). The gateway shows them as
-    they come, beside what it vouches for, and goes by neither: they are
-    not confirmed as the speed `SetSpeed` sets (docs/field-notes.md)."""
+    they come, beside what it vouches for, and takes neither as the speed
+    (docs/field-notes.md)."""
 
     @pytest.fixture
     def on_cnde(self, tmp_path):
@@ -263,28 +272,34 @@ class TestWhatTheControllerReports:
         assert rep["speed_scale_manual"] == 0.2
         assert rep["fresh"] is True and rep["age_s"] < 2
 
-    def test_they_are_marked_as_not_confirmed(self, on_cnde):
+    def test_they_are_marked_as_not_the_speed(self, on_cnde):
         client, _c = on_cnde
         rep = client.get(SPEED).json()["reported"]
         assert rep["confirmed"] is False
-        assert "Not confirmed" in rep["note"]
-        assert "nothing in the gateway goes by them" in rep["note"]
+        assert "never takes either as the speed" in rep["note"]
 
     def test_they_do_not_make_the_speed_known(self, on_cnde):
+        """Nothing was set from here: what the controller reports is
+        shown, and the speed stays unknown."""
         client, _c = on_cnde
         got = client.get(SPEED).json()
-        assert got["reported"] is not None
-        assert got["known"] is False and got["percent"] is None
-
-    def test_a_speed_set_from_here_is_still_what_is_vouched_for(
-            self, on_cnde):
-        """The simulator does not tie its two values to SetSpeed, so the
-        two answers differ here, and `percent` is the one set."""
-        client, _c = on_cnde
-        _set(client, 40)
-        got = client.get(SPEED).json()
-        assert got["known"] is True and got["percent"] == 40
         assert got["reported"]["speed_scale_auto"] == 1.0
+        assert got["known"] is False and got["percent"] is None
+        assert got["reported"]["agrees"] is None
+        assert "vouches for no speed" in got["reported"]["not_compared"]
+
+    def test_the_automatic_mode_value_follows_the_speed_that_is_set(
+            self, on_cnde):
+        """As an FR20 on 3.9.8 did at 50 and at 100. The manual-mode value
+        stayed 0.2 there, at 5, 50 and 100."""
+        client, _c = on_cnde
+        for percent, fraction in ((40, 0.4), (100, 1.0), (5, 0.05)):
+            _set(client, percent)
+            _wait(lambda f=fraction: client.get(SPEED).json()["reported"][
+                "speed_scale_auto"] == pytest.approx(f),
+                what=f"the status to carry {fraction}")
+            assert client.get(SPEED).json()["reported"][
+                "speed_scale_manual"] == 0.2
 
     def test_one_value_the_controller_refused_is_null(self, tmp_path):
         with FakeController.for_release("v3.9.8") as c:
@@ -309,6 +324,346 @@ class TestWhatTheControllerReports:
     def test_nothing_is_reported_on_the_8083_frame(self, client):
         """That frame has no such values in any layout FWS knows."""
         assert client.get(SPEED).json()["reported"] is None
+
+
+class _Status:
+    """As much of a status reader as the comparison reads: one CNDE
+    connection that holds, and a snapshot a test fills in. An arm at rest
+    in automatic mode with its global speed at 100, unless a test says
+    otherwise."""
+
+    def __init__(self, **over):
+        self.auto, self.manual = 1.0, 0.2
+        self.mode, self.mode_trust = 0, "named"
+        self.program_state = 1
+        self.fresh, self.age_s = True, 0.0
+        self.__dict__.update(over)
+
+    def link(self):
+        return ("cnde", 1)
+
+    def snapshot(self):
+        return {"connected": True, "source": "cnde", "fresh": self.fresh,
+                "age_s": self.age_s, "program_state": self.program_state,
+                "status": {"robot_mode": self.mode,
+                           "speed_scale_auto": self.auto,
+                           "speed_scale_manual": self.manual},
+                "trust": {"robot_mode": self.mode_trust}}
+
+
+def _speed(tmp_path, status, software="v3.9.8", settle_s=0.0):
+    """A gateway's word on the speed, over this status, on a controller of
+    this robot software. No settling time unless a test asks for one."""
+    speed = GlobalSpeed(tmp_path, lambda: status,
+                        lambda: fw.FirmwareVersion.parse(software))
+    speed.SETTLE_S = settle_s
+    return speed
+
+
+class TestTheControllerSaysTheSpeedThatWasSet:
+    def test_the_gateway_goes_on_vouching_for_it(self, tmp_path):
+        status = _Status(auto=1.0)
+        speed = _speed(tmp_path, status)
+        speed.remember(40)
+        status.auto = 0.4
+        got = speed.read()
+        assert got["known"] is True and got["percent"] == 40
+        assert got["why"] is None
+        assert got["reported"]["agrees"] is True
+        assert got["reported"]["not_compared"] is None
+
+    @pytest.mark.parametrize("percent, fraction", [
+        (100, 1.0), (50, 0.5), (37, 0.37), (1, 0.01),
+        # A controller that sends a float a hair off the fraction.
+        (30, 0.30000000000000004), (40, 0.4049), (40, 0.3951),
+    ])
+    def test_within_half_a_percent(self, tmp_path, percent, fraction):
+        speed = _speed(tmp_path, _Status(auto=fraction))
+        speed.remember(percent)
+        got = speed.read()
+        assert got["known"] is True and got["reported"]["agrees"] is True
+
+
+class TestTheControllerSaysAnotherSpeed:
+    """Set to 100 from here, and the controller's status says 30: someone
+    changed it somewhere else, or the controller did not keep it. Which, the
+    gateway cannot tell; it stops vouching for 100."""
+
+    @pytest.fixture
+    def differs(self, tmp_path):
+        status = _Status(auto=1.0)
+        speed = _speed(tmp_path, status)
+        speed.remember(100)
+        assert speed.read()["known"] is True
+        status.auto = 0.3
+        return speed, status
+
+    def test_the_gateway_stops_vouching(self, differs):
+        speed, _status = differs
+        got = speed.read()
+        assert got["known"] is False
+        # Not under the keys a start check reads: "is it 100" must fail.
+        assert got["percent"] is None and got["set_at"] is None
+        assert got["age_s"] is None
+        assert got["reported"]["agrees"] is False
+        assert got["reported"]["not_compared"] is None
+
+    def test_why_names_both_values_each_as_what_it_is(self, differs):
+        speed, _status = differs
+        assert speed.read()["why"] == (
+            "The controller's status carries 30% as the global speed in "
+            "automatic mode, and 100% was last set through this gateway. "
+            "The gateway does not vouch for a speed that the controller's "
+            "own status contradicts.")
+
+    def test_what_was_last_set_is_still_shown(self, differs):
+        speed, _status = differs
+        last = speed.read()["last_set"]
+        assert last["percent"] == 100 and last["age_s"] < 5
+
+    def test_it_vouches_again_once_the_controller_says_the_set_value(
+            self, differs):
+        """It is read anew for every answer, and nothing is held against
+        a value that agrees now."""
+        speed, status = differs
+        status.auto = 1.0
+        got = speed.read()
+        assert got["known"] is True and got["percent"] == 100
+        assert got["reported"]["agrees"] is True
+
+    def test_setting_it_again_makes_it_known(self, differs):
+        speed, status = differs
+        speed.remember(60)
+        status.auto = 0.6
+        got = speed.read()
+        assert got["known"] is True and got["percent"] == 60
+
+    @pytest.mark.parametrize("percent, fraction", [
+        (40, 0.41), (40, 0.39), (100, 0.99), (1, 0.02), (50, 1.0),
+        (100, 0.0),
+    ])
+    def test_from_one_percent_off(self, tmp_path, percent, fraction):
+        speed = _speed(tmp_path, _Status(auto=fraction))
+        speed.remember(percent)
+        got = speed.read()
+        assert got["known"] is False and got["reported"]["agrees"] is False
+
+
+class TestItIsComparedOnlyWhereItWasMeasured:
+    """An FR20 on robot software 3.9.8, in automatic mode, with no program
+    running. Anywhere else the automatic-mode value is shown and nothing is
+    concluded from it: the gateway vouches as it did before, and says why
+    it did not compare."""
+
+    def _not_compared(self, tmp_path, said, software="v3.9.8", **status):
+        speed = _speed(tmp_path, _Status(auto=1.0), software=software)
+        speed.remember(100)
+        # The status now says 30, where 100 was set.
+        speed._get_telemetry = lambda: _Status(**{"auto": 0.3, **status})
+        got = speed.read()
+        assert got["known"] is True and got["percent"] == 100
+        assert got["why"] is None
+        assert got["reported"]["agrees"] is None
+        assert said in got["reported"]["not_compared"]
+        return got
+
+    @pytest.mark.parametrize("mode", [1, 2, 7, None])
+    def test_not_in_another_mode(self, tmp_path, mode):
+        self._not_compared(tmp_path, "automatic mode", mode=mode)
+
+    @pytest.mark.parametrize("mode", [False, 0.0, "0"])
+    def test_not_with_a_mode_that_is_no_mode_number(self, tmp_path, mode):
+        """Automatic mode is the whole number 0. A value that only
+        compares equal to it is not a mode the status gave."""
+        self._not_compared(tmp_path, "automatic mode", mode=mode)
+
+    def test_not_while_the_mode_is_not_a_trusted_reading(self, tmp_path):
+        self._not_compared(tmp_path, "automatic mode",
+                           mode_trust="documented")
+
+    @pytest.mark.parametrize("state", [2, 3, 4, None])
+    def test_not_while_a_program_runs_or_is_paused(self, tmp_path, state):
+        self._not_compared(tmp_path, "no program running",
+                           program_state=state)
+
+    @pytest.mark.parametrize("state", [True, 1.0, "1"])
+    def test_not_with_a_program_state_that_is_no_state_number(
+            self, tmp_path, state):
+        self._not_compared(tmp_path, "no program running",
+                           program_state=state)
+
+    @pytest.mark.parametrize("software", [
+        "v3.9.6", "v3.9.7", "v3.8.5.1", "v4.0.2"])
+    def test_not_on_another_robot_software(self, tmp_path, software):
+        got = self._not_compared(tmp_path, "3.9.8", software=software)
+        assert software.lstrip("v") in got["reported"]["not_compared"]
+
+    def test_a_build_of_that_release_is_that_release(self, tmp_path):
+        speed = _speed(tmp_path, _Status(auto=0.3), software="v3.9.8.2")
+        speed.remember(100)
+        assert speed.read()["reported"]["agrees"] is False
+
+    def test_not_while_the_robot_software_is_not_known(self, tmp_path):
+        status = _Status(auto=0.3)
+        for get_firmware in (None, lambda: None):
+            speed = GlobalSpeed(tmp_path, lambda: status, get_firmware)
+            speed.SETTLE_S = 0.0
+            speed.remember(100)
+            got = speed.read()
+            assert got["known"] is True
+            assert got["reported"]["agrees"] is None
+            assert "not known" in got["reported"]["not_compared"]
+
+    def test_not_from_status_that_is_not_fresh(self, tmp_path):
+        self._not_compared(tmp_path, "not fresh", fresh=False, age_s=4.2)
+
+    def test_not_without_the_automatic_mode_value(self, tmp_path):
+        """A controller that refused the field, or sent one that is not a
+        number: the reader hands on None for both."""
+        self._not_compared(tmp_path, "no value for automatic mode",
+                           auto=None)
+
+    def test_not_with_a_value_that_is_no_fraction(self, tmp_path):
+        for odd in (True, "0.3", float("nan"), float("inf")):
+            self._not_compared(tmp_path, "no value for automatic mode",
+                               auto=odd)
+
+
+class TestRightAfterTheSpeedWasSet:
+    """The status follows a moment later (within a second on the FR20). A
+    frame from before the set, or from the moment of it, says nothing about
+    the value that was set."""
+
+    def test_status_from_before_it_settled_is_not_compared(self, tmp_path):
+        status = _Status(auto=1.0)
+        speed = _speed(tmp_path, status, settle_s=30.0)
+        speed.remember(40)
+        got = speed.read()
+        assert got["known"] is True and got["percent"] == 40
+        assert got["reported"]["agrees"] is None
+        assert "30 s" in got["reported"]["not_compared"]
+
+    def test_the_age_of_the_status_counts(self, tmp_path):
+        """Set 0.3 s ago, and the newest status is 0.25 s old: it arrived
+        0.05 s after the set, which is inside a settling time of 0.2 s."""
+        status = _Status(auto=1.0, age_s=0.25)
+        speed = _speed(tmp_path, status, settle_s=0.2)
+        speed.remember(40)
+        time.sleep(0.3)
+        got = speed.read()
+        assert got["known"] is True
+        assert got["reported"]["agrees"] is None
+        status.age_s = 0.0
+        assert speed.read()["reported"]["agrees"] is False
+
+    def test_the_settling_time_is_longer_than_the_fr20_took(self):
+        assert GlobalSpeed.SETTLE_S >= 2.0
+
+
+class TestWhatItReportsNeverStandsInForASetSpeed:
+    """What the value does after a controller restart is not measured, and
+    a gateway that was not running did not see who set what. So a value
+    that happens to equal the one last set makes nothing known."""
+
+    def test_not_when_nothing_was_set_from_here(self, tmp_path):
+        got = _speed(tmp_path, _Status(auto=1.0)).read()
+        assert got["known"] is False and got["percent"] is None
+        assert got["reported"]["agrees"] is None
+        assert "vouches for no speed" in got["reported"]["not_compared"]
+
+    def test_not_after_the_gateway_was_restarted(self, tmp_path):
+        status = _Status(auto=1.0)
+        _speed(tmp_path, status).remember(100)
+        got = _speed(tmp_path, status).read()        # a new process
+        assert got["known"] is False and got["percent"] is None
+        assert "restarted" in got["why"]
+        assert got["last_set"]["percent"] == 100
+        assert got["reported"]["agrees"] is None
+
+    def test_not_after_the_status_connection_ended(self, tmp_path):
+        status = _Status(auto=1.0)
+        speed = _speed(tmp_path, status)
+        speed.remember(100)
+        status.link = lambda: ("cnde", 2)
+        got = speed.read()
+        assert got["known"] is False
+        assert "status connection" in got["why"]
+        assert got["reported"]["agrees"] is None
+
+
+class TestOnASimulatedCellInAutomaticMode:
+    """The whole way: the simulated controller of 3.9.8 read over CNDE, in
+    automatic mode, and the gateway's own route."""
+
+    @pytest.fixture
+    def cell(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(GlobalSpeed, "SETTLE_S", 0.3)
+        with FakeController.for_release("v3.9.8") as c:
+            c.state.manual_mode = False
+            with _gateway(c, tmp_path, **{
+                    "robot.telemetry_source": "cnde",
+                    "robot.cnde_port": c.cnde_port,
+                    "robot.cnde_period_ms": 20}) as client:
+                _wait(lambda: app_mod.driver.firmware is not None,
+                      what="the robot software version")
+                yield client, c
+
+    def _answer(self, client, agrees):
+        _wait(lambda: client.get(SPEED).json()["reported"]["agrees"]
+              is agrees, what=f"the comparison to say {agrees}")
+        return client.get(SPEED).json()
+
+    def test_a_speed_set_from_here_agrees(self, cell):
+        client, _c = cell
+        _set(client, 40)
+        got = self._answer(client, True)
+        assert got["known"] is True and got["percent"] == 40
+
+    def test_a_change_made_somewhere_else_is_seen(self, cell):
+        """The pendant, the controller's own web page, a program: the
+        simulator's speed is changed without the gateway."""
+        client, c = cell
+        _set(client, 100)
+        self._answer(client, True)
+        c.state.global_speed_pct = 30
+        got = self._answer(client, False)
+        assert got["known"] is False and got["percent"] is None
+        assert "30%" in got["why"] and "100%" in got["why"]
+        assert got["last_set"]["percent"] == 100
+
+    def test_setting_it_again_from_here_makes_it_known(self, cell):
+        client, c = cell
+        _set(client, 100)
+        c.state.global_speed_pct = 30
+        self._answer(client, False)
+        _set(client, 60)
+        got = self._answer(client, True)
+        assert got["known"] is True and got["percent"] == 60
+
+    def test_the_controller_is_asked_nothing_for_it(self, cell):
+        """The robot software version is the one the gateway read at its
+        start, and the values come with the status it already receives."""
+        client, c = cell
+        _set(client, 100)
+        self._answer(client, True)
+        before = [name for name, *_ in c.calls]
+        for _ in range(5):
+            client.get(SPEED)
+        self._answer(client, True)
+        assert [name for name, *_ in c.calls] == before
+
+    def test_in_manual_mode_it_is_not_compared(self, cell):
+        client, c = cell
+        _set(client, 100)
+        self._answer(client, True)
+        c.state.manual_mode = True
+        c.state.global_speed_pct = 30
+        _wait(lambda: client.get(SPEED).json()["reported"][
+            "speed_scale_auto"] == pytest.approx(0.3),
+            what="the status to carry 0.3")
+        got = self._answer(client, None)
+        assert got["known"] is True and got["percent"] == 100
+        assert "automatic mode" in got["reported"]["not_compared"]
 
 
 class TestTheReadersCountTheirConnections:

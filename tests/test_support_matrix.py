@@ -66,10 +66,29 @@ class TestMatrix:
         assert sm.program_load_form(v) == form
         assert sm.facts(v)["program_load"]["value"] == form
 
+    @pytest.mark.parametrize("text, value", [
+        ("v3.9.8", True), ("3.9.8.2", True),
+        ("3.9.7", None), ("3.9.6", None), ("v3.8.5.1", None),
+        ("v3.8.1.1", None), ("4.0.2", None),
+    ])
+    def test_where_the_status_value_for_the_global_speed_was_measured(
+            self, text, value):
+        """True on builds of the one release it was measured on. Anywhere
+        else it is not known, which is None and never False."""
+        v = fw.FirmwareVersion.parse(text)
+        assert sm.global_speed_in_status(v) is value
+        fact = sm.facts(v)["global_speed_in_status"]
+        assert fact["value"] is value
+        assert fact["measured_on"] == ["3.9.8"]
+        assert "FR20 on 3.9.8" in fact["known_by"]
+        assert "not measured on another release" in fact["known_by"]
+
     def test_unknown_version(self):
         s = sm.summary(None, None)
         assert s["status"] == sm.UNKNOWN
         assert s["comms_loss_stop"] is None
+        assert sm.global_speed_in_status(None) is None
+        assert sm.facts(None)["global_speed_in_status"]["value"] is None
         assert s["program_load"] is None
 
     def test_newer_releases_are_listed_for_an_old_arm(self):

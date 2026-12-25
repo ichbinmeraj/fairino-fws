@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 from fws import app as app_mod
 from fws import config as config_mod
 from fws import pathrecord as pr
+from fws.global_speed import GlobalSpeed
+from fws.testing import FakeController
 
 API = "/api/v1"
 REC = f"{API}/handguide/recordings"
@@ -630,6 +632,21 @@ class TestTheGlobalSpeedIsPartOfAReplay:
         assert r.status_code == 200, r.text
         assert _names(fake, "ProgramRun") != []
 
+    def test_the_question_says_that_the_pendant_can_have_changed_it(
+            self, client, fake):
+        """Over the 8083 frame the status carries no speed, so the gateway
+        compared nothing: the question before a replay says where its
+        number comes from and that it can be stale."""
+        h = _lease(client)
+        self._ready(client, fake, h)
+        _speed(client, h, 100)
+        r = client.post(f"{REC}/demo/replay", headers=h, json={})
+        assert r.status_code == 400, r.text
+        msg = r.json()["detail"]["message"]
+        assert "That was last set from here to 100% (0 min ago; the " \
+               "pendant can have changed it since), so the arm moves" in msg
+        assert "status says the same" not in msg
+
     def test_the_confirmation_says_how_long_it_will_take(self, client, fake):
         h = _lease(client)
         self._ready(client, fake, h)
@@ -665,6 +682,111 @@ class TestTheGlobalSpeedIsPartOfAReplay:
         assert _names(fake, "SetSpeed")[n:] == [(40,)]
         last_set = max(i for i, m in enumerate(names) if m == "SetSpeed")
         assert last_set < names.index("ProgramRun")
+
+
+class TestAReplayWhenTheControllerSaysAnotherSpeed:
+    """On robot software 3.9.8 the status carries the controller's own
+    global speed in automatic mode. Set to 100 from here and changed to 30
+    somewhere else: the replay is refused, and the gateway does not put 100
+    back by itself. Whoever made it 30 may have meant it."""
+
+    @pytest.fixture
+    def cell(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(GlobalSpeed, "SETTLE_S", 0.3)
+        with FakeController.for_release("v3.9.8") as fake:
+            app_mod.create_app(config_mod.load(**{
+                "robot.ip": fake.host,
+                "robot.rpc_port": fake.rpc_port,
+                "robot.telemetry_port": fake.stream_port,
+                "robot.upload_port": fake.upload_port,
+                "robot.download_port": fake.download_port,
+                "robot.telemetry_source": "cnde",
+                "robot.cnde_port": fake.cnde_port,
+                "robot.cnde_period_ms": 20,
+                "server.data_dir": str(tmp_path),
+            }))
+            with TestClient(app_mod.app) as c:
+                app_mod.control._leases.clear()
+                assert _wait(lambda: c.get(f"{API}/state").json().get(
+                    "joints"))
+                h = _lease(c)
+                saved = _record(c, fake, h)
+                r = c.put(f"{API}/workflow/policy", headers=h,
+                          json={"goto_enabled": True, "by": "alex",
+                                "reason": "supervised test",
+                                "confirm": True})
+                assert r.status_code == 200, r.text
+                r = c.put(f"{API}/robot/mode", headers=h,
+                          json={"mode": "auto", "confirm": True})
+                assert r.status_code == 200, r.text
+                fake.state.joints = list(saved["start_joints"])
+                _speed(c, h, 100)
+                assert self._compared(c, True)
+                yield c, fake, h
+                app_mod.control._leases.clear()
+
+    @staticmethod
+    def _compared(c, agrees):
+        return _wait(lambda: (c.get(f"{API}/robot/speed").json()[
+            "reported"] or {}).get("agrees") is agrees)
+
+    def test_the_cell_is_the_case_this_is_about(self, cell):
+        """Automatic mode, no program running, and the two agree: if that
+        stops being so, the tests below prove nothing."""
+        c, fake, _h = cell
+        got = c.get(f"{API}/robot/speed").json()
+        assert got["known"] is True and got["percent"] == 100
+        assert got["reported"]["agrees"] is True
+        assert fake.state.manual_mode is False
+
+    def test_a_replay_runs_while_the_two_agree(self, cell):
+        c, fake, h = cell
+        r = c.post(f"{REC}/demo/replay", headers=h, json={"confirm": True})
+        assert r.status_code == 200, r.text
+        assert _names(fake, "ProgramRun") != []
+
+    def test_the_question_before_it_says_that_the_status_agrees(self, cell):
+        """Asked without confirm, the answer names the speed its numbers
+        were worked out from. Here the controller's own status says that
+        speed too, so the answer says so, and not that the pendant can
+        have changed it."""
+        c, fake, h = cell
+        r = c.post(f"{REC}/demo/replay", headers=h, json={})
+        assert r.status_code == 400, r.text
+        msg = r.json()["detail"]["message"]
+        assert "That was last set from here to 100% (0 min ago; the " \
+               "controller's status says the same now), so the arm " \
+               "moves" in msg
+        assert "the pendant can have changed it" not in msg
+        assert _names(fake, "ProgramRun") == []
+
+    def test_it_is_refused_when_they_differ(self, cell):
+        c, fake, h = cell
+        fake.state.global_speed_pct = 30
+        assert self._compared(c, False)
+        sent = len(_names(fake, "SetSpeed"))
+        r = c.post(f"{REC}/demo/replay", headers=h, json={"confirm": True})
+        assert r.status_code == 409, r.text
+        d = r.json()["detail"]
+        assert d["code"] == "global_speed_unknown"
+        assert "30%" in d["why"] and "100%" in d["why"]
+        assert d["why"] in d["message"]
+        assert d["last_set"]["percent"] == 100
+        assert d["message"].endswith(
+            "Set it first with PUT /api/v1/robot/speed.")
+        # Nothing was started, and 100 was not sent again.
+        assert _names(fake, "ProgramRun") == []
+        assert len(_names(fake, "SetSpeed")) == sent
+        assert fake.state.global_speed_pct == 30
+
+    def test_and_runs_once_a_person_has_set_the_speed_again(self, cell):
+        c, fake, h = cell
+        fake.state.global_speed_pct = 30
+        assert self._compared(c, False)
+        _speed(c, h, 100)
+        r = c.post(f"{REC}/demo/replay", headers=h, json={"confirm": True})
+        assert r.status_code == 200, r.text
+        assert _names(fake, "ProgramRun") != []
 
 
 class TestProgram:
