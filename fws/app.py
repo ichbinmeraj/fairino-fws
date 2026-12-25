@@ -114,7 +114,7 @@ from .snapshots_api import build as build_snapshots_api
 from .snapshots_api import program_state, take_snapshot
 from .status import motion_refusal, robot_status
 from .status_api import build as build_status_api
-from .stopping import confirm_outputs, safe_stop
+from .stopping import confirm_outputs, on_a_stop_thread, safe_stop
 from .system_api import build as build_system_api
 from .teach_api import build as build_teach_api
 from .telemetry import Telemetry
@@ -1957,8 +1957,14 @@ def control_acquire(req: AcquireRequest, request: Request):
 
 
 @app.post("/api/v1/control/heartbeat")
-def control_heartbeat(x_fws_control_token: str | None = Header(default=None),
-                      ttl_s: float = Query(default=30.0, allow_inf_nan=False)):
+async def control_heartbeat(
+        x_fws_control_token: str | None = Header(default=None),
+        ttl_s: float = Query(default=30.0, allow_inf_nan=False)):
+    # A coroutine, so that it is answered on the event loop and not on a
+    # worker thread: a lease that is not renewed in time stops the arm, and
+    # with every worker waiting for the controller this waited with them
+    # (9.6 s on the simulator). It asks the controller nothing and holds
+    # the lease table's lock for a few lines.
     lease = control.renew(x_fws_control_token or "", ttl_s)
     if lease is None:
         raise HTTPException(404, "no lease for that token; it may have lapsed")
@@ -2426,7 +2432,7 @@ def _confirm_outputs(sent_at: float) -> dict:
 
 
 @app.post("/api/v1/motion/stop")
-def stop():
+async def stop():
     """Operational stop. NOT an emergency or protective stop.
 
     Runs the same routine as POST /safety/stop and the lease watchdog: the
@@ -2442,35 +2448,40 @@ def stop():
     when that was a read the gateway ended for this stop, false when it
     was a command the stop waited for) and `took_s` (the whole routine).
     """
-    out = _stop_all()
-    sent_at = time.time()     # the readback counts frames newer than this
-    # Recorded AFTER the stop, unlike every other command: nothing may sit
-    # between a stop request and the stop itself.
-    audit.record("motion.stop", results=out["results"], ok=out["ok"],
-                 link=out.get("link"))
-    readback = _confirm_outputs(sent_at)
-    try:
-        standstill = _confirm_standstill()
-    except Exception:       # a report on a stop that is sent: unknown
-        standstill = None
-    body = {
-        "stop_requested": True,
-        "ok": out["ok"],
-        "failed": out["failed"],
-        "results": out["results"],
-        # How long the stop waited for the link to the controller, and
-        # behind which call (fws/stopping.py).
-        "link": out.get("link"),
-        "confirmed": standstill,
-        "confirmation_source": "telemetry-8083",
-        # true / false / null per output and overall. null is "cannot tell",
-        # never "off".
-        "outputs_confirmed": readback["confirmed"],
-        "outputs": readback["outputs"],
-    }
-    if "warning" in out:
-        body["warning"] = out["warning"]
-    return body
+    def now() -> dict:
+        out = _stop_all()
+        sent_at = time.time()   # the readback counts frames newer than this
+        # Recorded AFTER the stop, unlike every other command: nothing may
+        # sit between a stop request and the stop itself.
+        audit.record("motion.stop", results=out["results"], ok=out["ok"],
+                     link=out.get("link"))
+        readback = _confirm_outputs(sent_at)
+        try:
+            standstill = _confirm_standstill()
+        except Exception:       # a report on a stop that is sent: unknown
+            standstill = None
+        body = {
+            "stop_requested": True,
+            "ok": out["ok"],
+            "failed": out["failed"],
+            "results": out["results"],
+            # How long the stop waited for the link to the controller, and
+            # behind which call (fws/stopping.py).
+            "link": out.get("link"),
+            "confirmed": standstill,
+            "confirmation_source": "telemetry-8083",
+            # true / false / null per output and overall. null is "cannot
+            # tell", never "off".
+            "outputs_confirmed": readback["confirmed"],
+            "outputs": readback["outputs"],
+        }
+        if "warning" in out:
+            body["warning"] = out["warning"]
+        return body
+
+    # On a thread kept for stops, not on one of the worker threads every
+    # other route shares: those can all be waiting for the link.
+    return await on_a_stop_thread(now)
 
 
 @app.post("/api/v1/motion/preview")

@@ -274,9 +274,10 @@ read, has not been tested; the simulator does. That is why the gateway also
 keeps the reads that were seen to be slow off the link while a program runs
 ([below](#what-is-not-asked-while-a-program-runs)).
 
-Every stop says what it waited for. Both stop routes answer with `link`, and
-so does the audit entry of every stop (`motion.stop`, `safety.stop`,
-`watchdog.stop`, `shutdown.stop`; in `zones.stop` it is inside `results`):
+Every stop says what it waited for. Both stop routes and
+`POST /execution/stop` answer with `link`, and so does the audit entry of
+every stop (`motion.stop`, `safety.stop`, `execution.stop`, `watchdog.stop`,
+`shutdown.stop`; in `zones.stop` it is inside `results`):
 
 ```json
 "link": {"waited_s": 0.004, "behind": "GetRobotErrorCode", "ended": true,
@@ -287,6 +288,46 @@ so does the audit entry of every stop (`motion.stop`, `safety.stop`,
 `behind` is the call that was in the way of the longest of those waits, and
 `ended` whether it was a read that was ended for the stop; both are null when
 nothing was in the way. `took_s` is the whole routine.
+
+`POST /api/v1/execution/stop`, which the console's program card sends, is on
+the stop path as well: its `ProgramStop` and `StopMotion` go to the front of
+the queue, past the circuit breaker, and end a read that has the link. Before
+0.1.0a25 they were ordinary calls. They waited in the queue behind whatever
+was there, and while the breaker held the controller for unreachable they
+were refused without being sent. This route drives no safe output and ends
+no jog, and it needs an API key when keys are configured; `POST /motion/stop`
+does all of the stop routine and needs none.
+
+### A thread to run on
+
+A request also needs a thread of the web server. Most routes share forty
+worker threads, and a request that asks the controller something keeps its
+thread while it waits for the link, for up to about 10 s. When the controller
+answers late, forty such requests can be waiting at once, and a request that
+arrives then has no thread until one of them is done.
+
+On the simulator, with 45 requests waiting for a read that was answered 4 s
+late, a stop was answered after 9.9 s, `POST /sanding/sander/off` after 9.5 s
+and `POST /control/heartbeat` after 9.6 s. A lease shorter than that would
+have lapsed meanwhile, and a lapse stops the arm. This was found on the
+simulator. It has not been seen on a cell.
+
+Since 0.1.0a25 these requests do not share the forty:
+
+| Request | Runs on | In the same test |
+|---|---|---|
+| `POST /motion/stop`, `POST /safety/stop`, `POST /execution/stop` | Eight threads that only a stop uses. | 0.01 s; 0.4 s for `/motion/stop`, which then reads the status stream for standstill |
+| `POST /sanding/sander/off` | Sixteen threads of its own. It can wait three seconds for the sander's control box, and a stop must not wait for that. | 0.02 s |
+| `POST /control/heartbeat` | The event loop itself. It asks the controller nothing. | under 0.01 s |
+
+A stop that has reached the gateway is carried out even when its client
+hangs up before the answer, also while it waits for one of the eight threads.
+More than eight stops at once wait for one another, as they would at the
+link.
+
+Every other request still shares the forty, `DELETE /control` among them, and
+can still wait about 10 s for a thread when the controller answers late. The
+number of requests that may wait for the link is not limited.
 
 The stop does **not** stop motion started from the teach pendant or another
 client on the robot network.

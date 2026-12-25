@@ -7674,7 +7674,7 @@
     },
     "/api/v1/execution/stop": {
       "post": {
-        "description": "Stop the running program. Not lockable or confirmable, like\nevery stop in FWS.",
+        "description": "Stop the running program. Not lockable or confirmable, like\nevery stop in FWS.\n\nSends ProgramStop, then StopMotion, each on the stop path: to the\nfront of the queue for the one connection to the controller, and a\nread that has the connection is ended for it. Each is attempted\nwhatever became of the other; `results` says what came of each, and\nthe route answers 200 either way. `link` says what the two waited\nfor, as in POST /motion/stop.\n\nIt drives no safe output and ends no jog. POST /motion/stop does.",
         "operationId": "stop_program_api_v1_execution_stop_post",
         "responses": {
           "200": {
@@ -14547,7 +14547,7 @@
     },
     "/api/v1/sanding/sander/off": {
       "post": {
-        "description": "Switch the sander off. Never gated by a lease or a confirmation,\nand sent on the stop path so it is not queued behind other calls.\n\nThis switches the sander and is deliberately not named a stop: it\ndoes not touch motion. POST /api/v1/motion/stop needs no key and\nswitches the sander off as the first step of a full stop.",
+        "description": "Switch the sander off. Never gated by a lease or a confirmation,\nand sent on the stop path so it is not queued behind other calls.\n\nThis switches the sander and is deliberately not named a stop: it\ndoes not touch motion. POST /api/v1/motion/stop needs no key and\nswitches the sander off as the first step of a full stop.\n\nIt does not wait for a worker thread either: it runs on threads\nkept for switching a tool off, which are not the ones a stop runs\non.",
         "operationId": "sander_off_api_v1_sanding_sander_off_post",
         "responses": {
           "200": {

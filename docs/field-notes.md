@@ -44,11 +44,19 @@ every five seconds, and the health check sent one of the two each time. A
 stop asked for during one of them waited about 4.4 seconds for the link, and
 its `ProgramStop` went out 5.1 seconds after the request.
 
+On that day 78 calls took longer than half a second, 44 of them the whole
+5 seconds. One was a program upload. The other 77 were these two reads, and
+every one of them came while a program ran. A later run of 13 minutes, with
+the program that asked for the health stopped, had none.
+
 FWS now ends a read for a stop, and does not send those two calls while a
 program runs or is paused
 ([the stop path](control-and-safety.md#its-place-in-the-queue)). Whether the
 controller serves a stop at once while it still owes the answer to a slow
-read has not been measured.
+read has not been measured for a read that is ended early. Seen once, on the
+same arm and day: a stop dialled right after such a read had run into the
+5-second timeout was served in 0.68 seconds, as fast as a stop with nothing
+in the way (0.59 and 0.77 seconds).
 
 Three things follow:
 

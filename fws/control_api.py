@@ -21,7 +21,7 @@ from .finite_model import FiniteModel
 from .frames import DOCUMENTED, TRUSTED
 from .protocol.error_codes import ERROR_CODES, describe
 from .status import robot_status
-from .stopping import safe_stop
+from .stopping import on_a_stop_thread, safe_stop
 
 router = APIRouter(prefix="/api/v1", tags=["control-layer"])
 
@@ -431,7 +431,7 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
 
     # ------------------------------------------------------------- safety
     @router.post("/safety/stop")
-    def safety_stop(reason: str = "unspecified"):
+    async def safety_stop(reason: str = "unspecified"):
         """Stop everything, in the order that limits damage.
 
         The same routine as POST /motion/stop and the lease watchdog
@@ -466,37 +466,41 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         controller that has to be listening. The physical E-stop is hardware
         and nothing here substitutes for it.
         """
-        out = safe_stop(get_driver(), get_settings().safety.safe_outputs,
-                        get_abortables() if get_abortables else None,
-                        signals=get_signals() if get_signals else None)
-        sent_at = time.time()  # the readback counts frames newer than this
-        audit("safety.stop", reason=reason, results=out["results"],
-              link=out.get("link"))
-        readback = (confirm_outputs(sent_at) if confirm_outputs
-                    else {"confirmed": None, "outputs": []})
-        body = {
-            "stop_requested": True,
-            "ok": out["ok"],
-            "failed": out["failed"],
-            "results": out["results"],
-            "reason": reason,
-            # How long the stop waited for the link to the controller, and
-            # behind which call (fws/stopping.py).
-            "link": out.get("link"),
-            # Read back from status frames newer than the stop. null means
-            # "cannot tell on this firmware", never "off".
-            "outputs_confirmed": readback["confirmed"],
-            "outputs": readback["outputs"],
-            "note": (
-                "operational stop, not an emergency stop -- the physical E-stop "
-                "is hardware. A safe output counts as confirmed only when a "
-                "fresh status frame shows it and that field is trusted on "
-                "this firmware."
-            ),
-        }
-        if "warning" in out:
-            body["warning"] = out["warning"]
-        return body
+        def now() -> dict:
+            out = safe_stop(get_driver(), get_settings().safety.safe_outputs,
+                            get_abortables() if get_abortables else None,
+                            signals=get_signals() if get_signals else None)
+            sent_at = time.time()  # the readback counts frames newer than this
+            audit("safety.stop", reason=reason, results=out["results"],
+                  link=out.get("link"))
+            readback = (confirm_outputs(sent_at) if confirm_outputs
+                        else {"confirmed": None, "outputs": []})
+            body = {
+                "stop_requested": True,
+                "ok": out["ok"],
+                "failed": out["failed"],
+                "results": out["results"],
+                "reason": reason,
+                # How long the stop waited for the link to the controller,
+                # and behind which call (fws/stopping.py).
+                "link": out.get("link"),
+                # Read back from status frames newer than the stop. null
+                # means "cannot tell on this firmware", never "off".
+                "outputs_confirmed": readback["confirmed"],
+                "outputs": readback["outputs"],
+                "note": (
+                    "operational stop, not an emergency stop -- the physical "
+                    "E-stop is hardware. A safe output counts as confirmed "
+                    "only when a fresh status frame shows it and that field "
+                    "is trusted on this firmware."
+                ),
+            }
+            if "warning" in out:
+                body["warning"] = out["warning"]
+            return body
+
+        # On a thread kept for stops, as POST /motion/stop is.
+        return await on_a_stop_thread(now)
 
     # ------------------------------------------------------------- frames
     @router.get("/frames/tool")
