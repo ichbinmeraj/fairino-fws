@@ -18,9 +18,10 @@ gateway's clock is not used for any of this: a computer that comes back
 from a power cut can be behind the time it wrote down before.
 
 Whether a controller keeps its global speed over a restart is not known
-here. Until 0.1.0a22 the stored value counted as known for good: after a
-power cut an FR20 cell's gateway answered "100, known" from a value it had
-stored the day before (24 Dec 2026).
+here. Until 0.1.0a22 the stored value counted as known for good: after an
+FR20 cell's computer and its controller had both restarted, the gateway
+answered "100, known" from a value it had stored the day before (24 Dec
+2026).
 
 What the gateway never sees is the pendant: a person there can change the
 global speed at any time. `note` in the answer says so, as before.

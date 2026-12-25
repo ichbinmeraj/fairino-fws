@@ -100,9 +100,9 @@ Run on the simulator only.
   also after the controller had restarted, and after the gateway had. No
   robot software FWS has met has a read for the global speed, and whether
   a controller keeps it over a restart is not known here. Seen on an FR20
-  cell on 24 Dec 2026: after a power cut the gateway answered "100, known"
-  from a value stored the day before, and a start check that asks "is it
-  100" would have passed. The gateway now vouches for the value only while
+  cell on 24 Dec 2026: after the cell's computer and its controller had
+  both restarted, the gateway answered "100, known" from a value stored the
+  day before, and a start check that asks "is it 100" would have passed. The gateway now vouches for the value only while
   it has kept the controller in view since: this gateway process set it,
   and the status connection it had to the controller then is the one it
   has now. A controller that restarts cannot keep a connection; late

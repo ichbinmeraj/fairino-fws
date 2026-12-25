@@ -2,9 +2,9 @@
 
 No robot software FWS has met has a read for the global speed, so the
 gateway can only say what was set through it. It said so for good. After a
-power cut that took a cell's computer and its controller, the gateway
-answered "100, known" from a value it had stored the day before (an FR20
-cell, 24 Dec 2026). Whether a controller keeps its global speed over a
+cell's computer and its controller had both restarted, the gateway answered
+"100, known" from a value it had stored the day before (an FR20 cell, 24 Dec
+2026). Whether a controller keeps its global speed over a
 restart is not known here.
 
 The gateway now vouches for the value only while it has kept the controller

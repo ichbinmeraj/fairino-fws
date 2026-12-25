@@ -850,8 +850,9 @@ class AutoTelemetry:
     for the life of the process, whether the controller had answered or
     not. A gateway that started before its controller was reachable stayed
     on the 8083 frame, about 10 Hz where the controller offers 125, until
-    it was restarted (an FR20 cell after a power cut, 24 Dec 2026), and
-    its health said the controller does not offer CNDE.
+    it was restarted (an FR20 cell whose computer and controller had both
+    restarted, 24 Dec 2026), and its health said the controller does not
+    offer CNDE.
 
     Everything else is delegated to whichever reader is active."""
 
