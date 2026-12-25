@@ -9,6 +9,13 @@
   table on the firmware page names the arm alone. Nothing behaves
   differently. `openapi.json` changes in one description
   (`GET /api/v1/safety/heartbeat`).
+- Docs: the page on joint torque has a second measurement of the target
+  torque and a first one of how the reading behaves at rest, both on an FR20
+  on 3.9.8 held still in eight poses. At rest the target is the arm's
+  gravity load, payload included, at 100 N·m per unit: one factor per joint
+  fits all eight poses within 0.41 N·m. The reading does not repeat at rest:
+  five arrivals at one pose differ by 17 % on joint 2. Nothing in the
+  gateway changes.
 
 ### Fixed
 - At a start, a gateway with zones stored asked the controller for its

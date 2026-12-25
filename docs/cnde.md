@@ -125,7 +125,7 @@ The names and types come from the vendor SDKs. The units are the SDK's, and no g
 Seen on the FR20 with robot software 3.9.8 (18 Dec 2026, arm at rest):
 
 - `joint_driver_torque` arrives identical to `joint_current`, value for value ([0.036, 2.765, 0.756, 0.071, 0.005, -0.007]). FWS asks for each by its own name, as both vendor SDKs do, so the controller fills both with the same data. On 23 Dec 2026 joint torque (`actual_joint_torque`) turned out to carry the same numbers too, over 7171 frames: one reading under three names. The SDK gives the current in A and the torque in N·m, and compared with the arm's own weight the number was neither N·m at the joint nor shown to be amperes: [Joint torque](joint-torque.md).
-- `target_joint_torque` is on another scale than the reading: in one pose at rest (23 Dec 2026) it was 1.4 times it on joint 2.
+- `target_joint_torque` is on another scale than the reading: in one pose at rest (23 Dec 2026) it was 1.4 times it on joint 2. At rest it is the arm's gravity load, payload included, at 100 N·m per unit: measured in eight poses on 24 Dec 2026 ([joint torque](joint-torque.md#the-target-torque-is-on-another-scale)).
 - `joint_acc` reads ±2 to 6.5 °/s² with the arm still, so it is differentiated noise. Filter it before using it.
 - `ft_raw` is the sensor before zeroing: about −90 N in z on this sensor.
 - `joint_temp` read 41 to 55 °C, with joint 2 the warmest.
