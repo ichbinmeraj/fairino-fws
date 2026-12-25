@@ -42,6 +42,20 @@
   controller's status agrees with the speed set, the line says so and no
   longer says that the pendant can have changed it. When the status was not
   compared, the line gives the reason.
+- Every stop says what it waited for. `POST /api/v1/motion/stop` and
+  `POST /api/v1/safety/stop` answer with `link`, and the audit entry of
+  every stop has it (`motion.stop`, `safety.stop`, `watchdog.stop`,
+  `shutdown.stop`; inside `results` in `zones.stop`): `waited_s`, how long
+  the stop's calls waited for the link to the controller; `behind`, the
+  call that had the link during the longest of those waits; `ended`,
+  whether that was a read the gateway ended for the stop; and `took_s`,
+  the whole routine. A stop that waited can be seen afterwards without a
+  packet capture.
+- The simulator can answer a call late:
+  `FakeController.answer_late(method, seconds, only_while_running=False)`,
+  with `unanswered` for how many requests are waiting. It takes the request
+  and holds the answer back. Other connections are answered meanwhile,
+  which is not measured on a controller.
 - The simulator's automatic-mode speed value over CNDE follows `SetSpeed`,
   as the FR20's did. It was the constant 1.0. The manual-mode value stays
   0.2. The simulator sends the same in manual mode, while a program runs
@@ -49,6 +63,43 @@
   changes the speed as a pendant would with `state.global_speed_pct`.
 
 ### Fixed
+- **A stop no longer waits for a read that is on the wire.** Calls to the
+  controller go one at a time. A stop went to the front of that queue and
+  then waited for the call that already had the link, for as long as that
+  call took. On an FR20 on robot software 3.9.8 (25 Dec 2026), while a
+  program ran, the controller answered `GetTargetPayload` and
+  `GetTargetPayloadCog` after 2 to 5 s, or not within the 5 s the gateway
+  waits: 74 times in half an hour. `GET /api/v1/system/health` sent the
+  first of them each time it was asked, and a program on the cell's
+  computer asked every five seconds; an open Teach page asked for both as
+  often. A stop that arrived during one of them waited about 4.4 s for the
+  link, and its `ProgramStop` went out 5.1 s after the request. Every
+  release before this one can do the same.
+
+  A stop now ends a read that has the link. The read's socket is shut down,
+  the read fails with `503` and says why (`given up after 1.94 s on the
+  wire: a stop was waiting for the link`), and the stop is the next call
+  the controller gets. A read that gets the link while a stop is waiting is
+  not sent. A command on the wire is waited for as before, because cutting
+  it would leave nobody knowing whether the controller carried it out, and
+  so is another call of the stop path. A read that was ended is not held
+  against the controller: the circuit breaker does not count it, the fault
+  poll keeps its last answer, and the position and torque checks say
+  "skipped: a stop was waiting for the link".
+
+  **Not measured on a controller:** whether it serves the stop at once
+  while it still owes the answer to the read that was ended. The simulator
+  does. That is why the two reads above are also kept off the link during a
+  run (under Changed). Not tested either: Windows and macOS, where shutting
+  down a socket that another thread is reading may not wake that thread.
+  A command that was waiting for the link when the stop came is still sent
+  after it, as before; this change does not touch that.
+- `GET /api/v1/handguide` took the arm's payload from an answer that carried
+  an error code: the number after the code was shown on the Teach page and
+  in the confirmation before hand-guiding. Such an answer now gives no
+  payload, and the page says that it could not be read, as
+  `GET /api/v1/setup/status` already did. Found by reading the code; no
+  controller was seen to answer so.
 - A setting the gateway does not know is refused, as the deployment page has
   said since the first release. It was true of a section the gateway does
   not know and of nothing inside one. A mistyped setting inside a section
@@ -89,6 +140,43 @@
   with its simulator in a fault.
 
 ### Changed
+- **The controller is not asked for the arm's payload while a program runs
+  or is paused.** `GetTargetPayload` and `GetTargetPayloadCog` are the two
+  reads that took seconds then (under Fixed). What used to send them
+  answers from the controller's last answer and says so:
+    - `GET /api/v1/robot/payload`: the last answer, with `not_read` (why),
+      `read_at` and `age_s`. `503` when there is no earlier answer.
+    - `GET /api/v1/system/health`: neither payload is asked for, and the
+      two are not compared. The check is listed under `checks_not_run`
+      with what the last comparison saw, so `all_checks_ran` is false
+      during a run. A mismatch seen before the run stays a warning.
+    - `GET /api/v1/force/payload`: `robot_payload_kg` is the last answer,
+      with `robot_payload_not_read`, `robot_payload_read_at` and
+      `robot_payload_age_s`. `mismatch` is null and `mismatch_not_checked`
+      says why.
+    - `GET /api/v1/handguide` and `GET /api/v1/setup/status`: the payload
+      is the last answer, with `not_read`, `read_at` and `age_s`
+      (`active.payload_not_read` and so on in the setup status). The
+      warnings, the drift list and the confirmation before hand-guiding
+      say how old the number is.
+    - The capability sweep: `payload.mass` and `payload.cog` are `unknown`
+      ("FWS did not send this probe") until they are probed after the run.
+
+  An answer is kept until a payload is set through the gateway. A payload
+  changed on the pendant or by the program during the run is not seen; that
+  is what `age_s` is for. Whether a program runs is read from the status
+  stream. When the stream cannot say (no fresh frame, as on a gateway that
+  starts during a run), the gateway asks the controller with
+  `GetProgramState` first and sends the question only when the answer is
+  "stopped". `GetProgramState` is a call the gateway has always sent; a
+  start can now send it twice more, once before each payload probe of the
+  first sweep. `GetForceSensorPayload` was asked every five seconds in the
+  same runs, never took half a second, and is still asked. Not measured: a
+  paused program, other robot software and other arms.
+- The console shows a payload that was not read now as "read 12 s ago; not
+  asked while a program runs or is paused": on the Teach, Setup, End
+  effectors and Force pages, in the payload step of "Commission the sensor"
+  and on the developer payload card.
 - The repository, not the package: an issue starts from a form and a pull
   request from a template (`.github/`). The forms ask for the FWS version
   and, for a real arm, its model and robot software version. "What a

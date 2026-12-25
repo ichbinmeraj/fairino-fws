@@ -28,6 +28,27 @@ export function fixed(v, digits) {
   return Number(s) === 0 ? s.replace('-', '') : s;
 }
 
+/**
+ * Beside a value the gateway did not read now: how long ago it was read,
+ * and why not now. Plain text; '' for a value that was read now.
+ *
+ * The gateway does not ask the controller for the arm's payload while a
+ * program runs or is paused, and answers with the controller's last answer
+ * instead (fairino-fws docs/control-and-safety.md). `notRead` is its
+ * reason and `ageS` the age of that answer in seconds. What the reason
+ * holds in brackets is left out here, where one line has to do. With no
+ * age there is no earlier answer, and the reason stands alone.
+ */
+export function lastRead(notRead, ageS) {
+  if (!notRead) return '';
+  const why = String(notRead).split(' (')[0];
+  if (typeof ageS !== 'number' || !Number.isFinite(ageS)) return why;
+  const ago = ageS < 90 ? `${Math.max(1, Math.round(ageS))} s`
+    : ageS < 5400 ? `${Math.round(ageS / 60)} min`
+      : `${Math.round(ageS / 3600)} h`;
+  return `read ${ago} ago; ${why}`;
+}
+
 /** True once a status frame has been read from the robot, on either
  * source. 8083 names the frame's length; CNDE has no length and names its
  * layout from the first frame on. */

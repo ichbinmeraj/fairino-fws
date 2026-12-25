@@ -56,7 +56,7 @@ from . import setup_math as sm
 from .access import full_access
 from .cell import ARMS, SCHEMA, CellError, CellStore, arm_from_hardware
 from .control import LeaseRefused
-from .driver import RobotError
+from .driver import RobotError, last_read, target_payload
 from .finite_model import FiniteModel
 
 PREFIX = "/api/v1"
@@ -620,15 +620,21 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
         store: CellStore = get_store()
         tool_n = _num(_read("GetActualTCPNum", 0) or [], 1)
         wobj_n = _num(_read("GetActualWObjNum", 0) or [], 1)
-        mass = _num(_read("GetTargetPayload", 0) or [], 1)
+        # Not asked for while a program runs or is paused: then it is the
+        # controller's last answer, and three more fields say so.
+        load = target_payload(get_driver())
         active = {
             "tool": None if tool_n is None else int(tool_n[0]),
             "tool_offset": _num(_read("GetTCPOffset", 0) or [], 6),
             "frame": None if wobj_n is None else int(wobj_n[0]),
             "frame_pose": _num(_read("GetWObjOffset", 0) or [], 6),
-            "payload_kg": None if mass is None else mass[0],
-            "payload_cog_mm": _num(_read("GetTargetPayloadCog", 0) or [], 3),
+            "payload_kg": load["mass_kg"],
+            "payload_cog_mm": load["cog_mm"],
         }
+        if "not_read" in load:
+            active.update(payload_not_read=load["not_read"],
+                          payload_read_at=load["read_at"],
+                          payload_age_s=load["age_s"])
 
         drift: list[dict[str, Any]] = []
         named: dict[str, str | None] = {"tool": None, "frame": None}
@@ -656,7 +662,10 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
                         "controller": active["payload_kg"],
                         "note": f"tool {named['tool']!r} carries payload "
                                 f"{pname!r} in the cell model, but the "
-                                f"controller's active payload differs"})
+                                f"controller's active payload "
+                                + ("differs" if "not_read" not in load else
+                                   "differed when it was last read"
+                                   + last_read(load))})
 
         robot = store.robot()
         if not robot.get("firmware"):
@@ -969,10 +978,15 @@ def build(get_driver, get_telemetry, get_caps, get_store, get_control,
                 if nums:
                     return ({"mass_kg": nums[0], "cog_mm": nums[1:4]},
                             "looked up by number")
-            m = _num(_read("GetTargetPayload", 0) or [], 1)
-            c = _num(_read("GetTargetPayloadCog", 0) or [], 3)
-            if m is not None:
-                return ({"mass_kg": m[0], "cog_mm": c},
+            load = target_payload(get_driver())
+            if "not_read" in load:
+                # Held back because the status says a program runs. What
+                # the controller answered before is not what is there now.
+                return None, ("the payload was not read back: "
+                              f"{load['not_read']}")
+            if load["mass_kg"] is not None:
+                return ({"mass_kg": load["mass_kg"],
+                         "cog_mm": load["cog_mm"]},
                         "read from the active payload")
             return None, "this firmware did not report a payload"
 

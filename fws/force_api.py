@@ -18,7 +18,7 @@ from pydantic import Field
 from . import force_commission, force_zero, frames, torque_check
 from .access import full_access
 from .control import LeaseRefused
-from .driver import RobotError
+from .driver import NOT_ASKED_WHY, NotAsked, RobotError
 from .finite_model import FiniteModel
 from .protocol.lua_bridge import (
     ARGUMENT_ORDER_CONFLICTS,
@@ -359,19 +359,36 @@ def build(get_driver, get_telemetry, get_control, audit,
     def get_payload():
         """The sensor's payload compensation and the robot's, side
         by side. They are set by different commands and can
-        disagree."""
+        disagree.
+
+        While a program runs or is paused the controller is not asked for
+        the robot's (see GET /robot/payload). `robot_payload_kg` is then
+        its last answer, or null, with `robot_payload_not_read`,
+        `robot_payload_read_at` and `robot_payload_age_s` beside it. A
+        number read now is not compared with one from before: `mismatch`
+        is null and `mismatch_not_checked` says why."""
         sensor = _call("GetForceSensorPayload")
         cog = _call("GetForceSensorPayloadCog")
+        held: NotAsked | None = None
         try:
-            robot = _call("GetTargetPayload", 1)
-        except HTTPException:
+            robot: list | None = _ok(
+                get_driver()._call("GetTargetPayload", 1), "GetTargetPayload")
+        except NotAsked as e:
+            held = e
+            try:
+                robot = (None if e.last is None
+                         else _ok(e.last, "GetTargetPayload"))
+            except HTTPException:
+                robot = None
+        except (RobotError, HTTPException):
             robot = None
         s_kg = sensor[0] if sensor else None
         r_kg = robot[0] if robot else None
         # Surface the disagreement: the two payloads are independent, and there
         # is no uncompensated reading on this firmware to catch a mismatch.
         mismatch = None
-        if s_kg is not None and r_kg is not None and abs(s_kg - r_kg) > 0.02:
+        if (held is None and s_kg is not None and r_kg is not None
+                and abs(s_kg - r_kg) > 0.02):
             mismatch = {
                 "sensor_kg": s_kg,
                 "robot_kg": r_kg,
@@ -389,7 +406,7 @@ def build(get_driver, get_telemetry, get_control, audit,
                     "seen by it -- then POST /force/zero with the tool "
                     "hanging free and the arm still"),
             }
-        return {
+        out = {
             "sensor_payload_kg": s_kg,
             "sensor_payload_cog_mm": cog,
             "robot_payload_kg": r_kg,
@@ -399,6 +416,14 @@ def build(get_driver, get_telemetry, get_control, audit,
                     "and collision detection. Setting one does not set the "
                     "other.",
         }
+        if held is not None:
+            out.update(
+                robot_payload_not_read=NOT_ASKED_WHY,
+                robot_payload_read_at=held.at,
+                robot_payload_age_s=(None if held.age_s is None
+                                     else round(held.age_s, 1)),
+                mismatch_not_checked="the arm's payload is " + NOT_ASKED_WHY)
+        return out
 
     @router.put("/force/payload")
     def set_payload(req: PayloadRequest,

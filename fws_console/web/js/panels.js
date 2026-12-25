@@ -13,6 +13,7 @@ import { powerUpRows, updateRows } from './updates.js';
 import { currentFault, faultHtml } from './faultinfo.js';
 import { forceLog, forcePlot } from './forceplot.js';
 import { faultLogDetailHtml, faultLogNotes, faultLogsHtml } from './faultlogs.js';
+import { lastRead } from './readings.js';
 import { ioNamesCard, releaseCard } from './release.js';
 import { notCoveredHtml, safetyHtml } from './safety.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
@@ -745,8 +746,12 @@ async function force(root, api, log, toast) {
       <dl class="kv">
         <dt>sensor</dt><dd>${kg(p.sensor_payload_kg)}</dd>
         <dt>sensor CoG</dt><dd>${(p.sensor_payload_cog_mm || []).join(', ') || '—'} mm</dd>
-        <dt>robot</dt><dd>${kg(p.robot_payload_kg)}</dd>
+        <dt>robot</dt><dd>${kg(p.robot_payload_kg)}${p.robot_payload_not_read
+    ? ` <span class="small faint" id="f-pay-earlier">· ${
+      esc(lastRead(p.robot_payload_not_read, p.robot_payload_age_s))}</span>` : ''}</dd>
       </dl>
+      ${p.mismatch_not_checked ? `<div class="small dim" id="f-pay-unchecked">Not compared now: ${
+    esc(p.mismatch_not_checked)}.</div>` : ''}
       ${m.difference_kg !== undefined ? `
         <div class="pay-mismatch">
           <div class="small">sensor − robot =

@@ -16,7 +16,7 @@ from . import arms as arms_mod
 from . import faults as fault_table
 from .access import full_access
 from .control import LeaseRefused
-from .driver import RobotError
+from .driver import NOT_ASKED_WHY, NotAsked, RobotError
 from .finite_model import FiniteModel
 from .frames import DOCUMENTED, TRUSTED
 from .protocol.error_codes import ERROR_CODES, describe
@@ -453,7 +453,9 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         NOT gated by the control lease and NOT confirmable: a stop that can be
         declined because someone else holds the lock is a defect, not a safety
         feature. Always answers 200 with the per-step outcome; read `ok` to
-        find out whether it all got through.
+        find out whether it all got through. `link` says what the stop
+        waited for on the one connection to the controller, as in
+        POST /motion/stop.
 
         It IS refused in read-only mode, like every other write here. That is
         deliberate and long-standing: a gateway configured to observe must not
@@ -468,7 +470,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                         get_abortables() if get_abortables else None,
                         signals=get_signals() if get_signals else None)
         sent_at = time.time()  # the readback counts frames newer than this
-        audit("safety.stop", reason=reason, results=out["results"])
+        audit("safety.stop", reason=reason, results=out["results"],
+              link=out.get("link"))
         readback = (confirm_outputs(sent_at) if confirm_outputs
                     else {"confirmed": None, "outputs": []})
         body = {
@@ -477,6 +480,9 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             "failed": out["failed"],
             "results": out["results"],
             "reason": reason,
+            # How long the stop waited for the link to the controller, and
+            # behind which call (fws/stopping.py).
+            "link": out.get("link"),
             # Read back from status frames newer than the stop. null means
             # "cannot tell on this firmware", never "off".
             "outputs_confirmed": readback["confirmed"],
@@ -606,13 +612,40 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
     # ------------------------------------------------------------ payload
     @router.get("/robot/payload")
     def get_payload():
+        """The payload the controller holds for the arm.
+
+        While a program runs or is paused the controller is not asked: on
+        an FR20 on robot software 3.9.8 it took up to 5 s over this
+        question then, with the one link to it held for that long. The
+        answer is then the last one it gave, and three more fields say so:
+        `not_read` (why), `read_at` (seconds since the epoch) and `age_s`.
+        With no earlier answer it is 503."""
         _cap("payload.mass")
         d = get_driver()
-        out = {"mass_kg": _ok(d._call("GetTargetPayload", 0),
-                              "GetTargetPayload")[0]}
+        held: list[NotAsked] = []
+
+        def earlier(e: NotAsked, method: str) -> list:
+            """The answer from before, for a question that was held back."""
+            if e.last is None:
+                raise e
+            held.append(e)
+            return _ok(e.last, method)
+
+        try:
+            mass = _ok(d._call("GetTargetPayload", 0), "GetTargetPayload")
+        except NotAsked as e:
+            mass = earlier(e, "GetTargetPayload")
+        out: dict[str, Any] = {"mass_kg": mass[0]}
         if get_caps().has("payload.cog"):
-            out["cog_mm"] = _ok(d._call("GetTargetPayloadCog", 0),
-                                "GetTargetPayloadCog")
+            try:
+                out["cog_mm"] = _ok(d._call("GetTargetPayloadCog", 0),
+                                    "GetTargetPayloadCog")
+            except NotAsked as e:
+                out["cog_mm"] = earlier(e, "GetTargetPayloadCog")
+        if held:
+            oldest = max(held, key=lambda e: e.age_s or 0.0)
+            out.update(not_read=NOT_ASKED_WHY, read_at=oldest.at,
+                       age_s=round(oldest.age_s or 0.0, 1))
         return out
 
     @router.put("/robot/payload")

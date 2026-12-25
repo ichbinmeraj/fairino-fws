@@ -26,6 +26,15 @@ moves, and its own path runners. It does **not** stop motion started from the
 teach pendant, a Lua program already running on the controller, or another
 client on the robot network. That limit is a property of the system, not a bug.
 
+Every call FWS makes to the controller goes through one connection, one at a
+time, and so does a stop. A stop goes to the front of that queue. A read that
+is on the wire it ends; a command that is on the wire it waits for, up to the
+call timeout. Before 0.1.0a25 it waited for a read as well, and on one arm
+the `ProgramStop` of a stop went out 5.1 s after the stop was asked for.
+Whether a controller serves a stop at once while it still owes the answer to
+a read has not been measured (`docs/field-notes.md`). The physical stop
+depends on none of this.
+
 ## Signals, grippers and other machines
 
 FWS can read and write the cell's inputs and outputs by name, drive a gripper

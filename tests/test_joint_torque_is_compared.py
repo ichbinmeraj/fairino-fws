@@ -974,6 +974,28 @@ class TestTheGatewayComparesItAndTheLabelStays:
         funcs["GetJointTorques"] = real
         _turns(1, MATCHES)
 
+    def test_a_question_ended_for_a_stop_is_no_evidence_and_says_so(
+            self, unconfirmed, monkeypatch):
+        """A stop that arrives while the question is on the wire ends it
+        (the driver's GivenUp). The controller was not given the time to
+        answer, so the turn does not say that it did not."""
+        fake = unconfirmed.fake
+        _load(fake)
+        real = app_mod.driver._call
+
+        def call(method, *a, **k):
+            if method == "GetJointTorques":
+                raise driver_mod.GivenUp(
+                    "GetJointTorques: given up after 0.02 s on the wire: a "
+                    "stop was waiting for the link")
+            return real(method, *a, **k)
+
+        monkeypatch.setattr(app_mod.driver, "_call", call)
+        _turn("skipped: a stop was waiting for the link")
+        assert app_mod.torque_asked.unanswered is None
+        monkeypatch.setattr(app_mod.driver, "_call", real)
+        _turns(1, MATCHES)
+
 
 class TestTheSecondReadingComesAfterTheAnswer:
     """The gateway reads the stream, asks the controller, and reads the

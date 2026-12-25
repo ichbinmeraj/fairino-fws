@@ -7,12 +7,13 @@ on every call.
 from __future__ import annotations
 
 import contextlib
+import errno
 import http.client
 import socket
 import threading
 import time
 import xmlrpc.client
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -62,28 +63,38 @@ class PriorityLock:
     changes is the order in which waiters get the connection. A stop that
     arrives behind the 2 Hz fault poller and a queue of uploads used to wait
     for all of them, each allowed its full socket timeout. Now it waits only
-    for the one call already on the wire.
-
-    It cannot interrupt that call. Cutting the in-flight request would need a
-    second connection to 20003, which the firmware may not tolerate; test that
-    on the bench before relying on it.
+    for the one call already on the wire, and not for that one when it is a
+    read: `on_wait` is where the driver ends a read for a stop (see
+    RobotDriver._make_way). The lock itself interrupts nothing.
     """
 
     def __init__(self) -> None:
         self._cond = threading.Condition(threading.Lock())
         self._held = False
         self._priority_waiting = 0
+        # Those of them that are calls of the stop path (see stop_waiting).
+        self._stops_waiting = 0
 
     def acquire(self, *, priority: bool = False,
-                timeout: float | None = None) -> bool:
+                timeout: float | None = None,
+                on_wait: Any = None) -> bool:
+        """`on_wait` is for a call of the stop path, which is a priority
+        caller: it is called once, when the lock is held by someone else,
+        after this caller has taken its place at the front. From then on no
+        ordinary caller gets the lock before it."""
         with self._cond:
             if priority:
+                stop = on_wait is not None
                 self._priority_waiting += 1
+                self._stops_waiting += stop
                 try:
+                    if self._held and stop:
+                        on_wait()
                     while self._held:
                         self._cond.wait()
                 finally:
                     self._priority_waiting -= 1
+                    self._stops_waiting -= stop
                 self._held = True
                 return True
             deadline = None if timeout is None else time.monotonic() + timeout
@@ -112,6 +123,12 @@ class PriorityLock:
     def locked(self) -> bool:
         with self._cond:
             return self._held
+
+    def stop_waiting(self) -> bool:
+        """True while a call of the stop path waits. Read without the
+        lock's own mutex, on purpose: the caller holds another one (see
+        RobotDriver._call), and a number is read whole."""
+        return self._stops_waiting > 0
 
 # Commands that must never reach the wire. Enforced here in the driver, below
 # the HTTP passthrough gate, so nothing that imports this class can route
@@ -210,6 +227,119 @@ class Unsendable(RobotError):
     the controller or the link, and it does not count as a failed call."""
 
 
+class GivenUp(TransportError):
+    """A read that was on the wire when a stop arrived, and was ended so
+    that the stop could be sent. The controller may have answered it a
+    moment later; nobody was there to read that."""
+
+
+class _Flight:
+    """The call that has the link now."""
+
+    __slots__ = ("given_up", "method", "read", "since")
+
+    def __init__(self, method: str, read: bool) -> None:
+        self.method = method
+        #: A read may be ended for a stop. A command is waited for: what
+        #: became of one that was cut off, nobody knows. A call on the stop
+        #: path is neither: nothing ends it.
+        self.read = read
+        self.given_up = False
+        self.since = time.monotonic()
+
+
+#: Reads the gateway does not send while the status stream says that a
+#: program runs or is paused.
+#:
+#: MEASURED on an FR20 on robot software 3.9.8 (25 Dec 2026), a program
+#: running under force: the controller answered these two after 2 to 5 s,
+#: or not within the 5 s the gateway waits, 74 times in half an hour. Each
+#: had the one link for that long. With no program running they were
+#: answered in under half a second. GetForceSensorPayload was asked every
+#: five seconds in the same runs and never took half a second, so it is
+#: not here.
+#:
+#: Not measured: a paused program (held back like a running one, as the
+#: gateway's own position and torque checks are), other robot software,
+#: other arms, and GetTargetPayloadWithID, which nothing asks in a loop.
+NOT_WHILE_A_PROGRAM_RUNS = frozenset({"GetTargetPayload",
+                                      "GetTargetPayloadCog"})
+#: What a caller is told, after the name of the call.
+NOT_ASKED_WHY = ("not asked while a program runs or is paused (the "
+                 "controller can take seconds to answer it then)")
+#: Commands after which an answer kept from before says nothing any more.
+_CHANGES_THE_PAYLOAD = frozenset({"SetLoadWeight", "SetLoadCoord"})
+
+
+class NotAsked(TransportError):
+    """A read the gateway held back (NOT_WHILE_A_PROGRAM_RUNS). Nothing was
+    sent, and it says nothing about the controller or the link.
+
+    `last` is the last answer the controller gave to that question, as it
+    gave it, `at` when that was (seconds since the epoch) and `age_s` how
+    long ago. All three are None when there is no such answer: none yet,
+    or the payload was set through the gateway since."""
+
+    def __init__(self, message: str, last: Any = None,
+                 at: float | None = None, age_s: float | None = None):
+        super().__init__(message)
+        self.last = last
+        self.at = at
+        self.age_s = age_s
+
+
+def target_payload(driver: Any) -> dict[str, Any]:
+    """The payload the controller holds for the arm: `mass_kg` and
+    `cog_mm`, each None where the controller did not say.
+
+    While a program runs or is paused the two questions are not asked
+    (NOT_WHILE_A_PROGRAM_RUNS). The values are then the last answers, where
+    there are any, and three more keys say so: `not_read` (why), and
+    `read_at` and `age_s` for the older of the answers given (None when
+    there is no earlier answer to give)."""
+    out: dict[str, Any] = {"mass_kg": None, "cog_mm": None}
+    held: list[NotAsked] = []
+    # Each call is written out, with its name as a literal: the list of
+    # what the gateway sends is checked against the source that way
+    # (tests/test_firmware.py).
+    asks: tuple[tuple[str, Callable[[], Any], Callable[[Any], Any]], ...] = (
+        ("mass_kg", lambda: driver._call("GetTargetPayload", 0),
+         lambda r: float(r[1])),
+        ("cog_mm", lambda: driver._call("GetTargetPayloadCog", 0),
+         lambda r: [float(v) for v in r[1:4]]))
+    for key, ask, take in asks:
+        try:
+            rtn = ask()
+        except NotAsked as e:
+            held.append(e)
+            rtn = e.last
+        except RobotError:
+            continue
+        # A number that follows an error code is not the payload.
+        if not (isinstance(rtn, list) and rtn and rtn[0] == 0):
+            continue
+        with contextlib.suppress(IndexError, TypeError, ValueError):
+            out[key] = take(rtn)
+    if held:
+        # The older of the answers that are given. One that was never
+        # answered has no age and gives no value either.
+        oldest = max(held, key=lambda e: e.age_s or 0.0)
+        out["not_read"] = NOT_ASKED_WHY
+        out["read_at"] = oldest.at
+        out["age_s"] = (None if oldest.age_s is None
+                        else round(oldest.age_s, 1))
+    return out
+
+
+def last_read(load: dict[str, Any]) -> str:
+    """For a `target_payload` that is an earlier answer: how long ago it
+    was read and why it was not read now, worded to follow "when it was
+    last read"."""
+    age = load.get("age_s")
+    return ((f", {age:g} s ago" if age is not None else "")
+            + f" ({load['not_read']})")
+
+
 class LockBusy(TransportError):
     """An ordinary call gave up waiting for the driver lock. The controller
     may be fine; the gateway is busy. Answers 503 like any TransportError."""
@@ -258,6 +388,30 @@ def background_calls(timeout_s: float = BACKGROUND_TIMEOUT_S,
         _background.timeout_s = prev
 
 
+# What the calls of the stop path made on this thread waited for, while
+# somebody listens (see stop_waits).
+_heard = threading.local()
+
+
+@contextlib.contextmanager
+def stop_waits() -> Iterator[list[dict[str, Any]]]:
+    """Inside this, every call of the stop path made on this thread leaves
+    a note in the list this gives: the call, how long it waited for the
+    link, the call that had the link, and whether that one was ended for it
+    (a read) or waited for (a command). The stop routine reads them into
+    its result (fws/stopping.py).
+
+    One inside another hears its own calls, and the outer one hears its own
+    again when the inner one is done."""
+    prev = getattr(_heard, "waits", None)
+    waits: list[dict[str, Any]] = []
+    _heard.waits = waits
+    try:
+        yield waits
+    finally:
+        _heard.waits = prev
+
+
 class ConnectStalls:
     """Connects the controller did not accept in time. Shared by a driver
     and its transport; read by /system/health."""
@@ -296,12 +450,44 @@ class _Connection(http.client.HTTPConnection):
     #: Called when a socket to the controller is open. Until then nothing
     #: of the request has been sent.
     on_open: Any = None
+    #: Says whether the call this connection is made for has been given up
+    #: for a stop. Asked before each attempt to connect and once connected.
+    given_up: Any = None
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # The socket is closed by the thread whose call it is and shut down
+        # by the thread of a stop. Without this, a shutdown could reach a
+        # descriptor that was closed a moment before and is another
+        # socket's by now.
+        self._sock_lock = threading.Lock()
+
+    def _ended_for_a_stop(self) -> None:
+        if self.given_up is not None and self.given_up():
+            self.close()
+            raise ConnectionAbortedError(
+                errno.ECONNABORTED, "ended for a stop")
+
+    def end_for_a_stop(self) -> None:
+        """Called on the thread of a stop: whoever waits on this socket
+        stops waiting. Nothing is closed here. The thread whose call it is
+        closes it, as it does after any failure."""
+        with self._sock_lock:
+            sock = self.sock
+            if sock is not None:
+                with contextlib.suppress(OSError):
+                    sock.shutdown(socket.SHUT_RDWR)
+
+    def close(self) -> None:
+        with self._sock_lock:
+            super().close()
 
     def connect(self) -> None:
         last: OSError | None = None
         started = time.monotonic()
         attempts = max(1, self.connect_attempts)
         for attempt in range(1, attempts + 1):
+            self._ended_for_a_stop()
             t0 = time.monotonic()
             try:
                 self.sock = socket.create_connection(
@@ -321,6 +507,9 @@ class _Connection(http.client.HTTPConnection):
             if attempt > 1 and self.stalls is not None:
                 self.stalls.note("recovered", attempt,
                                  time.monotonic() - started)
+            # A stop that arrived while this was connecting found no socket
+            # to shut down. Nothing has been sent yet, and nothing is.
+            self._ended_for_a_stop()
             if self.on_open is not None:
                 self.on_open()
             return
@@ -348,6 +537,9 @@ class _Transport(xmlrpc.client.Transport):
         # first try or at its second. Until one is, nothing has been sent.
         # Reset under the driver lock at the start of every call.
         self.opened = False
+        # The call in hand, for as long as it has the link. Set under the
+        # driver lock too.
+        self.flight: _Flight | None = None
         self._connect_timeout_s = connect_timeout_s
         self._connect_attempts = connect_attempts
         self._stalls = stalls
@@ -374,10 +566,24 @@ class _Transport(xmlrpc.client.Transport):
         conn.stalls = self._stalls
         conn.close()
         conn.on_open = self._note_open
+        conn.given_up = self._given_up
         return conn
 
     def _note_open(self) -> None:
         self.opened = True
+
+    def _given_up(self) -> bool:
+        flight = self.flight
+        return flight is not None and flight.given_up
+
+    def end_read(self) -> None:
+        """Called on the thread of a stop, for the read that has the link:
+        whatever it waits for on its socket, it stops waiting. The caller
+        makes sure that the call in hand is still that read."""
+        cached = self._connection
+        conn = cached[1] if cached else None
+        if isinstance(conn, _Connection):
+            conn.end_for_a_stop()
 
     def request(self, host: Any, handler: str, request_body: Any,
                 verbose: bool = False) -> Any:
@@ -389,8 +595,22 @@ class _Transport(xmlrpc.client.Transport):
         # that accepted it and may have taken the request and carried it
         # out: a second send is a second command. Only what may be asked
         # twice is: a read, and a stop.
-        if self.ask_again:
-            return super().request(host, handler, request_body, verbose)
+        #
+        # A read that was ended for a stop looks like a connection that
+        # dropped, and it is not asked again: the stop is waiting for the
+        # link this would take. So the second try is written out here
+        # instead of left to the library, which knows nothing of that.
+        if not self.ask_again:
+            return self.single_request(host, handler, request_body, verbose)
+        try:
+            return self.single_request(host, handler, request_body, verbose)
+        except http.client.RemoteDisconnected:
+            if self._given_up():
+                raise
+        except OSError as e:
+            if self._given_up() or e.errno not in (
+                    errno.ECONNRESET, errno.ECONNABORTED, errno.EPIPE):
+                raise
         return self.single_request(host, handler, request_body, verbose)
 
     def parse_response(self, response: Any) -> Any:
@@ -450,10 +670,25 @@ class RobotDriver:
         # Called as on_slow(method, held_s) when a call held the connection
         # longer than SLOW_CALL_S. Never fails a call.
         self.on_slow = None
+        # Called with nothing; says whether the status stream shows, now,
+        # a program that runs or is paused: True, False, or None when the
+        # stream cannot say. While it says True the reads in
+        # NOT_WHILE_A_PROGRAM_RUNS are not sent, and on None the controller
+        # is asked first (see _held_back). Left None, as on a driver that
+        # stands alone, nothing is held back.
+        self.program_runs: Any = None
+        # The last good answer to each of those reads: (answer, when by
+        # the clock, when by the monotonic clock).
+        self._kept: dict[str, tuple[Any, float, float]] = {}
         self.slow_calls: dict[str, Any] = {"count": 0, "worst_s": 0.0,
                                            "by_method": {}, "last": None}
         self._lock = PriorityLock()
         self._lock_wait_s = lock_wait_s
+        # The call that has the link, for a stop to end if it is a read.
+        # Its own small lock: a stop looks at it on its thread while the
+        # call's thread sets and clears it.
+        self._flight_lock = threading.Lock()
+        self._in_flight: _Flight | None = None
         # Circuit breaker. See _call: after this many consecutive transport
         # failures the driver stops dialling for a moment instead of making
         # every caller wait out the socket timeout behind the lock.
@@ -493,6 +728,12 @@ class RobotDriver:
         out. A read is asked again, once. ask_again=True says the same of
         this call: it is for stop_call, whose calls make the cell safer
         however often they arrive.
+
+        A call with both, priority and ask_again, is a call of the stop
+        path. A read that has the link when it arrives is ended for it (see
+        _make_way). The one other call that goes to the front, the start of
+        a robot software install, has priority alone and waits for that
+        read as every call does.
         """
         if not full_access() and (method in FORBIDDEN
                                   or method.startswith("system.")):
@@ -516,6 +757,13 @@ class RobotDriver:
                     f"{method}: not sent -- {at}: {why}. XML-RPC cannot "
                     f"carry it, and what a controller makes of it is not "
                     f"known.")
+        if method in NOT_WHILE_A_PROGRAM_RUNS and self._held_back(
+                method, lock_wait_s, timeout_s):
+            kept = self._kept.get(method)
+            raise NotAsked(
+                f"{method}: {NOT_ASKED_WHY}",
+                *((kept[0], kept[1], time.monotonic() - kept[2])
+                  if kept else ()))
         if (not priority and not full_access()
                 and (method in MOTION_CALLS or method in CONFIG_CALLS)):
             self._firmware_gate(method, args)
@@ -548,7 +796,21 @@ class RobotDriver:
                 f"still work."
             )
         if priority:
-            self._lock.acquire(priority=True)
+            asked = time.monotonic()
+            met: list[tuple[str, bool] | None] = []
+            self._lock.acquire(
+                priority=True,
+                on_wait=((lambda: met.append(self._make_way()))
+                         if ask_again else None))
+            if ask_again:
+                heard = getattr(_heard, "waits", None)
+                if heard is not None:
+                    behind = met[0] if met else None
+                    heard.append({
+                        "call": method,
+                        "waited_s": time.monotonic() - asked,
+                        "behind": behind[0] if behind else None,
+                        "ended": behind[1] if behind else None})
         else:
             wait = (self._lock_wait_s if lock_wait_s is _DEFAULT_WAIT
                     else lock_wait_s)
@@ -563,6 +825,15 @@ class RobotDriver:
             # is_read says, and not the name: GetTPDStartPose is none.
             timeout_s = getattr(_background, "timeout_s", None)
         held_from = time.monotonic()
+        flight = _Flight(method, read=not priority and is_read(method))
+        with self._flight_lock:
+            self._in_flight = flight
+            # A stop that took its place at the front between this call
+            # getting the link and saying so here found nothing to end. It
+            # is waiting all the same, so the read does not go out.
+            if flight.read and self._lock.stop_waiting():
+                flight.given_up = True
+        self._transport.flight = flight
         self._transport.call_timeout = timeout_s
         # A read changes nothing by being asked twice, and a stop is sent
         # again as a person would send it. Any other command is put once,
@@ -571,6 +842,14 @@ class RobotDriver:
         self._transport.opened = False
         try:
             try:
+                if flight.given_up:
+                    raise GivenUp(
+                        f"{method}: not sent: a stop was waiting for the "
+                        f"link")
+                if method in _CHANGES_THE_PAYLOAD:
+                    # Whatever comes of it, an answer kept from before may
+                    # not be what the controller holds after.
+                    self._kept.clear()
                 result = getattr(self._rpc, method)(*args)
             except xmlrpc.client.Fault as e:
                 # The controller answered, so the transport is fine.
@@ -583,6 +862,11 @@ class RobotDriver:
                 # Includes socket.timeout, ConnectionRefusedError and
                 # ConnectionResetError, all OSError subclasses.
                 failed_at = time.monotonic()
+                if flight.given_up:
+                    # Ended for a stop, by the gateway itself: that says
+                    # nothing about the controller, so the breaker does
+                    # not count it.
+                    raise self._gave_up(flight, failed_at) from e
                 # What became of a command, as far as it can be told from
                 # here: with no connection opened nothing was sent, and
                 # after that nobody knows.
@@ -612,6 +896,10 @@ class RobotDriver:
                     self.software, self.firmware = None, None
                 raise TransportError(said) from e
             except (http.client.HTTPException, xmlrpc.client.Error) as e:
+                if flight.given_up:
+                    # Ended for a stop while the answer was arriving: what
+                    # there is of it is no answer.
+                    raise self._gave_up(flight, time.monotonic()) from e
                 # An answer came and could not be read: an HTTP status that
                 # is not 200, or a body the library could not make a value
                 # of (see _Transport.parse_response). The controller is
@@ -626,7 +914,19 @@ class RobotDriver:
             self._consecutive_transport_failures = 0
             if method == "GetSoftwareVersion":
                 self._note_version(result)
+            # Kept for the time it is not asked. An error code is no answer
+            # to the question.
+            if (method in NOT_WHILE_A_PROGRAM_RUNS
+                    and isinstance(result, list) and result
+                    and result[0] == 0):
+                self._kept[method] = (result, time.time(), time.monotonic())
         finally:
+            # Before the link is given to the next call: from here on a
+            # stop finds no read of this call to end, and so cannot reach
+            # the socket of the call that follows.
+            with self._flight_lock:
+                self._in_flight = None
+            self._transport.flight = None
             self._transport.call_timeout = None
             self._lock.release()
             self._note_held(method, time.monotonic() - held_from)
@@ -634,6 +934,85 @@ class RobotDriver:
             with contextlib.suppress(Exception):
                 self.on_sent(method, args, result)
         return result
+
+    def _held_back(self, method: str, lock_wait_s: Any,
+                   timeout_s: float | None) -> bool:
+        """Whether `method`, one of NOT_WHILE_A_PROGRAM_RUNS, stays unsent
+        now.
+
+        `program_runs` says yes or no where the status stream can. Where it
+        cannot (it gives None, or fails: a stream that is stale, or not
+        there yet on a gateway that starts during a run), the controller is
+        asked, with the caller's own patience, and only "no program" lets
+        the question out. No answer to that is the caller's failure, as it
+        happened. An answer that is none of stopped, running and paused
+        leaves nothing that says no program runs, so the question is not
+        sent then either.
+
+        A driver nobody gave a `program_runs` holds nothing back.
+        """
+        says = self.program_runs
+        if says is None:
+            return False
+        try:
+            runs = says()
+        except Exception:
+            runs = None
+        if runs is not None:
+            return bool(runs)
+        rtn = self._call("GetProgramState", lock_wait_s=lock_wait_s,
+                         timeout_s=timeout_s)
+        state = (rtn[1] if isinstance(rtn, list) and len(rtn) > 1
+                 and rtn[0] == 0 else None)
+        if state == 1:
+            return False
+        if state in (2, 3):
+            return True
+        raise TransportError(
+            f"{method}: not sent: nothing says whether a program runs (the "
+            f"status does not, and GetProgramState answered {rtn!r})")
+
+    def _make_way(self) -> tuple[str, bool] | None:
+        """A stop has taken its place at the front and the link is held.
+        If a read holds it, the read is ended: its socket is shut down, so
+        whatever it waits for there it stops waiting for, and its thread
+        gives the link up. A command is left alone and waited for, and so
+        is another call of the stop path.
+
+        Says which call holds the link and whether it was ended, or None
+        when that call has not said yet which it is.
+
+        This opens no second connection. The stop dials when the read's
+        thread has closed its socket and released the link, so the
+        controller sees what it sees when a read times out: a client that
+        hangs up without waiting for the answer, and a new connection
+        after. It only sees it sooner.
+
+        A read that is still connecting has no socket to shut down. It
+        finds out when that attempt to connect ends, within the connect
+        timeout, and sends nothing.
+
+        Runs on the stop's thread, inside PriorityLock.acquire.
+        """
+        with self._flight_lock:
+            flight = self._in_flight
+            if flight is None:
+                # It got the link a moment ago. If it is a read, it finds
+                # this stop waiting and does not go out (see _call).
+                return None
+            if not flight.read:
+                return flight.method, False
+            flight.given_up = True
+            # Under the same lock that clears _in_flight: the socket this
+            # reaches is that read's, or none.
+            self._transport.end_read()
+            return flight.method, True
+
+    @staticmethod
+    def _gave_up(flight: _Flight, at: float) -> GivenUp:
+        return GivenUp(
+            f"{flight.method}: given up after {at - flight.since:.2f} s on "
+            f"the wire: a stop was waiting for the link")
 
     def _note_held(self, method: str, held_s: float) -> None:
         """Record a call that kept everyone else waiting. On the FR20 a

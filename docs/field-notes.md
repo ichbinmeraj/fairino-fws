@@ -29,10 +29,26 @@ box was restarted. FWS refuses them or never sends them.
 
 ## One connection, so a stop can wait
 
-The command port (20003) serves one call at a time. A stop waits for the call
-that is already on the wire. FWS puts stops at the front of its own queue and
-never sends a blocking move, but it cannot cut a call in flight. Delays between
-0 and 5 seconds were seen on 3.8.1.1 when a slow read was in the way.
+The command port (20003) serves one call at a time, so a stop can find
+another call on the wire. FWS puts stops at the front of its own queue and
+never sends a blocking move. Until 0.1.0a25 it could not cut a call in
+flight, and a stop waited for it. Delays between 0 and 5 seconds were seen on
+3.8.1.1 when a slow read was in the way.
+
+It was seen again on an FR20 on 3.9.8 (25 Dec 2026). While a program ran, the
+controller took 2 to 5 seconds over `GetTargetPayload` and
+`GetTargetPayloadCog`, or did not answer within the 5 seconds FWS waits: 74
+times in half an hour. With no program running it answered them in under half
+a second. A program on the cell's computer asked for the gateway's health
+every five seconds, and the health check sent one of the two each time. A
+stop asked for during one of them waited about 4.4 seconds for the link, and
+its `ProgramStop` went out 5.1 seconds after the request.
+
+FWS now ends a read for a stop, and does not send those two calls while a
+program runs or is paused
+([the stop path](control-and-safety.md#its-place-in-the-queue)). Whether the
+controller serves a stop at once while it still owes the answer to a slow
+read has not been measured.
 
 Three things follow:
 

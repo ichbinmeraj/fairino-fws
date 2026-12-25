@@ -19,6 +19,7 @@
 //      sheet does not give is left empty for a person to fill in; this page
 //      never invents one.
 
+import { lastRead } from './readings.js';
 import { dialog, esc, skeleton } from './ui.js';
 
 const fmt = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v)
@@ -623,7 +624,9 @@ export async function endeffectors(root, api, log, toast) {
         <span>${a ? `#${esc(a.tool ?? '—')} <span class="mono small dim">${esc(vec(a.tool_offset))}</span>` : '—'}</span>
         <span class="dim">Robot's payload</span>
         <span>${a && a.payload_kg !== null ? `${esc(fmt(a.payload_kg, 3))} kg
-          <span class="mono small dim">${a.payload_cog_mm ? `at ${esc(vec(a.payload_cog_mm))}` : ''}</span>` : '—'}</span>
+          <span class="mono small dim">${a.payload_cog_mm ? `at ${esc(vec(a.payload_cog_mm))}` : ''}</span>` : '—'}
+          ${a && a.payload_not_read ? `<span class="small faint" id="ee-payload-earlier"
+            >· ${esc(lastRead(a.payload_not_read, a.payload_age_s))}</span>` : ''}</span>
       </div>
       ${m && a && a.tool !== null && a.tool !== m.tool_slot ? `<div class="banner warn" style="margin:10px 0 0">
         <svg viewBox="0 0 17 17"><use href="#i-fault"/></svg>

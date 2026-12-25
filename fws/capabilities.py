@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from . import firmware as fw
 from .driver import (
     ControllerFault,
+    NotAsked,
     RobotDriver,
     RobotError,
     TransportError,
@@ -249,6 +250,14 @@ class Capabilities:
             tally.answered()
             return Capability(feature, method, UNKNOWN,
                               f"could not read the answer: {e.why[:80]}")
+        except NotAsked as e:
+            # Held back by the driver while a program runs or is paused.
+            # Nothing was sent, so it is no question left unanswered, and
+            # it says nothing about the firmware.
+            return Capability(
+                feature, method, UNKNOWN,
+                f"FWS did not send this probe: "
+                f"{str(e).split(': ', 1)[-1][:120]}")
         except TransportError as e:
             # No answer; says nothing about the firmware.
             tally.unanswered(started)
