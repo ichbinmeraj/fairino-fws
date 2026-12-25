@@ -37,6 +37,11 @@ body:
     validations:
       required: true
   - type: input
+    id: fws-version
+    attributes:
+      label: FWS version
+      description: If you have tried it with FWS. What `fws --version` prints.
+  - type: input
     id: arm
     attributes:
       label: Arm model and robot software version

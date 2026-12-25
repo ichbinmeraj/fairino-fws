@@ -228,6 +228,13 @@ class TestEveryForm:
                 assert isinstance(option["label"], str) and option["label"].strip()
                 assert isinstance(option.get("required", False), bool)
 
+    def test_it_asks_which_fws_and_which_arm(self, name):
+        """CONTRIBUTING.md tells a reader that every form asks for the FWS
+        version and for the arm. A form that drops either makes that false."""
+        asked = by_id(load(name))
+        assert "fws-version" in asked, f"{name} does not ask for the FWS version"
+        assert "arm" in asked, f"{name} does not ask for the arm"
+
     def test_nobody_is_asked_to_post_a_way_to_move_a_robot(self, name):
         """Every form has a box that must be ticked, and it names the policy
         for what does not belong in a public issue."""
