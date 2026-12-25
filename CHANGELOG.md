@@ -146,6 +146,30 @@
   its answer (the install of robot software), which waits for the stop and
   is then sent, and the downloads the gateway makes over a connection of
   their own (a backup, a snapshot, the controller's log).
+
+  Three kinds of command do not go over the link, and it held them against
+  nothing: the start of a sander that is switched over the network, a write
+  to an output on a Modbus device, and what changes something through the
+  controller's shell or its file service (`/api/v1/controller/shell`,
+  `restart`, `reboot`, and writing or deleting under
+  `/api/v1/controller/files`; all off unless the configuration turns them
+  on). On the simulator a `POST /api/v1/sanding/sander/on` that asked the
+  controller first whether the extraction runs, and waited for that answer
+  through a stop, started the sander after the stop had switched it off. A
+  write that waited for its Modbus device through a stop was sent after it,
+  and so was a shell command when the stop came during the login. All are
+  now held against a stop in the same way and answered 409 with the same
+  code; `detail.call` is `SanderStart`, `ModbusWrite`, `ShellCommand`,
+  `ControllerRestart`, `ControllerReboot`, `FtpWrite` or `FtpDelete`. A
+  shell command that was not sent has a second entry in the audit log, with
+  `sent: false`. The sander's box takes
+  its commands in whatever order they reach it, so the gateway looks again
+  when the box has answered the start: if a stop began meanwhile it tells
+  the box to stop once more, and the answer has `detail.stopped_again`
+  (`ok`, or the error when the box did not take it). That start is in the
+  audit log with `overtaken_by_stop`. Found in review; not seen on a cell.
+  `POST /api/v1/sanding/sander/off` is no stop routine: a start that was
+  asked for before it and is still under way is sent after it.
 - `POST /api/v1/execution/stop`, which the console's program card sends,
   sent `ProgramStop` and `StopMotion` as ordinary calls. They waited in the
   queue for the link behind whatever was there (3.99 s on the simulator,

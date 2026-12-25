@@ -21,6 +21,12 @@ Three things hold now.
   A command of a request that arrives while a stop runs is refused at
   once.
 
+Some commands do not go over that link, and it holds them against nothing:
+the start of a sander that is switched over the network, a write to an
+output on a Modbus device, and what goes to the controller's shell and its
+file service where the configuration turns those on. Whoever sends one asks
+the driver first, and they are held against a stop the same way.
+
 The answer is 409 with `detail.code` "overtaken_by_stop". A stop, switching
 the sander off, the heartbeat of a lease and its release send nothing that
 can be refused this way.
@@ -36,11 +42,12 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
+from test_sander_network import FakeBox
 
 from fws import app as app_mod
 from fws import config as config_mod
 from fws import driver as driver_mod
-from fws import stopping
+from fws import onrobot, stopping
 from fws.driver import (
     LockBusy,
     Overtaken,
@@ -49,6 +56,13 @@ from fws.driver import (
     TransportError,
     asked_now,
 )
+from fws.modbus import ModbusClient
+from fws.sanding import SandingHardware
+from fws.services import ftp as ftp_mod
+from fws.services import shell as shell_mod
+from fws.testing.fake_ftp import FakeFtpServer
+from fws.testing.fake_modbus import FakeModbusDevice
+from fws.testing.fake_shell import FakeTelnetServer, qnx_like_handler
 
 API = "/api/v1"
 LUA = "-- fws test program, no motion\nlocal x = 1\n"
@@ -454,6 +468,60 @@ class TestWhatARequestAskedFor:
         assert asked == ["StopMotion"]
 
 
+class TestACommandThatDoesNotGoOverTheLink:
+    """The start of a tool on the network, a write to a Modbus device.
+    Who sends one asks the driver first (not_overtaken), and is told what
+    a command to the controller would have been told."""
+
+    def test_it_is_refused_while_a_stop_runs(self, driver, asked):
+        with driver.a_stop():
+            t, box = _in_a_thread(
+                _asked_for(lambda: driver.not_overtaken("SanderStart")))
+            t.join(10)
+        err = box.get("err")
+        assert isinstance(err, Overtaken), box
+        assert err.call == "SanderStart"
+        assert "a stop is running" in str(err)
+
+    def test_and_when_one_has_run_since_it_was_asked_for(self, driver,
+                                                         asked):
+        def work():
+            _a_stop_runs(driver)
+            driver.not_overtaken("ModbusWrite")
+
+        t, box = _in_a_thread(_asked_for(work))
+        t.join(10)
+        err = box.get("err")
+        assert isinstance(err, Overtaken), box
+        assert err.call == "ModbusWrite"
+        assert "a stop has run since" in str(err)
+
+    def test_not_when_it_was_asked_for_after_the_stop(self, driver, asked):
+        _a_stop_runs(driver)
+        with asked_now():
+            driver.not_overtaken("SanderStart")
+
+    def test_not_where_nobody_asked(self, driver, asked):
+        with driver.a_stop():
+            t, box = _in_a_thread(lambda: driver.not_overtaken("SanderStart"))
+            t.join(10)
+        assert "err" not in box, box
+
+    def test_not_what_the_stop_routine_sends_itself(self, driver, asked):
+        with asked_now(), driver.a_stop():
+            driver.not_overtaken("ModbusWrite")
+
+    def test_asking_sends_the_controller_nothing(self, driver, asked):
+        with asked_now():
+            driver.not_overtaken("SanderStart")
+        with driver.a_stop():
+            t, box = _in_a_thread(
+                _asked_for(lambda: driver.not_overtaken("SanderStart")))
+            t.join(10)
+        assert isinstance(box.get("err"), Overtaken), box
+        assert asked == []
+
+
 class TestTheRefusal:
     @pytest.fixture
     def refused(self, driver):
@@ -556,7 +624,13 @@ class TestTheStopRoutines:
 # --------------------------------------------------------------- the routes
 
 @pytest.fixture
-def client(fake, tmp_path):
+def more_settings():
+    """Settings a class of tests adds to the gateway's (a Modbus device)."""
+    return {}
+
+
+@pytest.fixture
+def client(fake, tmp_path, more_settings):
     """A gateway on the simulator, started, its first sweep done."""
     fake.state.payload_kg = 2.5
     app_mod.create_app(config_mod.load(**{
@@ -566,6 +640,7 @@ def client(fake, tmp_path):
         "robot.upload_port": fake.upload_port,
         "robot.download_port": fake.download_port,
         "server.data_dir": str(tmp_path),
+        **more_settings,
     }))
     with TestClient(app_mod.app) as c:
         app_mod.control._leases.clear()
@@ -849,6 +924,467 @@ class TestTheAnswer:
         assert (status, body) == (409, {"detail": "no program is loaded"})
 
 
+# ------------------------------------- what does not go to the controller
+
+STOP_AT_THE_BOX = "/api/dc/sdr/stop/0"
+START_AT_THE_BOX = "/api/dc/sdr/start/0/4000"
+SANDER_ON = {"speed_rpm": 4000, "confirm": True}
+
+
+def _a_stop(client):
+    """A whole stop, from the route that needs no key, answered."""
+    r = client.post(f"{API}/motion/stop")
+    assert r.status_code == 200, r.text
+
+
+@pytest.fixture
+def box():
+    """The box a sander on the network is switched through: a stand-in."""
+    b = FakeBox()
+    yield b
+    b.close()
+
+
+def _a_sander_on_the_network(client, box, **more):
+    """The sanding page's set-up for a sander behind a box. Ends when the
+    gateway hears from the sander: it starts none that it cannot see."""
+    hw = SandingHardware(
+        compliance="robot_ft", device="OnRobot Sander",
+        force_min_n=5, force_max_n=100, tool_mass_kg=3,
+        pad_diameter_mm=127, orbit_mm=5,
+        speed_min_rpm=1000, speed_max_rpm=10000,
+        sander_link={"host": "127.0.0.1", "port": box.port}, **more)
+    r = client.post(f"{API}/control", json={
+        "client_id": "test", "domains": ["config", "motion"]})
+    assert r.status_code == 201, r.text
+    held = {"X-FWS-Control-Token": r.json()["token"]}
+    r = client.put(f"{API}/sanding/hardware", headers=held, json={
+        "hardware": hw.model_dump(), "confirm": True,
+        "reason": "test setup"})
+    assert r.status_code == 200, r.text
+    assert client.delete(f"{API}/control", headers=held).status_code == 204
+    assert _until(lambda: (client.get(f"{API}/sanding/sander").json()
+                           .get("live") or {}).get("fresh")), \
+        "the gateway never heard from the sander"
+
+
+@pytest.fixture
+def a_network_sander(client, box):
+    _a_sander_on_the_network(client, box)
+
+
+class TestTheStartOfASanderOnTheNetwork:
+    """It goes to the sander's box and not to the controller, so the link
+    to the controller holds it against nothing. The route asks the driver
+    itself: before it sends the start, and once more when the box has
+    answered, because between those two nothing keeps a stop out."""
+
+    def _on_its_way(self, monkeypatch, before=None, after=None):
+        """The start as the gateway sends it, with something happening
+        right before it goes to the box, or right after the box's
+        answer."""
+        real = onrobot.OnRobotSander.start
+
+        def start(link, rpm):
+            if before is not None:
+                before()
+            real(link, rpm)
+            if after is not None:
+                after()
+
+        monkeypatch.setattr(onrobot.OnRobotSander, "start", start)
+
+    def test_one_that_waited_through_a_stop_is_not_sent(
+            self, client, fake, box, at_the_gateway, on_threads):
+        """Where an input says that the extraction runs, the route asks the
+        controller for it first. That question waited for the link behind
+        a slow read, a stop came and switched the sander off, the question
+        was answered, and the sander was started: after the stop."""
+        fake.state.di[2] = 1
+        _a_sander_on_the_network(client, box, extraction_input=2)
+        fake.answer_late(SLOW_READ, 3.0)
+        on_threads(client.get, f"{API}/robot/payload")
+        assert _until(lambda: fake.unanswered == 1), "the read never went out"
+        at_the_gateway.clear()
+        answers: list = []
+        t = on_threads(_send, client, "POST", f"{API}/sanding/sander/on",
+                       answers, json=SANDER_ON)
+        assert _until(lambda: _of_a_request("GetDI", at_the_gateway))
+        time.sleep(0.2)                  # it waits for the link from here
+        _a_stop(client)
+        t.join(20)
+        fake.answer_late(SLOW_READ, 0)
+        status, body = answers[0]
+        assert status == 409, body
+        assert body["detail"]["code"] == CODE
+        assert body["detail"]["call"] == "SanderStart"
+        assert "a stop has run since" in body["detail"]["message"]
+        assert box.calls == [STOP_AT_THE_BOX]
+
+    def test_nor_one_whose_question_was_on_the_wire_when_the_stop_came(
+            self, client, fake, box, on_threads):
+        """The question for the extraction's input is on the wire and the
+        controller is slow to answer it. A stop comes and does not wait
+        for that answer. The route has not learned that the extraction
+        runs, and starts no sander."""
+        fake.state.di[2] = 1
+        _a_sander_on_the_network(client, box, extraction_input=2)
+        fake.answer_late("GetDI", 3.0)
+        answers: list = []
+        t = on_threads(_send, client, "POST", f"{API}/sanding/sander/on",
+                       answers, json=SANDER_ON)
+        assert _until(lambda: fake.unanswered == 1), \
+            "the question never went out"
+        _a_stop(client)
+        t.join(20)
+        fake.answer_late("GetDI", 0)
+        status, body = answers[0]
+        assert status == 409, body
+        assert "not proven running" in str(body["detail"]), body
+        assert box.calls == [STOP_AT_THE_BOX]
+
+    def test_nor_does_one_stay_that_a_stop_passed_on_its_way_to_the_box(
+            self, client, box, a_network_sander, monkeypatch):
+        """The route has looked and seen no stop. Before its start reaches
+        the box a whole stop runs, so the box gets the stop and then the
+        start. The route looks again, and tells the box to stop."""
+        self._on_its_way(monkeypatch, before=lambda: _a_stop(client))
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert detail["code"] == CODE
+        assert detail["call"] == "SanderStart"
+        assert detail["stopped_again"] == "ok"
+        assert "told to stop again" in detail["message"]
+        assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX,
+                             STOP_AT_THE_BOX]
+        assert box.target == 0
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "off"
+        # A start did go to the box, so it is in the record, with what
+        # became of it.
+        ev = client.get(f"{API}/events?action=sanding.sander.on").json()
+        assert ev["events"][0]["overtaken_by_stop"] is True
+        assert ev["events"][0]["stopped_again"] == "ok"
+
+    def test_nor_one_that_was_sent_as_a_stop_began(
+            self, client, fake, box, asked, a_network_sander, on_threads,
+            monkeypatch):
+        """The stop is still running when the box has answered the start.
+        Which of the two the box took first cannot be told from here."""
+        def a_stop_begins():
+            fake.answer_late("StopMotion", 1.5)
+            on_threads(client.post, f"{API}/motion/stop")
+            assert _until(lambda: "StopMotion" in asked)
+
+        self._on_its_way(monkeypatch, after=a_stop_begins)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert detail["code"] == CODE
+        assert detail["call"] == "SanderStart"
+        assert detail["stopped_again"] == "ok"
+        assert box.calls[0] == START_AT_THE_BOX
+        # The stop's own, and the route's.
+        assert _until(lambda: box.calls.count(STOP_AT_THE_BOX) == 2)
+        assert box.target == 0
+
+    def test_a_box_that_does_not_take_the_second_stop_is_said(
+            self, client, box, a_network_sander, monkeypatch):
+        def the_box_goes_quiet():
+            box.answer_commands = False
+
+        self._on_its_way(monkeypatch, before=lambda: _a_stop(client),
+                         after=the_box_goes_quiet)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert detail["code"] == CODE
+        assert detail["stopped_again"].startswith("error: ")
+        assert "may be running" in detail["message"]
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "off (failed)"
+
+    def test_what_it_remembers_is_the_stop_that_followed_the_second_look(
+            self, client, box, a_network_sander, monkeypatch):
+        """The second look has found no stop, and before the route has gone
+        one step further a whole stop runs. The sander was started before
+        that stop and the stop switched it off. The box's last command is
+        "stop", and that is what the gateway says it last commanded."""
+        real = app_mod.driver.not_overtaken
+        looks: list[str] = []
+
+        def look(call):
+            real(call)
+            looks.append(call)
+            if looks.count("SanderStart") == 2:
+                _a_stop(client)
+
+        monkeypatch.setattr(app_mod.driver, "not_overtaken", look)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 200, r.text
+        assert r.json()["confirmed"] is False
+        assert box.calls == [START_AT_THE_BOX, STOP_AT_THE_BOX]
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "off"
+        assert state["last_command"]["by"] == "a gateway stop"
+
+    def test_after_the_stop_a_new_start_is_sent(self, client, box,
+                                                a_network_sander):
+        _a_stop(client)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 200, r.text
+        assert r.json()["confirmed"] is True
+        assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX]
+        assert box.target == 4000
+
+
+VALVE = {"name": "valve", "source": "machine", "kind": "coil", "index": 0,
+         "writable": True, "safe_value": 0}
+
+
+class TestAWriteToAModbusDevice:
+    """It goes to the device and not to the controller. The gateway looks
+    for a stop with the device in hand: what a stop writes to that device
+    waits for the same hand, so it comes after this write or instead of
+    it."""
+
+    @pytest.fixture
+    def machine(self):
+        with FakeModbusDevice() as d:
+            yield d
+
+    @pytest.fixture
+    def more_settings(self, machine):
+        return {"modbus.devices": [{
+            "name": "machine", "host": machine.host, "port": machine.port,
+            "timeout_s": 0.5, "read_only": False}]}
+
+    @pytest.fixture
+    def a_valve(self, client):
+        """An output on the device that a stop drives to 0."""
+        r = client.put(f"{API}/io/signals", json={
+            "signals": [VALVE], "reason": "test wiring", "confirm": True})
+        assert r.status_code == 200, r.text
+
+    def test_one_that_waited_through_a_stop_is_not_sent(
+            self, client, machine, a_valve, on_threads, monkeypatch):
+        device = app_mod.modbus_pool.client("machine")
+        at_the_device = threading.Event()
+        real = device.write
+
+        def write(*args, **kwargs):
+            at_the_device.set()
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(device, "write", write)
+        answers: list = []
+        with device._lock:           # the device is busy with something else
+            t = on_threads(_send, client, "PUT", f"{API}/signals/valve",
+                           answers, json=OUTPUT_ON)
+            assert at_the_device.wait(4)
+            time.sleep(0.2)          # it waits for the device from here
+            stop = on_threads(client.post, f"{API}/motion/stop")
+            assert _until(app_mod.driver._lock.reserved)
+        t.join(20)
+        stop.join(20)
+        status, body = answers[0]
+        assert status == 409, body
+        assert body["detail"]["code"] == CODE
+        assert body["detail"]["call"] == "ModbusWrite"
+        # What the stop wrote is there (a stop drives its outputs twice),
+        # and what the request asked for is not.
+        assert _until(lambda: ("coil", 0, 0) in machine.writes)
+        assert set(machine.writes) == {("coil", 0, 0)}, machine.writes
+        assert machine.coils[0] == 0
+
+    def test_one_that_arrives_while_a_stop_runs_is_refused(
+            self, client, fake, asked, machine, a_valve, on_threads):
+        fake.answer_late("StopMotion", 1.5)
+        on_threads(client.post, f"{API}/motion/stop")
+        assert _until(lambda: "StopMotion" in asked)
+        t0 = time.monotonic()
+        r = client.put(f"{API}/signals/valve", json=OUTPUT_ON)
+        took = time.monotonic() - t0
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == CODE
+        assert r.json()["detail"]["call"] == "ModbusWrite"
+        assert "a stop is running" in r.json()["detail"]["message"]
+        assert took < AT_ONCE_S
+        assert ("coil", 0, 1) not in machine.writes
+
+    def test_after_the_stop_a_new_write_is_sent(self, client, machine,
+                                                a_valve):
+        _a_stop(client)
+        r = client.put(f"{API}/signals/valve", json=OUTPUT_ON)
+        assert r.status_code == 200, r.text
+        assert machine.writes[-1] == ("coil", 0, 1)
+
+    def test_the_look_is_taken_with_the_device_in_hand(self, machine):
+        device = ModbusClient(machine.host, machine.port, timeout=0.5)
+        held: list[bool] = []
+        device.write("coil", 3, 1,
+                     first=lambda: held.append(device._lock.locked()))
+        assert held == [True]
+        assert machine.writes == [("coil", 3, 1)]
+
+    def test_and_what_it_refuses_is_not_sent(self, machine):
+        device = ModbusClient(machine.host, machine.port, timeout=0.5)
+
+        def no():
+            raise Overtaken("ModbusWrite", running=True)
+
+        with pytest.raises(Overtaken):
+            device.write("coil", 3, 1, first=no)
+        assert machine.writes == [] and machine.requests == 0
+        assert not device._lock.locked()
+        device.write("coil", 3, 1)
+        assert machine.writes == [("coil", 3, 1)]
+
+
+SERVICE_KEY = "service-test-key"
+SHELL = {"command": "echo hi", "confirm": True}
+RESTART = {"confirm": True, "i_understand_the_arm_may_move_or_stop": True}
+REBOOT = {"confirm": True, "i_have_physical_or_switched_power": True}
+FILE = {"path": "new.lua", "content_base64": "LS0gbmV3Cg==", "confirm": True}
+
+
+class TestACommandToAServiceOfTheController:
+    """The controller's shell and its file service are reached over
+    connections of their own, where the configuration turns them on. A
+    command for one of them is held against a stop after the login, right
+    before it is sent."""
+
+    @pytest.fixture
+    def services(self):
+        ftp = FakeFtpServer(files={"/fruser/old.lua": b"-- old\n"})
+        shell = FakeTelnetServer(password="s3cret",
+                                 handler=qnx_like_handler())
+        with ftp, shell:
+            yield {"ftp": ftp, "shell": shell}
+
+    @pytest.fixture
+    def more_settings(self, services, tmp_path):
+        # The gateway does not start with these services on and no keys.
+        keys = tmp_path / "keys"
+        keys.write_text(f"{SERVICE_KEY}  test\n")
+        return {
+            "auth.api_keys_file": str(keys),
+            "services.ftp_enabled": True,
+            "services.shell_enabled": True,
+            "services.ftp_port": services["ftp"].port,
+            "services.shell_port": services["shell"].port,
+            "services.shell_user": "root",
+            "services.shell_password": "s3cret",
+            "services.shell_prompt": "#",
+            "services.shell_restart_command": "echo restarted",
+            "services.shell_reboot_command": "echo rebooted",
+            "services.connect_timeout_s": 30.0,
+            "services.command_timeout_s": 30.0,
+        }
+
+    @pytest.fixture
+    def keyed(self, client):
+        client.headers["X-API-Key"] = SERVICE_KEY
+        return client
+
+    @pytest.fixture
+    def a_stop_comes_after_the_login(self, keyed, monkeypatch):
+        """The gateway has logged in to the service. Before it sends
+        anything there, a whole stop runs."""
+        shell_login = shell_mod.ShellClient.login
+        ftp_connect = ftp_mod.FtpClient.connect
+
+        def login(shell):
+            shell_login(shell)
+            _a_stop(keyed)
+
+        def connect(ftp):
+            ftp_connect(ftp)
+            _a_stop(keyed)
+
+        monkeypatch.setattr(shell_mod.ShellClient, "login", login)
+        monkeypatch.setattr(ftp_mod.FtpClient, "connect", connect)
+
+    @pytest.mark.parametrize("route, body, call, command", [
+        ("/controller/shell", SHELL, "ShellCommand", "echo hi"),
+        ("/controller/restart", RESTART, "ControllerRestart",
+         "echo restarted"),
+        ("/controller/reboot", REBOOT, "ControllerReboot", "echo rebooted"),
+    ])
+    def test_a_command_on_the_shell_is_not_sent(
+            self, keyed, services, a_stop_comes_after_the_login, route,
+            body, call, command):
+        r = keyed.post(f"{API}{route}", json=body)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == CODE
+        assert r.json()["detail"]["call"] == call
+        assert "a stop has run since" in r.json()["detail"]["message"]
+        assert command not in services["shell"].commands_seen
+
+    def test_and_the_record_says_that_it_was_not(
+            self, keyed, services, a_stop_comes_after_the_login):
+        """The entry is written before the command runs, so that one which
+        hangs the shell has left a trace. One that was never sent gets a
+        second entry that says so."""
+        keyed.post(f"{API}/controller/shell", json=SHELL)
+        ev = keyed.get(f"{API}/events?action=controller.shell").json()
+        said = [e for e in ev["events"] if e["command"] == "echo hi"]
+        # The newer one first.
+        assert [e.get("sent") for e in said] == [False, None], said
+        assert said[0]["overtaken_by_stop"] is True
+
+    def test_a_question_on_the_shell_is_asked(
+            self, keyed, services, a_stop_comes_after_the_login):
+        r = keyed.get(f"{API}/controller/processes")
+        assert r.status_code == 200, r.text
+        assert "pidin" in services["shell"].commands_seen
+
+    def test_a_file_is_not_written(self, keyed, services,
+                                   a_stop_comes_after_the_login):
+        r = keyed.put(f"{API}/controller/files", json=FILE)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == CODE
+        assert r.json()["detail"]["call"] == "FtpWrite"
+        assert services["ftp"].uploaded == {}
+
+    def test_nor_deleted(self, keyed, services,
+                         a_stop_comes_after_the_login):
+        r = keyed.delete(f"{API}/controller/files",
+                         params={"path": "old.lua", "confirm": True})
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == CODE
+        assert r.json()["detail"]["call"] == "FtpDelete"
+        assert services["ftp"].deleted == []
+
+    def test_a_file_is_still_listed_and_read(
+            self, keyed, services, a_stop_comes_after_the_login):
+        r = keyed.get(f"{API}/controller/files")
+        assert r.status_code == 200, r.text
+        r = keyed.get(f"{API}/controller/files/download",
+                      params={"path": "old.lua"})
+        assert r.status_code == 200, r.text
+
+    def test_after_the_stop_they_are_sent(self, keyed, services):
+        _a_stop(keyed)
+        assert keyed.post(f"{API}/controller/shell",
+                          json=SHELL).status_code == 200
+        assert keyed.post(f"{API}/controller/restart",
+                          json=RESTART).status_code == 200
+        assert keyed.post(f"{API}/controller/reboot",
+                          json=REBOOT).status_code == 200
+        assert keyed.put(f"{API}/controller/files",
+                         json=FILE).status_code == 200
+        assert keyed.delete(f"{API}/controller/files", params={
+            "path": "old.lua", "confirm": True}).status_code == 200
+        # Without the line the gateway sends after each, to see its end.
+        assert [c for c in services["shell"].commands_seen
+                if "__fws_end" not in c] == [
+            "echo hi", "echo restarted", "echo rebooted"]
+        assert services["ftp"].uploaded == {"/fruser/new.lua": b"-- new\n"}
+        assert services["ftp"].deleted == ["/fruser/old.lua"]
+
+
 SANDER = {"compliance": "active_flange", "device": "test flange",
           "force_min_n": 5, "force_max_n": 100, "stroke_mm": 35,
           "tool_mass_kg": 5.2, "robot_payload_kg": 20,
@@ -905,6 +1441,14 @@ class TestWhatIsNeverRefused:
         assert [status for status, _ in answers] == [200] * 12
         assert {body["result"] for _, body in answers} == {"ok"}
         assert asked.count("SetDO") == 12
+
+    def test_switching_a_sander_on_the_network_off(
+            self, client, box, a_network_sander, a_stop_is_running):
+        r = client.post(f"{API}/sanding/sander/off")
+        assert r.status_code == 200, r.text
+        assert r.json()["result"] == "ok"
+        # The stop's own, and this one.
+        assert _until(lambda: box.calls == [STOP_AT_THE_BOX] * 2), box.calls
 
     def test_the_heartbeat_of_a_lease_and_its_release(self, client,
                                                       a_stop_is_running):

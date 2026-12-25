@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import socket
 import time
+from collections.abc import Callable
 
 from . import ServiceAuthError, ServiceTimeout, ServiceUnavailable
 
@@ -268,11 +269,18 @@ class ShellClient:
 def run_command(host: str, command: str, *, port: int = 23, user: str = "root",
                 password: str = "", prompt: str = "#",
                 connect_timeout_s: float = 8.0,
-                command_timeout_s: float = 20.0) -> ShellResult:
-    """Connect, log in, run one command, close."""
+                command_timeout_s: float = 20.0,
+                first: Callable[[], None] | None = None) -> ShellResult:
+    """Connect, log in, run one command, close.
+
+    `first` is called after the login, right before the command is sent.
+    What it raises goes to the caller, and the command is not sent. It is
+    how a command is held against a stop (services_api.py)."""
     client = ShellClient(host, port, user=user, password=password,
                          prompt=prompt, connect_timeout_s=connect_timeout_s,
                          command_timeout_s=command_timeout_s)
     with client:
         client.login()
+        if first is not None:
+            first()
         return client.run(command)

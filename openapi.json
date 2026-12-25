@@ -14567,7 +14567,7 @@
     },
     "/api/v1/sanding/sander/on": {
       "post": {
-        "description": "Start the sander at a speed. Starts a rotating tool; moves nothing.\n\nRefused unless a stop would switch it off again. With a network link\nevery gateway stop tells the box to stop the sander, and the start is\nonly sent while the sander's status feed answers. With a controller\noutput, that output must be in [safety] safe_outputs. Either way the\nmotion lease must be held so the watchdog covers this client, and\nwhere an extraction input is mapped it must read on.",
+        "description": "Start the sander at a speed. Starts a rotating tool; moves nothing.\n\nRefused unless a stop would switch it off again. With a network link\nevery gateway stop tells the box to stop the sander, and the start is\nonly sent while the sander's status feed answers. With a controller\noutput, that output must be in [safety] safe_outputs. Either way the\nmotion lease must be held so the watchdog covers this client, and\nwhere an extraction input is mapped it must read on.\n\nA start that a stop has overtaken is not carried out: 409 with\n`detail.code` \"overtaken_by_stop\", as for a command to the\ncontroller (POST /api/v1/motion/stop). With a network link the\ngateway looks for a stop before the start goes to the box and\nagain when the box has answered. If a stop began in between, the\nbox is told to stop once more, and `detail.stopped_again` says\nwhether it took that: \"ok\", or the error, and then the sander may\nbe running.",
         "operationId": "sander_on_api_v1_sanding_sander_on_post",
         "parameters": [
           {

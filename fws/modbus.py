@@ -28,6 +28,7 @@ import socket
 import struct
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 BIT_TABLES = {"coil": 1, "discrete_input": 2}
@@ -113,9 +114,14 @@ class ModbusClient:
                 return body
             # An answer to a request this client gave up on. Skip it.
 
-    def _request(self, pdu: bytes, timeout: float | None = None) -> bytes:
+    def _request(self, pdu: bytes, timeout: float | None = None,
+                 first: Callable[[], None] | None = None) -> bytes:
         timeout = self.timeout if timeout is None else timeout
         with self._lock:
+            if first is not None:
+                # With the device in hand: no other request to it goes out
+                # between this look and what is sent below.
+                first()
             body = b""
             for attempt in (1, 2):
                 was_open = self._sock is not None
@@ -172,8 +178,14 @@ class ModbusClient:
 
     # --------------------------------------------------------------- writes
     def write(self, table: str, address: int, value: int,
-              timeout: float | None = None) -> None:
-        """Write one coil or one holding register."""
+              timeout: float | None = None,
+              first: Callable[[], None] | None = None) -> None:
+        """Write one coil or one holding register.
+
+        `first` is called with this device in hand, before anything is
+        sent: no other request to the device goes out between that call
+        and this write. What it raises goes to the caller, and nothing is
+        sent. It is how a write is held against a stop (signals.py)."""
         if table == "coil":
             pdu = struct.pack(">BHH", 5, address, 0xFF00 if value else 0)
         elif table == "holding_register":
@@ -182,7 +194,7 @@ class ModbusClient:
             pdu = struct.pack(">BHH", 6, address, int(value))
         else:
             raise ModbusError(f"{table} cannot be written")
-        echo = self._request(pdu, timeout)
+        echo = self._request(pdu, timeout, first)
         if echo != pdu[1:]:
             raise ModbusError("the device did not echo the write")
 

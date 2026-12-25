@@ -360,6 +360,49 @@ In the same test as above the start request is answered `409` after the
 stop and the simulator's program does not run, and the six requests for an
 output are answered `409` with no `SetDO` sent.
 
+**What does not go over the link is held the same way.** Three kinds of
+command leave the gateway by another way, so the link to the controller
+holds them against nothing:
+
+- the start of a sander that is switched over the network
+  (`POST /sanding/sander/on`, which also changes the speed of one that
+  runs);
+- a write to an output on a Modbus device (`PUT /signals/{name}`, an end
+  effector's action, a gripper that is switched by such outputs);
+- what changes something through the controller's own shell or its file
+  service, where `[services]` in the configuration turns those on
+  (`POST /controller/shell`, `/controller/restart` and `/controller/reboot`,
+  `PUT` and `DELETE /controller/files`).
+
+On the simulator a "sander on" asked the controller first whether the
+extraction runs, that question waited for the link through a stop, and the
+sander was started after the stop had switched it off. A write that waited
+for its Modbus device through a stop was sent after it, and so was a shell
+command when the stop came during the login. All three were found in review
+of this change. None has been seen on a cell.
+
+They are now refused like a command to the controller, with the same
+`code`; `call` is `SanderStart`, `ModbusWrite`, `ShellCommand`,
+`ControllerRestart`, `ControllerReboot`, `FtpWrite` or `FtpDelete`.
+
+- A **Modbus write** looks for a stop with the device in hand. What a stop
+  writes to that device waits for the same hand, so it comes after the
+  write or instead of it.
+- The **sander's box** has no such hand. The gateway looks before the start
+  goes out, and once more when the box has answered. If a stop began or ran
+  in between, the gateway cannot tell which of the two the box took first.
+  It tells the box to stop once more and answers `409` with
+  `stopped_again`: `"ok"`, or `"error: ..."` when the box did not take that
+  stop. Then the sander may be running, and `message` says so. A start that
+  went out this way is in the audit log as `sanding.sander.on` with
+  `overtaken_by_stop`.
+- A command for the **controller's shell or file service** is looked at
+  after the login, right before it is sent. One that is under way when a
+  stop begins runs to its end. A shell command is written to the audit log
+  before it runs; one that was not sent gets a second entry with
+  `sent: false`. Listing processes and reading files are questions, and
+  are not refused.
+
 What this does not cover:
 
 - **A command that is on the wire** when the stop arrives. The stop waits
@@ -380,7 +423,9 @@ What this does not cover:
   program.
 - **One call of the stop path by itself**, such as the sander switched off
   or the arm taken out of hand-guide, is not a stop routine. It keeps
-  nothing out and cancels nothing.
+  nothing out and cancels nothing: a "sander on" that was asked for before
+  `POST /sanding/sander/off` and is still under way starts the sander after
+  it.
 - **A route that keeps a driver error inside its own answer** says the
   reason in that answer's words, without the code. The check before a
   hand-guided replay is one.

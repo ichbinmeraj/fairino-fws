@@ -2925,7 +2925,7 @@ app.include_router(build_zones_api(
 # unless its feature flag is on; privileged ones require auth (enforced at
 # startup by config.check_safe_to_start).
 app.include_router(build_services_api(
-    lambda: settings, lambda: control, _audit,
+    lambda: settings, lambda: control, _audit, lambda: driver,
 ))
 
 

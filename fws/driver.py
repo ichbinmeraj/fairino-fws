@@ -835,9 +835,10 @@ class RobotDriver:
         """
         # What a stop routine sends on its own thread, and a call of the
         # stop path wherever it comes from: neither waits for a routine to
-        # end, and neither is refused because of one.
+        # end, and neither is refused because of one. (not_overtaken is
+        # what lets the routine's own calls through.)
         own = bool(getattr(self._routine, "depth", 0))
-        refusable = not own and not (priority and ask_again)
+        refusable = not (priority and ask_again)
         if not full_access() and (method in FORBIDDEN
                                   or method.startswith("system.")):
             raise RobotError(f"introspection is blocked: {method}")
@@ -1246,16 +1247,41 @@ class RobotDriver:
         asked_now around it: the gateway's own work in the background) is
         not refused either. It waits for the link like a question.
         """
+        if not is_read(method):
+            self.not_overtaken(method)
+
+    def not_overtaken(self, call: str) -> None:
+        """Raise Overtaken for `call`, a command, when a request asked for
+        it (asked_now) and a stop routine is running, or one has ended
+        since that request arrived. Nothing is sent to find that out.
+
+        _call asks this for every command it sends. It is there by itself
+        for the commands that do not go over this link, which this link
+        therefore holds against nothing: the start of a tool on the
+        network, a write to a device on Modbus. Whoever sends one asks
+        here first, under the name the refusal is to carry.
+
+        Nobody has the link in hand at that moment, so a stop can begin
+        as soon as this has returned. Who sends such a command either
+        looks again when it has been sent, and undoes it (the start of a
+        sander on the network), or looks while holding what the stop's own
+        command to the same device waits for (a write to a Modbus device).
+
+        What a stop routine sends itself, on its own thread, is never
+        refused, here as in _call.
+        """
+        if getattr(self._routine, "depth", 0):
+            return
         asked = _asked.get()
-        if asked is None or is_read(method):
+        if asked is None:
             return
         if self._lock.reserved():
-            raise Overtaken(method, running=True)
+            raise Overtaken(call, running=True)
         # `<=`: where the clock gives both the same reading, the request
         # counts as the earlier one. That is the side on which nothing is
         # sent.
         if asked <= self._lock.unreserved_at:
-            raise Overtaken(method, running=False)
+            raise Overtaken(call, running=False)
 
     def stop_call(self, method: str, *args: Any) -> Any:
         """Send one stop-path command: front of the queue, past the breaker.

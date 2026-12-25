@@ -101,8 +101,12 @@ class OvertakenByStop(Refused):
 
     Nothing is wrong with the request or the controller. Decide again
     whether it is still wanted, and send it again if it is: this client
-    never does that by itself. `call` is the controller command that was
-    not sent."""
+    never does that by itself. `call` is the command that was not sent.
+
+    One command can have gone out all the same: the start of a sander that
+    is switched over the network, when a stop began before the sander's
+    box had answered. The gateway has then told the box to stop again, and
+    `detail["stopped_again"]` says whether the box took that."""
 
     def __init__(self, status: int, detail: Any, path: str) -> None:
         super().__init__(status, detail, path)
