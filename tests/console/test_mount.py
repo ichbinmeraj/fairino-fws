@@ -965,6 +965,24 @@ class TestAReplayThePanelCannotStop:
         out = self._speed_line(tmp_path, [{"known": False}, 25, 20.8])
         assert "unknown" in out and "Set it before Play" in out
 
+    def test_a_speed_the_gateway_no_longer_vouches_for_is_said(
+            self, tmp_path):
+        """Set from here once, and the gateway has lost sight of the
+        controller since: the card says why and what was last set, and does
+        no sums with that value."""
+        why = ("The status connection the gateway had to the controller "
+               "when the speed was set has ended since, as it does when "
+               "the controller restarts.")
+        out = self._speed_line(tmp_path, [
+            {"known": False, "percent": None, "why": why,
+             "last_set": {"percent": 100, "set_at": 1.0, "age_s": 7200}},
+            25, 20.8])
+        assert out.startswith("unknown. ")
+        assert why in out
+        assert "last set from here to 100% (2 h ago)" in out
+        assert "Set it again before Play" in out
+        assert "of the recorded speed" not in out
+
     def test_the_card_does_the_multiplication(self, tmp_path):
         """25% of a 5% global speed took 22 minutes on the FR20."""
         out = self._speed_line(tmp_path, [

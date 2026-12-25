@@ -583,6 +583,53 @@ class TestTheGlobalSpeedIsPartOfAReplay:
         assert r.json()["detail"]["code"] == "global_speed_unknown"
         assert _names(fake, "ProgramRun") == []
 
+    def _the_controller_restarts(self, fake):
+        """Every status connection ends, and the gateway's reader has made
+        a new one that carries fresh status."""
+        before = app_mod.telemetry.links
+        assert fake.drop_status_clients() >= 1
+        assert _wait(lambda: app_mod.telemetry.links > before
+                     and app_mod.telemetry.snapshot()["fresh"], timeout=8.0)
+
+    def test_a_replay_is_refused_after_the_controller_may_have_restarted(
+            self, client, fake):
+        """The gateway set 100 and then lost sight of the controller: what
+        the controller's global speed is now, nobody has said."""
+        h = _lease(client)
+        self._ready(client, fake, h)
+        _speed(client, h, 100)
+        self._the_controller_restarts(fake)
+        fake.state.joints = list(
+            app_mod.path_store.get("demo")["start_joints"])
+        time.sleep(0.3)
+        sent = len(_names(fake, "SetSpeed"))
+        r = client.post(f"{REC}/demo/replay", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 409, r.text
+        d = r.json()["detail"]
+        assert d["code"] == "global_speed_unknown"
+        assert "status connection" in d["why"] and d["why"] in d["message"]
+        assert d["last_set"]["percent"] == 100
+        assert d["message"].endswith(
+            "Set it first with PUT /api/v1/robot/speed.")
+        # Nothing was started, and the old value was not sent again.
+        assert _names(fake, "ProgramRun") == []
+        assert len(_names(fake, "SetSpeed")) == sent
+
+    def test_and_runs_once_the_speed_has_been_set_again(self, client, fake):
+        h = _lease(client)
+        self._ready(client, fake, h)
+        _speed(client, h, 100)
+        self._the_controller_restarts(fake)
+        fake.state.joints = list(
+            app_mod.path_store.get("demo")["start_joints"])
+        time.sleep(0.3)
+        _speed(client, h, 100)
+        r = client.post(f"{REC}/demo/replay", headers=h,
+                        json={"confirm": True})
+        assert r.status_code == 200, r.text
+        assert _names(fake, "ProgramRun") != []
+
     def test_the_confirmation_says_how_long_it_will_take(self, client, fake):
         h = _lease(client)
         self._ready(client, fake, h)

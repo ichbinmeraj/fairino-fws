@@ -107,6 +107,10 @@ class Telemetry:
             maxlen=RATE_SAMPLES)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        #: How many status connections this reader has made. A controller
+        #: that restarts cannot keep one, so the same number later is the
+        #: same controller run (fws/global_speed.py).
+        self.links = 0
 
     # -- lifecycle --------------------------------------------------------
     def start(self) -> None:
@@ -199,6 +203,7 @@ class Telemetry:
                     buf = b""
                     # A new connection starts the counter comparison again:
                     # the gap across a reconnect is not a count of lost frames.
+                    self.links += 1
                     self._set(connected=True, error=None, counter=None)
 
                 chunk = sock.recv(4096)

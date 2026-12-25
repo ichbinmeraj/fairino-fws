@@ -541,6 +541,11 @@ class CndeTelemetry:
         #: well under a second; `auto` slows it once the 8083 frame stands
         #: in.
         self.retry_s = 0.25
+        #: How many status connections this reader has made: it goes up
+        #: when a configuration has been accepted on a new connection. A
+        #: controller that restarts cannot keep one, so the same number
+        #: later is the same controller run (fws/global_speed.py).
+        self.links = 0
 
     # -- lifecycle -------------------------------------------------------
     def start(self) -> None:
@@ -659,6 +664,7 @@ class CndeTelemetry:
                 split = Splitter()
                 decoder, early = self.configure(sock, split)
                 self.ever_configured = True
+                self.links += 1
                 self._set(connected=True, error=None)
                 for data in early:
                     self._on_data(decoder, data)

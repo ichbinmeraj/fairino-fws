@@ -464,6 +464,10 @@ class FakeController:
         self.gripper_part_at: int | None = None
         self._frame_counter = 0
         self._stream_client_connected = False
+        #: Every status connection that is open now, 8083 and CNDE, for
+        #: drop_status_clients().
+        self._status_conns: set[socket.socket] = set()
+        self._status_conns_lock = threading.Lock()
         self._pending_upload: str | None = None
         self._pending_download: bytes | None = None
         self.files: dict[str, bytes] = {}
@@ -1767,7 +1771,24 @@ class FakeController:
         finally:
             conn.settimeout(timeout)
 
+    def drop_status_clients(self) -> int:
+        """End every status connection, 8083 and CNDE, as a controller that
+        restarts does: none of them survives it. The ports stay open, so a
+        client that connects again is served. Returns how many it ended."""
+        with self._status_conns_lock:
+            conns = list(self._status_conns)
+        for conn in conns:
+            with contextlib.suppress(OSError):
+                conn.shutdown(socket.SHUT_RDWR)
+        return len(conns)
+
+    def _status_conn(self, conn: socket.socket, there: bool) -> None:
+        with self._status_conns_lock:
+            (self._status_conns.add if there
+             else self._status_conns.discard)(conn)
+
     def _push_frames(self, conn: socket.socket) -> None:
+        self._status_conn(conn, True)
         try:
             with contextlib.suppress(OSError):
                 # A client that hangs up at once is still a moment behind
@@ -1786,6 +1807,7 @@ class FakeController:
             # Release the single-client slot even if the peer vanished, or the
             # fake would refuse every reconnect for the rest of the run.
             self._stream_client_connected = False
+            self._status_conn(conn, False)
             with contextlib.suppress(OSError):
                 conn.close()
             self._on_stream_lost()
@@ -1898,6 +1920,7 @@ class FakeController:
     def _cnde_client(self, conn: socket.socket) -> None:
         from .. import cnde
         self.cnde_clients += 1
+        self._status_conn(conn, True)
         split = cnde.Splitter()
         names: list[str] = []
         period = 0.1
@@ -1970,6 +1993,7 @@ class FakeController:
         finally:
             sending.clear()
             self.cnde_clients -= 1
+            self._status_conn(conn, False)
             with contextlib.suppress(OSError):
                 conn.close()
 

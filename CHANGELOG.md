@@ -95,6 +95,29 @@ Run on the simulator only.
   simulator only. An install asks a controller nothing it was not asked
   before: the CNDE configuration is the one sent at every start.
 
+- `GET /api/v1/robot/speed` answered `"known": true` with the stored
+  percentage for good once the speed had been set through the gateway:
+  also after the controller had restarted, and after the gateway had. No
+  robot software FWS has met has a read for the global speed, and whether
+  a controller keeps it over a restart is not known here. Seen on an FR20
+  cell on 24 Dec 2026: after a power cut the gateway answered "100, known"
+  from a value stored the day before, and a start check that asks "is it
+  100" would have passed. The gateway now vouches for the value only while
+  it has kept the controller in view since: this gateway process set it,
+  and the status connection it had to the controller then is the one it
+  has now. A controller that restarts cannot keep a connection; late
+  status on a connection that holds changes nothing. For a client: when
+  `known` is false, `percent`, `set_at` and `age_s` are null, the new
+  `why` says which case it is, and the new `last_set` holds what was last
+  set through the gateway. A hand-guided replay is refused with
+  `global_speed_unknown` until the speed has been set again, and the
+  refusal carries `why` and `last_set`; it no longer sends a stored value
+  to the controller that was set before the gateway lost sight of it. So
+  the first replay after a restart or an update of the gateway needs the
+  speed set once more. The console's replay card says why and what was
+  last set. `robot_speed.json` is written as before. Run on the simulator
+  only. An install asks the controller nothing new.
+
 ## [0.1.0a22] — 2026-12-24
 
 One change: the path check judges a joint move on the joints its line

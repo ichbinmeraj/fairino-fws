@@ -103,9 +103,14 @@ The FR20 went from 3.8.1.1 to 3.9.8 through 3.8.2.1 in December 2026.
   you mean after any write.
 - Asking for a tool digital input above index 1 raised a controller fault.
   FWS refuses the index without asking.
-- The global speed cannot be read back on 3.8. After anyone used the pendant
-  or the WebApp, a cached value can be wrong, and a replay multiplies its own
-  speed by the global one. Set it again before a replay.
+- The global speed cannot be read back on 3.8, and no read for it was found
+  on 3.9.8 either (FR20, December 2026). After anyone used the pendant or
+  the WebApp, a cached value can be wrong, and a replay multiplies its own
+  speed by the global one. Set it again before a replay. Whether a
+  controller keeps its global speed over a restart is not known here, so
+  from 0.1.0a23 the gateway stops vouching for the value it set once the
+  controller may have restarted (`GET /robot/speed`, in
+  [Teach and release](teach-and-release.md)).
 - A wrong payload weakens collision detection and force control. From the 3.9
   SDKs a payload is numbered and tied to a tool.
 - In hand-guide mode, a joint reaching its soft limit raised fault 3/6, and

@@ -94,6 +94,31 @@ While a program runs, `GET /execution` gives the state and, where the firmware
 supports it, the current line. `PUT /robot/speed` changes the speed override.
 An approval can carry a `speed_cap_pct`; the run answer reports it.
 
+`GET /robot/speed` answers the global speed as far as the gateway vouches for
+it. No robot software FWS has met has a read for it, so the gateway goes by
+what was set through it, and only while it has kept the controller in view
+since: this gateway process set the value, and the status connection it had to
+the controller then is the one it has now. A controller that restarts cannot
+keep that connection. Late status on a connection that holds changes nothing.
+Otherwise the answer says so (shortened):
+
+```json
+{"percent": null, "known": false,
+ "why": "The status connection the gateway had to the controller when the speed was set has ended since, as it does when the controller restarts.",
+ "last_set": {"percent": 100, "set_at": 1798044180.0, "age_s": 68412.3}}
+```
+
+`why` is one of four: never set through this gateway; set before the gateway
+was restarted; set while the gateway had no status connection; the connection
+has ended since. A check that reads `percent` for a number then fails, and a
+hand-guided replay is refused with `global_speed_unknown` until the speed has
+been set again. That includes the first replay after the gateway itself was
+restarted or updated: a gateway that was not running cannot say what the
+controller did meanwhile, and a power cut takes both.
+
+The pendant can change the global speed at any time without the gateway
+seeing it. `note` in the answer says so, whatever `known` is.
+
 ## Hand-guide mode
 
 Moving the arm by hand, and recording points while doing it, has its own
