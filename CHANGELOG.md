@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+- `fws --check` and the lines at a start end with the motion limits in force:
+  the largest jog step of a joint, of a line and of a rotation, the speed cap,
+  the standoff from the joint limits, and the floor, or "no floor" when
+  `limits.z_floor_mm` is not set. `GET /api/v1/system/health` gives the same
+  values to a program under `config.limits`, with `in_force`. No line of the
+  check and no field of health named a limit before, so a floor of 12 where
+  120 was meant could be seen only in the file. Under full access the line
+  begins with "NOT IN FORCE", because full access lifts every one of these
+  limits. `fws --check` prints one line more; its other lines are unchanged.
+
 ### Fixed
 - A setting the gateway does not know is refused, as the deployment page has
   said since the first release. It was true of a section the gateway does

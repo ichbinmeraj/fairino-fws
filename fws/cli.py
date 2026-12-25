@@ -337,11 +337,11 @@ def _serve(args, overrides: dict, configure_app, started: list) -> int:
 
     if args.check:
         print("configuration OK")
-        for k, v in settings.summary().items():
+        for k, v in settings.summary_lines():
             print(f"  {k:16s} {v}")
         return 0
 
-    for k, v in settings.summary().items():
+    for k, v in settings.summary_lines():
         print(f"  {k:16s} {v}")
     if not settings.auth.enabled:
         print("  note             loopback only; tunnel with "
