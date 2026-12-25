@@ -764,9 +764,9 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
         waits = []
         acquire = lock.acquire
 
-        def noting(*, priority=False, timeout=None):
+        def noting(*, timeout=None, **how):
             waits.append(timeout)
-            return acquire(priority=priority, timeout=timeout)
+            return acquire(timeout=timeout, **how)
 
         monkeypatch.setattr(lock, "acquire", noting)
         assert _until(

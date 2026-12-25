@@ -15,6 +15,7 @@ from pydantic import Field
 
 from .access import full_access
 from .control import LeaseRefused
+from .driver import Overtaken
 from .finite_model import FiniteModel
 from .services import (
     ServiceAuthError,
@@ -79,7 +80,7 @@ def _http_from_service_error(e: ServiceError) -> HTTPException:
     return HTTPException(502, str(e))
 
 
-def build(get_settings, get_control, audit) -> APIRouter:
+def build(get_settings, get_control, audit, get_driver) -> APIRouter:
 
     def _svc(get_settings):
         return get_settings().services
@@ -103,13 +104,37 @@ def build(get_settings, get_control, audit) -> APIRouter:
             get_settings().robot.ip, s.ftp_port, user=s.ftp_user,
             password=s.ftp_password, timeout_s=s.connect_timeout_s)
 
-    def _run_shell(command: str) -> shell_mod.ShellResult:
+    def _not_overtaken(call: str) -> None:
+        """These services are not behind the link to the controller, where
+        a command is held against a stop (RobotDriver._call). So what
+        changes something through one of them is held against a stop here:
+        after the login, right before it is sent. Raises driver.Overtaken,
+        which the gateway answers 409. A stop that begins once the command
+        is under way does not end it."""
+        get_driver().not_overtaken(call)
+
+    def _run_shell(command: str, first=None) -> shell_mod.ShellResult:
         s = _svc(get_settings)
         return shell_mod.run_command(
             get_settings().robot.ip, command, port=s.shell_port,
             user=s.shell_user, password=s.shell_password, prompt=s.shell_prompt,
             connect_timeout_s=s.connect_timeout_s,
-            command_timeout_s=s.command_timeout_s)
+            command_timeout_s=s.command_timeout_s, first=first)
+
+    def _command_on_the_shell(action: str, command: str,
+                              call: str) -> shell_mod.ShellResult:
+        """A command that changes something, as `action` in the audit log.
+
+        Recorded before it runs, so that a command which hangs the shell
+        has left a record of what was attempted. One that a stop overtook
+        during the login is not sent, and a second entry says so."""
+        audit(action, command=command)
+        try:
+            return _run_shell(command, first=lambda: _not_overtaken(call))
+        except Overtaken:
+            audit(action, command=command, sent=False,
+                  overtaken_by_stop=True)
+            raise
 
     # ------------------------------------------------------------- status
     @router.get("/controller/services")
@@ -200,6 +225,7 @@ def build(get_settings, get_control, audit) -> APIRouter:
             raise HTTPException(422, f"content_base64 is not valid: {e}") from e
         try:
             with _ftp_client() as c:
+                _not_overtaken("FtpWrite")
                 n = c.upload(req.path, body)
         except ServiceError as e:
             raise _http_from_service_error(e) from e
@@ -218,6 +244,7 @@ def build(get_settings, get_control, audit) -> APIRouter:
         _lock("config", x_fws_control_token)
         try:
             with _ftp_client() as c:
+                _not_overtaken("FtpDelete")
                 c.delete(path)
         except ServiceError as e:
             raise _http_from_service_error(e) from e
@@ -263,11 +290,9 @@ def build(get_settings, get_control, audit) -> APIRouter:
             raise HTTPException(400, "resend with confirm=true: this runs as "
                                      "root on the controller")
         _lock("config", x_fws_control_token)
-        # Audit before running, so a command that wedges the shell still leaves
-        # a record of what was attempted.
-        audit("controller.shell", command=req.command)
         try:
-            r = _run_shell(req.command)
+            r = _command_on_the_shell("controller.shell", req.command,
+                                      "ShellCommand")
         except ServiceError as e:
             raise _http_from_service_error(e) from e
         return r.as_dict()
@@ -296,9 +321,10 @@ def build(get_settings, get_control, audit) -> APIRouter:
                 "required: restarting the application interrupts whatever the "
                 "arm is doing"))
         _lock("config", x_fws_control_token)
-        audit("controller.restart", command=s.shell_restart_command)
         try:
-            r = _run_shell(s.shell_restart_command)
+            r = _command_on_the_shell("controller.restart",
+                                      s.shell_restart_command,
+                                      "ControllerRestart")
         except ServiceError as e:
             raise _http_from_service_error(e) from e
         return {"restarted": True, "command": s.shell_restart_command,
@@ -325,12 +351,13 @@ def build(get_settings, get_control, audit) -> APIRouter:
                 "required: a reboot de-energises the arm and the controller "
                 "must come back on its own"))
         _lock("config", x_fws_control_token)
-        audit("controller.reboot", command=s.shell_reboot_command)
         try:
             # A dropped connection mid-command is success, not failure: it may
             # arrive as timeout, clean FIN, or RST. Only auth failure or an
             # unreachable port before the command lands is a real error.
-            r = _run_shell(s.shell_reboot_command)
+            r = _command_on_the_shell("controller.reboot",
+                                      s.shell_reboot_command,
+                                      "ControllerReboot")
             output = r.output
         except (ServiceTimeout, ServiceUnavailable):
             output = "(no clean reply; expected -- the controller went down)"

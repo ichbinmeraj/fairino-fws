@@ -92,8 +92,6 @@
   does. That is why the two reads above are also kept off the link during a
   run (under Changed). Not tested either: Windows and macOS, where shutting
   down a socket that another thread is reading may not wake that thread.
-  A command that was waiting for the link when the stop came is still sent
-  after it, as before; this change does not touch that.
 - **A stop no longer waits for a thread of the web server.** Routes that
   are plain functions share forty worker threads, and a request that asks
   the controller something keeps its thread while it waits for the link,
@@ -114,6 +112,64 @@
   hangs up before the answer, also while it waits for one of the eight
   threads. Every other request still shares the forty and can still wait
   about 10 s for one when the controller answers late.
+- **What was asked for before a stop is no longer carried out after it.**
+  A call that waited for the link while a stop went through was sent as
+  soon as the stop was done. On the simulator, with a read on the wire that
+  was answered 3 s late, a request to start a program arrived and then a
+  stop. The stop ended the read and ran, the questions of the start request
+  were answered after it, `ProgramRun` was sent, and the simulator's program
+  ran after the stop. Six requests that set an output were sent after the
+  stop in the same way. Found on the simulator while testing the two fixes
+  above; not seen on a cell.
+
+  While a stop routine runs, the link is now kept for it: from the
+  routine's first call to its last only the calls of a stop are sent. A
+  read that arrives waits until the routine has ended and is then asked,
+  and so does what the gateway sends by itself, such as the counter of a
+  program's heartbeat. A command that a request asked for is not sent when
+  a stop routine is running, or has ended since the request arrived. That
+  request is answered `409` with `detail.code` `overtaken_by_stop`,
+  `detail.call` (the command that was not sent) and `detail.message`; its
+  caller sends it again if it is still wanted, and a request that arrives
+  after the stop is carried out as before. In the same test the start
+  request is now answered 409 and the program does not run. Never refused
+  this way: the three stop routes, `POST /api/v1/sanding/sander/off`,
+  `POST /api/v1/control/heartbeat` and `DELETE /api/v1/control`.
+  `fws.client` raises `OvertakenByStop` for this answer.
+
+  A command is whatever the gateway does not know to be a read, and that
+  includes fetching a file from the controller: `GET /api/v1/programs/{name}`,
+  `POST /api/v1/programs/{name}/validate` and the path check before a start
+  are answered 409 as well when a stop comes while they are under way. A
+  command that is already on the wire when the stop arrives is waited for,
+  as before. Not covered: a job that a request started and that runs on after
+  its answer (the install of robot software), which waits for the stop and
+  is then sent, and the downloads the gateway makes over a connection of
+  their own (a backup, a snapshot, the controller's log).
+
+  Three kinds of command do not go over the link, and it held them against
+  nothing: the start of a sander that is switched over the network, a write
+  to an output on a Modbus device, and what changes something through the
+  controller's shell or its file service (`/api/v1/controller/shell`,
+  `restart`, `reboot`, and writing or deleting under
+  `/api/v1/controller/files`; all off unless the configuration turns them
+  on). On the simulator a `POST /api/v1/sanding/sander/on` that asked the
+  controller first whether the extraction runs, and waited for that answer
+  through a stop, started the sander after the stop had switched it off. A
+  write that waited for its Modbus device through a stop was sent after it,
+  and so was a shell command when the stop came during the login. All are
+  now held against a stop in the same way and answered 409 with the same
+  code; `detail.call` is `SanderStart`, `ModbusWrite`, `ShellCommand`,
+  `ControllerRestart`, `ControllerReboot`, `FtpWrite` or `FtpDelete`. A
+  shell command that was not sent has a second entry in the audit log, with
+  `sent: false`. The sander's box takes
+  its commands in whatever order they reach it, so the gateway looks again
+  when the box has answered the start: if a stop began meanwhile it tells
+  the box to stop once more, and the answer has `detail.stopped_again`
+  (`ok`, or the error when the box did not take it). That start is in the
+  audit log with `overtaken_by_stop`. Found in review; not seen on a cell.
+  `POST /api/v1/sanding/sander/off` is no stop routine: a start that was
+  asked for before it and is still under way is sent after it.
 - `POST /api/v1/execution/stop`, which the console's program card sends,
   sent `ProgramStop` and `StopMotion` as ordinary calls. They waited in the
   queue for the link behind whatever was there (3.99 s on the simulator,

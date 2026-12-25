@@ -24,6 +24,14 @@ THE ORDER IS THE POINT.
    running and could have set the output again. Writing it a second time once
    the program is stopped closes that gap for the price of one call per output.
 
+From the first step to the last the link to the controller is kept for the
+stop (RobotDriver.a_stop): only the calls of a stop are sent, a question
+that arrives waits until the routine has ended, and a command that a
+request asked for before then is not sent at all. Before that, whatever
+waited for the link was sent as soon as the stop was through: on the
+simulator a request to start a program, which had waited behind a slow
+read, started the program after the stop (25 Dec 2026).
+
 Every step runs even if an earlier one fails: a controller that refuses one
 call may honour the next. That holds whatever a step fails with. The driver
 reports a controller that refuses or does not answer in its own two errors,
@@ -200,6 +208,12 @@ def _stop_program_if_running(driver) -> str:
 #: as (result name, callable(driver) -> "ok" | "error: ..." | None). They run
 #: after the motion commands. Only for steps that make the cell safer, such
 #: as taking the arm out of hand-guide mode (fws/handguide.py).
+#:
+#: What a step sends to the controller it sends through
+#: RobotDriver.stop_call, here and in FIRST_ON_STOP: to the front of the
+#: queue and past the circuit breaker. A step in FIRST_ON_STOP has a thread
+#: of its own, and an ordinary call made there would wait until the routine
+#: has ended, because the link is kept for the stop until then.
 AFTER_STOP: list[tuple[str, Any]] = []
 
 #: Steps started at the very beginning of every stop, each on its own thread,
@@ -266,6 +280,21 @@ def _link(waits: list[dict[str, Any]], took_s: float) -> dict[str, Any]:
             "took_s": round(took_s, 3)}
 
 
+@contextlib.contextmanager
+def _as_a_stop(driver):
+    """Tell the driver that a stop routine runs from here to the end of
+    the block (RobotDriver.a_stop): until then nothing but a stop gets the
+    link, and a command some request asked for is not sent.
+
+    A stop must run whatever becomes of that, so a driver that cannot say
+    it (a stand-in in a test, one from before 0.1.0a25) changes nothing
+    about the steps: they run as they did."""
+    with contextlib.ExitStack() as told:
+        with contextlib.suppress(Exception):
+            told.enter_context(driver.a_stop())
+        yield
+
+
 def stop_program(driver) -> dict[str, Any]:
     """What POST /execution/stop sends: ProgramStop, then StopMotion.
 
@@ -279,10 +308,12 @@ def stop_program(driver) -> dict[str, Any]:
     Each is attempted whatever became of the other. Never raises; returns
     the two `results` and `link`, what the calls waited for (see _link).
     It is not the stop routine: it drives no safe output and ends no jog.
+    It is a stop all the same, and the link is kept for it as for that
+    routine (see _as_a_stop).
     """
     started = time.monotonic()
     results: dict[str, str] = {}
-    with stop_waits() as waits:
+    with _as_a_stop(driver), stop_waits() as waits:
         for name, send in (("ProgramStop", driver.program_stop),
                            ("StopMotion", driver.stop_motion)):
             try:
@@ -316,7 +347,7 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
     device that does not answer cannot delay the motion stop.
     """
     started = time.monotonic()
-    with stop_waits() as waits:
+    with _as_a_stop(driver), stop_waits() as waits:
         out = _steps(driver, safe_outputs, abortables, program=program,
                      motion=motion, signals=signals)
     out["link"] = _link(waits, time.monotonic() - started)

@@ -30,7 +30,7 @@ from . import onrobot, sanding_program, sequences, stopping, tool_table
 from . import sanding as model
 from .access import full_access
 from .control import LeaseRefused
-from .driver import RobotError
+from .driver import Overtaken, RobotError
 from .finite_model import FiniteModel
 from .lua_lint import fatal, lint_text
 from .onrobot import OnRobotSander, SanderLinkError
@@ -47,6 +47,10 @@ from .sanding import (
 #: The last sander command, kept beside the sanding store.
 SANDER_STATE_FILENAME = "sander_state.json"
 PREFIX = "/api/v1/sanding"
+#: What the start of a sander on the network is called where it is refused
+#: because of a stop (driver.Overtaken.call). No call to the controller has
+#: this name.
+SANDER_START = "SanderStart"
 UI_PATH = "/ui/sanding"
 _UI_FILE = pathlib.Path(__file__).parent / "ui" / "sanding.html"
 # The force signal is judged over this window, sampled at this period.
@@ -748,6 +752,37 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                 f"{hw.extraction_input}: {ext['state']})"))
         return ext
 
+    def _undo_a_start(link: OnRobotSander, rpm: int, ext, request,
+                      late: Overtaken):
+        """A stop began, or ran from beginning to end, between the look
+        for one and the box's answer to the start. That stop told the box
+        to stop the sander. In which order the box took the two cannot be
+        told from here, so the box is told to stop once more, and the
+        request is answered as one that a stop overtook. Always raises."""
+        try:
+            link.stop()
+            again = "ok"
+        except SanderLinkError as e:
+            again = f"error: {e}"
+        _remember(commanded="off" if again == "ok" else "off (failed)",
+                      at=time.time(), by="a gateway stop")
+        # A start did go to the box, so it is in the record.
+        audit("sanding.sander.on", actor=_actor(request), speed_rpm=rpm,
+              link=link.host, confirmed=False, extraction=ext["state"],
+              overtaken_by_stop=True, stopped_again=again)
+        said = (f"{SANDER_START}: sent, and a stop began before the "
+                f"sander's box had answered. ")
+        if again == "ok":
+            said += ("What was asked for before a stop is not carried out "
+                     "after it, so the box was told to stop again. Ask "
+                     "again if it is still wanted.")
+        else:
+            said += (f"The box was told to stop again and did not take it "
+                     f"({again}): the sander may be running. Switch it off "
+                     f"(POST {PREFIX}/sander/off) and look at it.")
+        raise HTTPException(409, {"message": said,
+                                  "stopped_again": again}) from late
+
     def _on_by_link(link: OnRobotSander, hw, body, request, token):
         if body.speed_rpm is None:
             raise HTTPException(422, "speed_rpm is required: the sander "
@@ -769,6 +804,13 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             raise HTTPException(409, (
                 "sander not started: it reports "
                 + ", ".join(before["errors"] or [hex(before["error_flags"])])))
+        # The box is not behind the link to the controller, where a command
+        # is held against a stop (RobotDriver._call). So the start is held
+        # against one here: now, and once more when the box has answered,
+        # because between the two nothing keeps a stop out. A change of
+        # speed is the same call to the box, and goes the same way.
+        d = get_driver()
+        d.not_overtaken(SANDER_START)
         try:
             link.start(rpm)
         except SanderLinkError as e:
@@ -776,8 +818,16 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             with contextlib.suppress(SanderLinkError):
                 link.stop()
             raise HTTPException(503, f"sander not started: {e}") from e
+        # Noted before the second look, not after it: a stop that begins
+        # once the look is over is then later than this note, and the note
+        # gives way to it (GET /sander). One that the look finds is noted
+        # by what undoes the start.
         _remember(commanded="on", speed_rpm=rpm,
                       at=time.time(), by=_actor(request))
+        try:
+            d.not_overtaken(SANDER_START)
+        except Overtaken as late:
+            _undo_a_start(link, rpm, ext, request, late)
         live = link.wait_for(
             lambda st: st["target_rpm"] == rpm and not st["stopped"], 2.0)
         confirmed = bool(live["fresh"] and live.get("target_rpm") == rpm
@@ -798,6 +848,15 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         output, that output must be in [safety] safe_outputs. Either way the
         motion lease must be held so the watchdog covers this client, and
         where an extraction input is mapped it must read on.
+
+        A start that a stop has overtaken is not carried out: 409 with
+        `detail.code` "overtaken_by_stop", as for a command to the
+        controller (POST /api/v1/motion/stop). With a network link the
+        gateway looks for a stop before the start goes to the box and
+        again when the box has answered. If a stop began in between, the
+        box is told to stop once more, and `detail.stopped_again` says
+        whether it took that: "ok", or the error, and then the sander may
+        be running.
         """
         hw = _store().hardware()
         link = _link(hw)

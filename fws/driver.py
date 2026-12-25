@@ -7,6 +7,7 @@ on every call.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import errno
 import http.client
 import socket
@@ -66,6 +67,9 @@ class PriorityLock:
     for the one call already on the wire, and not for that one when it is a
     read: `on_wait` is where the driver ends a read for a stop (see
     RobotDriver._make_way). The lock itself interrupts nothing.
+
+    While a stop routine runs the lock is reserved (see reserve): only a
+    call of the stop path, and a call the routine makes itself, get it.
     """
 
     def __init__(self) -> None:
@@ -74,14 +78,22 @@ class PriorityLock:
         self._priority_waiting = 0
         # Those of them that are calls of the stop path (see stop_waiting).
         self._stops_waiting = 0
+        # The stop routines that are running (see reserve), and when one
+        # last ended (time.monotonic).
+        self._reserved = 0
+        self.unreserved_at = float("-inf")
 
     def acquire(self, *, priority: bool = False,
                 timeout: float | None = None,
-                on_wait: Any = None) -> bool:
+                on_wait: Any = None, through: bool = False) -> bool:
         """`on_wait` is for a call of the stop path, which is a priority
         caller: it is called once, when the lock is held by someone else,
         after this caller has taken its place at the front. From then on no
-        ordinary caller gets the lock before it."""
+        ordinary caller gets the lock before it.
+
+        `through` is for a call a stop routine makes itself. It waits for
+        the call that has the lock and for nothing else: not for the
+        routine it belongs to, and not for a caller who waits for that."""
         with self._cond:
             if priority:
                 stop = on_wait is not None
@@ -90,7 +102,11 @@ class PriorityLock:
                 try:
                     if self._held and stop:
                         on_wait()
-                    while self._held:
+                    # The one other call that goes to the front (the start
+                    # of a robot software install) is no stop: it keeps its
+                    # place and stays out while a stop routine runs.
+                    while self._held or (self._reserved and not stop
+                                         and not through):
                         self._cond.wait()
                 finally:
                     self._priority_waiting -= 1
@@ -98,7 +114,8 @@ class PriorityLock:
                 self._held = True
                 return True
             deadline = None if timeout is None else time.monotonic() + timeout
-            while self._held or self._priority_waiting:
+            while self._held or ((self._priority_waiting or self._reserved)
+                                 and not through):
                 if deadline is None:
                     self._cond.wait()
                     continue
@@ -112,13 +129,36 @@ class PriorityLock:
     def release(self) -> None:
         with self._cond:
             self._held = False
-            # Wake everyone only when a stop is waiting, so it is the one that
-            # gets in; otherwise one ordinary waiter is enough. Waking every
-            # waiter on every release costs real CPU when many are queued.
-            if self._priority_waiting:
+            # Wake everyone only when a stop is waiting or a stop routine
+            # runs, so that the one who may go next is among the woken;
+            # otherwise one ordinary waiter is enough. Waking every waiter
+            # on every release costs real CPU when many are queued.
+            if self._priority_waiting or self._reserved:
                 self._cond.notify_all()
             else:
                 self._cond.notify()
+
+    def reserve(self) -> None:
+        """A stop routine begins. Until the last of them has ended
+        (unreserve), the lock goes to calls of the stop path and to calls a
+        routine makes itself. Everyone else waits, however the lock stands
+        between two of the routine's calls."""
+        with self._cond:
+            self._reserved += 1
+
+    def unreserve(self) -> None:
+        with self._cond:
+            self._reserved -= 1
+            # Read in here, so that of two routines that end together the
+            # later time is the one that stays.
+            self.unreserved_at = time.monotonic()
+            if not self._reserved:
+                self._cond.notify_all()
+
+    def reserved(self) -> bool:
+        """True while a stop routine runs. Read without the lock's own
+        mutex, as stop_waiting is."""
+        return self._reserved > 0
 
     def locked(self) -> bool:
         with self._cond:
@@ -129,6 +169,7 @@ class PriorityLock:
         lock's own mutex, on purpose: the caller holds another one (see
         RobotDriver._call), and a number is read whole."""
         return self._stops_waiting > 0
+
 
 # Commands that must never reach the wire. Enforced here in the driver, below
 # the HTTP passthrough gate, so nothing that imports this class can route
@@ -231,6 +272,55 @@ class GivenUp(TransportError):
     """A read that was on the wire when a stop arrived, and was ended so
     that the stop could be sent. The controller may have answered it a
     moment later; nobody was there to read that."""
+
+
+class Overtaken(RobotError):
+    """A command that was not sent because of a stop: one is running, or
+    one has run since the request this command belongs to arrived (see
+    asked_now). Nothing went to the controller. It says nothing about the
+    controller or the link, and it does not count as a failed call.
+
+    `call` is the command."""
+
+    def __init__(self, call: str, *, running: bool) -> None:
+        super().__init__(
+            f"{call}: not sent: a stop is running. Ask again when it is "
+            f"done, if this is still wanted." if running else
+            f"{call}: not sent: a stop has run since this was asked for, "
+            f"and what was asked for before a stop is not carried out "
+            f"after it. Ask again if it is still wanted.")
+        self.call = call
+
+
+# When the work that is done in this context was asked for, as
+# time.monotonic() gave it, or None where nobody said (see asked_now). A
+# context variable and not a thread's own: it goes with a request from the
+# event loop into the worker thread that runs it.
+_asked: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "fws_asked", default=None)
+
+
+@contextlib.contextmanager
+def asked_now() -> Iterator[None]:
+    """What is sent inside this was asked for now: by a request that has
+    just arrived, which is what the gateway wraps in it, or by whatever a
+    program that uses the driver by itself counts as one piece of work.
+
+    A command sent inside it is not sent when a stop routine is running, or
+    has run since this was entered (RobotDriver.a_stop, and _call for what
+    "command" means there). A stop is asked for last and carried out
+    first; what was asked for before it is not carried out after it.
+
+    One inside another changes nothing: the work is as old as its
+    beginning."""
+    if _asked.get() is not None:
+        yield
+        return
+    mark = _asked.set(time.monotonic())
+    try:
+        yield
+    finally:
+        _asked.reset(mark)
 
 
 class _Flight:
@@ -689,6 +779,9 @@ class RobotDriver:
         # call's thread sets and clears it.
         self._flight_lock = threading.Lock()
         self._in_flight: _Flight | None = None
+        # How many stop routines run on the thread that reads this (see
+        # a_stop): what such a thread sends is the routine's own.
+        self._routine = threading.local()
         # Circuit breaker. See _call: after this many consecutive transport
         # failures the driver stops dialling for a moment instead of making
         # every caller wait out the socket timeout behind the lock.
@@ -734,7 +827,18 @@ class RobotDriver:
         _make_way). The one other call that goes to the front, the start of
         a robot software install, has priority alone and waits for that
         read as every call does.
+
+        While a stop routine runs (a_stop) the link is kept for calls of
+        the stop path and for what the routine itself sends. Every other
+        call waits here until the routine has ended, and a command some
+        request asked for is not sent at all (_not_overtaken).
         """
+        # What a stop routine sends on its own thread, and a call of the
+        # stop path wherever it comes from: neither waits for a routine to
+        # end, and neither is refused because of one. (not_overtaken is
+        # what lets the routine's own calls through.)
+        own = bool(getattr(self._routine, "depth", 0))
+        refusable = not (priority and ask_again)
         if not full_access() and (method in FORBIDDEN
                                   or method.startswith("system.")):
             raise RobotError(f"introspection is blocked: {method}")
@@ -757,6 +861,11 @@ class RobotDriver:
                     f"{method}: not sent -- {at}: {why}. XML-RPC cannot "
                     f"carry it, and what a controller makes of it is not "
                     f"known.")
+        # Before anything is asked on the command's behalf (the version
+        # of the robot software, below): that question would wait for the
+        # stop to end, and the refusal with it.
+        if refusable:
+            self._not_overtaken(method)
         if method in NOT_WHILE_A_PROGRAM_RUNS and self._held_back(
                 method, lock_wait_s, timeout_s):
             kept = self._kept.get(method)
@@ -799,7 +908,7 @@ class RobotDriver:
             asked = time.monotonic()
             met: list[tuple[str, bool] | None] = []
             self._lock.acquire(
-                priority=True,
+                priority=True, through=own,
                 on_wait=((lambda: met.append(self._make_way()))
                          if ask_again else None))
             if ask_again:
@@ -814,7 +923,7 @@ class RobotDriver:
         else:
             wait = (self._lock_wait_s if lock_wait_s is _DEFAULT_WAIT
                     else lock_wait_s)
-            if not self._lock.acquire(timeout=wait):
+            if not self._lock.acquire(timeout=wait, through=own):
                 raise LockBusy(
                     f"{method}: not attempted -- the driver was busy for "
                     f"{wait:.1f} s with other calls. Try again; a stop is "
@@ -846,6 +955,11 @@ class RobotDriver:
                     raise GivenUp(
                         f"{method}: not sent: a stop was waiting for the "
                         f"link")
+                # Once more, with the link in hand: a stop may have come
+                # and gone while this waited for it. In here, so that the
+                # link is given back.
+                if refusable:
+                    self._not_overtaken(method)
                 if method in _CHANGES_THE_PAYLOAD:
                     # Whatever comes of it, an answer kept from before may
                     # not be what the controller holds after.
@@ -1081,6 +1195,93 @@ class RobotDriver:
         """True while a call holds the connection. A hint, not a guarantee:
         it can change the moment it is read."""
         return self._lock.locked()
+
+    @contextlib.contextmanager
+    def a_stop(self) -> Iterator[None]:
+        """A stop routine runs inside this, from before its first call to
+        after its last (fws/stopping.py: safe_stop and stop_program).
+
+        Until the last routine that runs has ended, the link goes to the
+        calls of the stop path, whoever makes them, and to what this
+        routine sends on this thread. Every other call waits: a question
+        is asked when the routine has ended, and so is what the gateway
+        sends by itself in the background. Each call of a stop already
+        went to the front of the queue, but between two of them the link
+        was free, and a call that waited for it could take it there: an
+        output set again after the stop had made it safe, and before the
+        program was stopped. The routine's thread is usually the quicker
+        one; it is not when a step of the routine takes its time between
+        two calls.
+
+        A command some request asked for does not wait. It is not sent
+        (see _not_overtaken).
+
+        One call of the stop path by itself (a tool switched off, the arm
+        taken out of hand-guide) is no routine and has none of this.
+        """
+        self._lock.reserve()
+        self._routine.depth = getattr(self._routine, "depth", 0) + 1
+        try:
+            yield
+        finally:
+            self._routine.depth -= 1
+            self._lock.unreserve()
+
+    def _not_overtaken(self, method: str) -> None:
+        """Raise Overtaken when `method` is a command that a request asked
+        for (asked_now) and a stop routine is running, or one has ended
+        since that request arrived.
+
+        A request to start a program asks the controller a few things
+        first. On the simulator those questions waited for the link behind
+        a slow read, a stop came and was served first, the questions were
+        answered, and the program was started: after the stop, by a request
+        from before it (25 Dec 2026; not seen on a cell). So what a request
+        sends is held against the moment the request arrived, not the
+        moment the command got as far as this. A request that arrives
+        while a stop runs is told so at once, and sends its command again
+        when the stop is done.
+
+        A question is never refused: asking changes nothing, and the
+        answer is then one from after the stop. What nobody asked for (no
+        asked_now around it: the gateway's own work in the background) is
+        not refused either. It waits for the link like a question.
+        """
+        if not is_read(method):
+            self.not_overtaken(method)
+
+    def not_overtaken(self, call: str) -> None:
+        """Raise Overtaken for `call`, a command, when a request asked for
+        it (asked_now) and a stop routine is running, or one has ended
+        since that request arrived. Nothing is sent to find that out.
+
+        _call asks this for every command it sends. It is there by itself
+        for the commands that do not go over this link, which this link
+        therefore holds against nothing: the start of a tool on the
+        network, a write to a device on Modbus. Whoever sends one asks
+        here first, under the name the refusal is to carry.
+
+        Nobody has the link in hand at that moment, so a stop can begin
+        as soon as this has returned. Who sends such a command either
+        looks again when it has been sent, and undoes it (the start of a
+        sander on the network), or looks while holding what the stop's own
+        command to the same device waits for (a write to a Modbus device).
+
+        What a stop routine sends itself, on its own thread, is never
+        refused, here as in _call.
+        """
+        if getattr(self._routine, "depth", 0):
+            return
+        asked = _asked.get()
+        if asked is None:
+            return
+        if self._lock.reserved():
+            raise Overtaken(call, running=True)
+        # `<=`: where the clock gives both the same reading, the request
+        # counts as the earlier one. That is the side on which nothing is
+        # sent.
+        if asked <= self._lock.unreserved_at:
+            raise Overtaken(call, running=False)
 
     def stop_call(self, method: str, *args: Any) -> Any:
         """Send one stop-path command: front of the queue, past the breaker.

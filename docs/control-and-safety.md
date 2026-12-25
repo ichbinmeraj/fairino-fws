@@ -298,6 +298,143 @@ were refused without being sent. This route drives no safe output and ends
 no jog, and it needs an API key when keys are configured; `POST /motion/stop`
 does all of the stop routine and needs none.
 
+### What a stop overtakes
+
+Going to the front of the queue was not all a stop needed. Whatever waited
+for the link behind it was sent as soon as the stop was through.
+
+On the simulator, with a read on the wire that was answered 3 s late, a
+request to start a program arrived, and then a stop. `POST /execution/run`
+asks the controller for its fault state and the loaded program before it
+sends `ProgramRun`, and those questions waited for the link. The stop ended
+the read and ran. Then the questions were answered, `ProgramRun` was sent,
+and the simulator's program ran: after the stop, started by a request from
+before it. Six requests that set an output were sent after the stop in the
+same way. This was found on the simulator. It has not been seen on a cell.
+
+Since 0.1.0a25 two things hold.
+
+**While a stop routine runs, the link is kept for it.** From the routine's
+first call to its last, only the calls of a stop are sent: its own, and
+those of another stop that runs at the same time. A read that arrives waits
+until the routine has ended and is then asked. What the gateway sends by
+itself waits in the same way, such as the counter of a
+[program's heartbeat](heartbeat.md), or skips its turn where it never queues
+for the link (the position and torque checks). Before, the link was free
+between two calls of a stop, and a call that waited could take it there. In
+the measurement above none did, because the routine's thread was the
+quicker one each time; a routine that takes its time between two calls
+loses that race.
+
+**A command that a request asked for before the stop had ended is not
+sent.** The gateway notes when each request arrives. When one of its
+commands gets as far as the link and a stop routine is running, or one has
+ended since the request arrived, nothing goes to the controller and the
+request is answered `409`:
+
+```json
+{"detail": {"code": "overtaken_by_stop", "call": "SetDO",
+            "message": "SetDO: not sent: a stop has run since this was asked for, and what was asked for before a stop is not carried out after it. Ask again if it is still wanted."}}
+```
+
+`code` is the same on every route, so a program can tell this from a
+route's other reasons for `409`. `call` is the controller command that was
+not sent. `message` is the route's own sentence where it has one, and a
+route that reports more, such as what became of a file after an upload that
+was not finished, still does. A command of a request that arrives while a
+stop runs is refused at once, and the message says "a stop is running".
+
+Send the request again if it is still wanted: one that arrives after the
+stop has ended is carried out as before. The gateway never sends it again
+by itself, and neither does `fws.client`, which raises `OvertakenByStop`.
+
+A **question** is never refused. Asking changes nothing, and its answer is
+one from after the stop.
+
+**Never refused** this way: `POST /motion/stop`, `POST /safety/stop`,
+`POST /execution/stop`, `POST /sanding/sander/off`,
+`POST /control/heartbeat` and `DELETE /control`. They send calls of the
+stop path, or nothing.
+
+In the same test as above the start request is answered `409` after the
+stop and the simulator's program does not run, and the six requests for an
+output are answered `409` with no `SetDO` sent.
+
+**What does not go over the link is held the same way.** Three kinds of
+command leave the gateway by another way, so the link to the controller
+holds them against nothing:
+
+- the start of a sander that is switched over the network
+  (`POST /sanding/sander/on`, which also changes the speed of one that
+  runs);
+- a write to an output on a Modbus device (`PUT /signals/{name}`, an end
+  effector's action, a gripper that is switched by such outputs);
+- what changes something through the controller's own shell or its file
+  service, where `[services]` in the configuration turns those on
+  (`POST /controller/shell`, `/controller/restart` and `/controller/reboot`,
+  `PUT` and `DELETE /controller/files`).
+
+On the simulator a "sander on" asked the controller first whether the
+extraction runs, that question waited for the link through a stop, and the
+sander was started after the stop had switched it off. A write that waited
+for its Modbus device through a stop was sent after it, and so was a shell
+command when the stop came during the login. All three were found in review
+of this change. None has been seen on a cell.
+
+They are now refused like a command to the controller, with the same
+`code`; `call` is `SanderStart`, `ModbusWrite`, `ShellCommand`,
+`ControllerRestart`, `ControllerReboot`, `FtpWrite` or `FtpDelete`.
+
+- A **Modbus write** looks for a stop with the device in hand. What a stop
+  writes to that device waits for the same hand, so it comes after the
+  write or instead of it.
+- The **sander's box** has no such hand. The gateway looks before the start
+  goes out, and once more when the box has answered. If a stop began or ran
+  in between, the gateway cannot tell which of the two the box took first.
+  It tells the box to stop once more and answers `409` with
+  `stopped_again`: `"ok"`, or `"error: ..."` when the box did not take that
+  stop. Then the sander may be running, and `message` says so. A start that
+  went out this way is in the audit log as `sanding.sander.on` with
+  `overtaken_by_stop`.
+- A command for the **controller's shell or file service** is looked at
+  after the login, right before it is sent. One that is under way when a
+  stop begins runs to its end. A shell command is written to the audit log
+  before it runs; one that was not sent gets a second entry with
+  `sent: false`. Listing processes and reading files are questions, and
+  are not refused.
+
+What this does not cover:
+
+- **A command that is on the wire** when the stop arrives. The stop waits
+  for it, as described [above](#its-place-in-the-queue).
+- **Fetching a file counts as a command.** The gateway takes every call for
+  a command that it does not know to be a read, and the controller opens a
+  transfer for `FileDownload`. So `GET /programs/{name}`,
+  `POST /programs/{name}/validate` and the path check before a start are
+  answered `409` as well when a stop comes while they are under way.
+- **What the gateway does by itself is not cancelled.** It waits, and is
+  sent when the routine has ended. That includes a job that a request
+  started and that runs on after the request was answered: the install of
+  robot software.
+- **A connection of its own.** For a download that the controller takes long
+  to prepare (a backup, a snapshot, the controller's log) the gateway opens
+  a second connection, so that the link is not held meanwhile. Those calls
+  are neither kept out nor refused. None of them moves the arm or starts a
+  program.
+- **One call of the stop path by itself**, such as the sander switched off
+  or the arm taken out of hand-guide, is not a stop routine. It keeps
+  nothing out and cancels nothing: a "sander on" that was asked for before
+  `POST /sanding/sander/off` and is still under way starts the sander after
+  it.
+- **A route that keeps a driver error inside its own answer** says the
+  reason in that answer's words, without the code. The check before a
+  hand-guided replay is one.
+- **Other clients of the controller**: the teach pendant, a second gateway,
+  a program that talks to the controller directly.
+- **A program that uses `RobotDriver` by itself** has no requests. It says
+  what counts as one piece of work with `fws.driver.asked_now()`. Without
+  that, its commands wait for a stop and are then sent.
+
 ### A thread to run on
 
 A request also needs a thread of the web server. Most routes share forty

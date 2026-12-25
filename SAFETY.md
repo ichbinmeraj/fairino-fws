@@ -39,6 +39,26 @@ Since 0.1.0a25 stops have threads that nothing else uses. Before, a stop
 shared them with every other request, and on the simulator it waited 9.9 s
 for one while 45 requests were waiting for the controller. A stop that has
 reached the gateway is sent even when its client hangs up before the answer.
+
+What a request to the gateway asked for before a stop is not carried out
+after it. Since 0.1.0a25 only a stop's calls are sent while a stop routine
+runs, and a command that a request asked for before the routine had ended
+is not sent: the request is answered `409` with `detail.code`
+`overtaken_by_stop`. Before, whatever waited for the link was sent as soon
+as the stop was through, and on the simulator a request to start a program
+started it after the stop. This holds for requests to this gateway. It does
+not hold for a command that was already on the wire, which the stop waits
+for, or for the pendant and other clients of the controller
+(`docs/control-and-safety.md`).
+
+It holds as well for the commands that do not go over that link: the start
+of a sander that is switched over the network, a write to an output on a
+Modbus device, and what changes something through the controller's shell or
+file service where those are turned on. The sander's box takes its commands
+in the order they reach it, and the gateway cannot hold that order. Where a
+stop and a start cross on their way to the box, the gateway tells the box
+to stop once more and says in its answer whether the box took that.
+
 The physical stop depends on none of this.
 
 ## Signals, grippers and other machines

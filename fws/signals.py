@@ -63,6 +63,10 @@ SCHEMA_VERSION = 1
 NAME_RE = r"^[a-z][a-z0-9_]{0,39}$"
 AO_COUNTS_PER_PERCENT = 40.95        # 12-bit DAC: 100 % is 4095
 SAFE_MODBUS_TIMEOUT_S = 0.5
+#: What a write to a Modbus device is called where it is refused because
+#: of a stop (driver.Overtaken.call). No call to the controller has this
+#: name.
+MODBUS_WRITE = "ModbusWrite"
 
 # kind -> (how many, writable, digital, frame status key, trust key)
 CONTROLLER_KINDS: dict[str, tuple[int, bool, bool, str, str]] = {
@@ -633,14 +637,23 @@ class SignalIO:
 
     def _send(self, sig: Signal, raw: float, *, stop_path: bool = False,
               driver=None) -> None:
+        d = driver if driver is not None else self._driver()
         if not sig.on_controller:
             client = self.pool.client(sig.source)
             value = int(raw) if sig.digital else self._register_raw(sig, raw)
+            if stop_path:
+                client.write(sig.kind, sig.index, value,
+                             timeout=min(client.timeout,
+                                         SAFE_MODBUS_TIMEOUT_S))
+                return
+            # The device is not behind the link to the controller, where a
+            # command is held against a stop (RobotDriver._call). So it is
+            # held against one here, with the device in hand: what a stop
+            # writes to this device waits for the same hand, and comes
+            # after this write or instead of it.
             client.write(sig.kind, sig.index, value,
-                         timeout=(min(client.timeout, SAFE_MODBUS_TIMEOUT_S)
-                                  if stop_path else None))
+                         first=lambda: d.not_overtaken(MODBUS_WRITE))
             return
-        d = driver if driver is not None else self._driver()
         call = d.stop_call if stop_path else d._call
         if sig.digital:
             method = "SetDO" if sig.kind == "do" else "SetToolDO"

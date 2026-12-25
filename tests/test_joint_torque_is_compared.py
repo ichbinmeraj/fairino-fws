@@ -1102,10 +1102,10 @@ class TestItNeverHoldsUpAStop:
         acquire = lock.acquire
         here = threading.get_ident()
 
-        def noting(*, priority=False, timeout=None):
+        def noting(*, timeout=None, **how):
             if threading.get_ident() == here:
                 waits.append(timeout)
-            return acquire(priority=priority, timeout=timeout)
+            return acquire(timeout=timeout, **how)
 
         monkeypatch.setattr(lock, "acquire", noting)
         _turns(1, MATCHES)
