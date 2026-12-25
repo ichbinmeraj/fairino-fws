@@ -126,6 +126,91 @@ class TestTheNumbersWorthPagingOn:
         assert parsed['fws_control_lock_held{domain="config"}'] == [0.0]
 
 
+#: What a caller has when it has nothing to say.
+_NOTHING: dict = dict(
+    telemetry_snapshot={}, errors={}, watchdog={}, audit_health={},
+    bus_health={}, recorder_health={}, capabilities=None, lock_holders={})
+
+
+class TestTheStatusConnection:
+    """Where live status comes from, and which of its connections to the
+    controller the gateway has now. A number that changes is a stream that
+    was made again, as it is after the controller restarts."""
+
+    def test_the_source_is_a_label(self):
+        text = render(**{**_NOTHING, "telemetry_snapshot": {"source": "cnde"}})
+        assert _parse(text)['fws_telemetry_source{source="cnde"}'] == [1.0]
+
+    def test_a_reader_that_names_no_source_reads_the_8083_frame(self):
+        """As /system/health says it."""
+        parsed = _parse(render(**_NOTHING))
+        assert parsed['fws_telemetry_source{source="8083"}'] == [1.0]
+
+    def test_the_connection_has_its_number(self):
+        parsed = _parse(render(**_NOTHING, status_link=("cnde", 3)))
+        assert parsed[
+            'fws_telemetry_connection_number{source="cnde"}'] == [3.0]
+
+    def test_without_a_connection_there_is_no_number(self):
+        parsed = _parse(render(**_NOTHING, status_link=None))
+        assert not [k for k in parsed
+                    if k.startswith("fws_telemetry_connection_number")]
+
+
+class TestWhatMakesAStopWait:
+    """Three counts /system/health already had. While the event loop is
+    blocked no request is handled, and while one call holds the controller
+    connection every other call waits. A stop waits with them."""
+
+    def test_event_loop_stalls(self):
+        parsed = _parse(render(**_NOTHING, loop_stalls={
+            "count": 2, "worst_s": 0.31,
+            "last": {"at": 1798000000.0, "late_s": 0.27}}))
+        assert parsed["fws_event_loop_stalls_total"] == [2.0]
+        assert parsed["fws_event_loop_stall_worst_seconds"] == [0.31]
+
+    def test_calls_that_held_the_controller_connection(self):
+        parsed = _parse(render(**_NOTHING, slow_calls={
+            "count": 4, "worst_s": 1.2,
+            "by_method": {"GetSoftwareVersion": {"count": 4, "worst_s": 1.2}},
+            "last": {"method": "GetSoftwareVersion", "held_s": 0.9,
+                     "at": 1798000000.0}}))
+        assert parsed["fws_controller_slow_calls_total"] == [4.0]
+        assert parsed["fws_controller_slow_call_worst_seconds"] == [1.2]
+
+    def test_connects_the_controller_did_not_accept_in_time(self):
+        parsed = _parse(render(**_NOTHING, connect_stalls={
+            "count": 3, "recovered": 2, "failed": 1, "last": None}))
+        assert parsed["fws_controller_connect_stalls_total"] == [3.0]
+        assert parsed["fws_controller_connect_failed_total"] == [1.0]
+
+    def test_a_caller_without_them_gets_none_of_them(self):
+        """Not a zero: a count nobody kept is not a count of nothing."""
+        parsed = _parse(render(**_NOTHING))
+        for name in ("fws_event_loop_stalls_total",
+                     "fws_event_loop_stall_worst_seconds",
+                     "fws_controller_slow_calls_total",
+                     "fws_controller_slow_call_worst_seconds",
+                     "fws_controller_connect_stalls_total",
+                     "fws_controller_connect_failed_total"):
+            assert name not in parsed
+
+    def test_what_is_added_is_still_well_formed(self):
+        text = render(**{**_NOTHING, "telemetry_snapshot": {"source": "cnde"}},
+                      status_link=("cnde", 1),
+                      loop_stalls={"count": 0, "worst_s": 0.0, "last": None},
+                      slow_calls={"count": 0, "worst_s": 0.0,
+                                  "by_method": {}, "last": None},
+                      connect_stalls={"count": 0, "recovered": 0,
+                                      "failed": 0, "last": None})
+        for name in {n.split("{")[0] for n in _parse(text)}:
+            assert f"# HELP {name} " in text, f"{name} has no HELP"
+            assert f"# TYPE {name} " in text, f"{name} has no TYPE"
+        for line in text.splitlines():
+            if line.startswith("# TYPE ") and line.endswith(" counter"):
+                assert line.split()[2].endswith("_total"), line
+
+
 class TestOverHttp:
     def test_it_is_served_as_prometheus_text(self, fake):
         with _client(fake) as c:
