@@ -11,6 +11,10 @@ Use GitHub's private vulnerability reporting (Security → Report a
 vulnerability) on this repository. Please include the controller software
 version (`GET /api/v1/system/version`), what you did, and what happened.
 
+If that button is not there, open an issue with the "Question" form that
+says only that you have a security report, without the details. You will be
+given a private way to send them.
+
 ## In scope
 
 - Bypassing the control lock, the refusal list, or the typed-route ownership in

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+- The repository, not the package: an issue starts from a form and a pull
+  request from a template (`.github/`). The forms ask for the FWS version
+  and, for a real arm, its model and robot software version. "What a
+  controller did" is the form for an arm or a release that answered
+  differently from what FWS or its pages say. `SECURITY.md` says what to do
+  when GitHub's private reporting form is not offered. The `dev` extra gains
+  PyYAML, which the tests read the forms with.
+
 ## [0.1.0a24] — 2026-12-25
 
 What the controller's own status says about the global speed, and which

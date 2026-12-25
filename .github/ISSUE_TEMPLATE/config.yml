@@ -1,0 +1,11 @@
+# The chooser a reader meets at "New issue". A blank issue is not offered:
+# a report without the arm, its robot software and the FWS version can
+# rarely be acted on, and the forms ask for them.
+blank_issues_enabled: false
+contact_links:
+  - name: A way to move a robot or reach a controller without control
+    url: https://github.com/ichbinmeraj/fairino-fws/security/policy
+    about: Please do not open a public issue for it. The security policy says how to send it in private, and what is in scope.
+  - name: Documentation
+    url: https://ichbinmeraj.github.io/fairino-fws/
+    about: Quickstart, the routes, and what each robot software release was seen to do.

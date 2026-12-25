@@ -3,6 +3,18 @@
 Thanks for your interest in FWS. It talks to a machine that can move, so this
 guide is mostly about how to change it safely.
 
+## Opening an issue
+
+Issues start from a form (`.github/ISSUE_TEMPLATE/`). Each asks for the FWS
+version, and for a real arm its model and robot software version, because a
+report without them can rarely be acted on. "What a controller did" is the
+form for an arm or a release that answered differently from what FWS or its
+pages say: firmware facts enter `fws/support_matrix.py` only with a source,
+and such a report can be one.
+
+A pull request starts from `.github/PULL_REQUEST_TEMPLATE.md`. Its "Safety
+note" is the note the section "Safety review" below asks for.
+
 ## Before you open a pull request
 
 ```bash

@@ -58,6 +58,9 @@ dev = [
   # Real Lua (5.1 to 5.4 and LuaJIT) as the referee of what a program runs:
   # the tests hold the readers of a program to it. Tests only.
   "lupa>=2.1",
+  # Reads the issue forms under .github/ as GitHub reads them: YAML 1.1,
+  # where an unquoted Yes is a boolean. Tests only.
+  "pyyaml>=6.0",
 ]
 
 [project.scripts]

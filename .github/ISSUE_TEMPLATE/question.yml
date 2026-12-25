@@ -1,0 +1,34 @@
+name: Question
+description: How to do something with FWS, or what one of its answers means.
+labels: ["question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you are trying to do, and where you are stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you have read or tried
+      description: The page, the route or the command, and what it gave you.
+  - type: input
+    id: fws-version
+    attributes:
+      label: FWS version
+      description: What `fws --version` prints.
+  - type: input
+    id: arm
+    attributes:
+      label: Arm model and robot software version
+      description: If the question is about a real arm.
+      placeholder: FR20, 3.9.8
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you send
+      options:
+        - label: This question holds no way to move a robot or to reach a controller without control. That goes the private way that [SECURITY.md](https://github.com/ichbinmeraj/fairino-fws/security/policy) describes.
+          required: true
