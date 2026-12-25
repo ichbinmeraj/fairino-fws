@@ -572,6 +572,15 @@ class CndeTelemetry:
                           and age <= self.fresh_s)
         return s
 
+    def link(self) -> tuple[str, int] | None:
+        """The status connection this reader has now: its source and the
+        number of the connection (`links`), or None without one. Both are
+        read at once, as in the 8083 reader."""
+        with self._lock:
+            if not self._state.get("connected"):
+                return None
+            return (self.source, self.links)
+
     def wait_fresh(self, timeout_s: float = 0.4) -> dict[str, Any]:
         deadline = time.monotonic() + timeout_s
         while True:
@@ -952,6 +961,14 @@ class AutoTelemetry:
         s["source_decision"] = self.decision or "deciding"
         s["source_note"] = self._note()
         return s
+
+    def link(self) -> tuple[str, int] | None:
+        """The status connection the gateway has now, both parts from the
+        reader that is the source at this instant. Asked for one after the
+        other, across the switch, the source could be the stand-in's and
+        the number CNDE's: both count from 1, so that pair can be a
+        connection that has ended."""
+        return self._active.link()
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._active, name)

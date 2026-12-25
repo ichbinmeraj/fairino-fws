@@ -17,6 +17,15 @@
   The monitor now takes that answer, and so does the zone check of a motion
   route. On the simulator the version is read twice at a start again, as
   before 0.1.0a23, where it was read three times.
+- `GET /api/v1/robot/speed` could answer `known: true` once when it should
+  not, with `robot.telemetry_source: auto`. The gateway told its status
+  connection by two values it read one after the other: the source, and the
+  number of that source's connection. At the instant the gateway changed
+  from the 8083 frame to CNDE the source could be the 8083 reader's and the
+  number CNDE's. Both count from 1, so the pair could be the very connection
+  a speed had been set under before the controller restarted. Each reader
+  now gives both in one read (`link()`), and so does `auto`. Found by
+  reading the code; not seen on a robot.
 
 ## [0.1.0a23] — 2026-12-25
 
