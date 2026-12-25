@@ -109,7 +109,9 @@ JOINT_MOVES_NOTE = (
     "for the tool and the work frame that are active now. What a controller "
     "does with a line where the two are different places is not "
     "established: such a line is listed as unchecked, and both places are "
-    "checked.")
+    "checked. same_place counts the joint moves whose joints are at their "
+    "pose, and gives the largest distance among them: each of the two "
+    "numbers is a bound for every one of those lines.")
 
 # Motion calls that are recognised but cannot be resolved, and why. Reported,
 # never silently dropped.
@@ -302,11 +304,12 @@ def _apart(forward_kin, joints: list[float], pose: list[float]
                       tuple[float, float] | None]:
     """Whether a joint move's joints are at the pose in its line.
 
-    (None, where the joints are, None) when forward kinematics puts them
-    within SAME_PLACE_MM and SAME_PLACE_DEG of the pose. Otherwise the
-    reason the line is not passed, and, when that is known, where the
-    joints are and how far that is from the pose in mm and degrees. The
-    angles are compared as one turn: -180 and 180 are one direction.
+    Returns the reason the line is not passed, where the joints are, and
+    how far that is from the pose in mm and degrees. The reason is None
+    when forward kinematics puts the joints within SAME_PLACE_MM and
+    SAME_PLACE_DEG of the pose. The other two are None when the two could
+    not be compared. The angles are compared as one turn: -180 and 180 are
+    one direction.
     """
     cannot = "its joints could not be compared with its pose: "
     if forward_kin is None:
@@ -330,7 +333,7 @@ def _apart(forward_kin, joints: list[float], pose: list[float]
     turn = rotation_angle_deg(mat_mul(
         transpose(rot_from_euler(*there[3:6])), rot_from_euler(*pose[3:6])))
     if mm <= SAME_PLACE_MM and turn <= SAME_PLACE_DEG:
-        return None, there, None
+        return None, there, (mm, turn)
     return (f"its joints and its pose are not the same place: forward "
             f"kinematics puts the joints {mm:.1f} mm and {turn:.1f} deg "
             f"from the pose in the line, for the tool and the work frame "
@@ -386,6 +389,9 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
     read, targets = targets, []
     # Joint moves that are neither failed nor passed, and why.
     in_doubt: list[Unresolved] = []
+    # How far the joints of each joint move that is one place are from its
+    # pose, in mm and degrees.
+    one_place: list[tuple[float, float]] = []
 
     for t in read:
         joint_move = t.call in JOINT_MOVES
@@ -409,7 +415,11 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         own = there = doubt = None
         if joint_move and t.given is not None:
             own = [round(v, 4) for v in t.given]
-            doubt, there, t.apart = _apart(forward_kin, t.given, t.pose)
+            doubt, there, measured = _apart(forward_kin, t.given, t.pose)
+            if doubt:
+                t.apart = measured
+            elif measured is not None:
+                one_place.append(measured)
         elif joint_move:
             doubt = JOINTS_NOT_IN_THE_TEXT
 
@@ -519,6 +529,12 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         "joint_moves": {
             "count": sum(1 for t in read if t.call in JOINT_MOVES),
             "same_place_within": {"mm": SAME_PLACE_MM, "deg": SAME_PLACE_DEG},
+            "same_place": {
+                "count": len(one_place),
+                "largest": (None if not one_place else {
+                    "mm": round(max(mm for mm, _ in one_place), 3),
+                    "deg": round(max(deg for _, deg in one_place), 3)}),
+            },
             "note": JOINT_MOVES_NOTE,
         },
         "zones": (None if zone_check is None else {

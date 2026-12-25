@@ -32,6 +32,12 @@ Run on the simulator only.
 - Path check: an unchecked or failed `MoveJ` whose joints and pose are two
   places carries `joints_from_pose` (`mm`, `deg`), the distance its text
   gives, as numbers.
+- Path check: `joint_moves.same_place` in the answer counts the joint moves
+  whose joints are at their pose and gives the largest distance among them
+  (`largest`: `mm`, `deg`; `null` when there is none). Until now a line that
+  passed said only that it was within 1 mm and 0.5°, not how close. The
+  numbers come from the forward kinematics the check already asks for; no
+  call is added.
 
 ### Fixed
 - The first `GET /openapi.json` of a gateway process stopped everything

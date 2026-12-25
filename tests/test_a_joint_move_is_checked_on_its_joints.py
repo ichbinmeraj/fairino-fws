@@ -361,6 +361,110 @@ class TestTheTwoHalvesMustBeOnePlace:
         assert report["zones"]["paths_checked"] == 1
 
 
+class TestHowCloseTheLinesThatPassAre:
+    """A joint move passes when its joints are within a millimetre and half
+    a degree of its pose. How close they are is worth having as a number: a
+    line written for the active tool is a few hundredths of a millimetre
+    away, and one that passes at 0.9 mm is a reason to look again. Whoever
+    reads the report with a program gets it without a second question to
+    the controller."""
+
+    @staticmethod
+    def _beside(*, mm: float = 0.0, deg: float = 0.0):
+        """Forward kinematics that answers `mm` along x and `deg` about the
+        tool's own axis away from where the joints are."""
+        def forward_kin(joints):
+            pose = forward(joints)
+            pose[0] += mm
+            pose[5] += deg
+            return pose
+        return forward_kin
+
+    @staticmethod
+    def _by_line(*answers):
+        """Forward kinematics that answers with each of `answers` in turn."""
+        left = list(answers)
+
+        def forward_kin(joints):
+            return left.pop(0)(joints)
+        return forward_kin
+
+    def test_the_largest_distance_among_them_is_in_the_report(self):
+        told = check(
+            movej(LIFTED) + movej(LOWER),
+            forward_kin=self._by_line(self._beside(mm=0.3),
+                                      self._beside(mm=0.6)))["joint_moves"]
+        assert told["same_place"] == {
+            "count": 2,
+            "largest": {"mm": pytest.approx(0.6, abs=0.01),
+                        "deg": pytest.approx(0.0, abs=0.01)}}
+
+    def test_millimetres_and_degrees_are_each_the_largest_of_their_own(self):
+        """The two numbers may come from two lines: each is a bound for
+        every line that passed."""
+        told = check(
+            movej(LIFTED) + movej(LOWER),
+            forward_kin=self._by_line(self._beside(mm=0.6),
+                                      self._beside(mm=0.1, deg=0.3))
+        )["joint_moves"]
+        assert told["same_place"]["largest"] == {
+            "mm": pytest.approx(0.6, abs=0.01),
+            "deg": pytest.approx(0.3, abs=0.01)}
+
+    def test_a_line_written_to_three_decimals_is_hundredths_away(self):
+        """What the limit of one place was chosen against: the rounding of
+        a program's own numbers."""
+        largest = check(movej(LIFTED))["joint_moves"]["same_place"]["largest"]
+        assert 0.0 <= largest["mm"] < 0.05
+        assert 0.0 <= largest["deg"] < 0.005
+
+    def test_a_line_whose_halves_are_two_places_is_not_among_them(self):
+        report = check(
+            movej(LIFTED) + movej(LOWER), inverse_kin=the_program_s_way,
+            forward_kin=self._by_line(self._beside(mm=0.3),
+                                      self._beside(mm=2.0)))
+        assert report["joint_moves"]["count"] == 2
+        assert report["joint_moves"]["same_place"] == {
+            "count": 1,
+            "largest": {"mm": pytest.approx(0.3, abs=0.01),
+                        "deg": pytest.approx(0.0, abs=0.01)}}
+        (entry,) = report["unchecked_detail"]
+        assert entry["joints_from_pose"]["mm"] == pytest.approx(2.0, abs=0.01)
+
+    def test_a_line_that_fails_on_a_zone_was_compared_all_the_same(self):
+        """The count is of the lines whose two halves are one place, which
+        is a statement about the program's text. Whether the place is
+        allowed is said elsewhere in the report."""
+        report = check(movej([5.0, *LIFTED[1:]]), zone_check=something_ahead)
+        assert report["failed"] == 1
+        assert report["joint_moves"]["same_place"]["count"] == 1
+
+    def test_a_line_that_could_not_be_compared_is_not_among_them(self):
+        def no_answer(joints):
+            raise ValueError("no answer")
+
+        told = check(movej(LIFTED), forward_kin=no_answer,
+                     inverse_kin=the_program_s_way)["joint_moves"]
+        assert told["count"] == 1
+        assert told["same_place"] == {"count": 0, "largest": None}
+
+    def test_a_program_without_a_joint_move_has_none(self):
+        pose = ", ".join(f"{v:.3f}" for v in forward(LOWER))
+        report = check(f"MoveCart({pose}, 1, 0, 3, 100, 100, -1, -1)\n",
+                       inverse_kin=the_program_s_way)
+        assert report["passed"] == 1, report
+        assert report["joint_moves"]["same_place"] == {
+            "count": 0, "largest": None}
+
+    def test_the_numbers_are_rounded_to_a_thousandth(self):
+        largest = check(
+            movej(LIFTED),
+            forward_kin=self._beside(mm=0.123456))["joint_moves"][
+                "same_place"]["largest"]
+        assert largest["mm"] == round(largest["mm"], 3)
+        assert largest["deg"] == round(largest["deg"], 3)
+
+
 class TestTheFloorAndTheStart:
     FLOOR = 800.0          # LIFTED has the tool at 747.6 mm, LOWER at 475.0
 
@@ -734,6 +838,19 @@ class TestThroughTheGateway:
         assert report["safe_to_run"] is True
         assert "GetForwardKin" in asked
         assert "GetInverseKin" not in asked
+
+    def test_how_close_a_passed_line_is_comes_from_the_controller(
+            self, client):
+        """The distance is between the line's pose and the controller's own
+        forward kinematics of the line's joints."""
+        joints = self._joints(client, j1=10.0)
+        report = self._validate(
+            client, movej(joints, self._pose(client, joints)))
+        assert report["passed"] == 1, report
+        same = report["joint_moves"]["same_place"]
+        assert same["count"] == 1
+        assert 0.0 <= same["largest"]["mm"] < 0.05
+        assert 0.0 <= same["largest"]["deg"] < 0.005
 
     def test_a_joint_that_is_no_finite_number_is_answered_in_json(
             self, client, asked):
