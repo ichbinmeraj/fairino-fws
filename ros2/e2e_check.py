@@ -101,8 +101,11 @@ def main() -> int:
               f"largest difference {err:.2e} rad")
         stamps = [m.header.stamp.sec + m.header.stamp.nanosec / 1e9
                   for m in node.joints]
+        back = [a - b for a, b in itertools.pairwise(stamps) if b <= a]
         check("every joint_states stamp is newer than the one before",
-              all(b > a for a, b in itertools.pairwise(stamps)))
+              not back,
+              f"{len(back)} of {len(stamps) - 1} are not, by up to "
+              f"{max(back) * 1000:.3f} ms" if back else "")
         now = node.get_clock().now().nanoseconds / 1e9
         check("the last stamp is recent", abs(now - stamps[-1]) < 1.0,
               f"{now - stamps[-1]:.3f} s ago")

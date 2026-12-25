@@ -26,9 +26,11 @@ class BridgeCore:
         self._errors_doc: dict[str, Any] | None = None
         self._socket_error = ""
         self._urdf: str | None = None
+        self._last_stamp_s: float | None = None
         self.received = 0
         self.repeats = 0
         self.published = 0
+        self.stamps_moved = 0
 
     # -- from the stream thread -------------------------------------------
     def on_message(self, msg: dict[str, Any], now_s: float
@@ -46,10 +48,14 @@ class BridgeCore:
                 return None
             self._last_key = key
             names = self.joint_names
-        out = convert.convert_state(msg, self.cfg, now_s, names)
+            last = self._last_stamp_s
+        out = convert.convert_state(msg, self.cfg, now_s, names, last)
         if not out.fresh:
             return None
-        self.published += 1
+        with self._lock:
+            self._last_stamp_s = out.stamp_s
+            self.published += 1
+            self.stamps_moved += out.stamp_moved
         return out
 
     def on_socket_status(self, text: str) -> None:
@@ -102,7 +108,8 @@ class BridgeCore:
             doc, err = self._errors_doc, self._socket_error
             counts = (("messages", str(self.received)),
                       ("repeats_dropped", str(self.repeats)),
-                      ("frames_published", str(self.published)))
+                      ("frames_published", str(self.published)),
+                      ("stamps_put_in_order", str(self.stamps_moved)))
         out = convert.build_diagnostics(msg, rx, doc, self.cfg, now_s, err)
         first = out[0]
         out[0] = DiagStatus(first.level, first.name, first.message,

@@ -28,8 +28,8 @@ URDF_REREAD_S = 30.0
 
 def _stamp(t: float):
     from builtin_interfaces.msg import Time
-    sec = int(t)
-    return Time(sec=sec, nanosec=min(int((t - sec) * 1e9), 999_999_999))
+    sec, nanosec = convert.sec_nanosec(t)
+    return Time(sec=sec, nanosec=nanosec)
 
 
 class FwsBridge(Node):
