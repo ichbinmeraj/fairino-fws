@@ -671,9 +671,12 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
                 # with it a pass has nothing to ask. Which of the two is
                 # first is not decided here. On a slow runner the check
                 # was, and this test waited for a question nobody asked. So
-                # the answer is forgotten before each try. A pass asks
-                # nothing before the first frame is in.
+                # the answer is forgotten before each try: by the guard,
+                # and by the driver, which keeps it from every answer and
+                # hands it to the guard unasked. A pass asks nothing before
+                # the first frame is in.
                 guard.forget_model()
+                app_mod.driver.hardware = None
                 guard.monitor_once(lambda kind, **kw: None, lambda: {},
                                    lambda action, **kw: None)
                 return carried
@@ -684,6 +687,7 @@ class TestLoopsNobodyWaitsOnMakeShortReads:
             # same question has no timeout of its own.
             def a_route_asked():
                 guard.forget_model()
+                app_mod.driver.hardware = None
                 guard.body()
                 return len(carried) > 1
             assert _until(a_route_asked)
@@ -841,6 +845,38 @@ class TestTheZoneMonitorDoesNotKeepAsking:
         cell.a_pass()
         assert cell.asked == [self.SHORT, self.SHORT]
 
+    @staticmethod
+    def _somebody_else_is_answered(cell, monkeypatch):
+        """The controller answers again, and another caller asks it which
+        arm this is. The driver keeps the model string from every answer
+        to that question, whoever asked (Driver._note_version). The
+        start-up arm check, which asks in the background, has not got to
+        telling the guard."""
+        monkeypatch.setattr(cell.guard, "remember_model", lambda model: None)
+        cell.link["up"] = True
+        asker = threading.Thread(target=app_mod.driver.version)
+        asker.start()
+        asker.join(5)
+        assert app_mod.driver.hardware
+
+    def test_what_the_driver_was_told_is_the_monitors_at_once(
+            self, cell, monkeypatch):
+        """Also during the wait, which is for a question: with the answer
+        in the driver's hands there is none to ask. A gateway with zones
+        stored asked the controller for its version once more at every
+        start, when the monitor's first pass fell between the start-up
+        sweep's answer and the arm check's (the simulator, 25 Dec 2026)."""
+        self._somebody_else_is_answered(cell, monkeypatch)
+        cell.a_pass()
+        assert cell.asked == [self.SHORT]
+        assert cell.events == ["zone.entered"]
+
+    def test_a_route_does_not_ask_what_the_driver_was_told(
+            self, cell, monkeypatch):
+        self._somebody_else_is_answered(cell, monkeypatch)
+        assert cell.guard.body() is not None
+        assert cell.asked == [self.SHORT]
+
 
 class TestTheArmCheckTellsTheZoneMonitor:
     """The start-up arm check asks the controller which arm this is, in the
@@ -885,10 +921,12 @@ class TestTheArmCheckTellsTheZoneMonitor:
 
     def test_forgetting_the_model_forgets_what_it_was_told(self, told):
         """create_app() forgets for the next gateway, whose controller may
-        be another arm. The next arm check tells the guard again."""
+        be another arm, and gives it a driver that has heard nothing. The
+        next arm check tells the guard again."""
         r = told.client.put("/api/v1/zones/cell", json=ARM_IS_IN_IT)
         assert r.status_code == 200, r.text
         told.guard.forget_model()
+        app_mod.driver.hardware = None
         assert _until(lambda: told.a_pass() or told.asked)
         assert (told.asked, told.events) == ([self.SHORT], [])
         told.link["up"] = True
