@@ -990,6 +990,55 @@ class TestAReplayThePanelCannotStop:
         assert "1.25% of the recorded speed" in out
         assert "27:44" in out
 
+    @staticmethod
+    def _reported(**over):
+        return {"speed_scale_auto": 0.5, "speed_scale_manual": 0.2,
+                "fresh": True, "age_s": 0.01, "confirmed": False, **over}
+
+    def test_what_the_controller_reports_is_said_beside_a_known_speed(
+            self, tmp_path):
+        out = self._speed_line(tmp_path, [
+            {"known": True, "percent": 50, "age_s": 10,
+             "reported": self._reported()}, 25, 20.8])
+        assert "last set from here: 50%" in out
+        assert ("The controller's status reads 0.5 for automatic mode and "
+                "0.2 for manual mode") in out
+        assert "is not confirmed" in out
+
+    def test_and_beside_an_unknown_one(self, tmp_path):
+        for gs in ({"known": False, "reported": self._reported()},
+                   {"known": False, "why": "It has ended.",
+                    "last_set": {"percent": 100, "age_s": 60},
+                    "reported": self._reported()}):
+            out = self._speed_line(tmp_path, [gs, 25, 20.8])
+            assert out.startswith(("unknown", "not set from here yet"))
+            assert "The controller's status reads 0.5 for automatic" in out
+
+    def test_no_sums_are_done_with_what_the_controller_reports(
+            self, tmp_path):
+        out = self._speed_line(tmp_path, [
+            {"known": False, "reported": self._reported()}, 25, 20.8])
+        assert "of the recorded speed" not in out
+
+    def test_a_value_the_controller_does_not_send_is_said_so(self, tmp_path):
+        out = self._speed_line(tmp_path, [
+            {"known": False, "reported": self._reported(
+                speed_scale_manual=None)}, 25, 20.8])
+        assert "0.5 for automatic mode and nothing for manual mode" in out
+
+    def test_status_that_is_not_fresh_is_said_so(self, tmp_path):
+        out = self._speed_line(tmp_path, [
+            {"known": False, "reported": self._reported(
+                fresh=False, age_s=42.0)}, 25, 20.8])
+        assert "in status that is 42 s old" in out
+
+    def test_nothing_is_added_without_it(self, tmp_path):
+        for gs in ({"known": True, "percent": 5, "age_s": 3600},
+                   {"known": True, "percent": 5, "age_s": 3600,
+                    "reported": None}):
+            out = self._speed_line(tmp_path, [gs, 25, 20.8])
+            assert "status reads" not in out
+
 
 class TestToolInputsThatExist:
     def test_the_io_panel_reads_two_tool_inputs_not_four(self):

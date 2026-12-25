@@ -1,9 +1,12 @@
 """The robot's global speed, as far as this gateway can vouch for it.
 
-No robot software FWS has met has a read for the global speed
-(docs/field-notes.md), so all the gateway has is the value last set through
-it. That is knowledge only while the gateway has kept the controller in view
-since: it vouches for the value when
+FWS knows no command that reads the global speed back. The CNDE status
+carries two values the vendor's SDK names as the global speed percentage,
+one for automatic and one for manual mode; the answer shows them as
+`reported`, as they come, and they are not confirmed as the speed `SetSpeed`
+sets (docs/field-notes.md). So what the gateway vouches for is the value
+last set through it. That is knowledge only while the gateway has kept the
+controller in view since: it vouches for the value when
 
 - this gateway process set it, and
 - the status connection the gateway had to the controller then is the one it
@@ -59,6 +62,12 @@ LINK_ENDED = (
     "restarts.")
 NOTE = ("not read from the controller; the pendant can change the global "
         "speed without this gateway seeing it")
+REPORTED_NOTE = (
+    "As the controller's status carries them: the CNDE fields "
+    "speed_scaling_auto and speed_scaling_man, which the vendor's SDK names "
+    "as the global speed percentage in automatic and in manual mode. Not "
+    "confirmed as the speed SetSpeed sets, and nothing in the gateway goes "
+    "by them. docs/field-notes.md says what has been measured.")
 
 
 def _percent(value: Any) -> int | None:
@@ -88,6 +97,23 @@ class GlobalSpeed:
         reader = self._get_telemetry() if self._get_telemetry else None
         return None if reader is None else reader.link()
 
+    def _reported(self) -> dict[str, Any] | None:
+        """What the controller's own status carries as the global speed,
+        as it comes. None where the status has no such values: the 8083
+        frame, or a controller that refused both fields."""
+        reader = self._get_telemetry() if self._get_telemetry else None
+        if reader is None:
+            return None
+        snap = reader.snapshot()
+        status = snap.get("status") or {}
+        auto = status.get("speed_scale_auto")
+        manual = status.get("speed_scale_manual")
+        if auto is None and manual is None:
+            return None
+        return {"speed_scale_auto": auto, "speed_scale_manual": manual,
+                "fresh": bool(snap.get("fresh")), "age_s": snap.get("age_s"),
+                "confirmed": False, "note": REPORTED_NOTE}
+
     def remember(self, percent: int) -> None:
         """The controller has just accepted this value. It is kept on disk
         too, to be shown after a restart of the gateway; a failure to write
@@ -104,7 +130,8 @@ class GlobalSpeed:
     def read(self) -> dict[str, Any]:
         """What `GET /robot/speed` answers. `percent` is a number only
         when the gateway vouches for it; what was last set is in `last_set`
-        either way."""
+        either way, and what the controller's status carries is in
+        `reported`, which nothing here goes by."""
         with self._lock:
             here = self._set_here
         if here is not None:
@@ -138,4 +165,5 @@ class GlobalSpeed:
                          {"percent": pct, "set_at": at, "age_s": age}),
             "source": "last value set through this gateway",
             "note": NOTE,
+            "reported": self._reported(),
         }

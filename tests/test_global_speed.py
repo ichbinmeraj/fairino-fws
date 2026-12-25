@@ -1,7 +1,7 @@
 """The global speed: what the gateway says it knows, and until when.
 
-No robot software FWS has met has a read for the global speed, so the
-gateway can only say what was set through it. It said so for good. After a
+FWS knows no command that reads the global speed back, so the gateway can
+only say what was set through it. It said so for good. After a
 cell's computer and its controller had both restarted, the gateway answered
 "100, known" from a value it had stored the day before (an FR20 cell, 24 Dec
 2026). Whether a controller keeps its global speed over a
@@ -236,6 +236,79 @@ class TestWhenCndeIsTakenLater:
             assert got["last_set"]["percent"] == 100
             _set(client, 100)
             assert client.get(SPEED).json()["known"] is True
+
+
+class TestWhatTheControllerReports:
+    """The CNDE status carries two values the vendor's SDK names as the
+    global speed percentage, one for automatic and one for manual mode
+    (`speed_scaling_auto`, `speed_scaling_man`). The gateway shows them as
+    they come, beside what it vouches for, and goes by neither: they are
+    not confirmed as the speed `SetSpeed` sets (docs/field-notes.md)."""
+
+    @pytest.fixture
+    def on_cnde(self, tmp_path):
+        with (FakeController.for_release("v3.9.8") as c,
+              _gateway(c, tmp_path, **{
+                  "robot.telemetry_source": "cnde",
+                  "robot.cnde_port": c.cnde_port,
+                  "robot.cnde_period_ms": 20}) as client):
+            yield client, c
+
+    def test_the_two_values_are_shown_as_they_come(self, on_cnde):
+        """The simulator sends what an FR20 on 3.9.8 sent with its global
+        speed at 100."""
+        client, _c = on_cnde
+        rep = client.get(SPEED).json()["reported"]
+        assert rep["speed_scale_auto"] == 1.0
+        assert rep["speed_scale_manual"] == 0.2
+        assert rep["fresh"] is True and rep["age_s"] < 2
+
+    def test_they_are_marked_as_not_confirmed(self, on_cnde):
+        client, _c = on_cnde
+        rep = client.get(SPEED).json()["reported"]
+        assert rep["confirmed"] is False
+        assert "Not confirmed" in rep["note"]
+        assert "nothing in the gateway goes by them" in rep["note"]
+
+    def test_they_do_not_make_the_speed_known(self, on_cnde):
+        client, _c = on_cnde
+        got = client.get(SPEED).json()
+        assert got["reported"] is not None
+        assert got["known"] is False and got["percent"] is None
+
+    def test_a_speed_set_from_here_is_still_what_is_vouched_for(
+            self, on_cnde):
+        """The simulator does not tie its two values to SetSpeed, so the
+        two answers differ here, and `percent` is the one set."""
+        client, _c = on_cnde
+        _set(client, 40)
+        got = client.get(SPEED).json()
+        assert got["known"] is True and got["percent"] == 40
+        assert got["reported"]["speed_scale_auto"] == 1.0
+
+    def test_one_value_the_controller_refused_is_null(self, tmp_path):
+        with FakeController.for_release("v3.9.8") as c:
+            c.cnde_unknown = {"speed_scaling_man"}
+            with _gateway(c, tmp_path, **{
+                    "robot.telemetry_source": "cnde",
+                    "robot.cnde_port": c.cnde_port,
+                    "robot.cnde_period_ms": 20}) as client:
+                rep = client.get(SPEED).json()["reported"]
+        assert rep["speed_scale_auto"] == 1.0
+        assert rep["speed_scale_manual"] is None
+
+    def test_nothing_is_reported_when_it_refused_both(self, tmp_path):
+        with FakeController.for_release("v3.9.8") as c:
+            c.cnde_unknown = {"speed_scaling_auto", "speed_scaling_man"}
+            with _gateway(c, tmp_path, **{
+                    "robot.telemetry_source": "cnde",
+                    "robot.cnde_port": c.cnde_port,
+                    "robot.cnde_period_ms": 20}) as client:
+                assert client.get(SPEED).json()["reported"] is None
+
+    def test_nothing_is_reported_on_the_8083_frame(self, client):
+        """That frame has no such values in any layout FWS knows."""
+        assert client.get(SPEED).json()["reported"] is None
 
 
 class TestTheReadersCountTheirConnections:

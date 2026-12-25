@@ -95,7 +95,7 @@ supports it, the current line. `PUT /robot/speed` changes the speed override.
 An approval can carry a `speed_cap_pct`; the run answer reports it.
 
 `GET /robot/speed` answers the global speed as far as the gateway vouches for
-it. No robot software FWS has met has a read for it, so the gateway goes by
+it. FWS knows no command that reads it back, so the gateway goes by
 what was set through it, and only while it has kept the controller in view
 since: this gateway process set the value, and the status connection it had to
 the controller then is the one it has now. A controller that restarts cannot
@@ -118,6 +118,16 @@ controller did meanwhile, and a power cut takes both.
 
 The pendant can change the global speed at any time without the gateway
 seeing it. `note` in the answer says so, whatever `known` is.
+
+`reported` in the same answer holds what the controller's own status carries
+over CNDE: `speed_scale_auto` and `speed_scale_manual`, the two values the
+vendor's SDK names as the global speed percentage in automatic and in manual
+mode, with `fresh` and `age_s` of that status. They come as the controller
+sends them, 1.0 and 0.2 on an FR20 on 3.9.8 with its global speed at 100.
+`confirmed` is false: they are not confirmed as the speed `SetSpeed` sets, and
+`percent` and `known` never go by them. What has been measured is in the
+[field notes](field-notes.md#smaller-surprises). `reported` is null on the
+8083 frame, which has no such values.
 
 ## Hand-guide mode
 

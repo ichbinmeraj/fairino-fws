@@ -65,21 +65,36 @@ const ago = (s) => (s == null ? '' : s < 120
     ? `${Math.round(s / 60)} min ago`
     : `${Math.round(s / 3600)} h ago`);
 
+/** What the controller's own status carries as the global speed, in words
+ * (gs.reported). Not confirmed as the speed that is set, so it is said
+ * beside the speed and no sum is done with it. */
+function reportedLine(rep) {
+  if (!rep) return '';
+  const said = (v) => (v == null ? 'nothing' : String(+Number(v).toFixed(3)));
+  const stale = rep.fresh ? ''
+    : ` in status that is ${rep.age_s == null ? 'not fresh'
+      : `${Math.round(rep.age_s)} s old`}`;
+  return ` The controller's status reads ${said(rep.speed_scale_auto)} for `
+    + `automatic mode and ${said(rep.speed_scale_manual)} for manual mode`
+    + `${stale}; whether that is the global speed is not confirmed.`;
+}
+
 /** What the card says about the global speed and the replay it gives.
  * MEASURED on the FR20: Play's percentage multiplies the global speed, and
  * the gateway only knows the value last set through it, and that only
  * while it has kept the controller in view since (gs.why says when not). */
 export function speedLine(gs, playPct, durationS) {
+  const reported = reportedLine(gs && gs.reported);
   if (!gs || !gs.known) {
     const last = gs && gs.last_set;
     if (last && last.percent != null) {
       // Set from here once, and not vouched for now: no sums with it.
       return `unknown. ${gs.why || ''} It was last set from here to `
         + `${last.percent}% (${ago(last.age_s)}). Set it again before `
-        + 'Play: the replay percentage multiplies it.';
+        + `Play: the replay percentage multiplies it.${reported}`;
     }
     return 'not set from here yet, so unknown. Set it before Play: the '
-      + 'replay percentage multiplies it.';
+      + `replay percentage multiplies it.${reported}`;
   }
   const age = ago(gs.age_s);
   let out = `last set from here: ${gs.percent}% (${age}); the pendant can `
@@ -90,7 +105,7 @@ export function speedLine(gs, playPct, durationS) {
     out += ` Play at ${playPct}% moves the arm at ${+eff.toFixed(2)}% of the `
       + `recorded speed and takes about ${clock(took)}.`;
   }
-  return out;
+  return out + reported;
 }
 
 export function playBlockers(policy, guide, now) {
@@ -427,15 +442,21 @@ export function pathRecordCard(host, api, log, toast,
   };
 
   // Once a second while recording, every five otherwise; the position
-  // against the start is re-read with the slow tick.
+  // against the start is re-read with the slow tick. So is the line about
+  // the global speed, which needs no recorded path: a picked path reads it
+  // with its gates, and with none picked it is read alone.
   let n = 0;
   setInterval(() => {
     if (host.closest('section')?.hidden) return;
     n += 1;
     if (state && state.recording) refresh();
-    else if (n % 5 === 0) { refresh(); if (picked) loadPicked(); }
+    else if (n % 5 === 0) {
+      refresh();
+      if (picked) loadPicked(); else loadSpeed();
+    }
   }, 1000);
   paintNow();
   refresh();
+  loadSpeed();
   return { refresh };
 }

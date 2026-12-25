@@ -697,8 +697,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
     def get_speed():
         """The global speed as far as this gateway vouches for it.
 
-        The controller is not asked: no read of it is known on any robot
-        software FWS has met, and the pendant can change it without the
+        The controller is not asked: FWS knows no command that reads the
+        global speed back, and the pendant can change it without the
         gateway seeing. `percent` is the value set through this gateway,
         and only while the gateway has kept the controller in view since:
         this gateway process set it, and the status connection it had to
@@ -710,7 +710,16 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         restarted, set without a status connection, or the connection has
         ended since. `last_set` holds what was last set through this
         gateway either way, for a person to read. Set it again with
-        `PUT /robot/speed`."""
+        `PUT /robot/speed`.
+
+        `reported` holds what the controller's own status carries, as it
+        comes: `speed_scale_auto` and `speed_scale_manual`, the CNDE fields
+        the vendor's SDK names as the global speed percentage in automatic
+        and in manual mode, with `fresh` and `age_s` of that status. They
+        are not confirmed as the speed `SetSpeed` sets (`confirmed` is
+        false), and `percent` and `known` never go by them. `reported` is
+        null where the status has no such values: the 8083 frame, or a
+        controller that refused both fields."""
         return get_global_speed().read()
 
     # ---------------------------------------------------- recovered from RPC
