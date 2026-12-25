@@ -7,6 +7,7 @@
 // registry, the 282-function Lua catalogue, the file kinds, system health.
 
 import { ApiError } from './api.js';
+import { lastRead } from './readings.js';
 import { confirmGateway, dialog, skeleton } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
@@ -999,7 +1000,9 @@ async function config(root, apiClient, log, toast) {
       <dt>motion done</dt><dd>${r.motion_done ? 'yes' : 'no'}</dd></dl>`);
     const p = await load('/api/v1/robot/payload', '#cf-payload', (r) => `
       <dl class="kv"><dt>mass</dt><dd>${r.mass_kg} kg</dd>
-      <dt>cog mm</dt><dd class="mono small">${(r.cog_mm || []).join(', ')}</dd></dl>`);
+      <dt>cog mm</dt><dd class="mono small">${(r.cog_mm || []).join(', ')}</dd>
+      ${r.not_read ? `<dt>read</dt><dd class="small" id="cf-payload-earlier">${
+    esc(lastRead(r.not_read, r.age_s))}</dd>` : ''}</dl>`);
     if (p) root.querySelector('#cf-mass').value = p.mass_kg;
   };
   root.querySelector('#cf-reload').onclick = reload;

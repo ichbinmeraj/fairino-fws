@@ -21,6 +21,7 @@
 // Points in progress are kept in sessionStorage so a reload half-way through
 // a calibration does not lose them. Saved data lives on the gateway only.
 
+import { lastRead } from './readings.js';
 import { dialog, esc, skeleton } from './ui.js';
 
 const SS_KEY = 'fws-setup-draft';
@@ -325,7 +326,9 @@ export async function setup(root, api, log, toast) {
         <span>${named('frame', a.frame)} <span class="mono small dim">${vec(a.frame_pose)}</span></span>
         <span class="dim">Active payload</span>
         <span>${a.payload_kg === null ? '—' : `${fmt(a.payload_kg, 3)} kg`}
-          <span class="mono small dim">${a.payload_cog_mm ? `at ${vec(a.payload_cog_mm)}` : ''}</span></span>
+          <span class="mono small dim">${a.payload_cog_mm ? `at ${vec(a.payload_cog_mm)}` : ''}</span>
+          ${a.payload_not_read ? `<span class="small faint" id="su-payload-earlier"
+            >· ${esc(lastRead(a.payload_not_read, a.payload_age_s))}</span>` : ''}</span>
         <span class="dim">This firmware</span>
         <span class="small">
           ${can.look_up_tool_by_number ? 'can' : 'cannot'} look up a tool by number ·

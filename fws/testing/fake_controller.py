@@ -471,6 +471,10 @@ class FakeController:
         # Per-method one-shot failure injection; see fail_once().
         self._fail_next: dict[str, int] = {}
         self._fail_with: dict[str, tuple[int, str]] = {}
+        # Methods that wait before they answer; see answer_late().
+        self._late: dict[str, tuple[float, bool]] = {}
+        #: How many requests are waiting that way now.
+        self.unanswered = 0
         self.shut_down = False                       # ShutDownRobotOS reached
         self._corrupt_frames = 0                     # corrupt_next_frame()
         self.gripper_position = 0                    # MoveGripper
@@ -699,6 +703,34 @@ class FakeController:
             self._fail_next[method] = self._fail_next.get(method, 0) + int(times)
             self._fail_with[method] = (code, message or f"{method} refused")
 
+    def answer_late(self, method: str, seconds: float, *,
+                    only_while_running: bool = False) -> None:
+        """From now on `method` is answered `seconds` after it was asked.
+        0 ends that.
+
+        OBSERVED on an FR20 on robot software 3.9.8 (25 Dec 2026): while a
+        program ran, GetTargetPayload and GetTargetPayloadCog were answered
+        after 2 to 5 s, or not within the 5 s the caller waited. With no
+        program running they were answered in under 0.5 s.
+        `only_while_running` is that: the wait is made only while
+        `state.program_state` is 2, looked at when the request arrives.
+
+        The request is taken at once and its answer is what waits, as on
+        the controller: the caller connects, sends, and reads nothing.
+        What the controller does with another connection meanwhile is not
+        measured, beyond this: a ProgramStop sent right after one such read
+        had timed out was carried out. This fake answers other connections
+        at once.
+
+        A request that is waiting when the fake stops is answered then.
+        `unanswered` says how many are waiting now.
+        """
+        with self._lock:
+            if seconds > 0:
+                self._late[method] = (float(seconds), only_while_running)
+            else:
+                self._late.pop(method, None)
+
     def _blind(self) -> bool:
         """True when position getters should refuse. [PN 3.4]
 
@@ -804,6 +836,15 @@ class FakeController:
             method = name or func.__name__
 
             def wrapped(*args, **kwargs):
+                late = self._late.get(method)
+                if late and (not late[1] or self.state.program_state == 2):
+                    with self._lock:
+                        self.unanswered += 1
+                    try:
+                        self._stop.wait(late[0])
+                    finally:
+                        with self._lock:
+                            self.unanswered -= 1
                 pending = self._fail_next.get(method, 0)
                 if pending:
                     with self._lock:

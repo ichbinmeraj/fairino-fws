@@ -47,7 +47,7 @@ import threading
 import time
 from typing import Any
 
-from .driver import RobotError
+from .driver import RobotError, stop_waits
 from .finite import finite
 
 NO_SAFE_OUTPUTS = (
@@ -177,6 +177,23 @@ def _collect_first(started, results: dict[str, Any]) -> None:
             results[name] = box["outcome"]
 
 
+def _link(waits: list[dict[str, Any]], took_s: float) -> dict[str, Any]:
+    """What a stop waited for on the one link to the controller.
+
+    `waited_s` is how long its calls waited for the link, all of them
+    together. `behind` is the call that had the link during the longest of
+    those waits, and `ended` what became of it: True when it was a read and
+    the gateway ended it for this stop, False when it was a command and the
+    stop waited for its answer. Both are None when nothing was in the way.
+    `took_s` is the whole routine, from its start to its last step.
+    """
+    longest = max(waits, key=lambda w: w["waited_s"], default=None)
+    return {"waited_s": round(sum(w["waited_s"] for w in waits), 3),
+            "behind": longest["behind"] if longest else None,
+            "ended": longest["ended"] if longest else None,
+            "took_s": round(took_s, 3)}
+
+
 def safe_stop(driver, safe_outputs, abortables=None, *,
               program: bool = True, motion: bool = True,
               signals=None) -> dict[str, Any]:
@@ -190,11 +207,25 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
     output is commanded, never confirmed: this firmware cannot read control-box
     outputs back over 20003.
 
+    It also has `link`: how long the stop waited for the link to the
+    controller, and behind which call (see _link).
+
     `signals` is the named-signal layer (fws/signals.py SignalIO), or None.
     Its outputs that carry a safe_value are driven with the configured ones:
     controller outputs in line, Modbus outputs from their own threads so a
     device that does not answer cannot delay the motion stop.
     """
+    started = time.monotonic()
+    with stop_waits() as waits:
+        out = _steps(driver, safe_outputs, abortables, program=program,
+                     motion=motion, signals=signals)
+    out["link"] = _link(waits, time.monotonic() - started)
+    return out
+
+
+def _steps(driver, safe_outputs, abortables, *, program: bool, motion: bool,
+           signals) -> dict[str, Any]:
+    """The steps of safe_stop, in their order."""
     results: dict[str, Any] = {}
     first = _start_first()
     results["safe_outputs"] = _drive_outputs(driver, safe_outputs)

@@ -318,6 +318,27 @@ class TestStatusAndTheMonitor:
             assert events[-1] == ("zone.left", {"zone": "here"})
             assert stops == [1]
 
+    def test_its_record_says_what_the_stop_waited_for(self, fake, tmp_path):
+        """The monitor records what the stop routine gave back, whole, so
+        `link` is in the entry, under `results` (fws/stopping.py, _link)."""
+        with _client(fake, tmp_path, **{"zones.stop_on_entry": True,
+                                        "zones.monitor": False}) as c:
+            _ready(c)
+            guard = app_mod.zone_guard
+            pub = lambda kind, **kw: None                           # noqa: E731
+            guard.monitor_state.update(inside={}, primed=False, joints=None)
+            guard.monitor_once(pub, app_mod._stop_all, app_mod.audit.record)
+            x, y, z = _tcp(c)[:3]
+            c.put("/api/v1/zones/here", json={
+                "shape": "box", "center": [x, y, z], "size": [50, 50, 50]})
+            guard.monitor_state["joints"] = [
+                v + 1 for v in guard.monitor_state["joints"]]
+            guard.monitor_once(pub, app_mod._stop_all, app_mod.audit.record)
+            entry = next(e for e in app_mod.audit.recent(50)
+                         if e["action"] == "zones.stop")
+            assert set(entry["results"]["link"]) == {
+                "waited_s", "behind", "ended", "took_s"}
+
     def test_the_stop_it_issues_is_no_background_call(self, fake, tmp_path):
         """A pass asks the controller which arm this is with the short
         background timeout, because nobody waits on it

@@ -7,6 +7,7 @@
 // line is the controller's reply, and "unknown" is shown as unknown.
 
 import { ApiError } from './api.js';
+import { lastRead } from './readings.js';
 import { confirmGateway } from './ui.js';
 import { forPeople } from './words.js';
 
@@ -18,6 +19,21 @@ const say = (e) => {
   if (d && typeof d === 'object' && d.message) return d.message;
   return (e && e.message) || String(e);
 };
+
+/**
+ * The payload in the line under the card's state. `payload` is the
+ * gateway's: `mass_kg`, and `not_read` with `age_s` when it is an earlier
+ * answer. While a program runs or is paused the gateway does not ask for
+ * it, so the number says how old it is, and one that was not asked for is
+ * not called unreadable.
+ */
+export function payloadSaid(payload) {
+  const mass = payload.mass_kg;
+  const earlier = lastRead(payload.not_read, payload.age_s);
+  return `payload ${mass == null
+    ? (earlier ? 'not read' : 'not readable') : `${mass} kg`}${
+    earlier ? ` (${earlier})` : ''}`;
+}
 
 const clock = (s) => {
   const n = Math.max(0, Math.round(s));
@@ -103,9 +119,7 @@ export function handGuideCard(host, api, log, toast, { onPoint } = {}) {
       if (s.session.by) bits.push(`by ${s.session.by}`);
     }
     if (s.mode) bits.push(`mode ${s.mode}`);
-    if (mass !== undefined) {
-      bits.push(`payload ${mass == null ? 'not readable' : `${mass} kg`}`);
-    }
+    if (mass !== undefined) bits.push(payloadSaid(s.payload));
     if (s.status_age_s != null) bits.push(`status ${s.status_age_s}s old`);
     $('#hg-sub').textContent = bits.join(' · ');
     const pts = on ? s.session.points : [];

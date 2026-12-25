@@ -255,6 +255,15 @@ payload next to the cell model and lists every disagreement under `drift`,
 for example a tool slot that someone changed on the pendant. It also reports
 what this firmware can and cannot be asked.
 
+While a program runs or is paused the controller is not asked for its
+payload ([why](control-and-safety.md#what-is-not-asked-while-a-program-runs)).
+`active.payload_kg` and `active.payload_cog_mm` are then the last answer,
+`active.payload_not_read` says why, and `active.payload_read_at` and
+`active.payload_age_s` how old it is. A payload that differed then is
+listed under `drift` with its age. Applying a payload is refused while a
+program runs, as before. Should a program start between the write and the
+read-back, the answer says that the payload was not read back.
+
 `POST /api/v1/setup/rotation-check` tests the angle convention
 (`R = Rz(rz) · Ry(ry) · Rx(rx)`, fixed axes, degrees) against the
 controller's own forward kinematics. It is a calculation on the controller;

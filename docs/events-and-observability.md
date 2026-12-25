@@ -311,6 +311,13 @@ Returns `{"count": <total>, "events": [...]}`, newest first. `action` filters by
 prefix (`motion`, `watchdog`, `recording`, …). Each event carries a monotonic
 `seq`, a `ts`, the `action`, an `actor`, and the command's own detail fields.
 
+The record of a stop (`motion.stop`, `safety.stop`, `watchdog.stop`,
+`shutdown.stop`) has `link`: how long the stop's calls waited for the one
+connection to the controller, behind which call, and whether that call was
+a read the gateway ended for it
+([the stop path](control-and-safety.md#its-place-in-the-queue)). In
+`zones.stop` it is inside `results`.
+
 A record is plain data, the same here, in the file and on the event bus. What
 JSON carries is kept as it is, with `NaN` and the infinities as `null`. A
 detail JSON cannot carry is kept as its text, so no record can fail to be
@@ -528,11 +535,17 @@ Some of these are worth alerting on:
 
 !!! note "What makes a stop wait"
     `fws_event_loop_stalls_total`, `fws_controller_slow_calls_total` and
-    `fws_controller_connect_stalls_total` count the times a request, a stop
-    included, would have waited: on the gateway's own loop, or behind a call
-    that held the controller connection. None of them is about the arm. A
-    count that rises while the cell works is worth a look at
-    `GET /api/v1/system/health`, which has the latest case of each.
+    `fws_controller_connect_stalls_total` count the times a request would
+    have waited: on the gateway's own loop, or behind a call that held the
+    controller connection. A stop waits on the loop, and for its own
+    connect, like any request. Behind a slow call it waits only when that
+    call is a command: a read it ends
+    ([the stop path](control-and-safety.md#its-place-in-the-queue)), and
+    the read is still counted as slow when it had the connection for more
+    than 0.5 s. What one stop waited for is in its own record, under
+    `link`. None of the three counts is about the arm. A count that rises
+    while the cell works is worth a look at `GET /api/v1/system/health`,
+    which has the latest case of each.
 
 !!! note "A controller restart"
     `changes(fws_telemetry_connection_number[10m]) > 0` says that the status

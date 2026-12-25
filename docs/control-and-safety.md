@@ -246,11 +246,47 @@ control-box outputs back.
 
 Every call to the controller goes through one XML-RPC connection, one at a
 time. Stop calls go to the **front** of that queue and **skip the circuit
-breaker**: a stop no longer waits behind the 2 Hz fault poller and queued
-uploads, and it is still sent when earlier calls failed. It cannot interrupt
-the one call already on the wire (up to `robot.rpc_timeout_s`). Ordinary calls
-give up with `503` after waiting about 10 s for the connection, and the fault
+breaker**: a stop does not wait behind the 2 Hz fault poller and queued
+uploads, and it is still sent when earlier calls failed. Ordinary calls give
+up with `503` after waiting about 10 s for the connection, and the fault
 poller skips a tick instead of queueing.
+
+What a stop does about the one call that is already on the wire depends on
+what that call is:
+
+- A **read** is ended. Its socket is shut down, it fails with `503`
+  (`given up after 1.94 s on the wire: a stop was waiting for the link`), and
+  the stop is the next call sent, on a connection of its own. A read that
+  gets the link while a stop waits for it is not sent at all.
+- A **command** is waited for, up to `robot.rpc_timeout_s`. Cutting it would
+  leave nobody knowing whether the controller carried it out.
+- Another call of the stop path is waited for.
+
+Before 0.1.0a25 a stop waited for a read as well. On an FR20 on robot
+software 3.9.8 (25 Dec 2026) a stop asked for while a slow read had the link
+waited about 4.4 s for it, and its `ProgramStop` went out 5.1 s after the
+request.
+
+**What this does on a real controller is not measured.** The gateway no
+longer waits for a read's answer before it sends a stop. Whether the
+controller serves that stop at once, while it still owes the answer to the
+read, has not been tested; the simulator does. That is why the gateway also
+keeps the reads that were seen to be slow off the link while a program runs
+([below](#what-is-not-asked-while-a-program-runs)).
+
+Every stop says what it waited for. Both stop routes answer with `link`, and
+so does the audit entry of every stop (`motion.stop`, `safety.stop`,
+`watchdog.stop`, `shutdown.stop`; in `zones.stop` it is inside `results`):
+
+```json
+"link": {"waited_s": 0.004, "behind": "GetRobotErrorCode", "ended": true,
+         "took_s": 0.031}
+```
+
+`waited_s` is how long the routine's calls waited for the link, added up.
+`behind` is the call that was in the way of the longest of those waits, and
+`ended` whether it was a read that was ended for the stop; both are null when
+nothing was in the way. `took_s` is the whole routine.
 
 The stop does **not** stop motion started from the teach pendant or another
 client on the robot network.
@@ -258,6 +294,45 @@ client on the robot network.
 That limit is a property of the system, not a bug. When a runner fails to
 abort, the response says so explicitly (`"N aborted, M FAILED to abort — use
 the physical stop"`).
+
+### What is not asked while a program runs
+
+On an FR20 on robot software 3.9.8 (25 Dec 2026), while a program ran, the
+controller answered `GetTargetPayload` and `GetTargetPayloadCog` after 2 to
+5 s, or not within the 5 s the gateway waits: 74 times in half an hour, each
+with the one link held for that long. With no program running it answered the
+same calls in under half a second. `GetForceSensorPayload` was asked every
+five seconds in the same runs and was never late.
+
+The gateway does not send those two calls while a program runs or is paused.
+What used to send them answers like this then:
+
+| Asked by | While a program runs or is paused |
+|---|---|
+| `GET /system/health` | The two payloads are not compared. The check is in `checks_not_run`, with what the last comparison saw, and a mismatch seen then stays a warning. |
+| `GET /robot/payload` | The controller's last answer, with `not_read` (why), `read_at` and `age_s`. `503` when there is no earlier answer. |
+| `GET /force/payload` | `robot_payload_kg` is the last answer, with `robot_payload_not_read`, `robot_payload_read_at` and `robot_payload_age_s`. `mismatch` is null and `mismatch_not_checked` says why: a number read now is not compared with one from before. |
+| `GET /handguide` | `payload` is the last answer, with `not_read`, `read_at` and `age_s`. |
+| `GET /setup/status` | `active.payload_kg` and `active.payload_cog_mm` are the last answer, with `active.payload_not_read`, `active.payload_read_at` and `active.payload_age_s`. |
+| The capability sweep | `payload.mass` and `payload.cog` are `unknown` ("FWS did not send this probe") until they are probed after the run. |
+
+The console prints such a number with "read 12 s ago; not asked while a
+program runs or is paused" beside it.
+
+An answer is kept until a payload is set through the gateway. After that
+there is none until the controller is asked again. A payload changed on the
+pendant, or by the program itself, during the run is not seen: that is what
+`age_s` is there for.
+
+Whether a program runs is read from the status stream. When the stream
+cannot say (no fresh frame, as on a gateway that starts during a run, or a
+value that is none of stopped, running and paused), the gateway asks the
+controller with `GetProgramState` before either call, and sends the call
+only when the answer is "stopped".
+
+Not measured: a paused program (held back like a running one), other robot
+software, other arms, and `GetTargetPayloadWithID`, which nothing asks in a
+loop.
 
 ### Standstill confirmation
 

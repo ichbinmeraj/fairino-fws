@@ -183,6 +183,11 @@ def a_wrong_weight_does_not_pass_and_the_right_one_does(page, cell):
 
 def a_new_payload_makes_the_later_steps_old(page):
     page.click('[data-again="payload"]')
+    # The form opens again with what the controller holds under it.
+    page.wait_for_selector("#cm-pay")
+    step = " ".join(
+        page.inner_text('.cm-step[data-step="payload"]').split())
+    assert "The controller holds 1.250 kg for the sensor" in step
     page.fill("#cm-mass", "1.4")
     page.click("#cm-pay")
     confirm(page)

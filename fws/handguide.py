@@ -46,7 +46,7 @@ from typing import Any
 
 from . import firmware as fw
 from . import frames
-from .driver import RobotError
+from .driver import RobotError, last_read, target_payload
 from .telemetry import FRESH_S
 
 ENTER = "DragTeachSwitch"
@@ -75,23 +75,29 @@ def drag_state(driver) -> bool | None:
 
 
 def payload(driver) -> dict[str, Any]:
-    out: dict[str, Any] = {"mass_kg": None, "cog_mm": None}
-    with contextlib.suppress(RobotError, IndexError, TypeError, ValueError):
-        out["mass_kg"] = float(driver._call("GetTargetPayload", 0)[1])
-    with contextlib.suppress(RobotError, IndexError, TypeError, ValueError):
-        out["cog_mm"] = [float(v) for v in
-                         driver._call("GetTargetPayloadCog", 0)[1:4]]
-    return out
+    """The payload the controller holds for the arm. While a program runs
+    or is paused it is not asked for, and this is its last answer with
+    `not_read`, `read_at` and `age_s` beside it (driver.target_payload)."""
+    return target_payload(driver)
 
 
 def payload_warnings(load: dict[str, Any]) -> list[str]:
     mass = load.get("mass_kg")
+    not_read = load.get("not_read")
     if mass is None:
+        if not_read:
+            return [f"the payload on the controller is {not_read}, and "
+                    "there is no earlier answer. The arm holds itself up "
+                    "with that number; check it on the Setup page before "
+                    "going compliant"]
         return ["the payload on the controller could not be read. The arm "
                 "holds itself up with that number; check it on the Setup "
                 "page before going compliant"]
     if mass <= 0:
-        return ["the payload on the controller is 0 kg. That is right only "
+        return ["the payload on the controller "
+                + ("was 0 kg when it was last read" + last_read(load)
+                   if not_read else "is 0 kg")
+                + ". That is right only "
                 "for a bare flange. With a tool or a part mounted the arm "
                 "will sag or drop when it goes compliant; set the payload "
                 "on the Setup page first"]

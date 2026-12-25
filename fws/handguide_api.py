@@ -20,7 +20,7 @@ from pydantic import Field
 from . import handguide as hg
 from . import sequences
 from .control import LeaseRefused
-from .driver import RobotError, full_access
+from .driver import RobotError, full_access, last_read
 from .finite_model import FiniteModel
 from .poses import Pose, PoseError
 from .telemetry import FRESH_S
@@ -171,8 +171,10 @@ def build(get_guide, get_driver, get_telemetry, get_poses, get_settings,
                     "this makes the arm compliant: it stops holding its "
                     "position and follows a hand. It holds itself against "
                     "gravity with the payload set on the controller, which "
-                    "is " + (f"{mass:g} kg" if mass is not None
-                             else "NOT READABLE")
+                    + ("is NOT READABLE" if mass is None
+                       else f"is {mass:g} kg" if not load.get("not_read")
+                       else f"was {mass:g} kg when it was last read"
+                            + last_read(load))
                     + ". If that is not what is on the flange, the arm "
                     "drifts or drops when it goes compliant. A person must "
                     "be at the arm with a hand on it before this is sent. "

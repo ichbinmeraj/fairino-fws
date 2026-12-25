@@ -50,9 +50,12 @@ from .control import DOMAINS, MAX_TTL_S, Conflict, ControlLock, LeaseRefused
 from .control_api import build as build_control_api
 from .driver import (
     BACKGROUND_TIMEOUT_S,
+    NOT_ASKED_WHY,
     SLOW_CALL_S,
     ControllerFault,
+    GivenUp,
     LockBusy,
+    NotAsked,
     RobotDriver,
     RobotError,
     TransportError,
@@ -450,7 +453,28 @@ def _make_telemetry() -> typing.Any:
         # Commands are evidence for whichever status source is active.
         reader.trust.observe_command(method, args, result)
 
+    def program_runs() -> bool | None:
+        """For the driver, which holds two slow questions back while a
+        program runs or is paused (driver.NOT_WHILE_A_PROGRAM_RUNS): what
+        the status stream says of that. The trusted value or the byte as
+        read, as for the position check; either one saying so is enough.
+        None when the stream cannot say: no fresh frame, or a value that
+        is none of stopped, running and paused. The driver then asks the
+        controller."""
+        frame = reader.snapshot()
+        if not frame.get("fresh"):
+            return None
+        seen = [state for state in (frame.get("program_state"),
+                                    frame.get("raw_program_state"))
+                if state is not None]
+        if any(state in (2, 3) for state in seen):
+            return True
+        if seen and all(state == 1 for state in seen):
+            return False
+        return None
+
     driver.on_sent = on_sent
+    driver.program_runs = program_runs
     return reader
 
 
@@ -735,6 +759,7 @@ def _on_lease_lapse(reason: str, lease) -> None:
                  renewals=lease.renewals,
                  results=out["results"],
                  ok=out["ok"], failed=out["failed"],
+                 link=out.get("link"),
                  outputs_confirmed=readback["confirmed"],
                  outputs=readback["outputs"])
     print(f"[watchdog] {lease.client_id} lapsed ({reason}); "
@@ -780,6 +805,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
                              connect_attempts=(
                                  settings.robot.rpc_connect_attempts))
         telemetry = _make_telemetry()
+        # Another controller's payloads are not this one's.
+        _payloads_compared.update(_NEVER_COMPARED)
         # A new gateway vouches for no speed an earlier one set.
         global_speed = GlobalSpeed(settings.server.data_dir,
                                    lambda: telemetry,
@@ -1047,7 +1074,7 @@ def _stop_on_shutdown() -> None:
                         signals=signal_io)
         audit.record("shutdown.stop", domains=sorted(held),
                      results=out["results"], ok=out["ok"],
-                     failed=out["failed"])
+                     failed=out["failed"], link=out.get("link"))
         print(f"[shutdown] lease held on {sorted(held)}; stop issued: "
               f"{out['results']}", flush=True)
     except Exception as e:     # shutdown must finish whatever happens here
@@ -1081,6 +1108,15 @@ def _frame_after_this(wait_s: float = 0.5) -> dict[str, typing.Any] | None:
         if time.monotonic() >= deadline:
             return None
         time.sleep(0.02)
+
+
+def _no_answer(e: RobotError) -> str:
+    """What a check says of a turn whose question got no answer. A question
+    the gateway ended itself, for a stop, is not one the controller left
+    unanswered."""
+    if isinstance(e, GivenUp):
+        return "skipped: a stop was waiting for the link"
+    return "skipped: the controller did not answer"
 
 
 def _cross_check_once() -> str:
@@ -1128,8 +1164,8 @@ def _cross_check_once() -> str:
                                         lock_wait_s=0,
                                         timeout_s=BACKGROUND_TIMEOUT_S),
                            "tcp")
-    except RobotError:
-        return "skipped: the controller did not answer"
+    except RobotError as e:
+        return _no_answer(e)
     # A frame that arrived after the RPC answers, so the two readings
     # bracket them.
     after = _frame_after_this()
@@ -1227,11 +1263,11 @@ def _torque_check_once() -> str:
         torque_asked.unanswered = str(e).split(": ", 1)[-1][:90]
         return said(f"skipped: this controller does not answer "
                     f"GetJointTorques ({torque_asked.unanswered})")
-    except RobotError:
+    except RobotError as e:
         # No answer, or an error code. Many getters answer a code only
         # because the controller is faulted, so that is not "no such
         # call": the next turn asks again.
-        return said("skipped: the controller did not answer")
+        return said(_no_answer(e))
     rpc = torque_check.six(answer)
     if rpc is None:
         return said("skipped: the controller's answer is not six finite "
@@ -1305,6 +1341,14 @@ def _motion_guard() -> None:
 
 
 _errors: dict = {"main": 0, "sub": 0, "ok": False, "at": None}
+#: The last time GET /system/health compared the force sensor's payload
+#: with the arm's, and what it saw: when by the clock and by the monotonic
+#: clock, the two masses, and whether they differed. Health says it while
+#: a program runs or is paused, when the arm's payload is not asked for.
+_NEVER_COMPARED: dict[str, typing.Any] = {
+    "at": None, "mono": None, "sensor_kg": None, "robot_kg": None,
+    "mismatch": None}
+_payloads_compared: dict[str, typing.Any] = dict(_NEVER_COMPARED)
 #: The MQTT publisher, while the app runs with [mqtt] enabled (fws/mqtt.py).
 _mqtt: dict[str, typing.Any] = {"publisher": None}
 
@@ -1436,7 +1480,10 @@ def _error_poller(done: threading.Event):
                 fault_evidence.on_fault(main, sub, recording=name)
             elif was_faulted and not edges._faulted:
                 fault_evidence.on_clear()
-        except LockBusy:
+        except (LockBusy, GivenUp):
+            # A turn that was not taken, or one that made way for a stop.
+            # Neither says anything about the controller, so the last
+            # answer stands.
             pass
         except RobotError as e:
             if done.is_set():
@@ -1494,17 +1541,52 @@ def health():
 
     # A force-compensation mismatch is silent by construction; surface it here.
     try:
-        s_kg = driver._call("GetForceSensorPayload")
+        # The arm's first. While a program runs or is paused it is not
+        # asked (driver.NOT_WHILE_A_PROGRAM_RUNS: the controller took up to
+        # 5 s over it then, with the one link held), and then the sensor's
+        # is not asked either, for there is nothing to compare it with.
         r_kg = driver._call("GetTargetPayload", 1)
+        s_kg = driver._call("GetForceSensorPayload")
         if (isinstance(s_kg, list) and isinstance(r_kg, list)
-                and s_kg[0] == 0 and r_kg[0] == 0
-                and abs(float(s_kg[1]) - float(r_kg[1])) > 0.02):
-            warnings.append(
-                f"force sensor payload is {s_kg[1]} kg while the arm carries "
-                f"{r_kg[1]} kg. The force CONTROL functions compensate with "
-                f"the sensor value, so a force-guarded move would trip at the "
-                f"wrong threshold. GET /api/v1/sensors/force is unaffected -- "
-                f"it is not compensated at all. See GET /api/v1/force/payload")
+                and s_kg[0] == 0 and r_kg[0] == 0):
+            differ = abs(float(s_kg[1]) - float(r_kg[1])) > 0.02
+            _payloads_compared.update(
+                at=time.time(), mono=time.monotonic(), sensor_kg=s_kg[1],
+                robot_kg=r_kg[1], mismatch=differ)
+            if differ:
+                warnings.append(
+                    f"force sensor payload is {s_kg[1]} kg while the arm "
+                    f"carries {r_kg[1]} kg. The force CONTROL functions "
+                    f"compensate with the sensor value, so a force-guarded "
+                    f"move would trip at the wrong threshold. "
+                    f"GET /api/v1/sensors/force is unaffected -- it is not "
+                    f"compensated at all. See GET /api/v1/force/payload")
+    except NotAsked:
+        # Not compared now. What the last comparison saw is still said, and
+        # a mismatch it saw stays a warning: nothing has shown it gone.
+        last = _payloads_compared
+        if last["mono"] is None:
+            seen = "the two were never compared"
+        else:
+            ago = f"{time.monotonic() - last['mono']:.0f} s ago"
+            seen = (f"when last compared, {ago}, the two "
+                    f"{'differed' if last['mismatch'] else 'agreed'} (sensor "
+                    f"{last['sensor_kg']} kg, arm {last['robot_kg']} kg)")
+            if last["mismatch"]:
+                warnings.append(
+                    f"force sensor payload was {last['sensor_kg']} kg while "
+                    f"the arm carried {last['robot_kg']} kg when the two "
+                    f"were last compared, {ago}; not compared while a "
+                    f"program runs or is paused. The force CONTROL "
+                    f"functions compensate with the sensor value, so a "
+                    f"force-guarded move would trip at the wrong threshold. "
+                    f"See GET /api/v1/force/payload")
+        not_checked.append({
+            "check": "force payload compensation mismatch",
+            "why": f"{NOT_ASKED_WHY}; {seen}",
+            "means": ("FWS cannot say whether the force compensation is "
+                      "correct now. This is not a clean result."),
+        })
     except (RobotError, IndexError, ValueError, TypeError) as e:
         not_checked.append({
             "check": "force payload compensation mismatch",
@@ -2353,12 +2435,19 @@ def stop():
     key and no lease. Does not stop pendant motion. Always returns 200; read
     `ok` and `failed` for what got through, and `confirmed` for what the
     telemetry saw (null = unknown, never assumed).
+
+    `link` says what the stop waited for on the one connection to the
+    controller: `waited_s` (its calls together), `behind` (the call that
+    had the connection during the longest wait, or null), `ended` (true
+    when that was a read the gateway ended for this stop, false when it
+    was a command the stop waited for) and `took_s` (the whole routine).
     """
     out = _stop_all()
     sent_at = time.time()     # the readback counts frames newer than this
     # Recorded AFTER the stop, unlike every other command: nothing may sit
     # between a stop request and the stop itself.
-    audit.record("motion.stop", results=out["results"], ok=out["ok"])
+    audit.record("motion.stop", results=out["results"], ok=out["ok"],
+                 link=out.get("link"))
     readback = _confirm_outputs(sent_at)
     try:
         standstill = _confirm_standstill()
@@ -2369,6 +2458,9 @@ def stop():
         "ok": out["ok"],
         "failed": out["failed"],
         "results": out["results"],
+        # How long the stop waited for the link to the controller, and
+        # behind which call (fws/stopping.py).
+        "link": out.get("link"),
         "confirmed": standstill,
         "confirmation_source": "telemetry-8083",
         # true / false / null per output and overall. null is "cannot tell",

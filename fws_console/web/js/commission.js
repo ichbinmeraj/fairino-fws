@@ -11,7 +11,7 @@
 // reads "do again". The last step hangs a known weight on the tool and
 // compares the change in the reading with it: the one check against
 // something outside the sensor.
-import { fixed } from './readings.js';
+import { fixed, lastRead } from './readings.js';
 import { block, dialog, esc } from './ui.js';
 
 /** How long a reading is averaged for the weight check, and how much the
@@ -43,6 +43,21 @@ function proof(id, sensor) {
       + `${fixed(Number(s.verify.measured_n), 2)} N of ${fixed(Number(s.verify.expected_n), 2)} N`;
   }
   return '';
+}
+
+/**
+ * What the controller holds for the two payloads, for the line under the
+ * payload step's form: text for markup, with the gateway's values escaped.
+ * `pay` is GET /force/payload. While a program runs or is paused the
+ * robot's is an earlier answer, and the line says so.
+ */
+export function payloadsHeld(pay) {
+  if (!pay) return '';
+  return `The controller holds ${esc(fixed(Number(pay.sensor_payload_kg), 3))} kg
+      for the sensor${pay.robot_payload_kg != null
+    ? ` and ${esc(fixed(Number(pay.robot_payload_kg), 3))} kg for the robot` : ''}${
+    pay.robot_payload_not_read
+      ? ` (the robot's: ${esc(lastRead(pay.robot_payload_not_read, pay.robot_payload_age_s))})` : ''}.`;
 }
 
 /**
@@ -109,9 +124,7 @@ const BODY = {
       <label>Centre Z, mm <input id="cm-cz" type="number" step="0.1"
         value="${esc(pay?.sensor_payload_cog_mm?.[2] ?? 0)}"></label>
     </div>
-    ${pay ? `<p class="small faint">The controller holds ${esc(fixed(Number(pay.sensor_payload_kg), 3))} kg
-      for the sensor${pay.robot_payload_kg != null
-    ? ` and ${esc(fixed(Number(pay.robot_payload_kg), 3))} kg for the robot` : ''}.</p>` : ''}
+    ${pay ? `<p class="small faint">${payloadsHeld(pay)}</p>` : ''}
     <button class="btn btn-sm" id="cm-pay" data-cmd="1">Set sensor payload</button>`,
   zero: () => `
     <p class="small dim">With the tool mounted, hanging free, nothing touching it

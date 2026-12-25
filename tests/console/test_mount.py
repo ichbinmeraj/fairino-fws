@@ -822,7 +822,8 @@ class TestRecordAndReplay:
         node = shutil.which("node")
         if not node:
             pytest.skip("node is not installed")
-        for name in ("pathrecord", "handguide", "ui", "api", "words"):
+        for name in ("pathrecord", "handguide", "ui", "api", "words",
+                     "readings", "withheld"):
             shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
         (tmp_path / "package.json").write_text('{"type": "module"}')
         (tmp_path / "run.js").write_text(
@@ -856,7 +857,8 @@ class TestPlaySaysWhatIsInTheWay:
         node = shutil.which("node")
         if not node:
             pytest.skip("node is not installed")
-        for name in ("pathrecord", "handguide", "ui", "api", "words"):
+        for name in ("pathrecord", "handguide", "ui", "api", "words",
+                     "readings", "withheld"):
             shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
         (tmp_path / "package.json").write_text('{"type": "module"}')
         (tmp_path / "run.js").write_text(
@@ -908,7 +910,8 @@ class TestAReplayThePanelCannotStop:
         node = shutil.which("node")
         if not node:
             pytest.skip("node is not installed")
-        for name in ("pathrecord", "handguide", "ui", "api", "words"):
+        for name in ("pathrecord", "handguide", "ui", "api", "words",
+                     "readings", "withheld"):
             shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
         (tmp_path / "package.json").write_text('{"type": "module"}')
         (tmp_path / "run.js").write_text(
@@ -950,7 +953,8 @@ class TestAReplayThePanelCannotStop:
         node = shutil.which("node")
         if not node:
             pytest.skip("node is not installed")
-        for name in ("pathrecord", "handguide", "ui", "api", "words"):
+        for name in ("pathrecord", "handguide", "ui", "api", "words",
+                     "readings", "withheld"):
             shutil.copy(self.js / f"{name}.js", tmp_path / f"{name}.js")
         (tmp_path / "package.json").write_text('{"type": "module"}')
         (tmp_path / "run.js").write_text(
