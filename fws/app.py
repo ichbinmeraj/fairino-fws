@@ -1648,6 +1648,11 @@ def health():
         # Where live status comes from: 8083 (fixed frame) or cnde (named
         # fields on TCP 20005); see docs/cnde.md.
         "telemetry_source": t.get("source", "8083"),
+        # The status connection the gateway has now: its source, and its
+        # number counted from 1 since the gateway started. None without
+        # one. A controller that restarts cannot keep its connection, so a
+        # number that has gone up is a stream that was made again.
+        "status_connection": _status_connection(),
         "telemetry_source_decision": t.get("source_decision"),
         # With robot.telemetry_source auto: why CNDE is not the source
         # while the 8083 frame stands in, and that it is asked again.
@@ -1683,6 +1688,14 @@ def health():
         "status_fields_unconfirmed": unconfirmed,
         "config": settings.summary(),
     }
+
+
+def _status_connection() -> dict[str, typing.Any] | None:
+    """The reader's link() as health shows it. Source and number come from
+    one read, so the pair is one connection even at the instant the source
+    changes from the 8083 frame to CNDE."""
+    link = telemetry.link()
+    return None if link is None else {"source": link[0], "number": link[1]}
 
 
 @app.get("/api/v1/system/version")
@@ -2517,6 +2530,10 @@ def metrics():
             recorder_health=recorder.health(),
             capabilities=caps,
             lock_holders=control.holders(),
+            status_link=telemetry.link(),
+            loop_stalls=dict(_loop_stalls),
+            slow_calls=dict(driver.slow_calls),
+            connect_stalls=driver.connect_stalls.as_dict(),
         ),
         media_type="text/plain; version=0.0.4; charset=utf-8")
 

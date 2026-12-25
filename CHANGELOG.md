@@ -12,6 +12,18 @@
   `confirmed` is false, and `percent` and `known` never go by them.
   `reported` is null on the 8083 frame. The console's replay card says the
   two values beside the speed, and does no sum with them.
+- `GET /api/v1/system/health` has `status_connection`: the source live
+  status is read from and the number of the connection the gateway has now,
+  counted from 1 since it started, or null without one. A controller that
+  restarts cannot keep its status connection, so a number that has gone up
+  is a stream that was made again. Until now only the `why` of the speed
+  answer showed it.
+- Metrics: `fws_telemetry_source` and `fws_telemetry_connection_number` for
+  the same pair, and the three counts health has of what makes a stop wait:
+  `fws_event_loop_stalls_total`, `fws_controller_slow_calls_total` and
+  `fws_controller_connect_stalls_total`, with the worst stall, the worst
+  call and `fws_controller_connect_failed_total`
+  (`docs/events-and-observability.md`).
 
 ### Changed
 - The simulator sends `speed_scaling_auto` 1.0 and `speed_scaling_man` 0.2

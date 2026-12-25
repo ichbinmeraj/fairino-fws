@@ -243,6 +243,32 @@ than 0.25 s late, so a pause of 0.25 to 0.35 s was counted or not by when
 between two looks it began. A count of zero from those versions does not
 say that no such pause happened.
 
+### Which status connection the gateway has
+
+A controller that restarts ends every status connection it had. The gateway
+counts the ones it makes, and `GET /api/v1/system/health` names the one it
+has now:
+
+```json
+"status_connection": {"source": "cnde", "number": 1}
+```
+
+- `source` is where live status is read from, `8083` or `cnde`.
+- `number` counts that source's connections from 1 since the gateway
+  started. As long as it stays the same, the status stream has not been
+  made again: the controller did not restart and the cable was not out long
+  enough to end the connection.
+- A number that has gone up is a stream that was made again. After one the
+  gateway no longer vouches for the global speed it set before
+  ([teach and release](teach-and-release.md)).
+- It is `null` while the gateway has no status connection.
+- With `robot.telemetry_source: auto` the source changes from `8083` to
+  `cnde` when the controller accepts CNDE, and the count starts again at 1
+  for the new source ([CNDE](cnde.md)). Source and number are read together,
+  so the pair names one connection at that instant too.
+
+The metrics carry the same pair as `fws_telemetry_connection_number`.
+
 ---
 
 ## `GET /api/v1/events/stream` — the same events as SSE
@@ -460,7 +486,9 @@ without translation.
 |---|---|---|
 | `fws_up` | gauge | 1 when the gateway is serving |
 | `fws_uptime_seconds` | gauge | seconds since the process started |
-| `fws_telemetry_connected` | gauge | 1 when the 8083 stream is up |
+| `fws_telemetry_connected` | gauge | 1 when the status stream is up |
+| `fws_telemetry_source` | gauge | always 1, labelled `source="8083\|cnde"`: where live status is read from |
+| `fws_telemetry_connection_number` | gauge | the status connection the gateway has now, counted from 1 since it started, labelled `source`. Absent without one. A change means the stream was made again, as after a controller restart |
 | `fws_telemetry_frames_total` | counter | frames parsed from the stream |
 | `fws_telemetry_bad_checksum_total` | counter | frames dropped as corrupt |
 | `fws_telemetry_not_finite_frames_total` | counter | frames with a reading withheld because a number in it was NaN or an infinity |
@@ -473,6 +501,12 @@ without translation.
 | `fws_control_watchdog_healthy` | gauge | 1 when the lease reaper runs |
 | `fws_control_watchdog_errors_total` | counter | reap and lapse-callback failures |
 | `fws_control_lock_held` | gauge | 1 when a domain is leased, labelled `domain="motion\|config\|program"` |
+| `fws_event_loop_stalls_total` | counter | times the event loop did not run for 0.25 s or longer; no request is handled meanwhile, a stop included |
+| `fws_event_loop_stall_worst_seconds` | gauge | the longest such stall since the gateway started |
+| `fws_controller_slow_calls_total` | counter | controller calls that held the one connection for more than 0.5 s; every other call waits behind one |
+| `fws_controller_slow_call_worst_seconds` | gauge | the longest such call since the gateway started |
+| `fws_controller_connect_stalls_total` | counter | connects to the command port the controller did not accept in time |
+| `fws_controller_connect_failed_total` | counter | calls given up after every connect attempt |
 | `fws_audit_events_total` | gauge | audit events currently in memory |
 | `fws_audit_durable` | gauge | 1 when the trail survives a restart |
 | `fws_audit_sink_errors_total` | counter | failed writes to the audit file |
@@ -482,7 +516,7 @@ without translation.
 | `fws_recorder_recording` | gauge | 1 while an explicit recording runs |
 | `fws_capabilities` | gauge | probed features by `state="available\|absent\|unknown"` (only when a capability probe has run) |
 
-Two of these are worth alerting on:
+Some of these are worth alerting on:
 
 !!! warning "Watchdog health is page-worthy"
     `fws_control_watchdog_healthy` going to 0 means a client that disconnects
@@ -491,6 +525,19 @@ Two of these are worth alerting on:
     `fws_telemetry_bad_checksum_total` against `fws_telemetry_frames_total`: a
     rising bad-checksum count with a flat frame count is a wire problem. Either
     number alone means little; the two together are what make each meaningful.
+
+!!! note "What makes a stop wait"
+    `fws_event_loop_stalls_total`, `fws_controller_slow_calls_total` and
+    `fws_controller_connect_stalls_total` count the times a request, a stop
+    included, would have waited: on the gateway's own loop, or behind a call
+    that held the controller connection. None of them is about the arm. A
+    count that rises while the cell works is worth a look at
+    `GET /api/v1/system/health`, which has the latest case of each.
+
+!!! note "A controller restart"
+    `changes(fws_telemetry_connection_number[10m]) > 0` says that the status
+    stream was made again. The metric is absent while there is no connection,
+    which `fws_telemetry_connected` shows as 0.
 
 ---
 

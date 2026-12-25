@@ -30,15 +30,30 @@ def _line(name: str, value: Any, labels: str = "") -> str:
     return f"{name}{labels} {value}\n"
 
 
+def _label(value: Any) -> str:
+    """A label value: the text format escapes the backslash, the quote and
+    the line feed."""
+    return (str(value).replace("\\", "\\\\").replace('"', '\\"')
+            .replace("\n", "\\n"))
+
+
 def render(*, telemetry_snapshot: dict[str, Any], errors: dict[str, Any],
            watchdog: dict[str, Any], audit_health: dict[str, Any],
            bus_health: dict[str, Any], recorder_health: dict[str, Any],
            capabilities: dict[str, Any] | None,
-           lock_holders: dict[str, Any]) -> str:
+           lock_holders: dict[str, Any],
+           status_link: tuple[str, int] | None = None,
+           loop_stalls: dict[str, Any] | None = None,
+           slow_calls: dict[str, Any] | None = None,
+           connect_stalls: dict[str, Any] | None = None) -> str:
     """The whole exposition, as text.
 
-    Every argument is a plain dict the caller already has, so this module
+    Every argument is a plain value the caller already has, so this module
     imports nothing from the rest of the gateway and can be tested alone.
+    `status_link` is the reader's `link()`: the source and the number of the
+    status connection the gateway has now, or None without one. The three
+    stall counts are the dicts /system/health shows. A caller that leaves
+    one out gets no series for it: a count nobody kept is not a zero.
     """
     out: list[str] = []
     add = out.append
@@ -52,10 +67,30 @@ def render(*, telemetry_snapshot: dict[str, Any], errors: dict[str, Any],
     add(_line("fws_uptime_seconds", round(time.time() - _STARTED, 1)))
 
     # -- the robot link ----------------------------------------------------
-    add("# HELP fws_telemetry_connected 1 when the 8083 stream is up.\n")
+    add("# HELP fws_telemetry_connected 1 when the status stream is up.\n")
     add("# TYPE fws_telemetry_connected gauge\n")
     add(_line("fws_telemetry_connected",
               bool(telemetry_snapshot.get("connected"))))
+
+    # Which stream that is. A reader that names no source reads the 8083
+    # frame, as /system/health says it.
+    add("# HELP fws_telemetry_source Where live status is read from: the "
+        "8083 frame or cnde.\n")
+    add("# TYPE fws_telemetry_source gauge\n")
+    add(_line("fws_telemetry_source", 1,
+              f'{{source="{_label(telemetry_snapshot.get("source", "8083"))}"}}'))
+
+    # A controller that restarts cannot keep its status connection, so a
+    # number that has changed is a stream that was made again. Source and
+    # number come from one read of the reader (link()), so the pair is one
+    # connection even at the instant the source changes.
+    if status_link is not None:
+        add("# HELP fws_telemetry_connection_number The status connection "
+            "the gateway has now, counted from 1 since it started. Absent "
+            "without one.\n")
+        add("# TYPE fws_telemetry_connection_number gauge\n")
+        add(_line("fws_telemetry_connection_number", status_link[1],
+                  f'{{source="{_label(status_link[0])}"}}'))
 
     add("# HELP fws_telemetry_frames_total Frames parsed from the stream.\n")
     add("# TYPE fws_telemetry_frames_total counter\n")
@@ -139,6 +174,45 @@ def render(*, telemetry_snapshot: dict[str, Any], errors: dict[str, Any],
     for domain in ("motion", "config", "program"):
         add(_line("fws_control_lock_held",
                   bool(lock_holders.get(domain)), f'{{domain="{domain}"}}'))
+
+    # -- what makes a stop wait ---------------------------------------------
+    # While the event loop is blocked no request is handled. While one call
+    # holds the controller connection, or a connect is not accepted, every
+    # other call waits behind it. A stop waits with them.
+    if loop_stalls is not None:
+        add("# HELP fws_event_loop_stalls_total Times the event loop did "
+            "not run for the stall threshold or longer.\n")
+        add("# TYPE fws_event_loop_stalls_total counter\n")
+        add(_line("fws_event_loop_stalls_total", loop_stalls.get("count") or 0))
+        add("# HELP fws_event_loop_stall_worst_seconds The longest such "
+            "stall since the gateway started.\n")
+        add("# TYPE fws_event_loop_stall_worst_seconds gauge\n")
+        add(_line("fws_event_loop_stall_worst_seconds",
+                  loop_stalls.get("worst_s") or 0.0))
+
+    if slow_calls is not None:
+        add("# HELP fws_controller_slow_calls_total Controller calls that "
+            "held the one connection longer than the slow-call threshold.\n")
+        add("# TYPE fws_controller_slow_calls_total counter\n")
+        add(_line("fws_controller_slow_calls_total",
+                  slow_calls.get("count") or 0))
+        add("# HELP fws_controller_slow_call_worst_seconds The longest such "
+            "call since the gateway started.\n")
+        add("# TYPE fws_controller_slow_call_worst_seconds gauge\n")
+        add(_line("fws_controller_slow_call_worst_seconds",
+                  slow_calls.get("worst_s") or 0.0))
+
+    if connect_stalls is not None:
+        add("# HELP fws_controller_connect_stalls_total Connects to the "
+            "command port the controller did not accept in time.\n")
+        add("# TYPE fws_controller_connect_stalls_total counter\n")
+        add(_line("fws_controller_connect_stalls_total",
+                  connect_stalls.get("count") or 0))
+        add("# HELP fws_controller_connect_failed_total Calls given up "
+            "after every connect attempt.\n")
+        add("# TYPE fws_controller_connect_failed_total counter\n")
+        add(_line("fws_controller_connect_failed_total",
+                  connect_stalls.get("failed") or 0))
 
     # -- the record --------------------------------------------------------
     add("# HELP fws_audit_events_total Audit events recorded in memory.\n")
