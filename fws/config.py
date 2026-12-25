@@ -1026,6 +1026,32 @@ class Settings(BaseSettings):
         finally:
             self.features.full_access = keep
 
+    def limits_text(self) -> str:
+        """The motion limits in one line, as `fws --check` and the lines at
+        a start show them.
+
+        Full access lifts every one of them (fws/access.py), so the line
+        says that first instead of listing limits that hold nothing.
+        """
+        lim = self.limits
+        floor = ("no floor (limits.z_floor_mm is not set)"
+                 if lim.z_floor_mm is None
+                 else f"floor z {_number(lim.z_floor_mm)} mm")
+        text = (f"jog step {_number(lim.jog_max_deg)} deg (joint), "
+                f"{_number(lim.jog_max_mm)} mm (linear), "
+                f"{_number(lim.rotation_max_deg)} deg (rotation); "
+                f"speed up to {_number(lim.jog_max_vel_pct)} %; "
+                f"{_number(lim.limit_margin_deg)} deg inside the joint "
+                f"limits; {floor}")
+        if self.features.full_access:
+            return "NOT IN FORCE under full access: " + text
+        return text
+
+    def summary_lines(self) -> list[tuple[str, str]]:
+        """summary() as a person reads it: a name and one line of text."""
+        return [(key, self.limits_text() if key == "limits" else str(value))
+                for key, value in self.summary().items()]
+
     def summary(self) -> dict[str, Any]:
         """Startup banner content. Never includes secrets."""
         return {
@@ -1049,7 +1075,18 @@ class Settings(BaseSettings):
             "mqtt": (f"publishing to {self.mqtt.host} as "
                      f"{self.mqtt.topic_prefix}/{self.mqtt.robot_id}/ "
                      f"(publish only)" if self.mqtt.enabled else False),
+            # The limits a request is held to, as the routes read them. No
+            # line of --check and no field of health named one, so a floor
+            # of 12 where 120 was meant could be seen only in the file.
+            "limits": {"in_force": not self.features.full_access,
+                       **self.limits.model_dump()},
         }
+
+
+def _number(value: float) -> str:
+    """A number as a person writes it: 120 for 120.0, and every digit of
+    1234.5678."""
+    return str(int(value)) if float(value).is_integer() else repr(float(value))
 
 
 def _read_toml(path: pathlib.Path) -> dict[str, Any]:

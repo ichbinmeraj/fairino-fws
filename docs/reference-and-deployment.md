@@ -520,6 +520,25 @@ fws --check         # validate config and the startup safety gate, then exit
 fws --print-config  # print the fully-resolved config and exit (passwords redacted)
 ```
 
+`fws --check` and the lines at a start end with the motion limits a request
+is held to. A setting that is mistyped is refused; a value that is typed right
+and is not the one that was meant is only seen, and this is where:
+
+```text
+$ fws --config /etc/fws/fws.toml --check
+configuration OK
+  robot            192.168.57.2:20003
+  ...
+  limits           jog step 15 deg (joint), 50 mm (linear), 15 deg (rotation); speed up to 30 %; 0.5 deg inside the joint limits; floor z 120 mm
+```
+
+Without `limits.z_floor_mm` the line ends with "no floor (limits.z_floor_mm
+is not set)". Under full access it begins with "NOT IN FORCE under full
+access", because full access lifts every one of these limits.
+`GET /api/v1/system/health` gives the same values to a program under
+`config.limits`, with `in_force`, and with `z_floor_mm: null` when there is
+no floor.
+
 Three more work on reference data and exit. They read no config and need no
 robot:
 
