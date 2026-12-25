@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## [0.1.0a24] — 2026-12-25
+
+What the controller's own status says about the global speed, and which
+status connection the gateway has. `GET /api/v1/robot/speed` has
+`reported`: the two values the CNDE status carries as the global speed, as
+they come. They are shown, and nothing goes by them. On the one arm they
+have been read on, an FR20 on robot software 3.9.8, the manual-mode value
+read 0.2 with the global speed at 5 and at 100, and the automatic-mode
+value has been read with the speed at 100 only. Health and the metrics name
+the status connection, which the gateway has gone by since 0.1.0a23 when it
+says whether the speed is known.
+
+Three fixes to what 0.1.0a23 added: an instant in which
+`GET /api/v1/robot/speed` could answer `known: true` when it should not, a
+version read too many at a start, and a console card that said nothing
+about the global speed until a path had been recorded. A sentence of the
+notes of 0.1.0a23 that went too far is corrected under "Fixed".
+
+Left alone, the gateway sends a controller no call that 0.1.0a23 did not
+send, and with zones stored it sends one fewer at a start. No setting
+changed. The changes of this release were run on the simulator only. When
+this was cut, PyPI's newest release was 0.1.0a20: this release holds
+everything in the sections of 0.1.0a21, 0.1.0a22 and 0.1.0a23 below as
+well.
+
 ### Added
 - `GET /api/v1/robot/speed` has `reported`: what the controller's own status
   carries as the global speed, as it comes. These are the CNDE fields

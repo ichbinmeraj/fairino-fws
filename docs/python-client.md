@@ -296,7 +296,7 @@ The client is a convenience for Python callers, not a requirement. The wire prot
 The REST surface under `/api/v1` is what is under contract. FWS is pre-1.0: additive changes (new routes, new optional fields) arrive in any release, and breaking changes are allowed but never silent — they are recorded in the changelog and flagged by CI. Pin an exact alpha while pre-1.0:
 
 ```
-fairino-fws==0.1.0a23
+fairino-fws==0.1.0a24
 ```
 
 See `VERSIONING.md` for exactly which changes count as breaking.

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fairino-fws"
-version = "0.1.0a23"
+version = "0.1.0a24"
 description = "REST + WebSocket gateway for Fairino (FAIRINO) FR-series cobots, with a tested map of what each robot software release does"
 authors = [{ name = "Meraj Safari" }]
 readme = "README.md"
