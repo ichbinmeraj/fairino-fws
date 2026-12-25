@@ -15,6 +15,10 @@ to check an arm of your own.
   not shown to be N·m.
 - On that arm the same six numbers also arrive as the motor current and as
   the driver torque. They are one reading under three names.
+- The target torque is on another scale again. At rest it is the arm's
+  gravity load at 100 N·m per unit, in each of eight poses.
+- At rest the reading does not repeat from one arrival at a pose to the
+  next, by a sixth on joint 2. Check it on a slow pass, not on a still arm.
 - Nothing in FWS decides on the reading, and nothing records or publishes it
   as N·m, until a person has attested it.
 - No other arm has been measured. That includes the FR5.
@@ -101,14 +105,57 @@ across everything above. It is not 1.
 
 ### The target torque is on another scale
 
-In one pose at rest (23 Dec 2026) `target_joint_torque` read 3.3912, 0.8398
-and 0.098 on joints 2, 3 and 4. The gravity load worked out for that pose is
-339.5, 84.3 and 9.83 N·m: 100.1, 100.4 and 100.3 times the target. So the
-target matches the load on a scale of 100 N·m per unit, within 0.5 % on three
-joints. That is one pose, and the target was not read in motion.
+At rest, `target_joint_torque` is the arm's gravity load on a scale of
+100 N·m per unit.
 
-The reading at rest in that pose was about 2.40, 0.54 and 0.078: the target is
-about 1.4, 1.6 and 1.3 times it.
+In one pose at rest (23 Dec 2026) it read 3.3912, 0.8398 and 0.098 on joints
+2, 3 and 4. The gravity load worked out for that pose is 339.5, 84.3 and
+9.83 N·m: 100.1, 100.4 and 100.3 times the target.
+
+A run that held the arm still in eight poses (24 Dec 2026) gave the same in
+every one of them:
+
+| Joint | Load across the eight poses | Load per unit of target, pose by pose | One factor for all eight | Worst miss with that factor |
+|---|---|---|---|---|
+| 2 | 249 to 462 N·m | 100.12 to 100.34 | 100.18 | 0.41 N·m |
+| 3 | 78 to 119 N·m | 100.13 to 100.56 | 100.33 | 0.18 N·m |
+| 4 | −3.9 to 10.1 N·m | not given: the load passes through zero | 100.70 | 0.08 N·m |
+
+The target has the sign of the torque that holds the arm up.
+
+The match needs the payload. With no payload in the load worked out here the
+three factors are 94.7, 91.3 and 74.2, and with 3 kg they are 105.3, 108.7
+and 125.2. So the target includes the payload set in the controller. It does
+not tell that payload from one a little lighter and off the axis: in the
+same run the force sensor weighed the tool as 1.41 kg at (−13.0, 6.2, 58.7)
+mm from the flange, and with that the factors are 99.7, 99.5 and 99.3.
+
+The target was not read while the arm moved.
+
+The reading at rest in the first pose was about 2.40, 0.54 and 0.078: the
+target is about 1.4, 1.6 and 1.3 times it.
+
+### At rest the reading does not repeat
+
+In the run of 24 Dec 2026 the arm came back to one pose six times. The target
+read 3.053 on joint 2 and 1.094 on joint 3 each time. The reading did not.
+Five of the arrivals gave one still stretch each, 0.9 to 30.8 s long, and
+this is its mean over each:
+
+| Joint | The reading, arrival by arrival | Spread |
+|---|---|---|
+| 2 | 2.138, 1.981, 1.913, 2.271, 2.109 | 17 % of their mean |
+| 3 | 0.797, 0.834, 0.806, 0.712, 0.758 | 16 % of their mean |
+
+The other arrival, the third in time, came as two stretches with joint 1
+moving between them. It read 1.877 and 1.990 on joint 2, and 0.795 and 0.690
+on joint 3.
+
+The way each joint last moved does not order the values. Over eleven still
+stretches in seven poses the load per unit of reading ran from 135 to 161 on
+joint 2 and from 114 to 158 on joint 3, with medians of 145 and 143. One pose
+at rest therefore gives the scale to no better than about ±10 %. The fit over
+moving frames above is what the 140 rests on.
 
 ## What is not known
 
@@ -119,9 +166,12 @@ about 1.4, 1.6 and 1.3 times it.
   joint 2. By the balance of power that means a back-EMF of some hundreds of
   volts at the catalogue's joint speed of 120°/s. Whether that can be depends
   on the drive's supply voltage, which was not checked.
-- Why the target and the reading are on different scales, and whether the
-  target is the controller's own estimate of the gravity load. Its match with
-  the load worked out here suggests that.
+- Why the target and the reading are on different scales, and what the
+  target is. Its match with the load in eight poses, payload included, fits
+  the controller's own estimate of the gravity load at 100 N·m per unit. A
+  torque on the motor side of a gear of about 100 to 1 would give the same
+  numbers. Nothing here tells the two apart.
+- The target while the arm moves.
 - Any other arm, and any other robot software. On an FR5 with robot software
   3.8.5.1 the status frame was compared with `GetJointTorques` and with
   nothing else.
@@ -179,7 +229,9 @@ gives one without trusting the arm's link masses.
 2. With no weight, move the joint slowly up through the pose and then slowly
    down through it, at the same speed, and note the reading each time it
    passes. Friction pushes the two readings apart by the same amount, so take
-   the middle of them.
+   the middle of them. Do not read it with the arm standing in the pose: at
+   rest the reading depends on how the arm came to stop, by a sixth on the
+   FR20 above.
 3. Hang a known mass `m`, set the payload in the controller as you would
    for any tool of that weight, and do the same again.
 4. The reading changed by `d`. One unit of it stands for `m × 9.81 × r / d`
