@@ -2,6 +2,10 @@
 #
 # Precedence: CLI flags > environment (FWS_ROBOT__IP=...) > this file > defaults
 # Every default is the refusing one. Loosen deliberately, not by accident.
+#
+# A section or a setting FWS does not know is refused and FWS does not start,
+# so a mistyped limit cannot pass for a limit. `fws --check --config fws.toml`
+# says which name it was and which one is nearest.
 
 [robot]
 # 192.168.57.2 is the controller on the user LAN port.

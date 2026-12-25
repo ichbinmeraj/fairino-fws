@@ -2,12 +2,24 @@
 defaults. Defaults are the refusing/secure ones."""
 from __future__ import annotations
 
+import difflib
 import ipaddress
+import json
+import os
 import pathlib
 import tomllib
+import typing
+from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -19,7 +31,23 @@ from .finite_model import FiniteModel
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
-class RobotSettings(FiniteModel):
+class _Section(FiniteModel):
+    """A model the settings are read into: a section, or a table inside one.
+
+    It refuses a key it does not have. A model that takes any key takes a
+    mistyped one too, and then `z_flor_mm = 120` under `[limits]` is a
+    configuration that passes and a gateway with no floor. `Settings` has
+    always refused a section it does not know; this makes the same true
+    inside one. tests/test_a_setting_the_gateway_does_not_know.py asks
+    every model the settings reach.
+
+    Its refusals do not repeat what was typed: a setting can be a password.
+    """
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+
+class RobotSettings(_Section):
     """Robot connection settings."""
 
     ip: str = Field(
@@ -100,7 +128,7 @@ class RobotSettings(FiniteModel):
         return v
 
 
-class ServerSettings(FiniteModel):
+class ServerSettings(_Section):
     bind_host: str = Field(
         default="127.0.0.1",
         description="Loopback by default. Reach FWS from elsewhere with an "
@@ -141,7 +169,7 @@ class ServerSettings(FiniteModel):
         return self.bind_host in LOOPBACK_HOSTS
 
 
-class LimitSettings(FiniteModel):
+class LimitSettings(_Section):
     """Motion caps enforced server-side, on top of the controller's own soft
     limits (never replacing them)."""
 
@@ -161,7 +189,7 @@ class LimitSettings(FiniteModel):
     )
 
 
-class ZoneSettings(FiniteModel):
+class ZoneSettings(_Section):
     """Keep-out and keep-in zones (fws/zones.py). An operational guard in the
     gateway, never a safety function; the zones themselves are data, edited
     through /api/v1/zones and kept in server.data_dir/zones.json."""
@@ -201,7 +229,7 @@ class ZoneSettings(FiniteModel):
                     "(the arm is already inside) and NOT a protective stop.")
 
 
-class SafeOutput(FiniteModel):
+class SafeOutput(_Section):
     """One output that must be driven to a safe value when everything stops.
 
     A robot arm coming to rest is only half of a stop. Whatever the tool was
@@ -228,7 +256,7 @@ class SafeOutput(FiniteModel):
     name: str = Field(default="", description="what this output drives, for the log")
 
 
-class SafetySettings(FiniteModel):
+class SafetySettings(_Section):
     """What a stop does beyond stopping motion."""
 
     safe_outputs: tuple[SafeOutput, ...] = Field(
@@ -283,7 +311,7 @@ class SafetySettings(FiniteModel):
     )
 
 
-class ModbusDevice(FiniteModel):
+class ModbusDevice(_Section):
     """One Modbus TCP device the gateway may talk to: a machine being tended,
     a screwdriver controller, a vacuum unit.
 
@@ -324,7 +352,7 @@ class ModbusDevice(FiniteModel):
         return v
 
 
-class ModbusSettings(FiniteModel):
+class ModbusSettings(_Section):
     """Modbus TCP devices for machine and tool signals. None by default."""
 
     devices: tuple[ModbusDevice, ...] = ()
@@ -337,7 +365,7 @@ class ModbusSettings(FiniteModel):
         return self
 
 
-class AuditSettings(FiniteModel):
+class AuditSettings(_Section):
     """Where the audit trail is kept.
 
     In memory it is a bounded deque, so a restart -- or 2000 events -- loses
@@ -354,7 +382,7 @@ class AuditSettings(FiniteModel):
     )
 
 
-class RecordsSettings(FiniteModel):
+class RecordsSettings(_Section):
     """The durable history in server.data_dir/records.sqlite3: every audited
     command and state change, and one row per latched fault."""
 
@@ -366,7 +394,7 @@ class RecordsSettings(FiniteModel):
     )
 
 
-class FaultLogSettings(FiniteModel):
+class FaultLogSettings(_Section):
     """The controller's own log, fetched after every fault
     (fws/fault_evidence.py). A read; it changes nothing on the controller."""
 
@@ -384,7 +412,7 @@ class FaultLogSettings(FiniteModel):
                       description="Fault logs kept; the oldest go first.")
 
 
-class BackupSettings(FiniteModel):
+class BackupSettings(_Section):
     """Kept backups in server.data_dir/backups. Taking one only reads the
     controller."""
 
@@ -424,7 +452,7 @@ class BackupSettings(FiniteModel):
     )
 
 
-class FeatureSettings(FiniteModel):
+class FeatureSettings(_Section):
     """Optional features, all off by default."""
 
     full_access: bool = Field(
@@ -479,7 +507,7 @@ class FeatureSettings(FiniteModel):
     )
 
 
-class PromptSettings(FiniteModel):
+class PromptSettings(_Section):
     """Programs from a prompt (fws/prompt_api.py). Off by default.
 
     A local model turns a request in plain words into template parameters or
@@ -555,7 +583,7 @@ class PromptSettings(FiniteModel):
         return ip.is_loopback or ip.is_private
 
 
-class ControllerServicesSettings(FiniteModel):
+class ControllerServicesSettings(_Section):
     """QNX base services the controller exposes on the robot LAN (FTP, telnet,
     qconn, Lua validator). All off by default; FWS gates them behind its own
     auth and audit."""
@@ -665,7 +693,7 @@ class ControllerServicesSettings(FiniteModel):
                 or self.lua_validate_enabled)
 
 
-class AuthSettings(FiniteModel):
+class AuthSettings(_Section):
     api_keys_file: pathlib.Path | None = Field(
         default=None,
         description="One API key per line. Required for any non-loopback "
@@ -690,7 +718,7 @@ class _FileSource(PydanticBaseSettingsSource):
         return getattr(self.settings_cls, "_pending_file_data", {}) or {}
 
 
-class HeartbeatSettings(FiniteModel):
+class HeartbeatSettings(_Section):
     """A heartbeat inside the programs FWS generates (fws/heartbeat.py).
 
     Off until the bench test in docs/heartbeat.md has passed on the arm."""
@@ -716,7 +744,7 @@ class HeartbeatSettings(FiniteModel):
                     "margin.")
 
 
-class MqttSettings(FiniteModel):
+class MqttSettings(_Section):
     """Publish state, faults and events to an MQTT broker (fws/mqtt.py).
 
     Off by default. Publish only: the gateway subscribes to nothing, so no
@@ -813,6 +841,9 @@ class Settings(BaseSettings):
         env_prefix="FWS_",
         env_nested_delimiter="__",
         extra="forbid",
+        # pydantic's text for a refused value repeats the value. A setting
+        # can be a password, and the text goes to the journal.
+        hide_input_in_errors=True,
     )
 
     @classmethod
@@ -1026,10 +1057,209 @@ def _read_toml(path: pathlib.Path) -> dict[str, Any]:
         return tomllib.load(fh)
 
 
+class UnknownSetting(ValueError):
+    """The settings name something the gateway does not know.
+
+    `names` holds what was not known: dotted names (`limits.z_flor_mm`) and,
+    for a variable that names no section, the variable. `str()` is what a
+    person reads. It never repeats a value: pydantic's own message does, and
+    the value of a mistyped `ftp_pasword` is a password.
+    """
+
+    def __init__(self, text: str, names: list[str]) -> None:
+        super().__init__(text)
+        self.names = names
+
+
+#: Why the gateway does not start, said once above the names.
+_WHY_NOT = ("The gateway does not start with a setting it does not know: a "
+            "limit that was mistyped would be a limit that is not in force.")
+
+
+def _models_in(annotation: Any) -> list[type[BaseModel]]:
+    """The models an annotation names, however it wraps them."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return [annotation]
+    found: list[type[BaseModel]] = []
+    for arg in typing.get_args(annotation):
+        found += _models_in(arg)
+    return found
+
+
+def _model_holding(loc: tuple[Any, ...]) -> type[BaseModel] | None:
+    """The settings model the last name of `loc` was looked for in."""
+    model: type[BaseModel] = Settings
+    for part in loc[:-1]:
+        if isinstance(part, int):
+            continue  # an entry of a list: the same model as its neighbours
+        field = model.model_fields.get(part)
+        inner = _models_in(field.annotation) if field is not None else []
+        if not inner:
+            return None
+        model = inner[0]
+    return model
+
+
+def _dotted(loc: tuple[Any, ...]) -> str:
+    out = ""
+    for part in loc:
+        if isinstance(part, int):
+            out += f"[{part}]"
+        else:
+            out += f".{part}" if out else str(part)
+    return out
+
+
+def _unknown_locs(error: ValidationError) -> list[tuple[Any, ...]]:
+    return [tuple(e["loc"]) for e in error.errors()
+            if e["type"] == "extra_forbidden"]
+
+
+def unknown_settings(data: Mapping[str, Any]) -> list[str]:
+    """The settings in `data` the gateway does not know, as dotted names.
+
+    `data` is what a settings file holds. Only the names are judged: a
+    value that would be refused for another reason is not this question,
+    and neither the environment nor a file is read.
+    """
+    try:
+        Settings.model_validate(dict(data))
+    except ValidationError as e:
+        return [_dotted(loc) for loc in _unknown_locs(e)]
+    return []
+
+
+def _nearest(name: str, known: list[str]) -> str | None:
+    near = difflib.get_close_matches(name, known, n=1)
+    return near[0] if near else None
+
+
+def _holds(data: Any, loc: tuple[Any, ...]) -> bool:
+    """Whether the nested `data` has something at `loc`."""
+    for part in loc:
+        if isinstance(part, int):
+            if not isinstance(data, (list, tuple)) or part >= len(data):
+                return False
+        elif not isinstance(data, Mapping) or part not in data:
+            return False
+        data = data[part]
+    return True
+
+
+def _held_in(value: str) -> Any:
+    """What a variable's value holds when it is read as JSON, or None.
+
+    A table is how a whole section stands in one variable:
+    `FWS_LIMITS='{"z_floor_mm": 120}'`.
+    """
+    try:
+        return json.loads(value)
+    except ValueError:
+        return None
+
+
+def _variable_for(loc: tuple[Any, ...]) -> str | None:
+    """The environment variable that set `loc`, spelt as it is set: the one
+    of that very name, or one whose table holds the rest of the name."""
+    spelt = {name.lower(): name for name in os.environ}
+    parts = [str(part) for part in loc]
+    for cut in range(len(parts), 0, -1):
+        name = spelt.get("fws_" + "__".join(parts[:cut]))
+        if name is None:
+            continue
+        if cut == len(parts) or _holds(_held_in(os.environ[name]), loc[cut:]):
+            return name
+    return None
+
+
+def _variables_for_no_section() -> list[str]:
+    """Variables that give a setting in a section that is none of ours.
+
+    pydantic-settings looks a variable up by the section it belongs to, so
+    one whose section is mistyped is never looked at. `FWS_LIMTS__Z_FLOOR_MM`
+    would be a floor that is not in force, the same as a mistyped key, and
+    so would `FWS_LIMTS='{"z_floor_mm": 120}'`.
+
+    A setting's variable has a double underscore, or holds a table. Any
+    other name under the prefix is not a setting (`FWS_CONFIG`, `FWS_URL`,
+    `FWS_API_KEY`) and is left alone.
+    """
+    stray = []
+    for name, value in os.environ.items():
+        lower = name.lower()
+        if not lower.startswith("fws_"):
+            continue
+        section, joined, _ = lower[4:].partition("__")
+        if not joined and not isinstance(_held_in(value), dict):
+            continue
+        if section not in Settings.model_fields:
+            stray.append(name)
+    return sorted(stray)
+
+
+def _refusal(error: ValidationError | None, config_path: pathlib.Path | None,
+             file_data: Mapping[str, Any], cli_data: Mapping[str, Any]
+             ) -> UnknownSetting | None:
+    """What to say when the settings name something unknown, or None."""
+    locs = _unknown_locs(error) if error is not None else []
+    stray = _variables_for_no_section()
+    if not locs and not stray:
+        return None
+
+    sections = list(Settings.model_fields)
+    lines = [_WHY_NOT]
+    for loc in locs:
+        places = []
+        if _holds(file_data, loc):
+            places.append(f"in {config_path}")
+        variable = _variable_for(loc)
+        if variable:
+            places.append(f"in the environment variable {variable}")
+        if _holds(cli_data, loc):
+            places.append("given on the command line or to load()")
+        came = f" ({', and '.join(places)})" if places else ""
+
+        name = str(loc[-1])
+        if len(loc) == 1:
+            near = _nearest(name, sections)
+            hint = (f"Did you mean [{near}]?" if near else
+                    f"The sections are: {', '.join(sorted(sections))}.")
+            lines.append(f"  [{name}] is not a section{came}. {hint}")
+            continue
+        model = _model_holding(loc)
+        known = list(model.model_fields) if model is not None else []
+        where = f"[{loc[0]}]"
+        for part in loc[1:-1]:
+            where += (f", entry {part + 1}," if isinstance(part, int)
+                      else f" {part}")
+        near = _nearest(name, known)
+        hint = (f"Did you mean {near}?" if near else
+                f"Its settings are: {', '.join(known)}." if known else "")
+        lines.append(f"  {where} has no setting {name}{came}. {hint}".rstrip())
+    for variable in stray:
+        section, joined, rest = variable[4:].partition("__")
+        near = _nearest(section.lower(), sections)
+        hint = (f"Did you mean FWS_{near.upper()}{joined}{rest}?" if near else
+                f"The sections are: {', '.join(sorted(sections))}.")
+        lines.append(f"  The environment variable {variable} names no "
+                     f"section. {hint}")
+
+    others = [e for e in error.errors() if e["type"] != "extra_forbidden"
+              ] if error is not None else []
+    if others:
+        lines.append("Also refused, for another reason:")
+        lines += [f"  {_dotted(tuple(e['loc']))}: {e['msg']}" for e in others]
+    return UnknownSetting("\n".join(lines),
+                          [_dotted(loc) for loc in locs] + stray)
+
+
 def load(config_path: pathlib.Path | None = None,
          **overrides: Any) -> Settings:
     """Build Settings from file, environment and explicit overrides (dotted
-    keys, e.g. "robot.ip")."""
+    keys, e.g. "robot.ip").
+
+    Raises UnknownSetting when any of the three names a section or a setting
+    the gateway does not have."""
     file_data: dict[str, Any] = {}
     if config_path is not None:
         if not config_path.exists():
@@ -1050,7 +1280,22 @@ def load(config_path: pathlib.Path | None = None,
             cli_data[section] = value
 
     Settings._pending_file_data = file_data
+    settings: Settings | None = None
+    problem: ValidationError | None = None
     try:
-        return Settings(**cli_data)
+        settings = Settings(**cli_data)
+    except ValidationError as e:
+        problem = e
     finally:
         Settings._pending_file_data = {}
+
+    # A setting the gateway does not know is told in words of its own, and
+    # first: the stock text says neither where the name stands nor which
+    # name was meant.
+    refusal = _refusal(problem, config_path, file_data, cli_data)
+    if refusal is not None:
+        raise refusal from None
+    if problem is not None:
+        raise problem
+    assert settings is not None
+    return settings

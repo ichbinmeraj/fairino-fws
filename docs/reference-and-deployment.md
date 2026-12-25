@@ -429,7 +429,10 @@ Upgrade between programs, never while one runs, and keep the way back:
 2. Note the installed wheels (`pip freeze`), and copy the config file and any
    systemd drop-ins. That is the rollback point.
 3. Check each new wheel's sha256, then install it with `pip install
-   --no-deps --force-reinstall`, and restart the service.
+   --no-deps --force-reinstall`. Before the restart, run the new version's
+   `fws --check --config <your file>` as the user the service runs as: it
+   names a setting the new version refuses while the old one still runs.
+   Then restart the service.
 4. Within a minute, `GET /api/v1/system/health` should show the link fresh.
    If it does not, reinstall the old wheels, restore the config and restart.
 
@@ -451,8 +454,39 @@ CLI flags  >  environment  >  config file  >  defaults
 ```
 
 Every default is the refusing, secure one — you loosen deliberately, not by
-accident. Unknown keys are rejected (`extra="forbid"`), so a typo is an error
-at startup rather than a setting that silently does nothing.
+accident.
+
+A section or a setting the gateway does not know is refused, wherever it
+comes from: the file, an environment variable or a flag. The gateway does not
+start, and `fws --check` says which name it was, where it stands and which
+known name is nearest:
+
+```text
+$ fws --config /etc/fws/fws.toml --check
+fws: configuration error: The gateway does not start with a setting it does not know: a limit that was mistyped would be a limit that is not in force.
+  [limits] has no setting z_flor_mm (in /etc/fws/fws.toml). Did you mean z_floor_mm?
+```
+
+The same goes for a variable: `FWS_LIMITS__Z_FLOR_MM` is refused, and so is
+`FWS_LIMTS__Z_FLOOR_MM`, whose section is mistyped. A variable can also give
+a whole section as a table, `FWS_LIMITS='{"z_floor_mm": 120}'`; the names in
+the table are held to the same, and `FWS_LIMTS='{"z_floor_mm": 120}'` is
+refused for its own name. Any other name without a double underscore
+(`FWS_CONFIG`, `FWS_URL`, `FWS_API_KEY`) is not a setting and is left alone.
+A variable set in a systemd drop-in is read when the service starts, not by a
+`fws --check` typed in a shell, so a mistyped one shows as a service that does
+not start, with these lines in its journal.
+
+A setting of the wrong kind is refused without repeating what was typed, so a
+password written without its quotes does not go to the terminal or into the
+journal. The gateway's own refusals name what they are about where that is the
+point: an address that is not one, a file that is not there.
+
+Up to 0.1.0a24 this held for a section only. A mistyped setting inside a
+section passed `fws --check` and did nothing: `z_flor_mm = 120` under
+`[limits]` gave "configuration OK" and a gateway with no floor. No setting has
+been removed since the first release, so a newer version refuses only a name
+that never was a setting.
 
 The same setting three ways — the controller IP. `192.168.57.2` is the
 default (the user LAN port); the teach port is `192.168.58.2`.
