@@ -46,6 +46,14 @@ N·m at the joint: one unit of it was about 140 N·m (docs/joint-torque.md).
 The fake sends the same numbers as the target torque; on that FR20 the
 target differed from the actual reading.
 
+Over CNDE it sends `speed_scaling_auto` 1.0 and `speed_scaling_man` 0.2, the
+two values the vendor's SDK names as the global speed percentage in
+automatic and in manual mode. That is what an FR20 on 3.9.8 sent with its
+global speed at 100. They are constants here: SetSpeed changes neither. On
+that FR20 the manual-mode value stayed 0.2 with the global speed at 5 and at
+100, and the automatic-mode value has not been read at another speed
+(docs/field-notes.md).
+
 A fake of 3.9.8 or later waits up to 0.1 s for a half-close before the first
 frame of a connection, so that a client which hangs up at once gets no frame
 whatever the machine is doing. Measured on the FR20 on 17 Dec 2026: a client
@@ -1879,8 +1887,10 @@ class FakeController:
             "rbt_enable_state": ("INT32", 1 if st.enabled else 0),
             "tool_coord": ("DOUBLE_6", [0.0] * 6),
             "payload": ("DOUBLE", float(st.payload_kg)),
-            "speed_scaling_auto": ("DOUBLE", 100.0),
-            "speed_scaling_man": ("DOUBLE", 100.0),
+            # As an FR20 on 3.9.8 sent them with its global speed at 100.
+            # Constants: SetSpeed changes neither here (module docstring).
+            "speed_scaling_auto": ("DOUBLE", 1.0),
+            "speed_scaling_man": ("DOUBLE", 0.2),
             "line_number": ("INT32", st.current_line),
             "abnormal_stop": ("UINT8", 0),
             "force_sensor_err_state": ("UINT8", 0),

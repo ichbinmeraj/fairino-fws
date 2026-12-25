@@ -2,7 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+- `GET /api/v1/robot/speed` has `reported`: what the controller's own status
+  carries as the global speed, as it comes. These are the CNDE fields
+  `speed_scaling_auto` and `speed_scaling_man`, which the vendor's SDK names
+  as the global speed percentage in automatic and in manual mode. The
+  gateway has received them since 0.1.0a15 and showed them only in
+  `/ws/state`. They are not confirmed as the speed `SetSpeed` sets:
+  `confirmed` is false, and `percent` and `known` never go by them.
+  `reported` is null on the 8083 frame. The console's replay card says the
+  two values beside the speed, and does no sum with them.
+
 ### Changed
+- The simulator sends `speed_scaling_auto` 1.0 and `speed_scaling_man` 0.2
+  over CNDE, as an FR20 on 3.9.8 sent them with its global speed at 100. It
+  sent 100.0 for both. They are constants: `SetSpeed` changes neither.
 - Wording only, in tests, comments and docs. Test data and one documented
   example use a sample name; references to notes outside this repository are
   removed, or replaced by the public source where there is one; the "Today"
@@ -26,6 +40,21 @@
   a speed had been set under before the controller restarted. Each reader
   now gives both in one read (`link()`), and so does `auto`. Found by
   reading the code; not seen on a robot.
+- The console's replay card said nothing about the global speed until a
+  recorded path was picked. With no path recorded, the line beside "robot
+  global speed %" stayed empty, and only Set, which writes to the
+  controller, made it speak. The line is now read when the card opens and
+  with the card's slow tick, with or without a path.
+- A sentence that went too far. The notes of 0.1.0a23, the field notes and
+  the page on teach and release said that no robot software FWS has met has
+  a read for the global speed. That had been checked for the controller's
+  commands, not for its status. The pages now say what is known: FWS knows
+  no command that reads it back, and the CNDE status carries two values the
+  vendor's SDK names as the global speed percentage. On an FR20 on 3.9.8
+  the manual-mode value read 0.2 with the global speed at 5 and at 100, so
+  it is not the speed `SetSpeed` sets. The automatic-mode value read 1.0
+  with the speed at 100 and has not been read at another speed
+  (`docs/field-notes.md`).
 
 ## [0.1.0a23] — 2026-12-25
 
