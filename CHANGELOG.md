@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+### Fixed
+- A setting the gateway does not know is refused, as the deployment page has
+  said since the first release. It was true of a section the gateway does
+  not know and of nothing inside one. A mistyped setting inside a section
+  passed `fws --check` and was ignored: `z_flor_mm = 120` under `[limits]`
+  gave "configuration OK" and a gateway with no floor, and a variable with a
+  mistyped section, `FWS_LIMTS__Z_FLOOR_MM`, was never looked at. Now the
+  gateway does not start, whether the name comes from the file, from a
+  variable or from a flag. A variable that gives a whole section as a table,
+  `FWS_LIMITS='{"z_floor_mm": 120}'`, is held to the same. The message names
+  the setting, where it stands and the nearest known name, and lists the
+  section's settings when none is near. **On an update: a configuration that held such a name started before
+  and does not now.** Run the new version's `fws --check --config <file>`
+  before restarting a service on it. No setting has been removed since
+  0.1.0a0, so only a name that never was a setting is refused. Found by
+  reading the code; the tests now ask every section, every table inside one,
+  and every example and variable this project's own pages and example files
+  name.
+- A setting of the wrong kind is refused without repeating what was typed.
+  pydantic's text did (`input_value=...`), so a password written without its
+  quotes went to the terminal and the journal. The gateway's own refusals
+  still name what they are about: an address that is not one, a file that is
+  not there.
+
 ### Changed
 - The repository, not the package: an issue starts from a form and a pull
   request from a template (`.github/`). The forms ask for the FWS version
