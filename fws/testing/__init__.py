@@ -17,8 +17,14 @@ the `fws_gateway` fixture.
 The FakeController scenario API (trip_fault, clear_fault, set_joints,
 set_force, corrupt_next_frame) is a frozen surface; the rest of that class is
 an implementation detail of the protocol work.
+
+`FakeSanderBox` is a stand-in for the box a sander on the network is switched
+through. Give the gateway its address and the sanding routes have a sander
+to start, stop and read. See fws/testing/fake_sander_box.py.
 """
 from .fake_controller import FakeController, RobotState
+from .fake_sander_box import FakeSanderBox
 from .harness import Gateway, Response, gateway
 
-__all__ = ["FakeController", "Gateway", "Response", "RobotState", "gateway"]
+__all__ = ["FakeController", "FakeSanderBox", "Gateway", "Response",
+           "RobotState", "gateway"]

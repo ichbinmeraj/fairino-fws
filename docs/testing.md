@@ -207,6 +207,98 @@ FR20's 3.8.1.1 and 3.9.8, and 33 on the FR5's 3.8.5.1. The measured counts,
 and what happens on a robot software nobody has measured, are in
 [Firmware support](firmware-support.md#lua-argument-counts).
 
+## A sander on the network
+
+The simulator has no sander of its own. `FakeSanderBox` is a stand-in for the
+box that a sander on the network is switched through, an OnRobot Compute Box
+with one Sander: it takes the start and the stop, and it sends the sander's
+feed. Give the gateway its address in the hardware profile, and the
+[sanding routes](sanding.md#a-sander-behind-an-onrobot-compute-box) have a
+sander to start, stop and read.
+
+```python
+import time
+
+from fws.sanding import SandingHardware
+from fws.testing import FakeSanderBox, gateway
+
+with gateway() as g, FakeSanderBox() as box:
+    held = g.take_control(("config", "motion"))
+    hardware = SandingHardware(
+        compliance="robot_ft", device="OnRobot Sander",
+        force_min_n=5, force_max_n=100, tool_mass_kg=3,
+        pad_diameter_mm=127, orbit_mm=5,
+        speed_min_rpm=1000, speed_max_rpm=10000,
+        sander_link={"host": box.host, "port": box.port})
+    g.put("/api/v1/sanding/hardware", headers=held, json={
+        "hardware": hardware.model_dump(), "confirm": True,
+        "reason": "a sander for this test"})
+    for _ in range(100):        # the gateway starts no sander it cannot see
+        if (g.get("/api/v1/sanding/sander").json()["live"] or {}).get("fresh"):
+            break
+        time.sleep(0.05)
+
+    on = g.post("/api/v1/sanding/sander/on", headers=held,
+                json={"speed_rpm": 4000, "confirm": True})
+    assert on.json()["confirmed"] and box.running and box.rpm == 4000
+
+    off = g.post("/api/v1/sanding/sander/off")      # needs no lease
+    assert off.json()["confirmed"] and not box.running
+    assert box.calls == ["/api/dc/sdr/start/0/4000", "/api/dc/sdr/stop/0"]
+```
+
+What a test reads from it and sets on it:
+
+| Attribute | What it is |
+|---|---|
+| `box.host`, `box.port` | Its address, on 127.0.0.1 and a free port |
+| `box.calls` | The path of every command it got, in order |
+| `box.running`, `box.rpm` | Whether the sander is switched on, and the speed its pad turns at now |
+| `box.set_rpm` | The speed it was last given. The feed's `target_rpm` is this one, also after a stop |
+| `box.answer_commands = False` | Every command is answered with HTTP 503 and changes nothing |
+| `box.feed_paused = True` | The feed keeps its connection and sends nothing |
+| `box.error_flags`, `box.warning` | The fault flags and the warning number in the feed |
+| `box.run_down_s = 0.8` | The sander takes that long to stand after a stop |
+| `box.close()` | The box drops off the network |
+| `FakeSanderBox(feed_interval_s=0.03)` | A faster feed than a real box's ten messages a second, for short waits in a test |
+| `FakeSanderBox(device_id=2)` | The sander is the box's device 2, not its device 0 |
+
+It has no `start()` and no `stop()`, because those are the sander's words:
+it serves from the moment it is made until `close()`, or until the `with`
+block ends.
+
+What it has from a real box (web client 6.6.1, Compute Box firmware 150,
+Sander firmware 2.0.2): the two command paths, the feed's frames and field
+names, and a `target_rpm` that stays at the speed last set after a stop. In
+five recordings of a Sander that had been set to 4000 rpm, the feed's
+`target_rpm` read 4000 in every row, while the sander ran, at the stop and
+minutes after it (18 and 19 Dec 2026).
+
+Where it is weaker, or only a choice:
+
+- **It stands at once.** A real Sander at 4000 rpm took under a second: in
+  those recordings, one row every 0.21 s, the first row that was not running
+  had a speed of 45 to 504 rpm, the next 0 to 3 rpm, and the one after
+  0 rpm. `run_down_s` models that. The speed then falls in a straight line,
+  the feed says `motor_stopped` when it is 0, and `motor_ramping_down` until
+  then. When a real feed's `motor_stopped` turns true after a stop was not
+  recorded, and neither was `motor_ramping_down`.
+- **It reaches a new speed at once.** How a real sander runs up was not
+  recorded.
+- **It takes any whole number as a speed.** What a real box does with one
+  outside 1000 to 10000 rpm is not known, and the gateway never sends one.
+- **Its answers to a command are a choice.** The body `ok`, and 404 for a
+  path it does not know or a command for another device than its own. None
+  of the three was recorded from a real box. The gateway reads only the
+  status.
+- **Its feed is thin.** It sends the sander alone and never pings, and the
+  temperature, power and vibration in it are fixed numbers. `warning` is 0
+  until a test sets it; a real Sander read 32 there while it was off, with
+  no fault flag set.
+
+`fws --simulator` does not start one. A sander's address is part of the
+hardware profile, which is set through the API as above.
+
 ## Where it is deliberately stricter or weaker
 
 Faithful does not mean identical. Known, intentional departures:

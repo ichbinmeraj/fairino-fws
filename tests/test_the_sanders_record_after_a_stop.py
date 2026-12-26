@@ -31,12 +31,12 @@ import time
 
 import pytest
 from fastapi.testclient import TestClient
-from test_sander_network import FakeBox
 
 from fws import access
 from fws import app as app_mod
 from fws import config as config_mod
 from fws.sanding import SandingHardware
+from fws.testing import FakeSanderBox
 
 API = "/api/v1"
 P = f"{API}/sanding"
@@ -224,18 +224,18 @@ class TestWhatSwitchesNothingOff:
             "value": "on", "source": "commanded by the gateway, not read back"}
 
     def test_a_sander_on_the_network_too(self, fake, tmp_path):
-        box = FakeBox()
+        box = FakeSanderBox(feed_interval_s=0.03)
         try:
             c = _gateway(fake, tmp_path, safe_outputs=())
             h = _a_sander_on_the_network(c, box.port)
             _switch_on(c, h, speed_rpm=3000)
             assert c.post(f"{API}/execution/stop").status_code == 200
             assert not [p for p in box.calls if "/sdr/stop/" in p]
-            assert box.target == 3000
+            assert box.rpm == 3000
             assert _sander(c)["last_command"]["commanded"] == "on"
             # And the routine does switch it, at the box and in the record.
             assert c.post(f"{API}/motion/stop").status_code == 200
-            assert _until(lambda: box.target == 0)
+            assert _until(lambda: box.rpm == 0)
             last = _sander(c)["last_command"]
             assert (last["commanded"], last["by"]) == (
                 "off", "a gateway stop")

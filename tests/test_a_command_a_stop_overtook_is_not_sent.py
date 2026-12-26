@@ -48,7 +48,6 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
-from test_sander_network import FakeBox
 
 from fws import app as app_mod
 from fws import config as config_mod
@@ -66,6 +65,7 @@ from fws.modbus import ModbusClient
 from fws.sanding import SandingHardware
 from fws.services import ftp as ftp_mod
 from fws.services import shell as shell_mod
+from fws.testing import FakeSanderBox
 from fws.testing.fake_ftp import FakeFtpServer
 from fws.testing.fake_modbus import FakeModbusDevice
 from fws.testing.fake_shell import FakeTelnetServer, qnx_like_handler
@@ -946,7 +946,7 @@ def _a_stop(client):
 @pytest.fixture
 def box():
     """The box a sander on the network is switched through: a stand-in."""
-    b = FakeBox()
+    b = FakeSanderBox(feed_interval_s=0.03)
     yield b
     b.close()
 
@@ -1064,7 +1064,7 @@ class TestTheStartOfASanderOnTheNetwork:
         assert "told to stop again" in detail["message"]
         assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX,
                              STOP_AT_THE_BOX]
-        assert box.target == 0
+        assert box.rpm == 0
         state = client.get(f"{API}/sanding/sander").json()
         assert state["last_command"]["commanded"] == "off"
         # A start did go to the box, so it is in the record, with what
@@ -1093,7 +1093,7 @@ class TestTheStartOfASanderOnTheNetwork:
         assert box.calls[0] == START_AT_THE_BOX
         # The stop's own, and the route's.
         assert _until(lambda: box.calls.count(STOP_AT_THE_BOX) == 2)
-        assert box.target == 0
+        assert box.rpm == 0
 
     def test_a_box_that_does_not_take_the_second_stop_is_said(
             self, client, box, a_network_sander, monkeypatch):
@@ -1142,7 +1142,7 @@ class TestTheStartOfASanderOnTheNetwork:
         assert r.status_code == 200, r.text
         assert r.json()["confirmed"] is True
         assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX]
-        assert box.target == 4000
+        assert box.rpm == 4000
 
 
 OFF_CODE = "overtaken_by_off"
@@ -1240,7 +1240,7 @@ class TestASanderOnThatAnOffOvertook:
         assert "told to stop again" in detail["message"]
         assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX,
                              STOP_AT_THE_BOX]
-        assert box.target == 0
+        assert box.rpm == 0
         state = client.get(f"{API}/sanding/sander").json()
         assert state["last_command"]["commanded"] == "off"
         ev = client.get(f"{API}/events?action=sanding.sander.on").json()
@@ -1269,7 +1269,7 @@ class TestASanderOnThatAnOffOvertook:
         assert box.calls[0] == START_AT_THE_BOX
         # The "off" itself, and the route's.
         assert _until(lambda: box.calls.count(STOP_AT_THE_BOX) == 2)
-        assert box.target == 0
+        assert box.rpm == 0
 
     def test_a_box_that_does_not_take_the_second_stop_is_said(
             self, client, box, a_network_sander, monkeypatch):
@@ -1294,7 +1294,7 @@ class TestASanderOnThatAnOffOvertook:
         assert r.status_code == 200, r.text
         assert r.json()["confirmed"] is True
         assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX]
-        assert box.target == 4000
+        assert box.rpm == 4000
 
     def test_an_on_that_follows_the_off_wins_while_the_off_waits_for_the_feed(
             self, client, box, a_network_sander, on_threads, monkeypatch):
@@ -1320,7 +1320,7 @@ class TestASanderOnThatAnOffOvertook:
         off.join(20)
         assert r.status_code == 200, r.text
         assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX]
-        assert box.target == 4000
+        assert box.rpm == 4000
         state = client.get(f"{API}/sanding/sander").json()
         assert state["last_command"]["commanded"] == "on"
 
@@ -1358,7 +1358,7 @@ class TestASanderOnThatAnOffOvertook:
         r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
         assert r.status_code == 200, r.text
         assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX]
-        assert box.target == 4000
+        assert box.rpm == 4000
 
     def test_but_not_while_the_off_is_under_way(
             self, client, box, a_network_sander, on_threads, monkeypatch):
@@ -1413,7 +1413,7 @@ class TestASanderOnThatAnOffOvertook:
         assert r.status_code == 409, r.text
         assert r.json()["detail"]["code"] == CODE
         assert box.calls[-1] == STOP_AT_THE_BOX
-        assert box.target == 0
+        assert box.rpm == 0
 
 
 @pytest.fixture
