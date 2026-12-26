@@ -42,6 +42,34 @@
   the record. A box that the stop could not reach, or an output the
   controller did not set, reads "off" in `last_command`. Tested on the
   simulator only; no sander was switched.
+- **A simulator of robot software 3.9.8 takes a program that 3.9.8 ran.**
+  The simulator's check of an uploaded program knew one table of sixteen
+  calls, measured on the upload check of v3.8.5.1, and a simulator of any
+  other release answered from it (`FakeController.for_release`). A
+  program that an FR20 on 3.9.8 loaded and ran (25 Dec 2026) was refused
+  by a simulator of 3.9.8 with `422`: `FT_FindSurface` was "a nil value".
+  A `MoveL` with the 30 arguments that 3.9.8 takes was refused as well
+  where it stood as a statement of its own. Now a simulator of a release
+  whose calls were measured on an arm (`LUA_CALLS` in
+  `fws/support_matrix.py`: 3.8.1.1 and 3.9.8) takes those calls from the
+  lowest to the highest count the arm accepted, and refuses every other
+  count of them. What was not measured on that release it answers as
+  v3.8.5.1 does, which is a guess. A simulator of v3.8.5.1 checks as
+  before.
+
+  The same program was refused a second time, on any release. It defines
+  a function after other words on a line (`if MODE == 9 then local
+  function job()`); the check knew a definition only at the start of a
+  line, and the call to it was "a nil value". A definition now counts
+  wherever it stands on its line. A field of a table (`t.job = function`)
+  does not define the bare name.
+
+  Still weaker than a controller: the simulator reads only a call that is
+  a statement of its own, keeps no scopes and runs nothing. The check of
+  3.9.8 on the arm runs the script against stub functions, and can refuse
+  a script that uses what a call returns (an FR20, 17 Dec 2026); the
+  simulator passes such a script. `fws --simulator` still starts a
+  controller of v3.8.5.1.
 
 ## [0.1.0a25] — 2026-12-26
 
