@@ -1303,16 +1303,16 @@ class TestASanderOnThatAnOffOvertook:
         person presses "on": the later press wins, at the box and in what
         the gateway says it last commanded."""
         go_on = threading.Event()
-        real = onrobot.OnRobotSander.wait_for
+        real = onrobot.OnRobotSander.wait_stopped
         waits: list[float] = []
 
-        def wait_for(link, predicate, timeout_s):
+        def wait_stopped(link, after, timeout_s):
             waits.append(timeout_s)
-            if len(waits) == 1:          # the one of the "off"
-                go_on.wait(10)
-            return real(link, predicate, timeout_s)
+            go_on.wait(10)
+            return real(link, after, timeout_s)
 
-        monkeypatch.setattr(onrobot.OnRobotSander, "wait_for", wait_for)
+        monkeypatch.setattr(onrobot.OnRobotSander, "wait_stopped",
+                            wait_stopped)
         off = on_threads(client.post, f"{API}/sanding/sander/off")
         assert _until(lambda: waits), "the off never waited for the feed"
         r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
@@ -1672,15 +1672,16 @@ class TestTheOffItself:
         _a_sander_on_the_network(
             client, box, sander_output={"kind": "digital", "index": 3})
         go_on = threading.Event()
-        real = onrobot.OnRobotSander.wait_for
+        real = onrobot.OnRobotSander.wait_stopped
         waits: list[float] = []
 
-        def wait_for(link, predicate, timeout_s):
+        def wait_stopped(link, after, timeout_s):
             waits.append(timeout_s)
             go_on.wait(10)
-            return real(link, predicate, timeout_s)
+            return real(link, after, timeout_s)
 
-        monkeypatch.setattr(onrobot.OnRobotSander, "wait_for", wait_for)
+        monkeypatch.setattr(onrobot.OnRobotSander, "wait_stopped",
+                            wait_stopped)
         asked.clear()
         off = on_threads(client.post, f"{API}/sanding/sander/off")
         assert _until(lambda: waits), "the off never waited for the feed"

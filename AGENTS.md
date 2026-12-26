@@ -94,6 +94,11 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   a run that began after that and switches the thing off. Never from the
   audit log: a name that ends in "stop" says nothing about what was
   switched off.
+- What confirms a command is what the device said after it. A wait for a
+  device's feed takes the moment the command was done and counts only a
+  message from then on (`OnRobotSander.wait_stopped`), and it waits for a
+  value the device was seen to send: the sander's "off" waited three
+  seconds each time for a target speed of 0, which its box never sends.
 - Firmware facts live in `fws/support_matrix.py`. Change them only with a
   source (release note, manual page or a measurement).
 - Text that came from outside is never code. A comment in a program the

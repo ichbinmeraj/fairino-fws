@@ -100,6 +100,29 @@
   such a call is known to compile. A simulator of another release
   answers what no arm of that release measured from this table, which is
   a guess. Simulator and tests only.
+- **Switching a sander on the network off is answered when it stands,
+  not three seconds later.** After `POST /sanding/sander/off` has told
+  the box to stop, it waits for the sander's feed to confirm. It waited
+  for the motor to stand and for a target speed of 0, and the feed's
+  `target_rpm` is the speed last set: with an OnRobot Sander (firmware
+  2.0.2) set to 4000 rpm it read 4000 while the sander ran, at the stop
+  and minutes after it (five recordings of the feed, 18 and 19 Dec
+  2026). So the wait ran its full three seconds every time. On a cell
+  with gateway 0.1.0a24, three "off"s, each at the end of a run, were
+  answered about 3 s after they were sent (25 Dec 2026), and the one
+  answer that was kept has `stopped: true` and `target_rpm: 4000`. The
+  sander was told to stop at once each time; only the answer was late.
+  The gateway's own test box set the target to 0 on a stop, which no
+  box was seen to do, so no test showed it.
+
+  Now the "off" answers when a message of the feed that came after its
+  commands says that the motor stands, or after three seconds with
+  `confirmed: false`. What the feed said before the commands is no
+  longer taken as confirmation. On the simulator, with a test box that
+  keeps its set speed, the answer comes after 0.2 s. The answer has the
+  same fields as before. Nothing the gateway sends to the box or to the
+  controller changes, and no stop waits for this. Not measured on a
+  cell yet.
 
 ## [0.1.0a25] — 2026-12-26
 

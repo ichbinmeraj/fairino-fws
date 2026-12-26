@@ -56,6 +56,12 @@ SANDER_START = "SanderStart"
 #: `detail.code` of the answer to an "on" for the sander that is not
 #: carried out because of an "off" (POST /sander/off). The status is 409.
 OVERTAKEN_BY_OFF = "overtaken_by_off"
+#: How long an "off" waits for the feed of a sander on the network to say
+#: that its motor stands, counted from the moment its commands were done.
+#: The speed of an OnRobot Sander at 4000 rpm read 0 within about a second
+#: of its stop (one recording, 25 Dec 2026). A sander that the feed does
+#: not report standing by then is answered `confirmed: false`.
+SANDER_OFF_CONFIRM_S = 3.0
 UI_PATH = "/ui/sanding"
 _UI_FILE = pathlib.Path(__file__).parent / "ui" / "sanding.html"
 
@@ -1181,6 +1187,13 @@ def build(get_driver, get_telemetry, get_settings, get_store,
 
         Where the sander has a network link and an output, both are
         switched before this waits for the sander's feed to confirm.
+
+        `confirmed` is true when a message of the sander's feed that came
+        after those commands were done says that its motor stands. The
+        answer comes then, or after three seconds with `confirmed: false`.
+        `live` is the last the feed said, either way. In it `target_rpm`
+        is the speed last set, which a stop leaves as it is. A sander on
+        an output only cannot be read back: `confirmed` is false for it.
         """
         def now() -> dict:
             hw = _store().hardware()
@@ -1213,12 +1226,14 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                 result = "; ".join(bad) if bad else "ok"
                 _remember(commanded="off" if not bad else "off (failed)",
                               at=time.time(), by=_actor(request))
+            # The commands are done. Only what the sander's feed says
+            # from here on says anything about them.
+            told = time.monotonic()
             confirmed = False
             live = None
             if link is not None:
-                live = link.wait_for(lambda st: st["stopped"]
-                                     and st["target_rpm"] == 0, 3.0)
-                confirmed = bool(live["fresh"] and live.get("stopped"))
+                live, confirmed = link.wait_stopped(
+                    told, SANDER_OFF_CONFIRM_S)
             audit("sanding.sander.off", actor=_actor(request), result=result,
                   output=hw.sander_output.index if has_output else None,
                   link=link.host if link else None, confirmed=confirmed)

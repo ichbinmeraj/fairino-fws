@@ -105,10 +105,14 @@ With a link set, `sander_output` and `speed_control` are not used:
   is only sent while the sander's status feed answers and reports no fault,
   and the answer says `confirmed: true` only when the feed shows the new
   target speed and a motor that is no longer stopped.
-- `POST /sander/off` needs no lease and no confirmation, and reports whether
-  the feed shows the motor stopped.
+- `POST /sander/off` needs no lease and no confirmation. It answers when a
+  message of the feed that came after the stop command shows the motor
+  stopped (`confirmed: true`), or after three seconds (`confirmed: false`).
+  What the feed said before the command is not taken as confirmation.
 - `GET /sander` returns `live`: speed, target, temperature, vibration and
-  fault flags as the sander reports them, with their age. `warning` is the
+  fault flags as the sander reports them, with their age. `target_rpm` is
+  the speed last set, and a stop leaves it: a sander that stands can show a
+  target of 4000. `warning` is the
   box's own number, handed on as it came. What it means is not documented.
   `warning_guess` names what it would mean if the box used its fault flags
   for warnings, which nobody has established: it is a guess, and the

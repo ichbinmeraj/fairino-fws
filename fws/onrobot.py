@@ -181,10 +181,17 @@ class OnRobotSander:
     def status(self, max_age_s: float = 2.0) -> dict[str, Any]:
         """What the feed last said. `fresh` is False when that is older than
         max_age_s or nothing was ever heard; the values are then history."""
+        return self._status_and_when(max_age_s)[0]
+
+    def _status_and_when(self, max_age_s: float = 2.0
+                         ) -> tuple[dict[str, Any], float | None]:
+        """status(), and the moment (time.monotonic()) the feed said it;
+        None when nothing was ever heard."""
         with self._lock:
             dev, at, err = self._last, self._last_at, self._feed_error
         if dev is None or at is None:
-            return {"fresh": False, "age_s": None, "feed": err or "no data"}
+            return ({"fresh": False, "age_s": None, "feed": err or "no data"},
+                    None)
         v = dev["variable"]
         age = time.monotonic() - at
         flags = int(v.get("error_flags") or 0)
@@ -209,7 +216,7 @@ class OnRobotSander:
             "button_pressed": bool(v.get("button_pressed")),
             "serial": const.get("serialNumber"),
             "firmware": const.get("firmwareVersion"),
-        }
+        }, at
 
     def wait_for(self, predicate, timeout_s: float) -> dict[str, Any]:
         """Poll status() until predicate(status) or the time is up; returns
@@ -221,6 +228,33 @@ class OnRobotSander:
                 return st
             if time.monotonic() >= deadline:
                 return st
+            time.sleep(0.05)
+
+    def wait_stopped(self, after: float, timeout_s: float
+                     ) -> tuple[dict[str, Any], bool]:
+        """Wait until the feed says that the motor stands, in a message
+        that came at or after `after` (a time.monotonic() value). Returns
+        the last status, and whether such a message came in time.
+
+        `after` is the moment the sander was told to stop. What its feed
+        said before that says nothing about the stop: a sander that stood,
+        was started and is told to stop again has "stopped" in every
+        message from before the start.
+
+        Only `motor_stopped` is waited for, never a `target_rpm` of 0. The
+        feed's `target_rpm` is the speed last set, and a stop leaves it:
+        with a Sander of firmware 2.0.2 set to 4000 rpm it read 4000 while
+        the sander ran, at the stop and minutes after it (five recordings,
+        18 and 19 Dec 2026), and 4000 with `motor_stopped` true in the
+        answer to an "off" (25 Dec 2026).
+        """
+        deadline = time.monotonic() + timeout_s
+        while True:
+            st, heard_at = self._status_and_when()
+            if heard_at is not None and heard_at >= after and st["stopped"]:
+                return st, True
+            if time.monotonic() >= deadline:
+                return st, False
             time.sleep(0.05)
 
     # ---------------------------------------------------------------- feed
