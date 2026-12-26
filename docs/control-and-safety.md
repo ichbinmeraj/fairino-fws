@@ -484,6 +484,26 @@ With a network link and an output both configured, the "off" switches both
 before it waits for the sander's feed. Before, the output waited for that
 feed, for up to three seconds.
 
+That wait ended only when its three seconds were up. The "off" waited for
+the feed to say that the motor stands and that its target speed is 0, and
+the feed's `target_rpm` is the speed last set. With an OnRobot Sander
+(firmware 2.0.2) set to 4000 rpm it read 4000 while the sander ran, at the
+stop and minutes after it, in five recordings of the feed (18 and 19 Dec
+2026). On a cell with gateway 0.1.0a24, three "off"s, each at the end of
+a run, were answered about 3 s after they were sent (25 Dec 2026; the
+sending times are logged to the second). The one answer that was kept has
+`stopped: true` and `target_rpm: 4000`, and in the recording of that stop
+the sander's speed read 0 within about a second. The sander was told to
+stop at once each time. Only the answer was late: a program that sends an
+"off" and waits for its answer lost three seconds on each.
+
+Now the "off" answers when a message of the feed that came after its
+commands says that the motor stands: 0.2 s on the simulator, with a box
+that keeps its set speed as that one did. What the feed said before the
+commands is not taken as confirmation, so `confirmed: true` means the
+sander was seen standing after it had been told to stop. Not measured on a
+cell yet.
+
 What this does not cover: an output that runs a sander can also be set as
 a plain output (`PUT /io/digital/outputs/{n}`), and by a program on the
 controller. Neither is the sander's "on", and the sander's "off" holds
