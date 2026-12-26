@@ -51,6 +51,18 @@
   whether that was a read the gateway ended for the stop; and `took_s`,
   the whole routine. A stop that waited can be seen afterwards without a
   packet capture.
+- `[robot] ask_payload_during_program` (default `false`), for one
+  measurement on an arm. Set to `true`, the gateway sends `GetTargetPayload`
+  and `GetTargetPayloadCog` while a program runs or is paused, as every
+  release before this one did (under Changed). That is how a stop can be
+  timed on an arm while the controller owes the answer to such a read: the
+  gateway ends the read for the stop, and how soon a controller then serves
+  the stop has not been measured. With the two reads held back, no read is
+  left that is known to be slow. The answer to each stop says in `link`
+  what it waited for. While the setting is on, `GET /api/v1/system/health`
+  carries a warning that names it. `fws --check` and the lines at a start
+  print one line more, `ask_payload_during_program`, which is `False`
+  unless it is set, and `config` in the health answer has the same.
 - The simulator can answer a call late:
   `FakeController.answer_late(method, seconds, only_while_running=False)`,
   with `unanswered` for how many requests are waiting. It takes the request

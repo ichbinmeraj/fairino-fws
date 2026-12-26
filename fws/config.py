@@ -110,6 +110,18 @@ class RobotSettings(_Section):
                     "GET /api/v1/system/firmware says why. Turn on only "
                     "after checking the vendor's notes for that release.",
     )
+    ask_payload_during_program: bool = Field(
+        default=False,
+        description="Send GetTargetPayload and GetTargetPayloadCog while a "
+                    "program runs or is paused as well. Off by default: on "
+                    "an FR20 on robot software 3.9.8 the controller took 2 "
+                    "to 5 s over each of them then, with the one link to it "
+                    "held, so the gateway answers from the last answer "
+                    "instead. For one measurement on an arm: how long a "
+                    "stop takes while the controller owes the answer to "
+                    "such a read. GET /api/v1/system/health carries a "
+                    "warning for as long as it is on.",
+    )
     telemetry_reconnect_s: float = Field(
         default=2.0, gt=0, le=60,
         description="Backoff before reconnecting the telemetry stream. Keep "
@@ -1075,6 +1087,13 @@ class Settings(BaseSettings):
             "mqtt": (f"publishing to {self.mqtt.host} as "
                      f"{self.mqtt.topic_prefix}/{self.mqtt.robot_id}/ "
                      f"(publish only)" if self.mqtt.enabled else False),
+            # Off, the two payload reads are held back during a program
+            # (driver.NOT_WHILE_A_PROGRAM_RUNS). On is for a measurement, and
+            # every place that shows the configuration says so.
+            "ask_payload_during_program": (
+                "ON -- the arm's payload is asked for while a program runs "
+                "too: for a measurement only"
+                if self.robot.ask_payload_during_program else False),
             # The limits a request is held to, as the routes read them. No
             # line of --check and no field of health named one, so a floor
             # of 12 where 120 was meant could be seen only in the file.

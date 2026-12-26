@@ -23,6 +23,14 @@ telemetry_reconnect_s = 2.0
 # in the newest known shape instead. Check the vendor's release notes first.
 trust_unlisted_firmware = false
 
+# While a program runs or is paused the arm's payload is not asked for: on an
+# FR20 on robot software 3.9.8 the controller took 2 to 5 s over those two
+# reads then, with the one link to it held, and the gateway answers from the
+# last answer instead. true asks all the same. It is for one measurement on
+# an arm (how long a stop takes with such a read on the wire), and
+# GET /api/v1/system/health carries a warning for as long as it is on.
+ask_payload_during_program = false
+
 [server]
 # Loopback only. To reach FWS from another machine, tunnel:
 #   ssh -L 8000:localhost:8000 user@<gateway-host>

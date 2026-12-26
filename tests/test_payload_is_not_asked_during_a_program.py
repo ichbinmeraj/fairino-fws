@@ -920,3 +920,120 @@ class TestARunWithItsPollers:
         assert "GetForceSensorPayload" not in during_the_run
         assert app_mod.driver.slow_calls["count"] == slow_before
         assert polled >= 10 and set(answers) == {200}
+
+
+# ------------------------------------------------------ asked all the same
+ASK = "robot.ask_payload_during_program"
+
+
+@pytest.fixture
+def asking(fake, tmp_path):
+    """A gateway that was told to ask all the same, started, its first
+    sweep of the controller done."""
+    fake.state.payload_kg = 2.5
+    fake.state.payload_cog = [1.0, 2.0, 3.0]
+    fake.state.ft_payload_kg = 2.5
+    app_mod.create_app(config_mod.load(**{
+        "robot.ip": fake.host,
+        "robot.rpc_port": fake.rpc_port,
+        "robot.telemetry_port": fake.stream_port,
+        "robot.upload_port": fake.upload_port,
+        "robot.download_port": fake.download_port,
+        "server.data_dir": str(tmp_path),
+        ASK: True,
+    }))
+    with TestClient(app_mod.app) as c:
+        app_mod.control._leases.clear()
+        assert _until(lambda: app_mod.telemetry.snapshot().get("fresh"))
+        assert _until(lambda: app_mod.capabilities.probed_at is not None,
+                      timeout=10.0), "the first sweep never ended"
+        yield c
+        app_mod.control._leases.clear()
+
+
+def _says_it_asks(body):
+    return [w for w in body["warnings"] if "ask_payload_during_program" in w]
+
+
+class TestASettingThatAsksAllTheSame:
+    """`[robot] ask_payload_during_program`, for one measurement on an arm:
+    how long a stop takes there while the controller owes the answer to one
+    of the two reads. The gateway ends such a read for a stop
+    (tests/test_a_stop_passes_a_read.py); how soon a controller then serves
+    the stop has not been measured, and with the two reads held back there
+    is no read left that is known to be slow."""
+
+    def test_it_is_off_unless_it_is_set(self, client):
+        assert app_mod.settings.robot.ask_payload_during_program is False
+        assert app_mod.driver.program_runs is not None
+
+    def test_set_the_driver_is_told_nothing_about_programs(self, asking):
+        assert app_mod.settings.robot.ask_payload_during_program is True
+        assert app_mod.driver.program_runs is None
+
+    def test_set_both_are_asked_while_a_program_runs(self, asking, fake,
+                                                     arrived):
+        _program(fake, 2)
+        fake.state.payload_kg = 9.0
+        del arrived[:]
+        r = asking.get(f"{API}/robot/payload")
+        assert r.status_code == 200, r.text
+        assert r.json() == {"mass_kg": 9.0, "cog_mm": [1.0, 2.0, 3.0]}
+        assert _payload_questions(arrived) == [MASS, COG]
+
+    def test_set_health_compares_while_a_program_runs(self, asking, fake,
+                                                      arrived):
+        _program(fake, 2)
+        del arrived[:]
+        body = asking.get(f"{API}/system/health").json()
+        assert sorted(_payload_questions(arrived)) == sorted([MASS, SENSOR])
+        assert [e for e in body["checks_not_run"]
+                if e["check"] == CHECK] == []
+
+    @pytest.mark.parametrize("state", [1, 2])
+    def test_set_health_says_so_whether_a_program_runs_or_not(
+            self, asking, fake, state):
+        _program(fake, state)
+        (w,) = _says_it_asks(asking.get(f"{API}/system/health").json())
+        assert "[robot] ask_payload_during_program = true" in w
+        assert "A stop ends such a read" in w
+        assert "not been measured" in w
+
+    def test_off_health_has_no_such_warning(self, client):
+        assert _says_it_asks(client.get(f"{API}/system/health").json()) == []
+
+    def test_the_lines_of_the_check_and_of_a_start_say_it(self, fake):
+        off = config_mod.load(**{"robot.ip": fake.host})
+        on = config_mod.load(**{"robot.ip": fake.host, ASK: True})
+        assert off.summary()["ask_payload_during_program"] is False
+        said = on.summary()["ask_payload_during_program"]
+        assert said.startswith("ON -- ")
+        assert dict(on.summary_lines())["ask_payload_during_program"] == said
+
+    def test_health_gives_it_to_a_program(self, asking):
+        body = asking.get(f"{API}/system/health").json()
+        assert body["config"]["ask_payload_during_program"].startswith("ON")
+
+    def test_set_a_stop_ends_one_of_them_and_says_so(self, asking, fake,
+                                                     arrived):
+        """What the measurement reads on an arm: `link` in the answer to
+        the stop."""
+        fake.answer_late(MASS, 3.0, only_while_running=True)
+        _program(fake, 2)
+        answers: list = []
+        t = threading.Thread(
+            target=lambda: answers.append(
+                asking.get(f"{API}/robot/payload").status_code),
+            daemon=True)
+        t.start()
+        assert _until(lambda: fake.unanswered == 1), "the read never went out"
+        t0 = time.monotonic()
+        r = asking.post(f"{API}/motion/stop")
+        took = time.monotonic() - t0
+        t.join(10)
+        assert r.status_code == 200, r.text
+        link = r.json()["link"]
+        assert (link["behind"], link["ended"]) == (MASS, True)
+        assert link["waited_s"] < 0.5 and took < 1.5, (link, took)
+        assert answers == [503]
+
