@@ -139,22 +139,51 @@ on record.
 A stop switches the sander off without passing through these routes: `POST
 /api/v1/motion/stop`, `POST /api/v1/safety/stop`, a lease that lapses, a
 zone, the end of the gateway. `GET /sander` brings the record up to date
-with the latest stop since the last command, by what became of that stop's
-command for the sander:
+with the latest stop since the last command, by what that stop did for the
+sander. `at` is when that stop began. While a stop has begun and has not
+got that far, the record stays as it was.
 
-- The controller took the write of the sander's output that the stop makes
-  once the program is stopped, or the sander's box answered the stop: "off"
-  by "a gateway stop". An "off" that went through before it stays as it is,
-  with who sent it and when.
-- That write was not taken, or the stop failed for a sander on the network
-  (see `SanderStop` below): "off (failed)" by "a gateway stop", whatever the
-  record said before. The sander may be running.
-- The stop has begun and has not got that far: the record stays as it was.
+For a sander on the network it goes by the box's answer:
 
-`at` is when that stop began. A stop whose safe value for the sander's
-output is 1 has not switched the sander off, and the record does not say
-so. That the controller took a write is its answer to the command; it is
+- The sander's box answered the stop: "off" by "a gateway stop". An "off"
+  that went through before it stays as it is, with who sent it and when.
+- The stop failed for the sander (see `SanderStop` below): "off (failed)"
+  by "a gateway stop", whatever the record said before. The sander may be
+  running.
+
+For a sander on an output it goes by where the stop left that output. A
+stop can write to one output more than once
+([above](#what-a-stop-sets-the-sanders-output-to)), and the last write
+stands. The writes that count are the ones the stop makes once the program
+is stopped, because a program can set the output before that.
+
+| The stop left the output | `last_command` |
+|---|---|
+| at 0 | "off" by "a gateway stop". An "off" that went through before it stays as it is |
+| digital, at 1 | "on" by "a gateway stop", with `speed_rpm` null: that stop has started the sander, or left it running |
+| analog, at another value | "off (failed)" by "a gateway stop": the sander may be running |
+| nobody can say where | "off (failed)" by "a gateway stop": the sander may be running |
+
+Nobody can say where an output stands after a write that the controller
+did not take. Such a write may have been carried out all the same, when
+only its answer got lost on the way. So the output is known again only
+where it stood at that value already, or where a later write was taken: a
+0 that was taken and then a 0 that was not is still "off", and a 0 that
+was taken and then a 1 that was not is "off (failed)". An "on" and an "off
+(failed)" are on record whatever was there before. Under "commanded on"
+the console's sander card and the gateway's sanding page then say that a
+stop left the output at 1.
+
+A stop that writes nothing to the sander's output leaves the record as it
+is. That the controller took a write is its answer to the command; it is
 not a reading of the output.
+
+The record used to go by one write only: the one from `[safety]
+safe_outputs` that sets the sander's output to 0. A stop that wrote 0 and
+then 1 left "off" on record for an output that stood at 1, a stop whose
+only write was a 1 left the record as it was, and a 0 that a named signal
+wrote was not seen. This was found by reading the code and reproduced on
+the simulator. It has not been seen on a cell.
 
 For the sander its "off" has the last word. An "on" that was asked for
 before an "off" is not carried out after it, and one that arrives while

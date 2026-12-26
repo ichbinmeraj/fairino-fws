@@ -417,25 +417,26 @@ class TestOneNoteAtATime:
     sander. That one is the later command, and it is what the record
     says in the end.
 
-    The moment these tests take is the gateway asking the driver what
-    became of the stops since (RobotDriver.safe_stops_left): it has read
-    by then what the record says."""
+    The moment these tests take is the gateway asking the driver how
+    the stops since left the sander's output
+    (RobotDriver.safe_stop_left_output): it has read by then what the
+    record says."""
 
     @pytest.fixture
     def as_the_gateway_looks(self, cell, fake, monkeypatch):
         """Call it with a request (method, path, its keywords) and with
         what that request sets the sander's output to. The next time the
-        driver is asked what became of the stops, the request is sent
+        driver is asked how a stop left that output, the request is sent
         first and given 0.3 s. Returns what became of it: `sent`, whether
         it reached the controller, `answered`, whether it was answered
         within those 0.3 s, `r`, its answer, and its `thread`."""
         c, _ = cell
         d = app_mod.driver
-        real = d.safe_stops_left
+        real = d.safe_stop_left_output
         seen: dict = {}
 
         def arm(method, path, value, **kw):
-            def asked(what):
+            def asked(kind, index):
                 if "thread" not in seen:
                     sets = _sets(fake, value)
                     t = threading.Thread(
@@ -447,9 +448,9 @@ class TestOneNoteAtATime:
                         lambda: _sets(fake, value) > sets)
                     t.join(0.3)
                     seen["answered"] = not t.is_alive()
-                return real(what)
+                return real(kind, index)
 
-            monkeypatch.setattr(d, "safe_stops_left", asked)
+            monkeypatch.setattr(d, "safe_stop_left_output", asked)
             return seen
 
         return arm

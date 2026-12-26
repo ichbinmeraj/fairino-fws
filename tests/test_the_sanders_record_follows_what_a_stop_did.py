@@ -27,9 +27,11 @@ its command for the sander:
 
 Now the record follows the command: the box's answer to the stop, and for
 an output the write after the program was stopped, which is the one that
-says how the stop left it. The driver keeps both by the run of the routine
-(RobotDriver.note_safe_stop), and the latest stop since the last command
-is the one that counts.
+says how the stop left it. The driver keeps the box's answer by the run of
+the routine (RobotDriver.note_safe_stop), and the latest stop since the
+last command is the one that counts. What it keeps of an output, which one
+stop can write to more than once, is in
+tests/test_how_a_stop_left_the_sanders_output.py.
 
 Everything here runs against the simulator, and the sander on the network
 is the stand-in for its box (fws.testing.FakeSanderBox). No sander was
@@ -37,7 +39,6 @@ switched, and none of this was seen on a cell.
 """
 from __future__ import annotations
 
-import math
 import shutil
 import threading
 import time
@@ -627,75 +628,32 @@ class TestASanderOnTheNetwork:
 # What the driver keeps of the runs of the stop routine.
 # --------------------------------------------------------------------------
 
-def _safe(index=OUTPUT, value=0.0, kind="digital"):
-    return config_mod.SafeOutput(kind=kind, index=index, name="sander",
-                                 safe_value=value)
-
-
-def _left(d, index=OUTPUT, value=0, kind="digital"):
-    return d.safe_stops_left(stopping.safe_output(kind, index, value))
-
-
 class TestWhatTheDriverKeepsOfARun:
+    """Of a run's command for a tool on a network of its own. What it
+    keeps of an output of the controller is in
+    tests/test_how_a_stop_left_the_sanders_output.py."""
+
     @pytest.fixture
     def d(self, fake, tmp_path, writes):
         _gateway(fake, tmp_path)
         return app_mod.driver
 
     def test_nothing_before_the_first_run(self, d):
-        assert _left(d) == (None, None)
         assert d.safe_stops_left("a tool") == (None, None)
 
-    def test_the_latest_run_that_left_it_so_and_the_latest_that_did_not(
-            self, d, writes):
-        stopping.safe_stop(d, (_safe(),))
-        first = d.safe_stops_begun()
+    def test_the_latest_run_that_was_taken_and_the_latest_that_was_not(
+            self, d):
+        with d.a_stop(safe_stop=True):
+            first = d.safe_stops_begun()
+            d.note_safe_stop("a tool", True)
         assert first[0] == 1
-        assert _left(d) == (first, None)
-        writes["refuse"] = lambda n: True
-        stopping.safe_stop(d, (_safe(),))
-        second = d.safe_stops_begun()
+        assert d.safe_stops_left("a tool") == (first, None)
+        with d.a_stop(safe_stop=True):
+            second = d.safe_stops_begun()
+            d.note_safe_stop("a tool", False)
         assert second[0] == 2
-        assert _left(d) == (first, second)
-
-    def test_one_note_for_a_run_and_it_is_the_second_write(self, d, writes):
-        writes["refuse"] = lambda n: n == 2
-        stopping.safe_stop(d, (_safe(),))
-        assert _left(d) == (None, d.safe_stops_begun())
-
-    def test_an_output_is_kept_by_the_value_that_was_written(self, d):
-        stopping.safe_stop(d, (_safe(value=1.0),))
-        assert _left(d, value=0) == (None, None)
-        assert _left(d, value=1) == (d.safe_stops_begun(), None)
-
-    def test_and_by_its_kind_and_its_number(self, d):
-        stopping.safe_stop(d, (_safe(index=5), _safe(index=2, kind="analog"),
-                               _safe(index=1, kind="tool_digital")))
-        run = d.safe_stops_begun()
-        assert _left(d, index=5) == (run, None)
-        assert _left(d, index=2, kind="analog") == (run, None)
-        assert _left(d, index=1, kind="tool_digital") == (run, None)
-        assert _left(d) == (None, None)
-        assert _left(d, index=5, kind="analog") == (None, None)
-
-    def test_an_output_is_noted_at_the_value_as_it_was_written(self, d):
-        """A digital output is written as a whole number, so a safe value
-        of 0.4 leaves it at 0."""
-        stopping.safe_stop(d, (_safe(value=0.4),))
-        assert _left(d, value=0) == (d.safe_stops_begun(), None)
-
-    @pytest.mark.parametrize("kind", ["digital", "analog"])
-    def test_a_value_that_no_output_can_be_set_to_is_not_kept(self, d, kind):
-        """Such a value is not sent, so there is nothing to note. (As a
-        name it would be a new one each time: NaN equals nothing.) The
-        outputs after it are noted as they are written."""
-        nan = config_mod.SafeOutput.model_construct(
-            kind=kind, index=2, safe_value=math.nan, name="first")
-        for _ in range(3):
-            assert stopping.safe_stop(d, (nan, _safe()))["ok"] is False
-        assert list(d._left_by_safe_stops) == [
-            stopping.safe_output("digital", OUTPUT, 0)]
-        assert _left(d) == (d.safe_stops_begun(), None)
+        assert d.safe_stops_left("a tool") == (first, second)
+        assert d.safe_stops_left("another tool") == (None, None)
 
     def test_what_is_noted_outside_the_routine_is_not_kept(self, d):
         """Switching a tool off is one call of the stop path and no
@@ -704,12 +662,10 @@ class TestWhatTheDriverKeepsOfARun:
         this thread is not the one either."""
         with d.a_stop(safe_stop=True):
             pass
-        d.set_safe_digital(OUTPUT, 0)
         d.note_safe_stop("a tool", True)
         with d.a_stop():
             d.note_safe_stop("a tool", False)
         assert d.safe_stops_left("a tool") == (None, None)
-        assert _left(d) == (None, None)
 
     def test_a_routine_inside_the_run_leaves_the_run_as_it_is(self, d):
         """Stopping the program again from inside the run (a step that
@@ -767,13 +723,3 @@ class TestWhatTheDriverKeepsOfARun:
         t.start()
         t.join(10)
         assert d.safe_stops_left("a tool") == (None, run)
-
-    def test_a_driver_that_cannot_keep_it_costs_the_stop_nothing(
-            self, d, monkeypatch):
-        """A stand-in for a driver in a test, or a driver from before this
-        was kept, has no such note. The routine runs as it did."""
-        monkeypatch.delattr(type(d), "note_safe_stop")
-        out = stopping.safe_stop(d, (_safe(),))
-        assert out["ok"] is True, out
-        assert out["results"]["safe_outputs_after_program_stop"] == [
-            {"output": "sander", "commanded": 0.0, "result": "ok"}]

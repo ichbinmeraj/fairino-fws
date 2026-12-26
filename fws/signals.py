@@ -702,6 +702,13 @@ class SignalIO:
             entry: dict[str, Any] = {"output": sig.name,
                                      "commanded": sig.safe_value,
                                      "result": "pending"}
+            # What it puts on the wire, for the routine's note of how it
+            # left each output of the controller (stopping._note_outputs),
+            # which takes it out again. Where it cannot be worked out the
+            # entry does not say it, and the routine takes no output of
+            # that run for known.
+            with contextlib.suppress(Exception):
+                entry["_wrote"] = self._stop_write(sig)
             results.append(entry)
             if sig.on_controller:
                 self._drive_one(sig, entry, driver)
@@ -727,25 +734,33 @@ class SignalIO:
 
         It is for whoever has to know what a stop does to one output
         before a stop comes (stopping.stop_writes): the sander's, where a
-        1 is a start.
+        1 is a start. What a stop did write, each entry of drive_safe()
+        says for itself.
         """
-        writes: list[tuple[str, int, float, str]] = []
-        for sig in self.store.safe_signals():
-            # A signal on a Modbus device has none of these kinds.
-            kind = SAFE_OUTPUT_KINDS.get(sig.kind)
-            if kind is None:
-                continue
-            try:
-                raw = sig.to_raw(float(sig.safe_value or 0))
-            except SignalError:
-                continue
-            # As _send puts it on the wire, or refuses to.
-            if sig.digital:
-                raw = int(raw)
-            elif not 0 <= raw <= 100:
-                continue
-            writes.append((kind, sig.index, raw, sig.name))
-        return writes
+        return [(*wrote, sig.name) for sig in self.store.safe_signals()
+                if (wrote := self._stop_write(sig)) is not None]
+
+    @staticmethod
+    def _stop_write(sig: Signal) -> tuple[str, int, float] | None:
+        """What a stop writes for one signal that has a safe value: the
+        output's kind as [safety] safe_outputs names it, its number and
+        the value on the wire. None where it writes to no output of the
+        controller: a signal on a Modbus device, and a safe value that
+        cannot be sent."""
+        # A signal on a Modbus device has none of these kinds.
+        kind = SAFE_OUTPUT_KINDS.get(sig.kind)
+        if kind is None:
+            return None
+        try:
+            raw = sig.to_raw(float(sig.safe_value or 0))
+        except SignalError:
+            return None
+        # As _send puts it on the wire, or refuses to.
+        if sig.digital:
+            raw = int(raw)
+        elif not 0 <= raw <= 100:
+            return None
+        return kind, sig.index, raw
 
     def _drive_one(self, sig: Signal, entry: dict[str, Any], driver) -> None:
         try:
