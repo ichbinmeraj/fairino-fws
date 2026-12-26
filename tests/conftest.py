@@ -85,7 +85,11 @@ def _no_state_left_by_the_last_test():
       reads the last one's events as its own, and health reports its healthy
       trail as not durable.
 
-    Start every test with nobody in control and an empty, unfailed trail.
+    A third would: a notice left on the start of a program
+    (fws/start_notice.py), which refuses the next test's start with 409.
+
+    Start every test with nobody in control, an empty, unfailed trail and
+    no notice on any program.
     """
     import sys
 
@@ -98,6 +102,8 @@ def _no_state_left_by_the_last_test():
                 app_mod.audit._events.clear()
             app_mod.audit.sink_errors = 0
             app_mod.audit.sink_last_error = None
+            with app_mod.start_notices._lock:
+                app_mod.start_notices._items.clear()
 
     clear()
     yield

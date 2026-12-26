@@ -16,12 +16,13 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import Field
+from pydantic import Field, field_validator
 
-from . import stopping, support_matrix
+from . import start_notice, stopping, support_matrix
 from .access import full_access
 from .control import LeaseRefused
 from .driver import NOT_KNOWN, RobotError, TransportError
+from .events import request_actor
 from .files import TransferError, delete_lua, download_lua, upload_lua
 from .finite_model import FiniteModel
 from .pathcheck import validate as validate_path
@@ -238,6 +239,30 @@ class SelectRequest(FiniteModel):
         default=False,
         description="required when start=true: a program commands unbounded "
                     "motion")
+    start_notice_seen: str | None = Field(
+        default=None, max_length=start_notice.MAX_ID,
+        description="the id of the notice on the start of this program "
+                    "that whoever sends this has read: start although it "
+                    "stands (PUT /programs/{name}/start-notice)")
+
+
+class StartNoticeRequest(FiniteModel):
+    """A short text on the start of a program, and how long it stands."""
+
+    text: str = Field(
+        description=f"what whoever is about to start the program should "
+                    f"know: one line of plain text, 1 to "
+                    f"{start_notice.MAX_TEXT} characters, no control "
+                    f"characters")
+    ttl_s: float = Field(
+        default=start_notice.DEFAULT_TTL_S, gt=0,
+        le=start_notice.MAX_TTL_S,
+        description="seconds until the notice lapses by itself")
+
+    @field_validator("text")
+    @classmethod
+    def _one_plain_line(cls, text: str) -> str:
+        return start_notice.plain_line(text)
 
 
 class RunRequest(FiniteModel):
@@ -253,6 +278,13 @@ class RunRequest(FiniteModel):
     validation_note: str = Field(
         default="",
         description="why validation was skipped; recorded in the audit log")
+    start_notice_seen: str | None = Field(
+        default=None, max_length=start_notice.MAX_ID,
+        description="the id of the notice on the start of the loaded "
+                    "program that whoever sends this has read: start "
+                    "although it stands. GET /execution shows the notice, "
+                    "and a start that does not name it is refused with it "
+                    "(409, code start_notice)")
 
 
 # Checks that run before a loaded program is started, after the gateway's own
@@ -347,11 +379,50 @@ def _upload_failure(name: str, error: Exception) -> HTTPException:
 
 
 def build(get_driver, get_settings, get_caps, get_control, audit,
-          guard=None, get_zone_guard=None) -> APIRouter:
+          guard=None, get_zone_guard=None,
+          get_start_notices=None) -> APIRouter:
     # Resolved per call, not captured at build time, since create_app rebinds
     # settings.
     def index() -> ProgramIndex:
         return program_index(get_settings().server.data_dir)
+
+    own_notices = start_notice.StartNotices()
+
+    def notices() -> start_notice.StartNotices:
+        return get_start_notices() if get_start_notices else own_notices
+
+    def _who(token: str | None) -> str:
+        """Who is asking: the client that holds `program` when this is its
+        token, else the name of the request's key, else "anonymous"."""
+        lease = get_control().held_by("program")
+        if lease is not None and token and lease.token == token:
+            return lease.client_id
+        return request_actor.get() or "anonymous"
+
+    def _held_for(notice: start_notice.Notice, what: str,
+                  how: str) -> HTTPException:
+        """The refusal of a start that did not name the notice on it as
+        seen. `what` is the state the program is in, `how` the way on.
+
+        The words are for whoever reads them, and that may be a program
+        acting for a person: they say to show the notice first, and that
+        the start is sent again only if it is still wanted."""
+        return HTTPException(409, {
+            "code": "start_notice",
+            "message": (f'{what}: a notice from {notice.by} stands on it: '
+                        f'"{notice.text}" Show it to whoever asked for '
+                        f'this start. If they want the start all the same, '
+                        f'{how}.'),
+            "notice": notice.as_dict(),
+        })
+
+    def _passed(notice: start_notice.Notice | None) -> dict[str, Any]:
+        """A start went out over `notice`: the notice has done its work and
+        goes, and the audit line of the start says what it was."""
+        if notice is None:
+            return {}
+        notices().passed(notice)
+        return {"start_notice_seen": {"text": notice.text, "by": notice.by}}
 
     def _lock(domain: str, token: str | None) -> None:
         try:
@@ -491,7 +562,8 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
     def select_program(name: str, req: SelectRequest,
                        x_fws_control_token: str | None = Header(default=None)):
         """Load a program and optionally start it, with the same guards
-        as run: motion lock, confirmation, non-faulted controller."""
+        as run: motion lock, confirmation, non-faulted controller, and a
+        notice that a client left on its start (`start_notice_seen`)."""
         _lock("program", x_fws_control_token)
         name = _safe_name(name)
         _load(name)
@@ -515,13 +587,80 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             raise HTTPException(409, (
                 f"{name} selected, but the controller is faulted "
                 f"(main {main}, sub {sub}); reset errors before running"))
+        notice = notices().get(name)
+        if notice is not None and req.start_notice_seen != notice.id:
+            raise _held_for(
+                notice, f"{name} is now selected but NOT started",
+                f'POST /execution/run with confirm=true and '
+                f'start_notice_seen="{notice.id}", or repeat this call '
+                f'with start_notice_seen="{notice.id}"')
         release = _run_gates(name)
         seen = run_on_controller(d, strict=False)
         audit("execution.run", program=name, via="select",
-              seen_running=seen, **release)
+              seen_running=seen, **release, **_passed(notice))
         out["started"] = True
         out["seen_running"] = seen
         return out
+
+    @router.put("/programs/{name}/start-notice")
+    def set_start_notice(name: str, req: StartNoticeRequest,
+                         x_fws_control_token: str | None = Header(default=None)):
+        """Leave a notice on the start of a program.
+
+        For a client that loads a program and then gives control back, so
+        that a person can move the arm by hand before the run: the text
+        says what whoever starts the program should know, for example that
+        the client's own checks are not on yet. While it stands, `GET
+        /execution` shows it when this program is the loaded one, and a
+        start through the gateway (`POST /execution/run`, or `select` with
+        `start`) is refused with it (409, code `start_notice`) and carried
+        out when sent again with `start_notice_seen` set to the notice's
+        `id`: the start names the notice that was read, so a notice that
+        took its place in the meantime is said too.
+
+        It is a notice and no lock. Whoever has read it can start all the
+        same; a start from the pendant or from the controller's own web
+        interface never meets it; a restart of the gateway forgets it. It
+        goes when the program has been started through the gateway, when it
+        is cleared (DELETE), and when its time is up. A second notice on
+        the same program takes the place of the first. The same text from
+        the same client again renews the notice: `id` and `set_at` stay and
+        its end is `ttl_s` from now, so a client can keep the time short
+        and leave its notice again while it waits. The client that left it
+        is held like any other: it takes the notice off when what it says
+        is no longer so, or starts with `start_notice_seen`. Sends nothing
+        to the controller.
+        """
+        _lock("program", x_fws_control_token)
+        name = _safe_name(name)
+        by = _who(x_fws_control_token)
+        notice = notices().set(name, req.text, by, req.ttl_s)
+        audit("program.start_notice", name=name, text=notice.text,
+              ttl_s=req.ttl_s, renewed=notice.renewed, actor=by)
+        return notice.as_dict()
+
+    @router.get("/programs/{name}/start-notice")
+    def read_start_notice(name: str):
+        """The notice that stands on the start of a program, or null:
+        whether that program is loaded or not. Needs no control and asks
+        the controller nothing."""
+        name = _safe_name(name)
+        notice = notices().get(name)
+        return {"program": name,
+                "start_notice": notice.as_dict() if notice else None}
+
+    @router.delete("/programs/{name}/start-notice")
+    def clear_start_notice(name: str,
+                           x_fws_control_token: str | None = Header(default=None)):
+        """Take the notice off the start of a program. `was` is the notice
+        that stood there, or null. Sends nothing to the controller."""
+        _lock("program", x_fws_control_token)
+        name = _safe_name(name)
+        was = notices().clear(name)
+        audit("program.start_notice_cleared", name=name,
+              text=was.text if was else None,
+              actor=_who(x_fws_control_token))
+        return {"cleared": name, "was": was.as_dict() if was else None}
 
     def _check_path(name: str) -> dict[str, Any]:
         """Check every literal motion target in a program, in the text the
@@ -598,6 +737,7 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                 "state_code": None,
                 "reachable": False,
                 "note": f"the controller did not answer: {e}",
+                "start_notice": None,
             }
         out: dict[str, Any] = {"state": PROGRAM_STATE.get(code, "unknown"),
                                "state_code": code,
@@ -612,6 +752,11 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             with contextlib.suppress(RobotError):
                 out["current_line"] = _ok(d._call("GetCurrentLine"),
                                           "GetCurrentLine")[0]
+        # The notice a client left on the start of the loaded program, or
+        # null: for a page to show before anyone presses Run. It costs the
+        # controller no call.
+        notice = notices().on_loaded(out.get("loaded"))
+        out["start_notice"] = notice.as_dict() if notice else None
         return out
 
     @router.post("/execution/run")
@@ -651,6 +796,15 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                 f"start and runs nothing). Load it again from the Programs "
                 f"page, which loads it by its full path"))
 
+        # A notice that a client left on this program: said before
+        # anything else is asked of the controller for this start, unless
+        # the start names it as seen.
+        notice = notices().on_loaded(loaded)
+        if notice is not None and req.start_notice_seen != notice.id:
+            raise _held_for(
+                notice, f"{loaded} was NOT started",
+                f'send it again with start_notice_seen="{notice.id}"')
+
         # Pre-flight: solve the program's literal motion targets before running.
         report = None
         if req.skip_validation:
@@ -675,7 +829,7 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
               validated=None if report is None else report["complete"],
               checked=None if report is None else report["checked"],
               unchecked=None if report is None else report["unchecked"],
-              seen_running=seen, **release)
+              seen_running=seen, **release, **_passed(notice))
         return {"running": seen, "seen_running": seen, "program": loaded,
                 **({} if seen else {"note": (
                     "the controller accepted the start, but the program was "

@@ -39,6 +39,52 @@
   the simulator only; what was seen on an arm is the one load above.
 
 ### Added
+- A notice on the start of a program. Seen at a cell with an FR20 on
+  26 Dec 2026 (gateway 0.1.0a25): a client had loaded a program and given
+  control back, so that the arm could be moved by hand before the run. The
+  program was then started from the console, and the checks that client
+  makes last before a start were skipped. Gateway and console were right
+  to allow the start: the client had given control back, and nothing said
+  that it had plans for the loaded program.
+
+  A client can now say so. `PUT /api/v1/programs/{name}/start-notice`
+  leaves one line of plain text (1 to 300 characters) on the start of a
+  program, for `ttl_s` seconds: 900 unless given, a day at the most. `GET`
+  on the same route reads it, `DELETE` takes it off. While it stands,
+  `GET /api/v1/execution` gives it as `start_notice` when that program is
+  the loaded one, and a start of that program through the gateway
+  (`POST /execution/run`, or `select` with `start`) is refused with `409`
+  and `detail.code` `start_notice`, with the notice. Sent again with
+  `start_notice_seen` set to the notice's `id`, the start is carried out
+  and the notice goes. A start names the notice that was read, so one that
+  took its place in the meantime is said too. The same text from the same
+  client again renews a notice. `fws.client` has `set_start_notice`,
+  `clear_start_notice`, the refusal `StartNotice` and
+  `run_program(name, start_notice_seen=...)`.
+
+  The console shows the notice over Run on Programs and under the loaded
+  program on Develop, with who left it and when it lapses. Run asks about
+  it first ("Start anyway" or "Not now") and then whether the cell is
+  clear, which stays the last click before the arm moves. The activity
+  list says who left a notice and who took it off.
+
+  It is a notice and no lock. Whoever has read it can start all the same,
+  the client that left it included. A start from the pendant or from the
+  controller's own web interface never meets it. Go-to, a replay and
+  switching force control off load a program of their own and are not
+  held, and neither are a resume and the raw command route
+  (`POST /api/v1/invoke/ProgramRun`). A restart of the gateway forgets it
+  ([Motion](docs/motion.md#a-notice-on-the-start)).
+
+  **For a client, on an update.** `GET /api/v1/execution` has one more
+  key, `start_notice`: `null` unless a client has left a notice on the
+  loaded program. No start is refused that was not refused before, unless
+  a client leaves a notice. `PUT` and `DELETE` need the `program` lease
+  and none of the three routes sends anything to the controller: what the
+  gateway sends to a controller is unchanged. `openapi.json` has the three
+  routes, the request body of a notice and `start_notice_seen` in the two
+  start requests. All of this was run on the simulator only; no notice has
+  been left on a real cell.
 - The simulator answers a call with an HTTP status.
   `FakeController.answer_with_http("ProgramLoad")` answers the next
   `ProgramLoad` with `HTTP 408 Request Timeout` and does not carry it out,
@@ -51,6 +97,22 @@
   where a person reads the sentence at the end of the message, which
   `fws.driver.NOT_KNOWN` and `NOT_SENT` now name.
 - Field notes: a load that was answered with an HTTP error.
+
+### Fixed
+- A request body with half of a character in a text was answered with
+  `500`. JSON can spell half of a surrogate pair (`"\ud800"`), and a text
+  with one cannot be written as UTF-8. The gateway's answer to a body that
+  fails validation quotes the offending input, so that answer failed while
+  it was being written: for any route with a body. It is `422` now, with
+  the character spelled out as the body spelled it. Found with the notice
+  above, whose text is refused when it holds such a character. Simulator
+  only.
+- A quoted text with no blank in it ran out of a dialog of the console and
+  was cut off at the dialog's edge. It wraps inside the quote now. Seen
+  with a notice of 300 characters without a blank, in Chromium.
+- The Programs example of the Python client page named its program `demo`.
+  A program name ends in `.lua`, so the example as written was refused with
+  `422` (simulator). It says `demo.lua` now.
 
 ## [0.1.0a27] — 2026-12-26
 

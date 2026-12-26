@@ -617,6 +617,29 @@ class TestGoto:
         assert loads == [("/fruser/fws_goto.lua",)]
         assert fake.state.program_state == 2
 
+    def test_a_notice_on_the_start_of_a_program_does_not_hold_it(
+            self, client, fake):
+        """Go-to loads a program of its own and starts that. A notice that
+        a client left on the program that was loaded before is about that
+        program's start, and stands for when it is loaded again
+        (docs/motion.md, "A notice on the start")."""
+        _ready_for_goto(client)
+        fake.state.loaded_program = "/fruser/job.lua"
+        r = client.put(f"{API}/programs/job.lua/start-notice",
+                       json={"text": "not yet"})
+        assert r.status_code == 200, r.text
+        assert client.get(f"{API}/execution").json()[
+            "start_notice"]["text"] == "not yet"
+        fake.state.joints = [j + (20.0 if i == 0 else 0.0)
+                             for i, j in enumerate(fake.state.joints)]
+        time.sleep(0.3)
+        r = client.post(f"{API}/teach/goto",
+                        json={"pose": "home", "confirm": True})
+        assert r.status_code == 200, r.text
+        assert fake.state.program_state == 2
+        got = client.get(f"{API}/programs/job.lua/start-notice").json()
+        assert got["start_notice"]["text"] == "not yet"
+
     def test_accepted_but_not_running_is_an_error_not_moving(
             self, client, fake, monkeypatch):
         from fws import programs_api

@@ -98,6 +98,16 @@ else.
 | **Programs** | the programs already on the controller, to list and download, plus upload with md5 verification, load, select, validate against the controller's own Lua compiler, run/pause/resume/stop, and the release card: lint, path check, preview and approval for one exact version, each a line with its evidence |
 | **Templates** | one checked program per job type, filled in by a form: the gateway describes each template, builds the program and runs every check, and "Send to robot" posts the form values, never program text |
 
+A client that has plans for the loaded program can leave a
+[notice on its start](motion.md#a-notice-on-the-start): its own checks are
+not on yet, or the run is to be started from another page. The notice
+stands over **Run** on Programs and under the loaded program on Develop,
+with who left it and when it lapses. Run asks about it first ("Start
+anyway" or "Not now"), and then asks whether the cell is clear, which stays
+the last click before the arm moves. "Not now" sends nothing. The activity
+list says who left a notice and who took it off. It is a notice and no
+lock: it does not take Run away.
+
 ### Teach
 
 | Page | What it binds to |
@@ -131,7 +141,7 @@ The console reaches every operation the gateway exposes.
 
 | Page | What it gives you |
 |---|---|
-| **Develop** | the whole edit → compile → run → watch loop in one view: the controller's program directory, a Lua editor (syntax highlighting, line numbers, Ctrl+S saves to the controller with md5 verification), compile-check, load, run/stop with the gateway's confirm flow, and a live strip of joints, TCP, force and fault beside the code |
+| **Develop** | the whole edit → compile → run → watch loop in one view: the controller's program directory, a Lua editor (syntax highlighting, line numbers, Ctrl+S saves to the controller with md5 verification), compile-check, load, run/stop with the gateway's confirm flow and a [notice on the start](motion.md#a-notice-on-the-start) where a client left one, and a live strip of joints, TCP, force and fault beside the code |
 | **Commands** | the 594-command wire registry: filter by danger class and kind, read each command's wire arguments, arity, evidence basis and hazards, and invoke it with the policy matrix beside you |
 | **Lua** | the 282-function controller catalogue, manual sections, the RPC↔Lua bridge, the argument-order conflicts, what this firmware is missing, and a box that compiles a snippet on the controller itself |
 | **API** | every operation, **generated from the gateway's own `/openapi.json`**: filter, fill parameters, edit a JSON body built from the schema, send, read the response with timing, or copy the request as `curl` |

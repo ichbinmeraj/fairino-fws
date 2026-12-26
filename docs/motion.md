@@ -472,6 +472,105 @@ Control it with `POST /execution/pause`, `/execution/resume`, and
 `/execution/stop`. `select` (`POST /programs/{name}/select`) loads and, with
 `start: true`, runs in one call under the same guards as `run`.
 
+### A notice on the start
+
+The client that loads a program is not always the one that starts it. It may
+give control back after the load, so that a person can jog or hand-guide the
+arm before the run, and mean to start the program itself once its own checks
+are on. From then on nobody holds control, and whoever takes it next can
+start the loaded program in good faith. Seen at a cell with an FR20 on
+26 Dec 2026 (gateway 0.1.0a25): a program was started from the console in
+that gap, and the checks its client makes last before a start were skipped.
+Nothing on the page said that anybody had plans for the program.
+
+Such a client leaves a notice on the start of its program:
+
+```bash
+curl -X PUT http://127.0.0.1:8000/api/v1/programs/cycle.lua/start-notice \
+  -H 'X-FWS-Control-Token: <token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"text": "The checks for this run are not on yet. Start it from the job page.", "ttl_s": 3600}'
+```
+
+`text` is one line of plain text, 1 to 300 characters, with no line break,
+tab or other control character. `ttl_s` is how long the notice stands: 900 s
+unless given, 86400 s (a day) at the most. The answer is the notice:
+
+```json
+{"id": "5f0c1e9a47b2", "program": "cycle.lua",
+ "text": "The checks for this run are not on yet. Start it from the job page.",
+ "by": "job-runner", "set_at": 1798311161.4, "expires_at": 1798314761.4,
+ "expires_in_s": 3600.0}
+```
+
+`by` is the `client_id` of the lease the request came with, else the label
+of its API key, else `anonymous`.
+
+While the notice stands:
+
+- `GET /api/v1/execution` gives it as `start_notice` while that program is
+  the loaded one, and `null` otherwise.
+  `GET /api/v1/programs/{name}/start-notice` gives it whether the program is
+  loaded or not.
+- A start of that program, `POST /execution/run` or `select` with
+  `start: true`, is refused with 409. `detail.code` is `start_notice`,
+  `detail.notice` is the notice, and `detail.message` says both in a
+  sentence. Sent again with `"start_notice_seen": "<the notice's id>"`, the
+  start is carried out. `confirm: true` is asked for first, as for every
+  start. Under `--full-access` neither a lease nor `confirm` is asked for,
+  and the notice still is: it is a word from another client, not one of the
+  gateway's guards.
+- The start names the notice that was read. If another notice has taken its
+  place by the time the start arrives, the start is refused with that one.
+- The [console](console.md) shows the notice over **Run** on Programs and
+  under the loaded program on Develop. Run asks about the notice first and
+  then whether the cell is clear, which stays the last click before the arm
+  moves.
+
+The notice goes when the program has been started through the gateway, when
+it is taken off (`DELETE /api/v1/programs/{name}/start-notice`), and when
+its time is up. A start that was refused or that failed leaves it. So do a
+load and an upload under the same name: the notice is on the program's file
+name. The audit entry of a start that went over a notice, `execution.run`,
+carries `start_notice_seen` with the text and who left it.
+
+A second notice on the same program takes the place of the first. The same
+text from the same client again renews the notice: `id` and `set_at` stay,
+and its end is `ttl_s` from that moment, nearer or further than before.
+Every `PUT` is written to the audit log (`program.start_notice`, with
+`renewed`), and every `DELETE` (`program.start_notice_cleared`).
+
+`PUT` and `DELETE` need the `program` lease, like a load. So a notice can be
+neither left, renewed nor taken off while another client holds `program`,
+which the console does while a person is in control there: give the notice
+a time that covers the wait. None of the three routes sends anything to the
+controller.
+
+!!! warning "A notice, not a lock"
+    - Whoever has read the notice can start all the same. That includes the
+      client that left it: it takes the notice off when what it says is no
+      longer so, or names it in its own start.
+    - A start from the teach pendant or from the controller's own web
+      interface does not pass through the gateway and never meets the
+      notice.
+    - Go-to on Teach, the replay of a recorded path and switching force
+      control off load a program of their own. They are not held.
+    - A paused program that goes on (`POST /execution/resume`) is not
+      started again. A resume is not held.
+    - The raw command route (`POST /api/v1/invoke/ProgramRun`) sends the
+      controller's own start as it is, under
+      [the gate of that route](reference-and-deployment.md#raw-commands-and-the-type-of-a-number):
+      no path check, no release record and no notice.
+    - The notice is kept in memory. A restart of the gateway forgets it.
+    - At most 32 notices are kept. The oldest goes for a new one.
+
+    What keeps a program from being started is control (the lease) and,
+    where the workflow asks for one, the
+    [release record](teach-and-release.md#the-release-record).
+
+All of this was run on the simulator. No notice has been left on a real
+cell.
+
 ## Stopping
 
 ```bash

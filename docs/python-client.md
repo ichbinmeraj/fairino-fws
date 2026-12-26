@@ -194,25 +194,52 @@ with fws.control("motion"):
 ## Programs
 
 ```python
-fws.upload_program("demo", source, overwrite=True)   # PUT /api/v1/programs/{name}
-fws.validate_program("demo")                          # POST .../validate
-fws.run_program("demo")                               # load, then run
-fws.execution()                                       # GET /api/v1/execution
+fws.upload_program("demo.lua", source, overwrite=True)   # PUT /api/v1/programs/{name}
+fws.validate_program("demo.lua")                          # POST .../validate
+fws.run_program("demo.lua")                               # load, then run
+fws.execution()                                           # GET /api/v1/execution
 ```
 
-- `upload_program(name, source, *, overwrite=True)` uploads and compiles. A rejection carries the compiler's *real* complaint, recovered from the controller log — read `.detail` on the raised `Refused`. Requires a lease; uses the slow (120 s) timeout.
+- `upload_program(name, source, *, overwrite=True)` uploads and compiles. The name ends in `.lua`. A rejection carries the compiler's *real* complaint, recovered from the controller log — read `.detail` on the raised `Refused`. Requires a lease; uses the slow (120 s) timeout.
 - `validate_program(name)` checks every literal motion target with the controller's kinematics *before* you run it: a `MoveL` from its pose, a `MoveJ` on the joints it gives ([Motion](motion.md)). No lease needed; slow timeout.
-- `run_program(name)` loads the program and starts execution (both confirmed). Requires a lease.
-- `execution()` reports current execution state.
+- `run_program(name, *, start_notice_seen=None)` loads the program and starts execution (both confirmed). Requires a lease. It raises `StartNotice` when a client left a notice on the start of this program.
+- `execution()` reports current execution state, with the notice on the loaded program as `start_notice`.
+- `set_start_notice(name, text, *, ttl_s=900.0)` leaves a [notice on the start](motion.md#a-notice-on-the-start) of a program, and `clear_start_notice(name)` takes it off. Both require the `program` lease.
 
 ```python
 with fws.control("motion", "program"):
     src = fws.program_from_poses(["home", "pick", "place"], speed=20)
-    fws.upload_program("demo", src)
-    fws.validate_program("demo")      # catch unreachable targets before motion
-    fws.run_program("demo")
+    fws.upload_program("demo.lua", src)
+    fws.validate_program("demo.lua")  # catch unreachable targets before motion
+    fws.run_program("demo.lua")
     fws.wait_until_idle()
 ```
+
+A client that loads a program and gives control back before the run leaves a
+notice, so that whoever starts the program in the meantime is told:
+
+```python
+from fws.client import StartNotice
+
+with fws.control("program"):
+    fws.upload_program("demo.lua", src)
+    fws.post("/api/v1/programs/demo.lua/load")
+    fws.set_start_notice("demo.lua", "The checks for this run are not on yet.",
+                         ttl_s=3600)
+
+# ... later, whoever starts it:
+with fws.control("motion", "program"):
+    try:
+        fws.run_program("demo.lua")
+    except StartNotice as held:
+        print(held.notice["text"], "- left by", held.notice["by"])
+        # only for a person who has read it and wants the start all the same:
+        fws.run_program("demo.lua", start_notice_seen=held.notice["id"])
+```
+
+The client that left the notice is held by it like any other. It calls
+`clear_start_notice(name)` when what the notice says is no longer so, and
+then starts.
 
 ## Events
 
@@ -245,7 +272,7 @@ FWS says a great deal through its refusals — which bound was exceeded, which l
 ```python
 from fws.client import (
     FwsError, Refused, NeedsLease, HeldByAnother, NeedsConfirm,
-    OvertakenByStop, OvertakenByOff, LeaseLost,
+    OvertakenByStop, OvertakenByOff, StartNotice, LeaseLost,
 )
 ```
 
@@ -256,6 +283,7 @@ from fws.client import (
 | `NeedsConfirm` | 400 | `Refused` | The command has a stated consequence | Re-send with `confirm=true` if you mean it |
 | `OvertakenByStop` | 409 | `Refused` | The command was not sent: a stop is running, or has run since the request reached the gateway | Decide again whether it is still wanted; the client never re-sends it by itself. `.call` is the command. For a sander on the network, `detail["stopped_again"]` is there when the start had gone out and was undone |
 | `OvertakenByOff` | 409 | `Refused` | An "on" for the sander was not carried out: the sander is being switched off, or has been since the request reached the gateway | Decide again whether the sander is still wanted; the client never re-sends it by itself. `.call` is `SanderStart`. `detail["stopped_again"]` is there when the "on" had gone out and the sander was switched off once more |
+| `StartNotice` | 409 | `Refused` | The program was not started: a client left a notice on its start, and this start did not name that notice as seen | Show `.notice["text"]` to whoever asked for the start. If they want it all the same, call `run_program(name, start_notice_seen=.notice["id"])`; the client never does that by itself |
 | `Refused` | other | `FwsError` | Any other refusal | Read `.detail` and act on it |
 | `LeaseLost` | — | `FwsError` | A heartbeat failed; the watchdog is about to stop the arm | Stop commanding; re-acquire |
 

@@ -16,6 +16,9 @@ import { faultLogDetailHtml, faultLogNotes, faultLogsHtml } from './faultlogs.js
 import { lastRead } from './readings.js';
 import { ioNamesCard, releaseCard } from './release.js';
 import { notCoveredHtml, safetyHtml } from './safety.js';
+import {
+  noticeOf, runLoaded, showNotice, startedLine,
+} from './startnotice.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
 import { forPeople } from './words.js';
 
@@ -250,6 +253,8 @@ async function programs(root, api, log, toast) {
       <div class="card prog-run">
         <h2>Run</h2>
         <dl class="kv" id="exec-state" style="margin-bottom:12px"></dl>
+        <div class="start-notice" id="exec-notice" role="note"
+             aria-label="Notice on the start of the loaded program" hidden></div>
         <button class="btn btn-primary prog-run-main" id="ex-run" data-cmd="1">
           <svg viewBox="0 0 17 17"><use href="#i-run"/></svg>Run</button>
         <div class="prog-run-row">
@@ -276,12 +281,17 @@ async function programs(root, api, log, toast) {
       tr.classList.toggle('is-shown', !!name && tr.dataset.row === name);
     }
   };
+  // The notice a client left on the start of the loaded program, as of the
+  // last look at the program state (startnotice.js). Run asks about it.
+  let startNotice = null;
   const showExecution = async () => {
     const x = await api.get('/api/v1/execution');
     root.querySelector('#exec-state').innerHTML = `
       <dt>State</dt><dd><span class="tag ${x.state === 'running' ? 'ok' : ''}">${esc(x.state ?? 'unknown')}</span></dd>
       <dt>Loaded</dt><dd class="mono">${esc(x.loaded || '—')}</dd>
       <dt>Line</dt><dd>${esc(x.current_line ?? '—')}</dd>`;
+    startNotice = noticeOf(x.start_notice);
+    showNotice(root.querySelector('#exec-notice'), startNotice);
     rel.onExecution(x);
     markShown(root.querySelector('#rl-name').value);
     // Mark the loaded program in the list. The controller may report a
@@ -484,33 +494,36 @@ async function programs(root, api, log, toast) {
   // After run, pause, resume and stop only the execution state changed.
   // Reading the controller's file list again goes over FTP and is slow.
   const afterExec = () => showExecution().catch(() => {});
+  const refused = (label, e) => {
+    const d = e && e.body && e.body.detail;
+    fail(log, toast, `${label}: ${d && d.message
+      ? `${d.message}${d.missing ? ` — ${d.missing.join('; ')}` : ''}`
+      : e.message}`);
+  };
   const exec = (label, path, body = {}) => async () => {
     try {
       await api.post(path, body);
       log(label, 'ok');
       afterExec();
-    } catch (e) {
-      // The run endpoint refuses once without confirm -- by design. Surface
-      // the gateway's own wording, then re-ask with confirmation.
-      if (label === 'run' && e instanceof ApiError && e.status === 400
-          && await confirmGateway(e.message, {
-            title: 'Run the loaded program?',
-            confirmLabel: 'Clear — run it',
-          })) {
-        try {
-          await api.post(path, { confirm: true });
-          log('run (confirmed)', 'ok');
-          afterExec();
-          return;
-        } catch (e2) { fail(log, toast, `run: ${e2.message}`); return; }
-      }
-      const d = e && e.body && e.body.detail;
-      fail(log, toast, `${label}: ${d && d.message
-        ? `${d.message}${d.missing ? ` — ${d.missing.join('; ')}` : ''}`
-        : e.message}`);
-    }
+    } catch (e) { refused(label, e); }
   };
-  root.querySelector('#ex-run').onclick = exec('run', '/api/v1/execution/run');
+  // Run goes through the one flow in startnotice.js. A notice that a client
+  // left on the loaded program is asked about first. The gateway refuses a
+  // start once without confirm, by design: its own wording is shown, and
+  // that question is the last click before the arm moves.
+  root.querySelector('#ex-run').onclick = async () => {
+    try {
+      const done = await runLoaded(api, startNotice);
+      if (done.started) {
+        log(startedLine(done), 'ok');
+        afterExec();
+      } else if (done.declined === 'confirmation') {
+        fail(log, toast, `run: ${done.message}`);
+      } else {
+        log('run: not started, the notice on its start stands');
+      }
+    } catch (e) { refused('run', e); }
+  };
   root.querySelector('#ex-pause').onclick = exec('pause', '/api/v1/execution/pause');
   root.querySelector('#ex-resume').onclick = exec('resume', '/api/v1/execution/resume');
   // Stopping is never gated: #ex-stop carries no data-cmd, because the

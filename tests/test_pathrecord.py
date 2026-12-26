@@ -301,6 +301,30 @@ class TestReplay:
         assert _names(fake, "ProgramLoad") == [("/fruser/fws_replay.lua",)]
         assert _names(fake, "ProgramRun") == [()]
 
+    def test_a_notice_on_the_start_of_a_program_does_not_hold_it(
+            self, client, fake):
+        """A replay loads a program of its own and starts that. A notice
+        that a client left on the program that was loaded before is about
+        that program's start, and stands for when it is loaded again
+        (docs/motion.md, "A notice on the start")."""
+        h = _lease(client)
+        saved = _record(client, fake, h)
+        self._allow(client, h)
+        _mode(client, h, "auto")
+        fake.state.loaded_program = "/fruser/job.lua"
+        r = client.put(f"{API}/programs/job.lua/start-notice", headers=h,
+                       json={"text": "not yet"})
+        assert r.status_code == 200, r.text
+        assert client.get(f"{API}/execution").json()[
+            "start_notice"]["text"] == "not yet"
+        fake.state.joints = list(saved["start_joints"])
+        time.sleep(0.3)
+        r = self._replay(client, h, speed=20)
+        assert r.status_code == 200, r.text
+        assert _names(fake, "ProgramRun") == [()]
+        got = client.get(f"{API}/programs/job.lua/start-notice").json()
+        assert got["start_notice"]["text"] == "not yet"
+
     def test_it_refuses_in_manual_mode_and_while_guiding(self, client, fake):
         h = _lease(client)
         saved = _record(client, fake, h)
