@@ -2,6 +2,48 @@
 
 ## [Unreleased]
 
+## [0.1.0a27] — 2026-12-26
+
+The console's global speed, and nothing else. The global speed scales every
+motion and a program's too. The console had it on Programs, in the replay
+card on Teach and in a developer panel, and not on Operate, where control,
+arm power and the mode are. It is now in the Master card on Operate and on
+Programs as one control, "Global speed": five buttons and, with them, what
+the gateway says of the speed. A button reads as pressed only while the
+gateway vouches for that speed. After a restart of the gateway, or where no
+speed was set through it, the control reads "Unknown" or "Not set" and no
+button is pressed.
+
+The change is in the console's pages alone. No file under `fws/` differs
+from 0.1.0a26: the routes and their fields, the settings and what the
+gateway sends to a controller are those of 0.1.0a26, and `openapi.json` is
+the same file. A press sends `PUT /api/v1/robot/speed`, as a press on
+Programs did. The control reads `GET /api/v1/robot/speed` every three
+seconds while it is on screen, and the gateway answers that from what it
+holds, without a call to the controller.
+
+**For a person at the console, on an update.** The Master card on Operate
+has one row more, "Global speed". The slider in the jog pad is called "Jog
+speed"; it was called "Speed". The sentence "Stop is a functional stop, not
+an emergency stop." is in the Master card's title line, word for word; it
+stood at the foot of the card. On Programs, "Speed override" is called
+"Global speed". Five buttons that write to the controller are on one more
+page: they wait for control like every other command, and a press sets the
+speed at once, also while a program runs, as a press on Programs did and
+does. With a mouse the Master card keeps its height at four of the six
+window sizes that were measured, and is 12 px higher at 1366 × 1024 and
+28 px higher at 1024 × 768. On a touch screen it is 10 px higher at four
+of the six, 22 px at 1366 × 1024 and 38 px at 1024 × 768. A touch screen of
+1280 × 720 did not show the whole jog pad before, and shows 10 px less of
+it now.
+
+Seen at a cell: the global speed was to be set in the console before a run,
+and no speed was set for more than half an hour. Why was not established.
+The change of this release was run on the simulator only, in Chromium. No
+arm was moved and no controller was written to. When this was cut, PyPI's
+newest release was 0.1.0a20: this release holds everything in the sections
+of 0.1.0a21 to 0.1.0a26 below as well.
+
 ### Fixed
 - **The console has the global speed on its Operate page, and its buttons
   show what the gateway says.** Seen at a cell on 26 Dec 2026: the global
