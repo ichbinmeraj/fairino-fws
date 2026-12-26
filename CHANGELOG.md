@@ -2,6 +2,52 @@
 
 ## [Unreleased]
 
+## [0.1.0a25] — 2026-12-26
+
+A stop that does not wait. On an FR20 on robot software 3.9.8 (25 Dec
+2026) a stop waited about 4.4 s for the link to the controller, behind a
+read that the controller answered late while a program ran, and its
+`ProgramStop` went out 5.1 s after the request. Every release before this
+one can do the same. Now a stop ends a read that has the link, the two
+reads that were late are not sent while a program runs or is paused, the
+stop routes run on threads of their own, and every stop says in `link`
+what it waited for. What was asked for before a stop is not carried out
+after it: such a request is answered `409` with `overtaken_by_stop`. For a
+sander its "off" has the last word in the same way (`overtaken_by_off`).
+
+Only the wait behind the read was seen on a cell. The rest was found on
+the simulator and in review, and every fix of this release was run on the
+simulator only. There, a stop asked for 0.5 s into a read that was
+answered 4 s late sent its first call 3.5 s after the request on 0.1.0a24.
+On this release that read is not sent while a program runs, and with the
+setting that sends it the stop ended the read and sent its first call
+0.01 s after the request. **Not measured on a controller:** how soon it
+serves a stop while it still owes the answer to a read that the gateway
+ended. `[robot] ask_payload_during_program` is there for that one
+measurement.
+
+Also in this release: `GET /api/v1/robot/speed` compares the speed set
+through the gateway with the one the controller's status carries, and no
+longer vouches for a speed that the status contradicts. `fws --check`, the
+lines at a start and the health answer show the motion limits in force.
+A setting the gateway does not know is refused inside a section too. **On
+an update, run this version's `fws --check --config <file>` before
+restarting a service on it:** a configuration with a mistyped setting
+inside a section started before and does not now.
+
+Left alone, the gateway sends a controller no kind of call that 0.1.0a24
+did not send: on the simulator the calls of three starts of each and of a
+minute without a request were the same, kind for kind and count for count.
+It no longer sends `GetTargetPayload` and `GetTargetPayloadCog` while a
+program runs or is paused, and it sends `GetProgramState` before one of
+them whenever the status stream cannot say whether a program runs. A read
+that has the link when a stop arrives is now cut off, where the stop used
+to wait for its answer: the controller sees a client that hangs up without
+waiting, and the stop's connection after it. One setting is new, and none
+was removed or renamed. When this was cut, PyPI's newest release was
+0.1.0a20: this release holds everything in the sections of 0.1.0a21 to
+0.1.0a24 below as well.
+
 ### Added
 - `fws --check` and the lines at a start end with the motion limits in force:
   the largest jog step of a joint, of a line and of a rotation, the speed cap,
