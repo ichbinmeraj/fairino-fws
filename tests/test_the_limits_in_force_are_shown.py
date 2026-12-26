@@ -148,8 +148,9 @@ class TestTheCommand:
         assert _line(capsys.readouterr().out) == DEFAULTS
 
     def test_no_other_line_of_the_check_changed(self, capsys):
-        """One line more, and the rest as it was: an installer compares the
-        lines of `fws --check` before and after an update."""
+        """The limits at the end, `ask_payload_during_program` before them,
+        and the rest as it was: an installer compares the lines of
+        `fws --check` before and after an update."""
         assert cli.main(["--check"]) == 0
         lines = capsys.readouterr().out.splitlines()
         keys = [line.split()[0] for line in lines[1:]]
@@ -157,7 +158,7 @@ class TestTheCommand:
         assert keys == ["robot", "telemetry", "bind", "loopback_only",
                         "read_only", "auth", "full_access", "movel",
                         "passthrough", "controller_services", "mqtt",
-                        "limits"], keys
+                        "ask_payload_during_program", "limits"], keys
         for line in lines[1:]:
             assert "{" not in line, f"a table printed as it is: {line}"
 

@@ -566,6 +566,18 @@ Not measured: a paused program (held back like a running one), other robot
 software, other arms, and `GetTargetPayloadWithID`, which nothing asks in a
 loop.
 
+**To ask all the same**, for a measurement: `[robot]
+ask_payload_during_program = true` sends the two calls while a program runs
+or is paused, as every release before 0.1.0a25 did. It is there to time a
+stop on an arm while the controller owes the answer to such a read. The
+gateway ends the read for the stop ([above](#its-place-in-the-queue)); how
+soon a controller then serves the stop has not been measured, and with the
+two calls held back no read is left that is known to be slow. The answer to
+each stop says in `link` what it waited for, whether that was ended, and for
+how long. While the setting is on, `GET /system/health` carries a warning
+that names it, and `fws --check` and the lines at a start say `ON` beside
+`ask_payload_during_program`. Take it out again after the measurement.
+
 ### Standstill confirmation
 
 The response reports whether the arm was seen to come to rest, read from the

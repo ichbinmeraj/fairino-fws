@@ -517,7 +517,10 @@ def _make_telemetry() -> typing.Any:
         return None
 
     driver.on_sent = on_sent
-    driver.program_runs = program_runs
+    # Told nothing about programs, the driver holds nothing back: that is
+    # what the setting asks for, and what health then warns of.
+    driver.program_runs = (None if r.ask_payload_during_program
+                           else program_runs)
     return reader
 
 
@@ -1637,6 +1640,16 @@ def health():
             "means": ("FWS cannot say whether the force compensation is "
                       "correct. This is not a clean result."),
         })
+
+    if settings.robot.ask_payload_during_program:
+        warnings.append(
+            "the arm's payload is asked for while a program runs or is "
+            "paused ([robot] ask_payload_during_program = true). On an FR20 "
+            "on robot software 3.9.8 the controller took 2 to 5 s over "
+            "those two reads then, with the one link to it held. A stop "
+            "ends such a read, and how soon a controller then serves the "
+            "stop has not been measured. The setting is there for that "
+            "measurement: take it out again afterwards")
 
     # If the reap thread is not running, a client that disconnects while
     # holding `motion` never triggers a stop.
