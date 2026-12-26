@@ -2,6 +2,72 @@
 
 ## [Unreleased]
 
+## [0.1.0a26] — 2026-12-26
+
+What the gateway says of a sander, and what it does with one. `GET
+/api/v1/sanding/sander` keeps a record of what was last commanded, and a
+stop switches the sander without passing through the sander's routes. The
+record now gives way only to a stop that switches this sander, and says
+what that stop did: "off" where its command for the sander was taken, "off
+(failed)" where it was not or where that cannot be said, and for a sander
+on an output of the controller "on" where the stop's last write left that
+output at 1. While a stop is still writing, with two stops at the same
+moment or an "off" in the middle of one, the record goes by every stop that
+wrote after the command on record. An "off" that was not carried out is no
+longer read as an "off": for a sander that cannot be read back the state is
+"unknown" until one goes through.
+
+Two changes are to what the gateway does. A sander on an output is not
+started where a stop would start it too: where a stop sets that output to
+anything but 0, `POST /api/v1/sanding/sander/on` answers `409`, and health,
+the readiness check, the gateway's sanding page and the console say why.
+And `POST /api/v1/sanding/sander/off` for a sander on the network answers
+when the sander's feed says that the motor stands. With a box that keeps
+the speed last set in its feed, as an OnRobot Sander (firmware 2.0.2) was
+recorded to, it waited its full three seconds every time: on a cell with
+gateway 0.1.0a24, three "off"s were each answered about 3 s after they were
+sent (25 Dec 2026). The sander was told to stop at once each time; only the
+answer was late.
+
+The simulator checks an uploaded program by what was measured on the robot
+software it is set to. A simulator of 3.9.8 takes the calls and argument
+counts that an FR20 on 3.9.8 took, and the default one, v3.8.5.1, goes by
+what that software's own upload check answered for 282 names. Another
+count of a call that was measured is refused: a simulator of 3.9.8 no
+longer takes a `MoveL` with 33 arguments, which no arm on 3.9.8 was given.
+What was not measured on a release it answers as v3.8.5.1 does, which is a
+guess. `fws.testing.FakeSanderBox` is a stand-in for a sander's box, so
+that a client which switches a sander can be run without one.
+
+Seen on a cell: the late answer to the "off", and a program that an FR20 on
+3.9.8 ran and that a simulator of 3.9.8 refused. Everything else was found
+by reading the code and reproduced on the simulator, and every fix of this
+release was run on the simulator only. No sander was switched. There, with
+a stand-in box that keeps its set speed in the feed as the real one was
+recorded to, the "off" was answered within 0.11 s where 0.1.0a25 took
+3.0 s. **Not measured on a cell:** how soon after a stop the real feed says
+that the motor stands.
+
+**For a client, on an update.** `GET /api/v1/sanding/sander` has one key
+more, `safe_value`, and `last_command.commanded` can read "off (failed)" by
+"a gateway stop". A stop that gets no answer from the box of a sander on
+the network answers `ok: false`, with `SanderStop` in `failed`, for as long
+as the record says that the sander may be running: after an "on", and
+after an "off" or a stop that the box did not answer. An "off" that goes
+through ends that. On 0.1.0a25 only the first stop after an "on" answered
+so; the stops after it, and a stop after an "off" that had failed, answered
+`ok: true` and "not reached; the gateway had not started the sander".
+
+What the gateway sends is unchanged. On the simulator this release sent the
+controller the same calls as 0.1.0a25, the same number of times, in a
+minute left alone and, but for the fault poll that runs twice a second, in
+the first twelve seconds of three starts. A stop sent the controller the
+same calls in the same order, and the sander's box was sent the same
+commands. No setting is new, removed or renamed, and no field of
+`GET /api/v1/robot/state` or of the state stream changed. When this was
+cut, PyPI's newest release was 0.1.0a20: this release holds everything in
+the sections of 0.1.0a21 to 0.1.0a25 below as well.
+
 ### Added
 - **A stand-in for a sander's box, `fws.testing.FakeSanderBox`.** The
   simulator had no sander: with none configured, `POST
@@ -258,10 +324,12 @@
   note it leads to, so an "on" or an "off" that comes meanwhile is the
   later note.
 
-  Still as before: whether the sander took the stop's command is not in
-  the record. A box that the stop could not reach, or an output the
-  controller did not set, reads "off" in `last_command`. Tested on the
-  simulator only; no sander was switched.
+  Whether the sander took the stop's command was not in the record yet
+  with this change: a box that the stop could not reach, or an output the
+  controller did not set, still read "off" in `last_command`. That is the
+  entry "After a gateway stop, the sander's record says what that stop did
+  to the sander" above. Tested on the simulator only; no sander was
+  switched.
 - **A simulator of robot software 3.9.8 takes a program that 3.9.8 ran.**
   The simulator's check of an uploaded program knew one table of sixteen
   calls, measured on the upload check of v3.8.5.1, and a simulator of any
