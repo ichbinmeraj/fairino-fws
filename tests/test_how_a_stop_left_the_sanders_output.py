@@ -30,6 +30,26 @@ RobotDriver.note_safe_stop_output). The record follows that: "off" where
 the output was left at 0, "on" where a digital output was left at 1, and
 "off (failed)" for everything else.
 
+Stops can run at the same moment: a person presses Stop while a lease
+lapses, or two programs that watch a run both send one. Their writes to
+one output then come in an order that nobody has noted. Of two such runs
+the note of the one that began later was kept. Where every stop writes 1
+and then 0, the run that began earlier could write last, and if its 0 was
+then not taken the record read "off" by the other run, for an output at 1.
+Now the driver holds the notes of runs at once against each other: the
+output is known where they all say the same, and not otherwise.
+
+And an "off" for the sander can arrive in the middle of a stop, which
+writes to the output again once the program is stopped. The record held an
+"off" only against the stops that began after it, so a stop that had begun
+before and then left the output at 1 was not seen: "off" on record for a
+sander that ran. Now the record follows every note that was made after its
+own command went out (RobotDriver.safe_stop_outputs_noted). In which order
+that "off" and the stop's last write went out, the gateway has not noted:
+where the stop was still writing when the "off" began, the record says
+what the stop said, also of a sander that the "off" was the last to
+switch.
+
 The gateway starts no sander on an output that a stop would set to
 anything but 0 (tests/test_a_stop_that_would_start_the_sander.py). So here
 the sander is started on a cell whose stop switches it off, and what a
@@ -42,6 +62,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 import threading
 import time
 
@@ -62,6 +83,7 @@ from test_the_sanders_record_after_a_stop import (
     OUTPUT,
     P,
     _a_sander_on_an_output,
+    _a_sander_on_the_network,
     _gateway,
     _lease,
     _sander,
@@ -73,6 +95,7 @@ from fws import config as config_mod
 from fws import sanding_api, stopping
 from fws.sanding import SandingHardware
 from fws.signals import AO_COUNTS_PER_PERCENT
+from fws.testing import FakeSanderBox
 
 BY_A_STOP = "a gateway stop"
 ANALOG = 1
@@ -124,16 +147,17 @@ def _stop(c, wire=None, refuse=None) -> dict:
     return r.json()
 
 
-def _a_sander_on_a_digital_output(c, index):
+def _a_sander_on_a_digital_output(c, index, h=None):
     """The hardware profile of a sander on that digital output, and the
-    lease its "on" needs. Returns the lease's header."""
+    lease its "on" needs. Returns the lease's header. With `h` the profile
+    is put under the lease that is held already."""
     hw = SandingHardware(
         compliance="active_flange", device="test flange",
         force_min_n=5, force_max_n=100, stroke_mm=35, tool_mass_kg=5.2,
         robot_payload_kg=20, pad_diameter_mm=127, orbit_mm=5,
         speed_min_rpm=1000, speed_max_rpm=10000,
         sander_output={"kind": "digital", "index": index})
-    h = _lease(c, "config", "motion", "program")
+    h = h or _lease(c, "config", "motion", "program")
     r = c.put(f"{P}/hardware", headers=h, json={
         "hardware": hw.model_dump(), "confirm": True, "reason": "test setup"})
     assert r.status_code == 200, r.text
@@ -450,6 +474,431 @@ class TestAStopOfWhichItCannotBeSaid:
         assert _last(c) == ("off (failed)", BY_A_STOP)
 
 
+@pytest.fixture
+def first_stop_waits(cell, monkeypatch):
+    """The first stop routine from here on waits between its two rounds of
+    writes, when it has stopped the motion. It holds nothing of the link
+    while it waits, as a routine that takes its time over stopping a
+    program does not. Returns two events: `inside`, set when it waits, and
+    `go`, which lets it write its second round."""
+    d = app_mod.driver
+    stop_motion = d.stop_motion
+    inside, go = threading.Event(), threading.Event()
+
+    def and_wait():
+        stop_motion()
+        if not inside.is_set():
+            inside.set()
+            assert go.wait(10)
+
+    monkeypatch.setattr(d, "stop_motion", and_wait)
+    return inside, go
+
+
+def _a_stop_begins(c, inside) -> tuple[threading.Thread, list]:
+    """Send a gateway stop from a thread of its own and wait until its
+    routine waits between its two rounds (first_stop_waits). Returns the
+    thread, and the list its answer is put into."""
+    answer: list = []
+    t = threading.Thread(
+        target=lambda: answer.append(c.post(f"{API}/motion/stop")),
+        daemon=True)
+    t.start()
+    assert inside.wait(10)
+    return t, answer
+
+
+def _and_ends(t, answer, go) -> dict:
+    go.set()
+    t.join(10)
+    assert not t.is_alive()
+    (r,) = answer
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.fixture
+def as_the_off_writes(cell, monkeypatch):
+    """Something to happen right before or right after the write that the
+    sander's "off" makes to its output: put a function under "before" or
+    "after". It is called once. A stop sets the output through the same
+    method of the driver, on a thread of its own, and is not meant."""
+    d = app_mod.driver
+    real = d.set_safe_digital
+    around: dict = {}
+
+    def write(index, value):
+        the_off = threading.current_thread().name.startswith("fws-tool-off")
+        if the_off and "before" in around:
+            around.pop("before")()
+        real(index, value)
+        if the_off and "after" in around:
+            around.pop("after")()
+
+    monkeypatch.setattr(d, "set_safe_digital", write)
+    return around
+
+
+class TestTwoStopsAtOnce:
+    """Each of them writes to the sander's output, and nobody has noted in
+    which order their writes went out. The record says "off" or "on" only
+    where both left the output there."""
+
+    def test_the_record_does_not_go_by_one_of_them_alone(
+            self, cell, fake, wire, first_stop_waits):
+        """Every stop writes 1 and then 0. The stop that began first
+        writes last, and its 0 is not taken: the output stands at 1. The
+        other one, which began later, had left it at 0."""
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        _a_stop_writes(c, h, 1, 0)
+        t, answer = _a_stop_begins(c, inside)
+        assert _stop(c)["ok"] is True
+        assert fake.state.do[OUTPUT] == 0
+        wire["seen"].clear()
+        wire["refuse"] = lambda value, n: value == 0
+        assert _and_ends(t, answer, go)["ok"] is False
+        wire["refuse"] = lambda value, n: False
+        assert fake.state.do[OUTPUT] == 1            # it runs
+        s = _sander(c)
+        assert (s["last_command"]["commanded"],
+                s["last_command"]["by"]) == ("off (failed)", BY_A_STOP)
+        assert s["state"]["value"] == "unknown"
+
+    def test_nor_where_somebody_asked_in_between(
+            self, cell, fake, wire, first_stop_waits):
+        """Then the record read "off" by the stop that had ended. What
+        the other one writes after that is held against it."""
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        _a_stop_writes(c, h, 1, 0)
+        t, answer = _a_stop_begins(c, inside)
+        _stop(c)
+        assert _last(c) == ("off", BY_A_STOP)
+        wire["seen"].clear()
+        wire["refuse"] = lambda value, n: value == 0
+        _and_ends(t, answer, go)
+        wire["refuse"] = lambda value, n: False
+        assert fake.state.do[OUTPUT] == 1
+        assert _last(c) == ("off (failed)", BY_A_STOP)
+        assert _sander(c)["state"]["value"] == "unknown"
+
+    @pytest.mark.parametrize("values, at, word", [
+        ((1, 0), 0, "off"), ((0, 1), 1, "on"), ((0,), 0, "off")],
+        ids=["1 and then 0", "0 and then 1", "0"])
+    def test_two_that_leave_it_at_the_same_value_say_so(
+            self, cell, fake, wire, first_stop_waits, values, at, word):
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        _a_stop_writes(c, h, *values)
+        t, answer = _a_stop_begins(c, inside)
+        assert _stop(c)["ok"] is True
+        assert _and_ends(t, answer, go)["ok"] is True
+        assert fake.state.do[OUTPUT] == at
+        assert _last(c) == (word, BY_A_STOP)
+
+    def test_an_on_by_one_of_them_does_not_stay_where_the_other_cannot_say(
+            self, cell, fake, wire, first_stop_waits):
+        """Every stop writes 0 and then 1. The stop that began first
+        writes last, and its 1 is not taken: the output stands at 0, or
+        at 1 if only the answer got lost."""
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "off")
+        _a_stop_writes(c, h, 0, 1)
+        t, answer = _a_stop_begins(c, inside)
+        _stop(c)
+        assert _last(c) == ("on", BY_A_STOP)
+        wire["seen"].clear()
+        wire["refuse"] = lambda value, n: value == 1
+        _and_ends(t, answer, go)
+        wire["refuse"] = lambda value, n: False
+        assert fake.state.do[OUTPUT] == 0
+        assert _last(c) == ("off (failed)", BY_A_STOP)
+
+    def test_a_stop_after_both_is_the_one_that_counts(
+            self, cell, fake, wire, first_stop_waits):
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        _a_stop_writes(c, h, 1, 0)
+        t, answer = _a_stop_begins(c, inside)
+        _stop(c)
+        wire["seen"].clear()
+        wire["refuse"] = lambda value, n: value == 0
+        _and_ends(t, answer, go)
+        wire["refuse"] = lambda value, n: False
+        assert _last(c) == ("off (failed)", BY_A_STOP)
+        assert _stop(c)["ok"] is True
+        assert fake.state.do[OUTPUT] == 0
+        assert _last(c) == ("off", BY_A_STOP)
+
+
+class TestAnOffInTheMiddleOfAStop:
+    """A stop writes to the outputs before the program is stopped and
+    again after. An "off" for the sander that arrives in between is from
+    after that stop began, and from before its last write."""
+
+    def test_a_stop_that_then_leaves_the_output_at_1_is_on_record(
+            self, cell, fake, wire, first_stop_waits):
+        """The record held the "off" only against stops that began after
+        it, and read "off" for a sander that the stop had started again."""
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        _a_stop_writes(c, h, 0, 1)
+        t, answer = _a_stop_begins(c, inside)
+        assert fake.state.do[OUTPUT] == 1
+        assert _off(c)["result"] == "ok"
+        assert fake.state.do[OUTPUT] == 0
+        commanded, by = _last(c)
+        assert commanded == "off" and by != BY_A_STOP
+        assert _and_ends(t, answer, go)["ok"] is True
+        assert fake.state.do[OUTPUT] == 1            # it runs
+        s = _sander(c)
+        assert (s["last_command"]["commanded"],
+                s["last_command"]["by"]) == ("on", BY_A_STOP)
+        assert s["state"]["value"] == "on"
+
+    def test_one_that_leaves_it_at_0_leaves_the_off_whose_it_was(
+            self, cell, fake, wire, first_stop_waits):
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        t, answer = _a_stop_begins(c, inside)
+        assert _off(c)["result"] == "ok"
+        was = _sander(c)["last_command"]
+        assert was["commanded"] == "off" and was["by"] != BY_A_STOP
+        assert _and_ends(t, answer, go)["ok"] is True
+        assert fake.state.do[OUTPUT] == 0
+        assert _sander(c)["last_command"] == was
+
+    def test_one_whose_write_after_it_is_not_taken_is_an_off_that_failed(
+            self, cell, fake, wire, first_stop_waits):
+        """Here the output stands at 0. But the gateway does not know
+        that: a program can set the output after that "off" and before it
+        is stopped, and then a write of the stop that was not taken says
+        nothing. What a run says of an output is from its own writes
+        alone, and this errs to the side on which somebody looks at the
+        sander."""
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        t, answer = _a_stop_begins(c, inside)
+        assert _off(c)["result"] == "ok"
+        wire["seen"].clear()
+        wire["refuse"] = lambda value, n: True
+        assert _and_ends(t, answer, go)["ok"] is False
+        wire["refuse"] = lambda value, n: False
+        assert fake.state.do[OUTPUT] == 0
+        assert _last(c) == ("off (failed)", BY_A_STOP)
+
+    def test_an_off_that_failed_in_the_middle_of_it_gives_way_too(
+            self, cell, fake, wire, first_stop_waits):
+        """To the stop's own write after it, which was taken."""
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        t, answer = _a_stop_begins(c, inside)
+        wire["refuse"] = lambda value, n: True
+        assert _off(c)["result"] != "ok"
+        wire["refuse"] = lambda value, n: False
+        assert _last(c)[0] == "off (failed)"
+        assert _and_ends(t, answer, go)["ok"] is True
+        assert fake.state.do[OUTPUT] == 0
+        assert _last(c) == ("off", BY_A_STOP)
+
+    def test_a_stop_that_had_made_its_last_write_before_the_off_says_nothing(
+            self, cell, fake, wire):
+        """It left the output at 1, and the "off" came after that."""
+        c, h = cell
+        _on_record(c, h, wire, "on")
+        _a_stop_writes(c, h, 0, 1)
+        _stop(c)
+        assert _last(c) == ("on", BY_A_STOP)
+        assert _off(c)["result"] == "ok"
+        assert fake.state.do[OUTPUT] == 0
+        for _ in range(2):
+            commanded, by = _last(c)
+            assert commanded == "off" and by != BY_A_STOP
+
+    def test_a_stop_that_writes_before_the_off_is_written_down_is_seen(
+            self, cell, fake, wire, first_stop_waits, as_the_off_writes):
+        """The "off" has set the output to 0 and has not written that
+        down yet. Now the stop makes its last writes and leaves the
+        output at 1. The "off" goes by how many notes there were before
+        it sent anything. Read when it is written down, the stop's note
+        would be among them, and the record would read "off" for a sander
+        that runs."""
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        _a_stop_writes(c, h, 0, 1)
+        t, answer = _a_stop_begins(c, inside)
+        ended: list = []
+        as_the_off_writes["after"] = lambda: ended.append(
+            _and_ends(t, answer, go))
+        assert _off(c)["result"] == "ok"
+        assert [e["ok"] for e in ended] == [True]
+        assert fake.state.do[OUTPUT] == 1            # it runs
+        s = _sander(c)
+        assert (s["last_command"]["commanded"],
+                s["last_command"]["by"]) == ("on", BY_A_STOP)
+        assert s["state"]["value"] == "on"
+
+    def test_a_stop_that_ends_while_the_off_waits_is_held_against_it_too(
+            self, cell, fake, wire, first_stop_waits, as_the_off_writes):
+        """The "off" was asked for in the middle of the stop, and its
+        write went out when the stop had made its last. The output stands
+        at 0, as the "off" left it. The gateway cannot tell this from the
+        test above: it has not noted in which order the two writes went
+        out, only that the stop was still writing when the "off" began.
+        So the record says what the stop said, and somebody looks at a
+        sander that stands. The next "off" puts the record right."""
+        c, h = cell
+        inside, go = first_stop_waits
+        _on_record(c, h, wire, "on")
+        _a_stop_writes(c, h, 0, 1)
+        t, answer = _a_stop_begins(c, inside)
+        ended: list = []
+        as_the_off_writes["before"] = lambda: ended.append(
+            _and_ends(t, answer, go))
+        assert _off(c)["result"] == "ok"
+        assert [e["ok"] for e in ended] == [True]
+        assert fake.state.do[OUTPUT] == 0            # it stands
+        assert _last(c) == ("on", BY_A_STOP)
+        assert _off(c)["result"] == "ok"
+        commanded, by = _last(c)
+        assert commanded == "off" and by != BY_A_STOP
+
+
+class TestAStopRightAfterTheOn:
+    def test_one_that_has_ended_before_the_on_is_written_down_is_seen(
+            self, cell, fake, wire, monkeypatch):
+        """The "on" has been answered and is not written down yet. A stop
+        begins, sets the output to 0 and ends. It wrote after the "on".
+        The "on" goes by how many notes the stops had made before it was
+        let through. Read when it is written down, that stop's note would
+        be among them, and the record would read "on" for a sander that
+        the stop had switched off."""
+        c, h = cell
+        d = app_mod.driver
+        real = d._call
+        stops: list = []
+
+        def call(method, *args, **kw):
+            out = real(method, *args, **kw)
+            if (method, *args[:2]) == ("SetDO", OUTPUT, 1) and not stops:
+                t = threading.Thread(
+                    target=lambda: stops.append(
+                        c.post(f"{API}/motion/stop")), daemon=True)
+                t.start()
+                t.join(10)
+                assert not t.is_alive()
+            return out
+
+        monkeypatch.setattr(d, "_call", call)
+        _switch_on(c, h)
+        (r,) = stops
+        assert r.status_code == 200 and r.json()["ok"] is True
+        assert fake.state.do[OUTPUT] == 0
+        s = _sander(c)
+        assert (s["last_command"]["commanded"],
+                s["last_command"]["by"]) == ("off", BY_A_STOP)
+        assert s["state"]["value"] == "off"
+
+
+class TestAGatewayThatIsStartedAgain:
+    def test_a_stop_after_it_is_held_against_the_record_from_before(
+            self, fake, tmp_path):
+        """The count of notes is the driver's, and a gateway that is
+        started again has a new driver, which counts from 0. A record from
+        before goes by no count then: every note of the new driver is
+        from after it. Here the first driver had kept three notes when
+        the sander was started, and the stop after the restart makes the
+        new driver's first.
+
+        A restart is a new process that reads the same files. Here it is
+        a new gateway in the same process on a copy of the first one's
+        files, so that only what the record keeps in memory carries
+        over."""
+        first, second = tmp_path / "a", tmp_path / "b"
+        first.mkdir()
+        c = _gateway(fake, first)
+        h = _a_sander_on_an_output(c)
+        for _ in range(3):
+            assert _stop(c)["ok"] is True
+        assert app_mod.driver.safe_stop_outputs_noted() == 3
+        _switch_on(c, h)
+        shutil.copytree(first, second)
+        c2 = _gateway(fake, second)
+        assert app_mod.driver.safe_stop_outputs_noted() == 0
+        assert _last(c2)[0] == "on"
+        assert _stop(c2)["ok"] is True
+        assert fake.state.do[OUTPUT] == 0
+        assert _last(c2) == ("off", BY_A_STOP)
+
+
+class TestASanderThatIsMovedToAnOutput:
+    """The sander's record stays when the hardware profile is changed. So
+    a sander that was on the network when it was last commanded can be on
+    an output when somebody asks. The count of notes that goes with the
+    record is one for all outputs, and a record of a sander on the
+    network has it too.
+
+    Here every stop sets digital output 3 to 0, also while the sander is
+    on the network, and then the profile says that the sander is on that
+    output."""
+
+    @pytest.fixture
+    def box(self):
+        with FakeSanderBox(feed_interval_s=0.03) as b:
+            yield b
+
+    @pytest.fixture
+    def cell(self, fake, tmp_path, box, monkeypatch):
+        monkeypatch.setattr(sanding_api, "SANDER_OFF_CONFIRM_S", 0.2)
+        c = _gateway(fake, tmp_path)
+        return c, _a_sander_on_the_network(c, box.port)
+
+    def test_a_stop_from_before_its_on_is_not_held_against_it(
+            self, cell, box, fake):
+        c, h = cell
+        assert _stop(c)["ok"] is True
+        _switch_on(c, h, speed_rpm=3000)
+        assert box.running
+        was = _sander(c)["last_command"]
+        assert was["commanded"] == "on" and was["by"] != BY_A_STOP
+        _a_sander_on_a_digital_output(c, OUTPUT, h)
+        assert _sander(c)["last_command"] == was
+
+    def test_nor_is_the_stop_that_could_not_reach_its_box(
+            self, cell, box, fake):
+        """That stop is on record as an "off" that failed. It did set
+        output 3 to 0, where no sander was."""
+        c, h = cell
+        _switch_on(c, h, speed_rpm=3000)
+        box.answer_commands = False
+        out = _stop(c)
+        assert str(out["results"]["SanderStop"]).startswith("error")
+        assert fake.state.do.get(OUTPUT, 0) == 0
+        was = _sander(c)["last_command"]
+        assert (was["commanded"], was["by"]) == ("off (failed)", BY_A_STOP)
+        _a_sander_on_a_digital_output(c, OUTPUT, h)
+        assert _sander(c)["last_command"] == was
+
+    def test_a_stop_after_the_move_is(self, cell, box, fake):
+        c, h = cell
+        _switch_on(c, h, speed_rpm=3000)
+        _a_sander_on_a_digital_output(c, OUTPUT, h)
+        assert _last(c)[0] == "on"
+        assert _stop(c)["ok"] is True
+        assert _last(c) == ("off", BY_A_STOP)
+
+
 class TestWhatAPersonSeesOfAnOnByAStop:
     """The tag says "commanded on". Nobody has commanded it: a stop left
     the output at 1. The console's card and the gateway's own page are
@@ -634,7 +1083,11 @@ class TestWhereASeriesOfWritesLeavesAnOutput:
 
 
 def _left(d, kind="digital", index=OUTPUT):
-    return d.safe_stop_left_output(kind, index)
+    """The latest run that wrote to that output, and where the output was
+    left. Without the third thing the driver says of it, how many notes
+    had been made by then (TestRunsAtOnce)."""
+    left = d.safe_stop_left_output(kind, index)
+    return None if left is None else left[:2]
 
 
 class TestWhatTheRoutineNotes:
@@ -765,19 +1218,9 @@ class TestWhatTheRoutineNotes:
         assert d.safe_stops_begun()[0] == 3
         assert _left(d) == (second, None)
 
-    def test_a_late_note_of_an_earlier_run_does_not_replace_a_later_one(
-            self, d):
-        with d.a_stop(safe_stop=True):
-            one = d.safe_stops_begun()
-        with d.a_stop(safe_stop=True):
-            two = d.safe_stops_begun()
-            d.note_safe_stop_output("digital", OUTPUT, 1)
-        d.note_safe_stop_output("digital", OUTPUT, 0, one)
-        assert _left(d) == (two, 1.0)
-        d.note_safe_stop_output("digital", OUTPUT, None, two)
-        assert _left(d) == (two, None)
-
     def test_two_runs_at_once_each_note_under_their_own_number(self, d):
+        """The run on this thread is the one that notes. What the driver
+        makes of the notes of two runs at once is in TestRunsAtOnce."""
         inside, go = threading.Event(), threading.Event()
 
         def first():
@@ -793,11 +1236,11 @@ class TestWhatTheRoutineNotes:
         one = d.safe_stops_begun()
         with d.a_stop(safe_stop=True):
             two = d.safe_stops_begun()
-            d.note_safe_stop_output("digital", OUTPUT, 1)
+            d.note_safe_stop_output("digital", OUTPUT, 0)
         go.set()
         t.join(10)
         assert (one[0], two[0]) == (1, 2)
-        assert _left(d) == (two, 1.0)
+        assert _left(d) == (two, 0.0)
         assert _left(d, index=5) == (one, 0.0)
 
     def test_what_is_noted_outside_the_routine_is_not_kept(self, d):
@@ -874,6 +1317,162 @@ class TestWhatTheRoutineNotes:
         assert _left(d) == (run, 1.0)
         assert _left(d, "analog", ANALOG) == (run, 0.0)
         json.dumps(out)
+
+
+class TestRunsAtOnce:
+    """What the driver keeps of an output that runs of the stop routine
+    wrote to at the same moment.
+
+    Each run notes where its own writes left the output. In which order
+    the writes of two runs went out, nobody has noted. So the output is
+    known only where every one of them left it at the same value: the
+    write that was made last is then one of those. A run that began after
+    the others had made their last write to the output wrote after them,
+    and what it says stands alone."""
+
+    @pytest.fixture
+    def d(self, fake, tmp_path):
+        _gateway(fake, tmp_path, safe_outputs=())
+        return app_mod.driver
+
+    # Each step: a run begins ("a"), or a run notes where it left the
+    # output ("a", 0). Then the run that is kept, and where the output
+    # stands.
+    @pytest.mark.parametrize("steps, kept, at", [
+        (["a", ("a", 0)], "a", 0),
+        (["a", ("a", 1), "b", ("b", 0)], "b", 0),
+        (["a", ("a", None), "b", ("b", 1)], "b", 1),
+        (["a", ("a", 0), "b", ("b", None)], "b", None),
+        (["a", "b", ("a", 0), ("b", 0)], "b", 0),
+        (["a", "b", ("b", 0), ("a", 0)], "b", 0),
+        (["a", "b", ("a", 1), ("b", 1)], "b", 1),
+        (["a", "b", ("a", 0), ("b", 1)], "b", None),
+        (["a", "b", ("b", 0), ("a", 1)], "b", None),
+        (["a", "b", ("b", 1), ("a", 0)], "b", None),
+        (["a", "b", ("b", 0), ("a", None)], "b", None),
+        (["a", "b", ("a", None), ("b", 0)], "b", None),
+        (["a", "b", ("a", None), ("b", None)], "b", None),
+        (["a", "b", ("a", 12.5), ("b", 12.5)], "b", 12.5),
+        (["a", "b", ("a", 12.5), ("b", 12.4)], "b", None),
+    ], ids=[
+        "one run",
+        "a run after another", "a run after one that could not say",
+        "a run that cannot say, after another",
+        "two at once that say 0", "the same, the later one first",
+        "two at once that say 1",
+        "two at once that say 0 and then 1",
+        "two at once, the later one says 0 and then the earlier one 1",
+        "two at once, the later one says 1 and then the earlier one 0",
+        "two at once, and the earlier one cannot say",
+        "two at once, and the one that notes first cannot say",
+        "two at once that cannot say",
+        "two at once that say the same percentage",
+        "two at once that say two percentages",
+    ])
+    def test_the_output_is_known_where_they_all_say_the_same(
+            self, d, steps, kept, at):
+        runs = _play(d, steps)
+        assert _left(d) == (runs[kept], at)
+        if at is not None:
+            assert type(_left(d)[1]) is float
+
+    @pytest.mark.parametrize("steps, kept, at", [
+        # c began when a and b had both made their last write.
+        (["a", "b", ("a", 0), ("b", 1), "c", ("c", 0)], "c", 0),
+        # b and c wrote at once, and a had made its last write before
+        # either of them began.
+        (["a", ("a", 0), "b", "c", ("c", 1), ("b", 1)], "c", 1),
+        (["a", ("a", 0), "b", "c", ("c", 1), ("b", 0)], "c", None),
+        # c began after b's last write. But a was still writing, and its
+        # last write may have come after c's.
+        (["a", "b", ("b", 1), "c", ("c", 1), ("a", 0)], "c", None),
+        (["a", "b", ("b", 0), "c", ("c", 1), ("a", 1)], "c", 1),
+        # b began before a made its last write, so the two wrote at once.
+        (["a", "b", ("a", 0), "c", ("b", 1)], "b", None),
+        (["a", ("a", 0), "b", ("b", 1), "c", ("c", None)], "c", None),
+    ], ids=[
+        "a third run after two at once",
+        "two at once after a run, which say the same",
+        "two at once after a run, which do not",
+        "a run that was still writing when two others came and went",
+        "the same, and it says what the last of them said",
+        "a run that began before another's last write",
+        "a third run that cannot say",
+    ])
+    def test_a_run_that_began_after_their_last_write_stands_alone(
+            self, d, steps, kept, at):
+        runs = _play(d, steps)
+        assert _left(d) == (runs[kept], at)
+
+    def test_a_run_that_notes_again_is_taken_at_its_later_word(self, d):
+        """While no other run has written at once. Then its two notes are
+        held against each other like those of two runs."""
+        runs = _play(d, ["a", ("a", 1), ("a", 0)])
+        assert _left(d) == (runs["a"], 0.0)
+        # And it is a note like any other to whoever counts them: it is
+        # from after a command that went out between the two.
+        assert d.safe_stop_left_output("digital", OUTPUT)[2] == 2
+        # b had begun before a's later note: they wrote at once.
+        runs = _play(d, ["a", ("a", 0), "b", ("a", 1), ("b", 0)])
+        assert _left(d) == (runs["b"], None)
+        runs = _play(d, ["a", ("a", 0), "b", ("a", 1), ("b", 1)])
+        assert _left(d) == (runs["b"], 1.0)
+        runs = _play(d, ["a", "b", ("a", 0), ("b", 0), ("b", 1)])
+        assert _left(d) == (runs["b"], None)
+
+    def test_each_output_by_itself(self, d):
+        runs = _play(d, ["a", "b", ("b", 0), ("a", 1)])
+        d.note_safe_stop_output("digital", 5, 1, runs["a"])
+        d.note_safe_stop_output("analog", OUTPUT, 0, runs["b"])
+        assert _left(d) == (runs["b"], None)
+        assert _left(d, index=5) == (runs["a"], 1.0)
+        assert _left(d, "analog") == (runs["b"], 0.0)
+
+    def test_the_driver_counts_the_notes_it_keeps(self, d):
+        """For whoever has to know whether a note was made after a command
+        of their own went out (the sander's record). One count for all
+        outputs: which output the sander is on can change."""
+        assert d.safe_stop_outputs_noted() == 0
+        assert d.safe_stop_left_output("digital", OUTPUT) is None
+        runs = _play(d, ["a", ("a", 0)])
+        assert d.safe_stop_outputs_noted() == 1
+        assert d.safe_stop_left_output("digital", OUTPUT) == (
+            runs["a"], 0.0, 1)
+        d.note_safe_stop_output("digital", 5, 1, runs["a"])
+        assert d.safe_stop_outputs_noted() == 2
+        runs = _play(d, ["b", ("b", 0)])
+        assert d.safe_stop_outputs_noted() == 3
+        # Each output says how many there were when it was last noted.
+        assert d.safe_stop_left_output("digital", OUTPUT) == (
+            runs["b"], 0.0, 3)
+        assert d.safe_stop_left_output("digital", 5)[2] == 2
+        # What is not kept is not counted.
+        d.note_safe_stop_output("digital", OUTPUT, 1)
+        with d.a_stop():
+            d.note_safe_stop_output("digital", OUTPUT, 1)
+        assert d.safe_stop_outputs_noted() == 3
+
+    def test_a_note_that_changes_nothing_is_counted_too(self, d):
+        """It says that a run wrote to the output at that moment."""
+        runs = _play(d, ["a", "b", ("a", 0), ("b", 0)])
+        assert d.safe_stop_left_output("digital", OUTPUT) == (
+            runs["b"], 0.0, 2)
+
+
+def _play(d, steps) -> dict:
+    """Runs of the stop routine on `d` that begin and note the sander's
+    digital output in the order of `steps`. A name by itself: that run
+    begins. A name and a value: that run notes that it left the output
+    there. Returns each run by its name, as safe_stops_begun gave it."""
+    runs: dict = {}
+    for step in steps:
+        if isinstance(step, str):
+            with d.a_stop(safe_stop=True):
+                runs[step] = d.safe_stops_begun()
+        else:
+            name, at = step
+            d.note_safe_stop_output("digital", OUTPUT, at, runs[name])
+    return runs
 
 
 class TestWhatAStopSendsAndAnswers:

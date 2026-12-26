@@ -100,13 +100,23 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   write to an output more than once and the last write stands: a note for
   each write said "left at 0" of an output that the same run then set to
   1. And a write that was not taken may have been carried out, so after
-  it the output is known only where it stood at that value already. The
-  owner notes how many runs had begun when its own command went out
+  it the output is known only where it stood at that value already. Runs
+  at the same moment are held against each other: in which order their
+  writes went out is not noted, so the output is known only where they
+  all left it at the same value. The owner of a tool on its own network
+  notes how many runs had begun when its own command went out
   (`RobotDriver.safe_stops_begun`), and its record gives way to the
-  latest run after that (`safe_stops_left`, `safe_stop_left_output`):
-  "off" where the command was taken or the output was left at 0, "on"
-  where a digital output was left at 1, "off (failed)" for everything
-  else. Never from the audit log: a name that ends in "stop" says nothing
+  latest run after that (`safe_stops_left`). The owner of something on an
+  output reads how many notes the driver had kept before its own command
+  goes out (`RobotDriver.safe_stop_outputs_noted`), and its record gives
+  way to every note from after that (`safe_stop_left_output`), whenever
+  the run began: a run writes before the program is stopped and again
+  after, and a command can go out in between. Read after the command, or
+  held against the runs that began after it, the record said "off" of an
+  output that a run then set to 1. Either way: "off" where the command
+  was taken or the output was left at 0, "on" where a digital output was
+  left at 1, "off (failed)" for everything else. Never from the audit
+  log: a name that ends in "stop" says nothing
   about what was switched off. And never from a run that has only begun:
   the record said "off" of a sander whose output the controller had
   refused to switch, and of one whose box the stop had not reached.
