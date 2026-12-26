@@ -2243,6 +2243,19 @@
             "title": "Skip Validation",
             "type": "boolean"
           },
+          "start_notice_seen": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the id of the notice on the start of the loaded program that whoever sends this has read: start although it stands. GET /execution shows the notice, and a start that does not name it is refused with it (409, code start_notice)",
+            "title": "Start Notice Seen"
+          },
           "validation_note": {
             "default": "",
             "description": "why validation was skipped; recorded in the audit log",
@@ -2736,6 +2749,19 @@
             "description": "also run it immediately",
             "title": "Start",
             "type": "boolean"
+          },
+          "start_notice_seen": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the id of the notice on the start of this program that whoever sends this has read: start although it stands (PUT /programs/{name}/start-notice)",
+            "title": "Start Notice Seen"
           }
         },
         "title": "SelectRequest",
@@ -3085,6 +3111,29 @@
           "percent"
         ],
         "title": "SpeedRequest",
+        "type": "object"
+      },
+      "StartNoticeRequest": {
+        "description": "A short text on the start of a program, and how long it stands.",
+        "properties": {
+          "text": {
+            "description": "what whoever is about to start the program should know: one line of plain text, 1 to 300 characters, no control characters",
+            "title": "Text",
+            "type": "string"
+          },
+          "ttl_s": {
+            "default": 900.0,
+            "description": "seconds until the notice lapses by itself",
+            "exclusiveMinimum": 0.0,
+            "maximum": 86400.0,
+            "title": "Ttl S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "StartNoticeRequest",
         "type": "object"
       },
       "SteppedBody": {
@@ -12148,7 +12197,7 @@
     },
     "/api/v1/programs/{name}/select": {
       "post": {
-        "description": "Load a program and optionally start it, with the same guards\nas run: motion lock, confirmation, non-faulted controller.",
+        "description": "Load a program and optionally start it, with the same guards\nas run: motion lock, confirmation, non-faulted controller, and a\nnotice that a client left on its start (`start_notice_seen`).",
         "operationId": "select_program_api_v1_programs__name__select_post",
         "parameters": [
           {
@@ -12208,6 +12257,167 @@
           }
         },
         "summary": "Select Program",
+        "tags": [
+          "programs"
+        ]
+      }
+    },
+    "/api/v1/programs/{name}/start-notice": {
+      "delete": {
+        "description": "Take the notice off the start of a program. `was` is the notice\nthat stood there, or null. Sends nothing to the controller.",
+        "operationId": "clear_start_notice_api_v1_programs__name__start_notice_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Start Notice",
+        "tags": [
+          "programs"
+        ]
+      },
+      "get": {
+        "description": "The notice that stands on the start of a program, or null:\nwhether that program is loaded or not. Needs no control and asks\nthe controller nothing.",
+        "operationId": "read_start_notice_api_v1_programs__name__start_notice_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Start Notice",
+        "tags": [
+          "programs"
+        ]
+      },
+      "put": {
+        "description": "Leave a notice on the start of a program.\n\nFor a client that loads a program and then gives control back, so\nthat a person can move the arm by hand before the run: the text\nsays what whoever starts the program should know, for example that\nthe client's own checks are not on yet. While it stands, `GET\n/execution` shows it when this program is the loaded one, and a\nstart through the gateway (`POST /execution/run`, or `select` with\n`start`) is refused with it (409, code `start_notice`) and carried\nout when sent again with `start_notice_seen` set to the notice's\n`id`: the start names the notice that was read, so a notice that\ntook its place in the meantime is said too.\n\nIt is a notice and no lock. Whoever has read it can start all the\nsame; a start from the pendant or from the controller's own web\ninterface never meets it; a restart of the gateway forgets it. It\ngoes when the program has been started through the gateway, when it\nis cleared (DELETE), and when its time is up. A second notice on\nthe same program takes the place of the first. The same text from\nthe same client again renews the notice: `id` and `set_at` stay and\nits end is `ttl_s` from now, so a client can keep the time short\nand leave its notice again while it waits. The client that left it\nis held like any other: it takes the notice off when what it says\nis no longer so, or starts with `start_notice_seen`. Sends nothing\nto the controller.",
+        "operationId": "set_start_notice_api_v1_programs__name__start_notice_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartNoticeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Start Notice",
         "tags": [
           "programs"
         ]

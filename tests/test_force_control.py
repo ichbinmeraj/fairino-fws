@@ -212,6 +212,27 @@ class TestApi:
             body = fr20.files.get(OFF_PROGRAM) or fr20.open_luas.get(OFF_PROGRAM)
             assert body is not None and b"FT_Control(0," in bytes(body)
 
+    def test_off_is_not_held_by_a_notice_on_the_start_of_a_program(self,
+                                                                    fr20):
+        """Switching force control off loads a program of its own and
+        starts that: it is what a person needs after a fault. A notice
+        that a client left on the program loaded before is about that
+        program's start, and stands for when it is loaded again
+        (docs/motion.md, "A notice on the start")."""
+        with _client_for(fr20) as c:
+            fr20.state.loaded_program = "/fruser/job.lua"
+            r = c.put(f"{API}/programs/job.lua/start-notice",
+                      json={"text": "not yet"})
+            assert r.status_code == 200, r.text
+            assert c.get(f"{API}/execution").json()[
+                "start_notice"]["text"] == "not yet"
+            _end_off_program_when_run(fr20)
+            r = c.post(f"{API}/force/control/off", json={"confirm": True})
+            assert r.status_code == 200, r.text
+            assert r.json()["off"] is True
+            got = c.get(f"{API}/programs/job.lua/start-notice").json()
+            assert got["start_notice"]["text"] == "not yet"
+
     def test_off_that_never_ends_is_not_reported_off(self, fr20, monkeypatch):
         from fws import force_api
         monkeypatch.setattr(force_api, "OFF_SETTLE_S", 0.5)

@@ -21,7 +21,9 @@ for that reason.
    lease (`with fws.control("motion"):` in the Python client) and some need an
    explicit confirmation. A refusal (`NeedsLease`, `HeldByAnother`,
    `NeedsConfirm`) is the gateway doing its job: report it to the user, do not
-   work around it.
+   work around it. A `StartNotice` carries a text that another client left
+   for whoever starts the program: show it to the user, and name it as seen
+   (`start_notice_seen`) only when they have read it and say so.
 4. **Never retry motion automatically** and never queue a motion command to
    replay later.
 5. **The stop is a software stop.** `POST /api/v1/motion/stop` is a functional

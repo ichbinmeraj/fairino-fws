@@ -14,6 +14,7 @@
 // gated by the control lease like every other command in the console.
 
 import { ApiError } from './api.js';
+import { runLoaded, showNotice, startedLine } from './startnotice.js';
 import { confirmGateway, dialog } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
@@ -113,6 +114,8 @@ export async function develop(root, api, log, toast) {
             <dt>Loaded</dt><dd class="mono small" id="wb-exloaded">—</dd>
             <dt>Line</dt><dd id="wb-exline">—</dd>
           </dl>
+          <div class="start-notice" id="wb-exnotice" role="note"
+               aria-label="Notice on the start of the loaded program" hidden></div>
         </div>
         <div class="small faint" style="margin-top:10px">
           A program commands motion the gateway does not bound. Clear the
@@ -341,27 +344,25 @@ export async function develop(root, api, log, toast) {
     } catch (e) { say(`load: ${e.message}`, 'err'); }
   };
 
+  // Run goes through the one flow in startnotice.js, as on Programs. This
+  // page does not look at the program state on a timer while nothing runs,
+  // so it looks now: a notice that a client left on the loaded program is
+  // asked about before anything is sent. The gateway refuses a start once
+  // without confirm, by design: its own wording is shown, and that question
+  // is the last click before the arm moves.
   $('#wb-run').onclick = async () => {
     try {
-      await api.post('/api/v1/execution/run', {});
-      say('run', 'ok');
-      pollExec();
-    } catch (e) {
-      // The gateway refuses once without confirm — by design. Surface its
-      // own wording, then re-ask with confirmation.
-      if (e instanceof ApiError && e.status === 400
-          && await confirmGateway(e.message, {
-            title: 'Run the loaded program?', confirmLabel: 'Clear — run it',
-          })) {
-        try {
-          await api.post('/api/v1/execution/run', { confirm: true });
-          say('run (confirmed)', 'ok');
-          pollExec();
-        } catch (e2) { say(`run: ${e2.message}`, 'err'); }
-        return;
+      const x = await pollExec();
+      const done = await runLoaded(api, x && x.start_notice);
+      if (done.started) {
+        say(startedLine(done), 'ok');
+        pollExec();
+      } else if (done.declined === 'confirmation') {
+        say(`run: ${done.message}`, 'err');
+      } else {
+        say('run: not started, the notice on its start stands');
       }
-      say(`run: ${e.message}`, 'err');
-    }
+    } catch (e) { say(`run: ${e.message}`, 'err'); }
   };
   $('#wb-stop').onclick = async () => {
     try {
@@ -410,6 +411,7 @@ export async function develop(root, api, log, toast) {
   document.addEventListener('fws-frame', onFrame);
 
   let execTimer = null;
+  // Resolves with the gateway's answer, or with null when it gave none.
   const pollExec = async () => {
     try {
       const x = await api.get('/api/v1/execution');
@@ -417,6 +419,7 @@ export async function develop(root, api, log, toast) {
         `<span class="tag ${x.state === 'running' ? 'ok' : ''}">${esc(x.state)}</span>`;
       $('#wb-exloaded').textContent = x.loaded || '—';
       $('#wb-exline').textContent = x.current_line ?? '—';
+      showNotice($('#wb-exnotice'), x.start_notice);
       clearInterval(execTimer);
       // While running, follow the program counter; otherwise stay quiet.
       if (x.state === 'running') {
@@ -425,10 +428,17 @@ export async function develop(root, api, log, toast) {
           pollExec();
         }, 2000);
       }
-    } catch (e) { $('#wb-exstate').textContent = e.message; }
+      return x;
+    } catch (e) {
+      $('#wb-exstate').textContent = e.message;
+      return null;
+    }
   };
 
   develop.refresh = () => { refreshFiles(); pollExec(); };
+  // For main.js, when the gateway says that a notice was left on the start
+  // of a program or taken off it: this page looks on no timer of its own.
+  develop.look = () => { pollExec(); };
   refreshFiles();
   pollExec();
 }

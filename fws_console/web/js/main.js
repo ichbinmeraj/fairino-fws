@@ -28,6 +28,7 @@ import {
 } from './forcectl.js';
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import { fixed, robotSeen, torqueBeside, torqueShown } from './readings.js';
+import { noticeEventLine } from './startnotice.js';
 import {
   closePalette, dialog, esc, nameFields, openPalette, paletteOpen, registerPalette,
   shortcutsSheet,
@@ -1900,6 +1901,16 @@ function onGatewayEvent(e) {
   }
   if (kind === 'audit.frames.tool') {
     loadToolFrame();               // the 3D tool follows the new offset
+    return;
+  }
+  // A notice left on the start of a program by a client that has plans for
+  // it, or taken off again (startnotice.js). Programs looks at the program
+  // state every two seconds; Develop is told here.
+  if (kind === 'audit.program.start_notice'
+      || kind === 'audit.program.start_notice_cleared') {
+    const line = noticeEventLine(e);
+    if (line) log(line, kind === 'audit.program.start_notice' ? 'warn' : '');
+    if (ALL_PANELS.develop && ALL_PANELS.develop.look) ALL_PANELS.develop.look();
     return;
   }
   // A Lua program written to the controller, through either upload route.

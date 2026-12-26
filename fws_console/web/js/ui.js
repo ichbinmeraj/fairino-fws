@@ -66,10 +66,12 @@ function ensureDialog() {
  * <dialog>.showModal() gives a real focus trap, Esc handling and inert
  * background for free — no hand-rolled focus management to get wrong.
  * `cancelLabel: null` leaves one button, for a dialog that asks nothing.
+ * `focus: 'cancel'` puts the keyboard on the way out, for a dialog whose
+ * words are to be read before anything goes on: Enter then cancels.
  */
 export function dialog({
   title, body = '', confirmLabel = 'Confirm', cancelLabel = 'Cancel',
-  danger = false, input = null,
+  danger = false, input = null, focus = 'ok',
 } = {}) {
   const d = ensureDialog();
   // If a dialog is already open (e.g. the `?` sheet fired while a confirm
@@ -109,7 +111,8 @@ export function dialog({
     };
     d.addEventListener('close', done);
     d.showModal();
-    (input !== null ? field : ok).focus();
+    const out = focus === 'cancel' && cancelLabel !== null;
+    (input !== null ? field : out ? $('dlg-cancel') : ok).focus();
     if (input !== null) field.select();
   });
 }

@@ -115,6 +115,7 @@ from .signals import SignalIO, SignalStore
 from .snapshots import SnapshotError, SnapshotStore
 from .snapshots_api import build as build_snapshots_api
 from .snapshots_api import program_state, take_snapshot
+from .start_notice import StartNotices
 from .status import motion_refusal, robot_status
 from .status_api import build as build_status_api
 from .stopping import confirm_outputs, on_a_stop_thread, safe_stop
@@ -418,12 +419,21 @@ async def _unsendable(request: Request, exc: Unsendable):
 
 
 def _writable(value: typing.Any) -> typing.Any:
-    """`value` with every NaN and infinity as text ("nan", "inf", "-inf"):
-    JSON has no way to write them."""
+    """`value` as an answer can carry it. Every NaN and infinity as text
+    ("nan", "inf", "-inf"): JSON has no way to write them. And every text
+    that is no UTF-8 with what cannot be written spelled out: a JSON body
+    can spell half of a surrogate pair, which reads as "\\ud800" here."""
     if isinstance(value, float) and not math.isfinite(value):
         return repr(value)
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return value.encode("utf-8", "backslashreplace").decode("utf-8")
+        return value
     if isinstance(value, dict):
-        return {key: _writable(item) for key, item in value.items()}
+        return {_writable(key): _writable(item)
+                for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_writable(item) for item in value]
     return value
@@ -436,7 +446,8 @@ async def _refused_body(request: Request, exc: RequestValidationError):
     That answer quotes the offending input. Python reads NaN, Infinity and
     1e999 from a request body, and none of them can be written back as JSON,
     so the answer failed while it was being written and the caller got a 500
-    with no reason. Here they are quoted as text."""
+    with no reason. Here they are quoted as text. The same for half of a
+    surrogate pair in a text, which JSON can spell and UTF-8 cannot carry."""
     return JSONResponse(status_code=422, content={
         "detail": _writable(jsonable_encoder(exc.errors()))})
 
@@ -815,6 +826,10 @@ def _on_lease_lapse(reason: str, lease) -> None:
 
 control = ControlLock(on_lapse=_on_lease_lapse,
                       require_lease=settings.safety.require_lease_for_writes)
+# What clients have left on the start of a program (fws/start_notice.py).
+# In memory only: a run of the gateway knows of no notice from the run
+# before it.
+start_notices = StartNotices()
 
 
 def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
@@ -824,7 +839,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
     global poses, recorder, records, snapshots, sanding, cell
-    global path_store, global_speed
+    global path_store, global_speed, start_notices
     global modbus_pool, signals, signal_io, gripper, force_state
     global fault_evidence, torque_asked
     if new_settings is not None:
@@ -858,6 +873,8 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         global_speed = GlobalSpeed(settings.server.data_dir,
                                    lambda: telemetry,
                                    lambda: driver.firmware)
+        # Nor does it know of a notice that was left with an earlier one.
+        start_notices = StartNotices()
         keys = KeyStore(settings.auth.api_keys_file)
         capabilities = Capabilities(driver)
         LIMIT_MARGIN = settings.limits.limit_margin_deg
@@ -2802,6 +2819,7 @@ app.include_router(build_programs_api(
     lambda: driver, lambda: settings, lambda: capabilities,
     lambda: control, _audit, lambda: _motion_guard(),
     lambda: zone_guard,
+    get_start_notices=lambda: start_notices,
 ))
 app.include_router(build_force_api(
     lambda: driver, lambda: telemetry, lambda: control, _audit,

@@ -1002,11 +1002,14 @@ select {
 .dlg form { padding: 18px 20px 16px; }
 .dlg h3 { font-size: var(--fs-lg); margin: 0 0 8px; }
 .dlg #dlg-body { font-size: var(--fs-md); color: var(--dim); line-height: 1.5; }
+/* What is quoted may come from a client and have no blank in it: it wraps
+   inside the quote and does not run out of the dialog, where it was cut. */
 .dlg .dlg-quote {
   margin: 0; padding: 10px 12px; border-radius: var(--r-s);
   background: var(--bg); border-left: 3px solid var(--warn);
-  font-size: var(--fs-sm); white-space: pre-wrap;
+  font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.dlg .dlg-after { margin: 10px 0 0; font-size: var(--fs-sm); }
 .dlg #dlg-input-wrap { display: block; margin-top: 12px; }
 .dlg #dlg-input { width: 100%; }
 .dlg-actions {
@@ -1533,6 +1536,18 @@ tr.clickable:hover td { background: var(--hover, rgba(127,127,127,.08)); }
 .prog-list th:last-child { display: none; }
 .prog-run { position: sticky; top: 0; }
 .prog-run-main { width: 100%; height: 44px; }
+/* A notice that a client left on the start of the loaded program
+   (startnotice.js): over Run, where whoever is about to press it reads it
+   first. Its text comes from a client and may have no blank in it. */
+.start-notice {
+  margin: 0 0 12px; padding: 10px 12px; border-radius: var(--r-s);
+  background: var(--warn-bg); border-left: 3px solid var(--warn);
+  font-size: var(--fs-sm); line-height: 1.45;
+  min-width: 0; overflow-wrap: anywhere;
+}
+.start-notice b { display: block; font-weight: 650; }
+.start-notice-text { margin: 2px 0 4px; font-size: var(--fs-md); color: var(--text); }
+.wb-exec .start-notice { margin: 10px 0 0; }
 .prog-run-row { display: flex; gap: 6px; margin-top: 8px; }
 .prog-run-row .btn { flex: 1; padding: 0 8px; }
 .prog-speed { display: flex; }

@@ -138,6 +138,27 @@ class OvertakenByOff(Refused):
             self.args = (f"{status} on {path}: {detail['message']}",)
 
 
+class StartNotice(Refused):
+    """409 with `detail.code` "start_notice" -- the program was not
+    started: a client left a notice on its start, and this start did not
+    name that notice as seen.
+
+    `notice` is that notice: its `id`, its `text`, who left it (`by`) and
+    when it lapses (`expires_at`, `expires_in_s`). Nothing is wrong with
+    the request or the controller. Show the text to whoever asked for the
+    start. If they want the start all the same, send it again with
+    `run_program(name, start_notice_seen=notice["id"])`: this client never
+    does that by itself.
+
+    It is a notice and no lock: see `FwsClient.set_start_notice`."""
+
+    def __init__(self, status: int, detail: Any, path: str) -> None:
+        super().__init__(status, detail, path)
+        self.notice = detail.get("notice")
+        if isinstance(detail.get("message"), str):
+            self.args = (f"{status} on {path}: {detail['message']}",)
+
+
 class LeaseLost(FwsError):
     """A heartbeat failed. The gateway's watchdog is about to stop the arm."""
 
@@ -414,10 +435,50 @@ class FwsClient:
             f"/api/v1/programs/{urllib.parse.quote(name)}/validate",
             timeout=SLOW_TIMEOUT)
 
-    def run_program(self, name: str) -> dict:
+    def run_program(self, name: str, *,
+                    start_notice_seen: str | None = None) -> dict:
+        """Load `name` and start it.
+
+        Raises `StartNotice` when a client left a notice on the start of
+        this program. Pass the `id` of that notice as `start_notice_seen`
+        only for a person who has read it and wants the start all the
+        same. A notice that took its place in the meantime raises
+        `StartNotice` again, with that one."""
         self._check_lease()
         self.post(f"/api/v1/programs/{urllib.parse.quote(name)}/load")
-        return self.post("/api/v1/execution/run", {"confirm": True})
+        body: dict[str, Any] = {"confirm": True}
+        if start_notice_seen is not None:
+            body["start_notice_seen"] = start_notice_seen
+        return self.post("/api/v1/execution/run", body)
+
+    def set_start_notice(self, name: str, text: str, *,
+                         ttl_s: float = 900.0) -> dict:
+        """Leave a short text on the start of `name`, for `ttl_s` seconds.
+
+        For a client that loads a program and gives control back before
+        the run, so that a person can move the arm by hand: while the
+        notice stands, a start of that program through the gateway is
+        refused with the text (`StartNotice`) unless it names the notice
+        as seen, and the console shows it at Run and asks once more.
+
+        A notice and no lock: whoever has read it can start all the same,
+        a start from the pendant or the controller's own web interface
+        never meets it, and a restart of the gateway forgets it. It goes
+        when the program was started through the gateway, when it is
+        cleared and when its time is up. The same text again, while it
+        stands, renews it: its `id` stays and its end is `ttl_s` from
+        then. Needs the `program` domain."""
+        self._check_lease()
+        return self.put(
+            f"/api/v1/programs/{urllib.parse.quote(name)}/start-notice",
+            {"text": text, "ttl_s": ttl_s})
+
+    def clear_start_notice(self, name: str) -> dict:
+        """Take the notice off the start of `name`. `was` in the answer is
+        the notice that stood there, or None."""
+        self._check_lease()
+        return self.delete(
+            f"/api/v1/programs/{urllib.parse.quote(name)}/start-notice")
 
     def execution(self) -> dict:
         return self.get("/api/v1/execution")
@@ -478,4 +539,6 @@ def _refusal(status: int, detail: Any, path: str) -> Refused:
         return OvertakenByStop(status, detail, path)
     if isinstance(detail, dict) and detail.get("code") == "overtaken_by_off":
         return OvertakenByOff(status, detail, path)
+    if isinstance(detail, dict) and detail.get("code") == "start_notice":
+        return StartNotice(status, detail, path)
     return Refused(status, detail, path)
