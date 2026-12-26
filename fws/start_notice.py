@@ -23,7 +23,10 @@ It is a notice and no lock:
   a program marked for good.
 
 What keeps a start from happening is control (the lease) and the release
-record. This is for the time in between, when nobody holds control.
+record. Neither fits the time in between: the client cannot keep control
+while a person is to jog or hand-guide the arm, and the release record
+says whether a version of a program is released, not whether this is the
+moment to start it.
 """
 from __future__ import annotations
 
