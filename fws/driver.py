@@ -14,7 +14,7 @@ import socket
 import threading
 import time
 import xmlrpc.client
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Hashable, Iterator
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -797,6 +797,12 @@ class RobotDriver:
         # is for two that begin together; reading needs none.
         self._safe_stops: tuple[int, float | None] = (0, None)
         self._safe_stops_lock = threading.Lock()
+        # What became of the commands of those runs, by the name of what
+        # each was sent for (see note_safe_stop): the latest run whose
+        # command was taken, and the latest whose command was not. Under
+        # the same lock.
+        self._left_by_safe_stops: dict[
+            Hashable, list[tuple[int, float | None] | None]] = {}
         # Circuit breaker. See _call: after this many consecutive transport
         # failures the driver stops dialling for a moment instead of making
         # every caller wait out the socket timeout behind the lock.
@@ -1251,17 +1257,22 @@ class RobotDriver:
         its runs are counted, from here on (see safe_stops_begun).
         """
         self._lock.reserve()
+        outer = getattr(self._routine, "safe_stop", None)
         if safe_stop:
             # After the link is kept for the routine and before its first
             # call: a command that is let through from now on is one the
             # routine's own follow.
             with self._safe_stops_lock:
                 self._safe_stops = (self._safe_stops[0] + 1, time.time())
+                # Which run this thread is in, for what it notes of it
+                # (note_safe_stop). Another may begin before it ends.
+                self._routine.safe_stop = self._safe_stops
         self._routine.depth = getattr(self._routine, "depth", 0) + 1
         try:
             yield
         finally:
             self._routine.depth -= 1
+            self._routine.safe_stop = outer
             self._lock.unreserve()
 
     def safe_stops_begun(self) -> tuple[int, float | None]:
@@ -1279,8 +1290,65 @@ class RobotDriver:
 
         A routine that stops the program and the motion and nothing else
         (stopping.stop_program) is not counted. It switches nothing off.
+
+        That a run has begun does not say what it did. What became of its
+        command for one output or one tool is in safe_stops_left.
         """
         return self._safe_stops
+
+    def note_safe_stop(self, what: Hashable, took: bool,
+                       run: tuple[int, float | None] | None = None) -> None:
+        """Note what became of the command that a run of that routine
+        sent for `what`: whether it was taken. Nothing is sent.
+
+        `what` names the thing the command was for: a safe output with
+        the value that was written to it (stopping.safe_output), or a
+        tool on a network of its own, by a name its owner chooses.
+
+        `run` says which run sent it, as safe_stops_begun gave it before
+        the command went out. It is for a step that has a thread to
+        itself (stopping.FIRST_ON_STOP). Left out, it is the run of the
+        routine on this thread, and outside one nothing is noted: one
+        call of the stop path by itself is no run.
+
+        A run is held against a record by when it began, never by when
+        its answer came. An answer can be late: the routine gives up on a
+        tool after a second, and what the tool says then is still the
+        answer to a command from before whatever was sent since.
+        """
+        if run is None:
+            run = getattr(self._routine, "safe_stop", None)
+        if run is None:
+            return
+        with self._safe_stops_lock:
+            left = self._left_by_safe_stops.setdefault(what, [None, None])
+            i = 0 if took else 1
+            noted = left[i]
+            # Two runs at once note in either order. The later run stays.
+            if noted is None or noted[0] <= run[0]:
+                left[i] = run
+
+    def safe_stops_left(self, what: Hashable) -> tuple[
+            tuple[int, float | None] | None, tuple[int, float | None] | None]:
+        """For `what` (see note_safe_stop): the latest run of the stop
+        routine whose command for it was taken, and the latest whose
+        command was not. Each is a run as safe_stops_begun gives it, the
+        number it began as and when it began, or None where there has
+        been none. Nothing is sent.
+
+        It is for the record of something that routine switches off
+        without telling its owner (the sander: fws/sanding_api.py). Such a
+        record notes how many runs had begun when its own command went
+        out. A run with a higher number sent its command after that one,
+        and here is what became of it.
+
+        That a command was taken is the controller's or the tool's answer
+        to it. It is not a reading of the output: an output is commanded
+        and never confirmed (config.SafeOutput).
+        """
+        with self._safe_stops_lock:
+            left = self._left_by_safe_stops.get(what)
+            return (left[0], left[1]) if left else (None, None)
 
     def _not_overtaken(self, method: str) -> None:
         """Raise Overtaken when `method` is a command that a request asked

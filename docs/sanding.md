@@ -87,6 +87,26 @@ since. A program on the controller sets the output, and a sander's box
 takes a start from anybody. "unknown" is also the answer where nothing is
 on record.
 
+A stop switches the sander off without passing through these routes: `POST
+/api/v1/motion/stop`, `POST /api/v1/safety/stop`, a lease that lapses, a
+zone, the end of the gateway. `GET /sander` brings the record up to date
+with the latest stop since the last command, by what became of that stop's
+command for the sander:
+
+- The controller took the write of the sander's output that the stop makes
+  once the program is stopped, or the sander's box answered the stop: "off"
+  by "a gateway stop". An "off" that went through before it stays as it is,
+  with who sent it and when.
+- That write was not taken, or the stop failed for a sander on the network
+  (see `SanderStop` below): "off (failed)" by "a gateway stop", whatever the
+  record said before. The sander may be running.
+- The stop has begun and has not got that far: the record stays as it was.
+
+`at` is when that stop began. A stop whose safe value for the sander's
+output is 1 has not switched the sander off, and the record does not say
+so. That the controller took a write is its answer to the command; it is
+not a reading of the output.
+
 For the sander its "off" has the last word. An "on" that was asked for
 before an "off" is not carried out after it, and one that arrives while
 the sander is being switched off is refused: `409` with `detail.code`
@@ -138,6 +158,10 @@ With a link set, `sander_output` and `speed_control` are not used:
   that the motor runs. Where the gateway never started the sander, or has
   switched it off since, it reads "not reached; the gateway had not
   started the sander", and the stop does not count as failed for it.
+  A stop that was an error for the sander is on record: `GET /sander` reads
+  `last_command` "off (failed)" by "a gateway stop" after it, so the next
+  stop that cannot reach the box is an error as well, until an "off" or a
+  stop goes through.
 
 What this is not. The box's start command is an unauthenticated web request,
 so anything that can reach the box can start the sander; keep it off shared

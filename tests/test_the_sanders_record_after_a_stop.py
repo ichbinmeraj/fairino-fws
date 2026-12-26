@@ -17,7 +17,9 @@ of the question as the time of the stop.
 
 Now the driver counts the runs of the stop routine
 (RobotDriver.safe_stops_begun) and an "on" notes how many had begun when
-it was let through.
+it was let through. What became of a run's command for the sander, and
+what the record says where it was not taken, is in
+tests/test_the_sanders_record_follows_what_a_stop_did.py.
 
 Everything here runs against the simulator, and the sander on the network
 is the stand-in for its box (fws.testing.FakeSanderBox). No sander was
@@ -415,24 +417,25 @@ class TestOneNoteAtATime:
     sander. That one is the later command, and it is what the record
     says in the end.
 
-    The moment these tests take is the gateway asking the driver how many
-    stops have begun: it has read by then what the record says."""
+    The moment these tests take is the gateway asking the driver what
+    became of the stops since (RobotDriver.safe_stops_left): it has read
+    by then what the record says."""
 
     @pytest.fixture
     def as_the_gateway_looks(self, cell, fake, monkeypatch):
         """Call it with a request (method, path, its keywords) and with
         what that request sets the sander's output to. The next time the
-        driver is asked how many stops have begun, the request is sent
+        driver is asked what became of the stops, the request is sent
         first and given 0.3 s. Returns what became of it: `sent`, whether
         it reached the controller, `answered`, whether it was answered
         within those 0.3 s, `r`, its answer, and its `thread`."""
         c, _ = cell
         d = app_mod.driver
-        real = d.safe_stops_begun
+        real = d.safe_stops_left
         seen: dict = {}
 
         def arm(method, path, value, **kw):
-            def counted():
+            def asked(what):
                 if "thread" not in seen:
                     sets = _sets(fake, value)
                     t = threading.Thread(
@@ -444,9 +447,9 @@ class TestOneNoteAtATime:
                         lambda: _sets(fake, value) > sets)
                     t.join(0.3)
                     seen["answered"] = not t.is_alive()
-                return real()
+                return real(what)
 
-            monkeypatch.setattr(d, "safe_stops_begun", counted)
+            monkeypatch.setattr(d, "safe_stops_left", asked)
             return seen
 
         return arm

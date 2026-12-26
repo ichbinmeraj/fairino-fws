@@ -23,6 +23,9 @@ THE ORDER IS THE POINT.
 5. Safe outputs once more. Between step 1 and step 2 the Lua program was still
    running and could have set the output again. Writing it a second time once
    the program is stopped closes that gap for the price of one call per output.
+   How that write went is what the routine notes with the driver for each
+   output (RobotDriver.note_safe_stop), for the records of what a stop
+   switches off without telling its owner. Nothing is sent for the note.
 
 From the first step to the last the link to the controller is kept for the
 stop (RobotDriver.a_stop): only the calls of a stop are sent, a question
@@ -169,6 +172,39 @@ def _drive_outputs(driver, safe_outputs) -> list[dict[str, Any]]:
             results.append({"output": label, "commanded": out.safe_value,
                             "result": _error(e)})
     return results
+
+
+def safe_output(kind: str, index: int, value: float) -> tuple[
+        str, str, int, float]:
+    """The name under which a run of safe_stop notes how it left a safe
+    output (RobotDriver.note_safe_stop): its kind, its number and the
+    value that was written to it. A stop that sets an output to 1 has not
+    left it at 0, so the value is part of the name."""
+    return ("output", str(kind), int(index), float(value))
+
+
+def _note_outputs(driver, safe_outputs, results) -> None:
+    """Tell the driver how this run left each safe output: whether the
+    controller took the value that was written to it. `results` are those
+    of the write after the program was stopped. A program can set an
+    output between the two writes, so the first does not say how the run
+    left it.
+
+    For the records of what a stop switches off without telling its owner
+    (the sander: fws/sanding_api.py). It sends nothing, and a driver that
+    cannot keep it (a stand-in in a test, one from before this was kept)
+    changes nothing about the stop."""
+    with contextlib.suppress(Exception):
+        for out, entry in zip(safe_outputs, results, strict=False):
+            if not finite(out.safe_value):
+                continue                # held back: nothing was written
+            # As _drive_outputs writes it.
+            written = (int(out.safe_value)
+                       if out.kind in ("digital", "tool_digital")
+                       else out.safe_value)
+            driver.note_safe_stop(
+                safe_output(out.kind, out.index, written),
+                entry["result"] == "ok")
 
 
 def _drive_signals(signals, driver) -> list[dict[str, Any]]:
@@ -393,6 +429,8 @@ def _steps(driver, safe_outputs, abortables, *, program: bool, motion: bool,
 
     results["safe_outputs_after_program_stop"] = _drive_outputs(
         driver, safe_outputs)
+    _note_outputs(driver, safe_outputs,
+                  results["safe_outputs_after_program_stop"])
     if named:
         results["safe_signals_after_program_stop"] = _drive_signals(
             signals, driver)
