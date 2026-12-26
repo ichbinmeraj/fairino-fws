@@ -19,6 +19,49 @@
   The gateway's own sander tests run on it now. Simulator only.
 
 ### Fixed
+- **After a gateway stop, the sander's record says what that stop did to
+  the sander.** A stop switches the sander off without passing through
+  the sander's routes, and `GET /api/v1/sanding/sander` brings
+  `last_command` up to date with it. It read "off" by "a gateway stop" as
+  soon as a stop had begun after an "on", whatever became of that stop's
+  command for the sander:
+  - The controller did not take the stop's write of the sander's output:
+    `last_command` read "off" and `state.value` "off", for an output that
+    was still on. They read "off (failed)" by "a gateway stop" and
+    "unknown" now.
+  - The stop could not reach the box of a sander on the network: the same
+    "off". The next stop that could not reach it answered `SanderStop:
+    "not reached; the gateway had not started the sander"` and did not
+    count as failed. It is an error now, and the stop's `failed` names it.
+  - A stop that was under way and had sent nothing yet: "off" already. The
+    record stays as it was until the stop's command for the sander has
+    been answered.
+  - A stop whose safe value for the sander's output is 1: "off". The
+    record stays "on".
+
+  And the record gave way to a stop only where it said "on":
+  - An "off (failed)" stayed on record after a stop that did switch the
+    sander off, and a record with nothing on it stayed empty. Both read
+    "off" by "a gateway stop" now. An "off" that went through stays as it
+    is, with who sent it and when.
+  - A stop that failed for the sander left a record alone that said "off",
+    or nothing. A program on the controller that sets the output by
+    itself, and a start at the box's own address, are not on the gateway's
+    record, so it said "off" of a sander that a stop had failed to switch
+    off. It reads "off (failed)" by "a gateway stop" now. A stop that
+    cannot reach the box of a sander which the gateway had not started, or
+    had switched off, and whose feed does not show it running, still
+    answers "not reached" and leaves the record as it is.
+
+  For a sander on an output the write that counts is the one after the
+  program was stopped. Of several stops since the last command the latest
+  counts, and `at` is when it began. The driver keeps what became of each
+  run's commands (`RobotDriver.note_safe_stop`, `safe_stops_left`), and
+  nothing more is sent to the controller or to the box for it. A stop
+  that cannot reach the box now reads the record as the stops before it
+  left it: after a stop that had switched the sander off and that nobody
+  had asked about since, it was an error. Found by reading the code and
+  reproduced on the simulator; not seen on a cell.
 - **An "off" that was not carried out is no longer read as an "off".**
   When the controller does not take the write that switches a sander's
   output off, or the sander's box does not answer its stop, the gateway

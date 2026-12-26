@@ -89,11 +89,19 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   `tests/test_the_ways_out_of_the_gateway.py` lists every module that opens
   a connection, and fails for a new one.
 - What the stop routine switches off without telling its owner (the
-  sander) is brought up to date from `RobotDriver.safe_stops_begun`: the
-  owner reads it where an "on" is let through, and its record gives way to
-  a run that began after that and switches the thing off. Never from the
-  audit log: a name that ends in "stop" says nothing about what was
-  switched off.
+  sander) is brought up to date from what a run of that routine did, never
+  from the fact that one ran. Each run notes with the driver what became
+  of its command for the thing (`RobotDriver.note_safe_stop`): for a safe
+  output the write after the program was stopped, for a tool on its own
+  network the tool's answer, under the run that was read before the
+  command went out. The owner notes how many runs had begun when its own
+  command went out (`RobotDriver.safe_stops_begun`), and its record gives
+  way to the latest run after that (`safe_stops_left`): "off" where the
+  command was taken, "off (failed)" where it was not. Never from the audit
+  log: a name that ends in "stop" says nothing about what was switched
+  off. And never from a run that has only begun: the record said "off" of
+  a sander whose output the controller had refused to switch, and of one
+  whose box the stop had not reached.
 - What confirms a command is what the device said after it. A wait for a
   device's feed takes the moment the command was done and counts only a
   message from then on (`OnRobotSander.wait_stopped`), and it waits for a
