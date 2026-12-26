@@ -248,6 +248,18 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                      ("commanded", "speed_rpm", "at", "by")}))
                 tmp.replace(path)
 
+    def _may_run() -> bool:
+        """Whether the sander may be running as far as the record goes:
+        what was last commanded is neither an "off" that was carried out
+        nor nothing at all.
+
+        An "off (failed)" is no "off". Whoever read the record took every
+        word but "on" for one, and so a sander that nothing had switched
+        off was reported as off, and a stop that could not reach its box
+        said that the gateway had not started it (read in the code and
+        reproduced on the simulator, 26 Dec 2026; not seen on a cell)."""
+        return sander["commanded"] not in (None, "off")
+
     def _remember_on(d, begun: int, speed_rpm, request: Request) -> None:
         """Note an "on" that went out. `begun`: how many runs of the stop
         routine had begun on `d` (RobotDriver.safe_stops_begun) before the
@@ -788,13 +800,15 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             return "ok"
         except SanderLinkError as e:
             st = link.status()
-            was_on = sander["commanded"] == "on" or (
+            was_on = _may_run() or (
                 st["fresh"] and not st.get("stopped", True))
             if was_on:
                 return f"error: {e}"
             # A box that is switched off cannot be running a sander. Saying
             # "error" on every stop of a cell that is not sanding would teach
-            # people to ignore the word.
+            # people to ignore the word. That holds where the gateway never
+            # started the sander, or switched it off since. Where its "off"
+            # was not carried out it does not (_may_run).
             return ("not reached; the gateway had not started the sander "
                     f"({e})")
 
@@ -829,9 +843,13 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         `last_command` is what the gateway last commanded: "on", "off" or
         "off (failed)", with `at` and `by`. A sander on an output of the
         controller cannot be read back, so for it `state` is that record,
-        and `state.source` says so. For a sander on the network `state`
-        comes from the feed (`live`), and a feed that does not answer is
-        "unknown", never "off".
+        and `state.source` says so. An "off (failed)" is an "off" that was
+        not carried out, and no "off": `state.value` is then "unknown",
+        until an "off" goes through. That holds after an earlier "off"
+        that did go through as well: the gateway cannot see whether
+        something else has started the sander since. For a sander on the
+        network `state` comes from the feed (`live`), and a feed that does
+        not answer is "unknown", never "off".
 
         A stop switches the sander off without passing through the
         sander's routes: POST /api/v1/motion/stop, POST
@@ -906,10 +924,24 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         if cmd is None:
             return {"value": "unknown",
                     "source": "no sander command is on record"}
-        src = "commanded by the gateway, not read back"
-        if sander.get("restored_after_restart"):
-            src += "; recorded before the gateway's last restart"
-        return {"value": "on" if cmd == "on" else "off", "source": src}
+        restart = ("; recorded before the gateway's last restart"
+                   if sander.get("restored_after_restart") else "")
+        if cmd in ("on", "off"):
+            return {"value": cmd,
+                    "source": "commanded by the gateway, not read back"
+                              + restart}
+        # Only the word "off" is an "off". The gateway knows that an "off
+        # (failed)" was not carried out, and a word it does not know (a
+        # record that another version wrote) says nothing that it could
+        # take for one.
+        why = ('the last "off" was not carried out' if cmd == "off (failed)"
+               else f"the last command on record is {str(cmd)!r}, which "
+                    "this gateway does not know")
+        return {"value": "unknown",
+                "source": (f"{why}, so the sander may be running, and its "
+                           "output cannot be read back. Check the sander by "
+                           "eye and switch it off again" + restart),
+                "last_command": cmd}
 
     def _start_checks(hw, body, token) -> dict[str, Any]:
         if not (body.confirm or full_access()):
@@ -1224,6 +1256,12 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                         results.append(f"error: {e}")
                 bad = [r for r in results if r != "ok"]
                 result = "; ".join(bad) if bad else "ok"
+                # A failed "off" is noted also where the record says "off"
+                # already. Who else has started the sander since, the
+                # gateway cannot see: a program on the controller sets the
+                # output, and a box takes a start from anybody. So it
+                # cannot tell a sander that stands from the one that this
+                # "off" was sent for.
                 _remember(commanded="off" if not bad else "off (failed)",
                               at=time.time(), by=_actor(request))
             # The commands are done. Only what the sander's feed says

@@ -99,6 +99,11 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   message from then on (`OnRobotSander.wait_stopped`), and it waits for a
   value the device was seen to send: the sander's "off" waited three
   seconds each time for a target speed of 0, which its box never sends.
+- A record of what was commanded is read by its exact word. Only "off" is
+  an "off": an "off (failed)" was not carried out, and a word the reader
+  does not know says nothing (`sanding_api._may_run`, `commandedTag` in
+  the console's `sander.js`). Every reader took each word but "on" for an
+  "off", and reported a sander as off that nothing had switched off.
 - Firmware facts live in `fws/support_matrix.py`. Change them only with a
   source (release note, manual page or a measurement).
 - Text that came from outside is never code. A comment in a program the

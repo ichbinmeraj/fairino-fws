@@ -20,7 +20,7 @@ Now the driver counts the runs of the stop routine
 it was let through.
 
 Everything here runs against the simulator, and the sander on the network
-is the stand-in for its box from test_sander_network. No sander was
+is the stand-in for its box (fws.testing.FakeSanderBox). No sander was
 switched.
 """
 from __future__ import annotations

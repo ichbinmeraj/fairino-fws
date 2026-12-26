@@ -303,7 +303,10 @@ function renderReadiness(r) {
 }
 function renderSander(s) {
   const c = s.last_command.commanded;
-  pill($("sstate"), c === "on" ? "warn" : "idle",
+  // Only "off" is an off. An "off (failed)" was not carried out, and what
+  // is neither "on" nor "off" is not shown in the grey of a sander that
+  // stands.
+  pill($("sstate"), c === "on" ? "warn" : !c || c === "off" ? "idle" : "bad",
     c ? "commanded " + c : "not commanded");
   const live = s.live;
   if (s.link && live && live.fresh) {
@@ -319,7 +322,9 @@ function renderSander(s) {
       " is not answering, so the sander's state is not known.";
   } else
   $("sdetail").textContent = c ? "by " + (s.last_command.by || "?") +
-    ", " + ago(s.last_command.at) + ". Output state cannot be read back." : "";
+    ", " + ago(s.last_command.at) + ". Output state cannot be read back." +
+    (c === "off (failed)" ? " The \"off\" was not carried out, so the sander" +
+      " may be running: look at it, and switch it off again." : "") : "";
   const sel = $("sspeed"), keep = sel.value;
   let opts = [];
   if (s.speed_control === "network") {
