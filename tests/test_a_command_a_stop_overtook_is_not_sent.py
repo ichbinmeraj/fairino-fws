@@ -30,6 +30,12 @@ the driver first, and they are held against a stop the same way.
 The answer is 409 with `detail.code` "overtaken_by_stop". A stop, switching
 the sander off, the heartbeat of a lease and its release send nothing that
 can be refused this way.
+
+One thing more holds for the sander, and it is about no stop. Switching it
+off (POST /sanding/sander/off) keeps nothing from the link and cancels
+nothing else, but for the sander it has the last word: an "on" that was
+asked for before the latest "off" is not carried out after it. That answer
+is 409 with `detail.code` "overtaken_by_off".
 """
 from __future__ import annotations
 
@@ -47,7 +53,7 @@ from test_sander_network import FakeBox
 from fws import app as app_mod
 from fws import config as config_mod
 from fws import driver as driver_mod
-from fws import onrobot, stopping
+from fws import onrobot, sanding_api, stopping
 from fws.driver import (
     LockBusy,
     Overtaken,
@@ -973,26 +979,26 @@ def a_network_sander(client, box):
     _a_sander_on_the_network(client, box)
 
 
+def _the_start_on_its_way(monkeypatch, before=None, after=None):
+    """The start as the gateway sends it, with something happening right
+    before it goes to the box, or right after the box's answer."""
+    real = onrobot.OnRobotSander.start
+
+    def start(link, rpm):
+        if before is not None:
+            before()
+        real(link, rpm)
+        if after is not None:
+            after()
+
+    monkeypatch.setattr(onrobot.OnRobotSander, "start", start)
+
+
 class TestTheStartOfASanderOnTheNetwork:
     """It goes to the sander's box and not to the controller, so the link
     to the controller holds it against nothing. The route asks the driver
     itself: before it sends the start, and once more when the box has
     answered, because between those two nothing keeps a stop out."""
-
-    def _on_its_way(self, monkeypatch, before=None, after=None):
-        """The start as the gateway sends it, with something happening
-        right before it goes to the box, or right after the box's
-        answer."""
-        real = onrobot.OnRobotSander.start
-
-        def start(link, rpm):
-            if before is not None:
-                before()
-            real(link, rpm)
-            if after is not None:
-                after()
-
-        monkeypatch.setattr(onrobot.OnRobotSander, "start", start)
 
     def test_one_that_waited_through_a_stop_is_not_sent(
             self, client, fake, box, at_the_gateway, on_threads):
@@ -1048,7 +1054,7 @@ class TestTheStartOfASanderOnTheNetwork:
         """The route has looked and seen no stop. Before its start reaches
         the box a whole stop runs, so the box gets the stop and then the
         start. The route looks again, and tells the box to stop."""
-        self._on_its_way(monkeypatch, before=lambda: _a_stop(client))
+        _the_start_on_its_way(monkeypatch, before=lambda: _a_stop(client))
         r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
         assert r.status_code == 409, r.text
         detail = r.json()["detail"]
@@ -1077,7 +1083,7 @@ class TestTheStartOfASanderOnTheNetwork:
             on_threads(client.post, f"{API}/motion/stop")
             assert _until(lambda: "StopMotion" in asked)
 
-        self._on_its_way(monkeypatch, after=a_stop_begins)
+        _the_start_on_its_way(monkeypatch, after=a_stop_begins)
         r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
         assert r.status_code == 409, r.text
         detail = r.json()["detail"]
@@ -1094,7 +1100,7 @@ class TestTheStartOfASanderOnTheNetwork:
         def the_box_goes_quiet():
             box.answer_commands = False
 
-        self._on_its_way(monkeypatch, before=lambda: _a_stop(client),
+        _the_start_on_its_way(monkeypatch, before=lambda: _a_stop(client),
                          after=the_box_goes_quiet)
         r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
         assert r.status_code == 409, r.text
@@ -1137,6 +1143,609 @@ class TestTheStartOfASanderOnTheNetwork:
         assert r.json()["confirmed"] is True
         assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX]
         assert box.target == 4000
+
+
+OFF_CODE = "overtaken_by_off"
+
+
+def _an_off(client):
+    """The sander switched off, answered."""
+    r = client.post(f"{API}/sanding/sander/off")
+    assert r.status_code == 200, r.text
+    assert r.json()["result"] == "ok", r.text
+
+
+def _the_first_off_at_the_box(monkeypatch, after):
+    """The gateway's "stop" to the sander's box, with something happening
+    right after the box has answered the first one."""
+    real = onrobot.OnRobotSander.stop
+    seen: list[int] = []
+
+    def stop(link, timeout_s=None):
+        real(link, timeout_s)
+        seen.append(1)
+        if len(seen) == 1:
+            after()
+
+    monkeypatch.setattr(onrobot.OnRobotSander, "stop", stop)
+
+
+class TestASanderOnThatAnOffOvertook:
+    """Switching the sander off is no stop: it keeps nothing from the link
+    and cancels nothing else. For the sander it has the last word. An "on"
+    that was asked for before the latest "off" is not carried out after
+    it, and of two presses the later one wins."""
+
+    def test_one_that_waited_through_an_off_is_not_sent(
+            self, client, fake, box, at_the_gateway, on_threads):
+        """The "on" asks the controller first whether the extraction runs,
+        and that question waits for the link behind a slow read. The
+        sander is switched off meanwhile. The question is answered, and
+        the sander was started: after the "off"."""
+        fake.state.di[2] = 1
+        _a_sander_on_the_network(client, box, extraction_input=2)
+        fake.answer_late(SLOW_READ, 1.5)
+        on_threads(client.get, f"{API}/robot/payload")
+        assert _until(lambda: fake.unanswered == 1), "the read never went out"
+        at_the_gateway.clear()
+        answers: list = []
+        t = on_threads(_send, client, "POST", f"{API}/sanding/sander/on",
+                       answers, json=SANDER_ON)
+        assert _until(lambda: _of_a_request("GetDI", at_the_gateway))
+        time.sleep(0.2)                  # it waits for the link from here
+        _an_off(client)
+        t.join(20)
+        fake.answer_late(SLOW_READ, 0)
+        status, body = answers[0]
+        assert status == 409, body
+        assert body["detail"]["code"] == OFF_CODE
+        assert body["detail"]["call"] == "SanderStart"
+        assert "has been switched off since" in body["detail"]["message"]
+        assert "stopped_again" not in body["detail"]
+        assert box.calls == [STOP_AT_THE_BOX]
+
+    def test_one_that_arrives_while_an_off_is_under_way_is_refused(
+            self, client, box, a_network_sander, on_threads, monkeypatch):
+        """The box has the "off" and the gateway has not finished with it.
+        In which order the box would take a start now cannot be told."""
+        go_on = threading.Event()
+        _the_first_off_at_the_box(monkeypatch, after=lambda: go_on.wait(10))
+        off = on_threads(client.post, f"{API}/sanding/sander/off")
+        assert _until(lambda: STOP_AT_THE_BOX in box.calls)
+        t0 = time.monotonic()
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        took = time.monotonic() - t0
+        go_on.set()
+        off.join(20)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == OFF_CODE
+        assert r.json()["detail"]["call"] == "SanderStart"
+        assert "is being switched off" in r.json()["detail"]["message"]
+        assert took < AT_ONCE_S
+        assert START_AT_THE_BOX not in box.calls
+
+    def test_nor_does_one_stay_that_an_off_passed_on_its_way_to_the_box(
+            self, client, box, a_network_sander, monkeypatch):
+        """The route has looked and seen no "off". Before its start reaches
+        the box the sander is switched off, so the box gets the stop and
+        then the start. The route looks again, and tells the box to
+        stop."""
+        _the_start_on_its_way(monkeypatch, before=lambda: _an_off(client))
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert detail["code"] == OFF_CODE
+        assert detail["call"] == "SanderStart"
+        assert detail["stopped_again"] == "ok"
+        assert "told to stop again" in detail["message"]
+        assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX,
+                             STOP_AT_THE_BOX]
+        assert box.target == 0
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "off"
+        ev = client.get(f"{API}/events?action=sanding.sander.on").json()
+        assert ev["events"][0]["overtaken_by_off"] is True
+        assert ev["events"][0]["stopped_again"] == "ok"
+
+    def test_nor_one_that_was_sent_as_an_off_began(
+            self, client, box, a_network_sander, on_threads, monkeypatch):
+        """The "off" is still under way when the box has answered the
+        start. Which of the two the box took first cannot be told from
+        here."""
+        go_on = threading.Event()
+        _the_first_off_at_the_box(monkeypatch, after=lambda: go_on.wait(10))
+
+        def an_off_begins():
+            on_threads(client.post, f"{API}/sanding/sander/off")
+            assert _until(lambda: STOP_AT_THE_BOX in box.calls)
+
+        _the_start_on_its_way(monkeypatch, after=an_off_begins)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        go_on.set()
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert detail["code"] == OFF_CODE
+        assert detail["stopped_again"] == "ok"
+        assert box.calls[0] == START_AT_THE_BOX
+        # The "off" itself, and the route's.
+        assert _until(lambda: box.calls.count(STOP_AT_THE_BOX) == 2)
+        assert box.target == 0
+
+    def test_a_box_that_does_not_take_the_second_stop_is_said(
+            self, client, box, a_network_sander, monkeypatch):
+        def the_box_goes_quiet():
+            box.answer_commands = False
+
+        _the_start_on_its_way(monkeypatch, before=lambda: _an_off(client),
+                              after=the_box_goes_quiet)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert detail["code"] == OFF_CODE
+        assert detail["stopped_again"].startswith("error: ")
+        assert "may be running" in detail["message"]
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "off (failed)"
+
+    def test_after_the_off_a_new_on_is_sent(self, client, box,
+                                            a_network_sander):
+        _an_off(client)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 200, r.text
+        assert r.json()["confirmed"] is True
+        assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX]
+        assert box.target == 4000
+
+    def test_an_on_that_follows_the_off_wins_while_the_off_waits_for_the_feed(
+            self, client, box, a_network_sander, on_threads, monkeypatch):
+        """The "off" has gone to the box and been answered, and the route
+        now waits for the sander's feed to say that it stands still. The
+        person presses "on": the later press wins, at the box and in what
+        the gateway says it last commanded."""
+        go_on = threading.Event()
+        real = onrobot.OnRobotSander.wait_for
+        waits: list[float] = []
+
+        def wait_for(link, predicate, timeout_s):
+            waits.append(timeout_s)
+            if len(waits) == 1:          # the one of the "off"
+                go_on.wait(10)
+            return real(link, predicate, timeout_s)
+
+        monkeypatch.setattr(onrobot.OnRobotSander, "wait_for", wait_for)
+        off = on_threads(client.post, f"{API}/sanding/sander/off")
+        assert _until(lambda: waits), "the off never waited for the feed"
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        go_on.set()
+        off.join(20)
+        assert r.status_code == 200, r.text
+        assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX]
+        assert box.target == 4000
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "on"
+
+    def test_at_the_same_reading_of_the_clock_it_is_not_sent(
+            self, client, box, a_network_sander, monkeypatch):
+        """A clock that ticks slowly gives the arrival of the "on" and the
+        end of the "off" the same reading. The "on" then counts as the
+        earlier one: that is the side on which nothing is sent."""
+        class Clock:
+            """The module's clock, standing still."""
+
+            def __getattr__(self, name):
+                return getattr(time, name)
+
+            @staticmethod
+            def monotonic():
+                return 1000.0
+
+        monkeypatch.setattr(sanding_api, "time", Clock())
+        monkeypatch.setattr(sanding_api, "asked_at", lambda: 1000.0)
+        _an_off(client)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == OFF_CODE
+        assert "has been switched off since" in r.json()["detail"]["message"]
+        assert box.calls == [STOP_AT_THE_BOX]
+
+    def test_where_nobody_said_when_it_was_asked_for_it_is_sent_after_the_off(
+            self, client, box, a_network_sander, monkeypatch):
+        """The gateway notes for every request when it arrived. These
+        routes mounted without that note have nothing to hold against the
+        "off", and what cannot be shown to be the earlier one is sent."""
+        monkeypatch.setattr(sanding_api, "asked_at", lambda: None)
+        _an_off(client)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 200, r.text
+        assert box.calls == [STOP_AT_THE_BOX, START_AT_THE_BOX]
+        assert box.target == 4000
+
+    def test_but_not_while_the_off_is_under_way(
+            self, client, box, a_network_sander, on_threads, monkeypatch):
+        """That the sander is being switched off right now needs no note
+        of when the "on" was asked for."""
+        monkeypatch.setattr(sanding_api, "asked_at", lambda: None)
+        go_on = threading.Event()
+        _the_first_off_at_the_box(monkeypatch, after=lambda: go_on.wait(10))
+        off = on_threads(client.post, f"{API}/sanding/sander/off")
+        assert _until(lambda: STOP_AT_THE_BOX in box.calls)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        go_on.set()
+        off.join(20)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == OFF_CODE
+        assert "is being switched off" in r.json()["detail"]["message"]
+        assert START_AT_THE_BOX not in box.calls
+
+    def test_what_it_remembers_is_the_off_that_followed_the_second_look(
+            self, client, box, a_network_sander, monkeypatch):
+        """The route has looked twice and seen no "off", so the start
+        stands. While it waits for the sander's feed, the sander is
+        switched off. The "off" is the later of the two: at the box, and
+        in what the gateway says it last commanded."""
+        real = onrobot.OnRobotSander.wait_for
+        waits: list[float] = []
+
+        def wait_for(link, predicate, timeout_s):
+            waits.append(timeout_s)
+            if len(waits) == 1:          # the one of the "on"
+                _an_off(client)
+            return real(link, predicate, timeout_s)
+
+        monkeypatch.setattr(onrobot.OnRobotSander, "wait_for", wait_for)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 200, r.text
+        assert r.json()["confirmed"] is False
+        assert box.calls == [START_AT_THE_BOX, STOP_AT_THE_BOX]
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "off"
+
+    def test_a_stop_is_named_before_an_off(
+            self, client, box, a_network_sander, monkeypatch):
+        """Both came while the start was on its way. The answer names the
+        stop: that is the one a client must not miss."""
+        def both():
+            _an_off(client)
+            _a_stop(client)
+
+        _the_start_on_its_way(monkeypatch, before=both)
+        r = client.post(f"{API}/sanding/sander/on", json=SANDER_ON)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == CODE
+        assert box.calls[-1] == STOP_AT_THE_BOX
+        assert box.target == 0
+
+
+@pytest.fixture
+def outputs_set(fake, monkeypatch):
+    """Every SetDO the simulator is asked for from here on, in order, as
+    (output, value)."""
+    seen: list[tuple[int, int]] = []
+    inner = fake._rpc._dispatch
+
+    def dispatch(method, params):
+        if method == "SetDO":
+            seen.append((int(params[0]), int(params[1])))
+        return inner(method, params)
+
+    monkeypatch.setattr(fake._rpc, "_dispatch", dispatch)
+    return seen
+
+
+ON_AT_AN_OUTPUT = {"confirm": True}
+
+
+class TestAnOnThroughAnOutputThatAnOffOvertook:
+    """A sander on a digital output of the controller. Its "on" and its
+    "off" both go over the link, so the gateway looks for an "off" with
+    the link in hand: what is sent then is sent before the next "off", and
+    nothing has to be undone."""
+
+    @pytest.fixture
+    def more_settings(self):
+        # The gateway starts no sander that a stop would not switch off.
+        return {"safety.safe_outputs": [
+            {"kind": "digital", "index": 3, "name": "sander"}]}
+
+    def test_one_that_waited_for_the_link_through_an_off_is_not_sent(
+            self, client, fake, a_sander, a_read_has_the_link,
+            at_the_gateway, outputs_set, on_threads):
+        """The "on" waits for the link behind a slow read. The "off" goes
+        to the front, as every call of the stop path does, and is sent
+        first. Then the "on" was sent: the sander ran after the "off"."""
+        at_the_gateway.clear()
+        answers: list = []
+        t = on_threads(_send, client, "POST", f"{API}/sanding/sander/on",
+                       answers, json=ON_AT_AN_OUTPUT)
+        assert _until(lambda: _of_a_request("SetDO", at_the_gateway))
+        time.sleep(0.2)                  # it waits for the link from here
+        _an_off(client)
+        t.join(20)
+        status, body = answers[0]
+        assert status == 409, body
+        assert body["detail"]["code"] == OFF_CODE
+        assert body["detail"]["call"] == "SanderStart"
+        # "is being" or "has been": the "on" gets the link the moment the
+        # "off" gives it back, and the "off" may still be writing down
+        # what it did.
+        assert "switched off" in body["detail"]["message"]
+        assert "stopped_again" not in body["detail"]
+        assert outputs_set == [(3, 0)]
+        assert fake.state.do[3] == 0
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "off"
+
+    def test_one_that_arrives_while_an_off_is_under_way_is_refused(
+            self, client, fake, asked, a_sander, outputs_set, on_threads):
+        fake.answer_late("SetDO", 1.5)
+        off = on_threads(client.post, f"{API}/sanding/sander/off")
+        assert _until(lambda: "SetDO" in asked)
+        t0 = time.monotonic()
+        r = client.post(f"{API}/sanding/sander/on", json=ON_AT_AN_OUTPUT)
+        took = time.monotonic() - t0
+        off.join(20)
+        fake.answer_late("SetDO", 0)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["code"] == OFF_CODE
+        assert "is being switched off" in r.json()["detail"]["message"]
+        assert took < AT_ONCE_S
+        assert outputs_set == [(3, 0)]
+
+    def test_after_the_off_a_new_on_is_sent(self, client, fake, a_sander,
+                                            outputs_set):
+        _an_off(client)
+        r = client.post(f"{API}/sanding/sander/on", json=ON_AT_AN_OUTPUT)
+        assert r.status_code == 200, r.text
+        assert outputs_set == [(3, 0), (3, 1)]
+        assert fake.state.do[3] == 1
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "on"
+
+    def _the_same_sander(self, client, **more):
+        r = client.post(f"{API}/control", json={
+            "client_id": "test", "domains": ["config", "motion"]})
+        assert r.status_code == 201, r.text
+        held = {"X-FWS-Control-Token": r.json()["token"]}
+        r = client.put(f"{API}/sanding/hardware", headers=held, json={
+            "hardware": {**SANDER, **more},
+            "confirm": True, "reason": "test setup"})
+        assert r.status_code == 200, r.text
+        assert client.delete(f"{API}/control",
+                             headers=held).status_code == 204
+
+    @pytest.fixture
+    def a_sander_with_presets(self, client):
+        """The same sander, with output 4 selecting one of two speeds that
+        are programmed in its control box."""
+        self._the_same_sander(client, speed_control="presets",
+                              speed_select_outputs=[4],
+                              speed_presets_rpm=[2000, 4000])
+
+    @pytest.fixture
+    def a_sander_with_a_speed_output(self, client):
+        """The same sander, with analog output 1 scaling its speed."""
+        self._the_same_sander(client, speed_control="analog",
+                              speed_output=1)
+
+    def _an_on_with_a_speed_waits_through_an_off(
+            self, client, at_the_gateway, on_threads, first_call):
+        """An "on" that names a speed. Its first call to the controller
+        (`first_call`) waits for the link, and meanwhile the sander is
+        switched off. Returns the answer to the "on"."""
+        at_the_gateway.clear()
+        answers: list = []
+        t = on_threads(_send, client, "POST", f"{API}/sanding/sander/on",
+                       answers, json={"speed_rpm": 4000, "confirm": True})
+        assert _until(lambda: _of_a_request(first_call, at_the_gateway))
+        time.sleep(0.2)                  # it waits for the link from here
+        _an_off(client)
+        t.join(20)
+        return answers[0]
+
+    def test_nor_are_the_outputs_set_that_select_its_speed(
+            self, client, fake, a_sander_with_presets, a_read_has_the_link,
+            at_the_gateway, outputs_set, on_threads):
+        """They are set first, so that the sander never starts at a stale
+        selection. Of an "on" that an "off" overtook nothing is sent."""
+        status, body = self._an_on_with_a_speed_waits_through_an_off(
+            client, at_the_gateway, on_threads, "SetDO")
+        assert status == 409, body
+        assert body["detail"]["code"] == OFF_CODE
+        assert outputs_set == [(3, 0)]
+
+    def test_nor_is_the_output_set_that_scales_its_speed(
+            self, client, fake, asked, a_sander_with_a_speed_output,
+            a_read_has_the_link, at_the_gateway, outputs_set, on_threads):
+        status, body = self._an_on_with_a_speed_waits_through_an_off(
+            client, at_the_gateway, on_threads, "SetAO")
+        assert status == 409, body
+        assert body["detail"]["code"] == OFF_CODE
+        assert "SetAO" not in asked
+        assert outputs_set == [(3, 0)]
+
+    def _the_on_at_the_controller(self, fake, monkeypatch, then):
+        """The controller's answer to the sander's "on", with something
+        happening right before it is given."""
+        inner = fake._rpc._dispatch
+
+        def dispatch(method, params):
+            out = inner(method, params)
+            if method == "SetDO" and [int(v) for v in params[:2]] == [3, 1]:
+                then()
+            return out
+
+        monkeypatch.setattr(fake._rpc, "_dispatch", dispatch)
+
+    def _an_off_comes(self, client, at_the_gateway, on_threads):
+        """What starts an "off" and returns when its command is at the
+        driver, waiting for the link; and whether it got that far."""
+        reached: list[bool] = []
+
+        def comes():
+            on_threads(client.post, f"{API}/sanding/sander/off")
+            reached.append(_until(lambda: any(
+                call == "SetDO" and stop_path
+                for call, stop_path, _ in at_the_gateway)))
+
+        return comes, reached
+
+    def test_nor_does_one_stay_that_an_off_followed_to_the_controller(
+            self, client, fake, a_sander, at_the_gateway, outputs_set,
+            on_threads, monkeypatch):
+        """The "on" has the link and is on the wire when the "off" comes.
+        The "off" follows it on the same link. The request for the "on"
+        drives the output off itself all the same: its answer is then
+        true whatever becomes of the other request."""
+        comes, reached = self._an_off_comes(client, at_the_gateway,
+                                            on_threads)
+        self._the_on_at_the_controller(fake, monkeypatch, comes)
+        r = client.post(f"{API}/sanding/sander/on", json=ON_AT_AN_OUTPUT)
+        assert reached == [True], "the off never got to the driver"
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert detail["code"] == OFF_CODE
+        assert detail["call"] == "SanderStart"
+        assert detail["stopped_again"] == "ok"
+        assert "switched off again" in detail["message"]
+        # The "on", and the two that switch off: the route's and the
+        # "off" itself, in whichever order they got the link.
+        assert _until(lambda: len(outputs_set) == 3), outputs_set
+        assert outputs_set == [(3, 1), (3, 0), (3, 0)]
+        assert fake.state.do[3] == 0
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "off"
+        ev = client.get(f"{API}/events?action=sanding.sander.on").json()
+        assert ev["events"][0]["overtaken_by_off"] is True
+        assert ev["events"][0]["stopped_again"] == "ok"
+        assert ev["events"][0]["output"] == 3
+
+    def test_a_controller_that_does_not_take_the_second_off_is_said(
+            self, client, fake, a_sander, at_the_gateway, on_threads,
+            monkeypatch):
+        inner = fake._rpc._dispatch
+
+        def dispatch(method, params):
+            if method == "SetDO" and [int(v) for v in params[:2]] == [3, 0]:
+                return 14                # refused, whoever sends it
+            return inner(method, params)
+
+        monkeypatch.setattr(fake._rpc, "_dispatch", dispatch)
+        comes, reached = self._an_off_comes(client, at_the_gateway,
+                                            on_threads)
+        self._the_on_at_the_controller(fake, monkeypatch, comes)
+        r = client.post(f"{API}/sanding/sander/on", json=ON_AT_AN_OUTPUT)
+        assert reached == [True], "the off never got to the driver"
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
+        assert detail["code"] == OFF_CODE
+        assert detail["stopped_again"].startswith("error: ")
+        assert "may be running" in detail["message"]
+        assert fake.state.do[3] == 1
+        state = client.get(f"{API}/sanding/sander").json()
+        assert state["last_command"]["commanded"] == "off (failed)"
+
+    def test_an_off_cancels_nothing_else(
+            self, client, fake, a_sander, a_read_has_the_link,
+            at_the_gateway, outputs_set, on_threads):
+        """Another output, asked for before the "off" and still waiting
+        for the link, is set after it. The "off" is one call of the stop
+        path and no stop."""
+        at_the_gateway.clear()
+        answers: list = []
+        t = on_threads(_send, client, "PUT",
+                       f"{API}/io/digital/outputs/5", answers,
+                       json=OUTPUT_ON)
+        assert _until(lambda: _of_a_request("SetDO", at_the_gateway))
+        time.sleep(0.2)                  # it waits for the link from here
+        _an_off(client)
+        t.join(20)
+        status, body = answers[0]
+        assert status == 200, body
+        assert outputs_set == [(3, 0), (5, 1)]
+
+
+class TestTheOffItself:
+    def test_with_a_box_and_an_output_both_are_switched_before_it_waits(
+            self, client, fake, box, asked, on_threads, monkeypatch):
+        """The feed of a sander that does not stop is waited for three
+        seconds. The output is not what waits for that."""
+        _a_sander_on_the_network(
+            client, box, sander_output={"kind": "digital", "index": 3})
+        go_on = threading.Event()
+        real = onrobot.OnRobotSander.wait_for
+        waits: list[float] = []
+
+        def wait_for(link, predicate, timeout_s):
+            waits.append(timeout_s)
+            go_on.wait(10)
+            return real(link, predicate, timeout_s)
+
+        monkeypatch.setattr(onrobot.OnRobotSander, "wait_for", wait_for)
+        asked.clear()
+        off = on_threads(client.post, f"{API}/sanding/sander/off")
+        assert _until(lambda: waits), "the off never waited for the feed"
+        sent = list(asked)
+        go_on.set()
+        off.join(20)
+        assert "SetDO" in sent
+        assert box.calls == [STOP_AT_THE_BOX]
+
+
+class TestALookWithTheLinkInHand:
+    """_call takes a `first`: called with the link in hand, right before
+    the command is sent. It is how a command is held against something
+    that goes over the same link and is no stop (the sander's "off")."""
+
+    def test_it_is_called_with_the_link_in_hand(self, driver, asked):
+        held: list[bool] = []
+        driver._call("SetDO", 1, 1, 0, 0,
+                     first=lambda: held.append(driver._lock._held))
+        assert held == [True]
+        assert asked == ["SetDO"]
+
+    def test_what_it_raises_goes_to_the_caller_and_nothing_is_sent(
+            self, driver, asked):
+        class No(Exception):
+            pass
+
+        def no():
+            raise No
+
+        with pytest.raises(No):
+            driver._call("SetDO", 1, 1, 0, 0, first=no)
+        assert asked == []
+        # And the link is given back.
+        driver._call("SetDO", 1, 1, 0, 0)
+        assert asked == ["SetDO"]
+
+    def test_a_stop_is_looked_for_before_it(
+            self, driver, asked, at_the_driver, the_link_is_taken):
+        """The command waits for the link and a stop goes through. With
+        the link in hand the driver looks for a stop first: what a stop
+        overtook is refused as that, and the caller's own look is not
+        asked."""
+        looked: list[int] = []
+        t, box = _in_a_thread(_asked_for(lambda: driver._call(
+            "SetDO", 3, 1, 0, 0, first=lambda: looked.append(1))))
+        assert _until(lambda: "SetDO" in at_the_driver)
+        time.sleep(0.1)                  # it waits for the link from here
+        _a_stop_runs(driver)
+        t.join(10)
+        assert isinstance(box.get("err"), Overtaken), box
+        assert looked == []
+        assert asked == [SLOW_COMMAND, "StopMotion"]
+
+
+class TestWhenTheWorkWasAskedFor:
+    def test_it_can_be_read(self):
+        assert driver_mod.asked_at() is None
+        before = time.monotonic()
+        with asked_now():
+            at = driver_mod.asked_at()
+            with asked_now():            # one inside another: the outer's
+                assert driver_mod.asked_at() == at
+        assert before <= at <= time.monotonic()
+        assert driver_mod.asked_at() is None
 
 
 VALVE = {"name": "valve", "source": "machine", "kind": "coil", "index": 0,

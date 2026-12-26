@@ -23,6 +23,7 @@ from fws.client import (
     LeaseLost,
     NeedsConfirm,
     NeedsLease,
+    OvertakenByOff,
     OvertakenByStop,
     Refused,
     _refusal,
@@ -121,6 +122,7 @@ class TestRefusalsCarryTheirReason:
         assert issubclass(HeldByAnother, Refused)
         assert issubclass(NeedsConfirm, Refused)
         assert issubclass(OvertakenByStop, Refused)
+        assert issubclass(OvertakenByOff, Refused)
 
     def test_a_command_that_a_stop_overtook_raises_OvertakenByStop(self):
         """The gateway does not send a command while a stop runs, or after
@@ -161,6 +163,52 @@ class TestRefusalsCarryTheirReason:
         # And the code alone decides, whatever the status of the answer.
         assert type(_refusal(409, {"code": "overtaken_by_stop"},
                              "/x")) is OvertakenByStop
+        assert type(_refusal(409, {"code": "overtaken_by_off"},
+                             "/x")) is OvertakenByOff
+
+    def test_an_on_that_an_off_overtook_raises_OvertakenByOff(self):
+        """For the sander its "off" has the last word. An "on" that
+        arrives while the sander is being switched off is not carried out,
+        and the gateway says so."""
+        sander = {"compliance": "active_flange", "device": "test flange",
+                  "force_min_n": 5, "force_max_n": 100, "stroke_mm": 35,
+                  "tool_mass_kg": 5.2, "robot_payload_kg": 20,
+                  "pad_diameter_mm": 127, "orbit_mm": 5,
+                  "speed_min_rpm": 1000, "speed_max_rpm": 10000,
+                  "sander_output": {"kind": "digital", "index": 3}}
+        with gateway(**{"safety.safe_outputs": [
+                {"kind": "digital", "index": 3, "name": "sander"}]}) as g, \
+                FwsClient(g.url) as fws:
+            with fws.control("config", "motion"):
+                fws.put("/api/v1/sanding/hardware", {
+                    "hardware": sander, "confirm": True,
+                    "reason": "test setup"})
+            g.controller.answer_late("SetDO", 1.5)
+            off = threading.Thread(
+                target=FwsClient(g.url).post,
+                args=("/api/v1/sanding/sander/off",), daemon=True)
+            off.start()
+            deadline = time.monotonic() + 5.0
+            while not g.controller.unanswered and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert g.controller.unanswered, "the off never went out"
+            with fws.control("motion"), pytest.raises(OvertakenByOff) as e:
+                fws.post("/api/v1/sanding/sander/on", {"confirm": True})
+            off.join(20)
+            g.controller.answer_late("SetDO", 0)
+            assert e.value.status == 409
+            assert e.value.call == "SanderStart"
+            assert e.value.detail["code"] == "overtaken_by_off"
+            # The sentence, not the JSON it came in.
+            assert str(e.value) == (
+                "409 on /api/v1/sanding/sander/on: SanderStart: not sent: "
+                "the sander is being switched off (POST "
+                "/api/v1/sanding/sander/off). Ask again when that is done, "
+                "if this is still wanted.")
+            # After the "off" the same request is carried out.
+            with fws.control("motion"):
+                assert fws.post("/api/v1/sanding/sander/on",
+                                {"confirm": True})["commanded"] == "on"
 
 
 class TestTheLease:

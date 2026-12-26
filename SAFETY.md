@@ -59,6 +59,12 @@ in the order they reach it, and the gateway cannot hold that order. Where a
 stop and a start cross on their way to the box, the gateway tells the box
 to stop once more and says in its answer whether the box took that.
 
+Switching a sander off (`POST /api/v1/sanding/sander/off`) is not a stop:
+it switches the sander and touches nothing else. Since 0.1.0a25 it has the
+last word for the sander: an "on" that was asked for before it is not
+carried out after it, and is answered `409` with `detail.code`
+`overtaken_by_off`.
+
 The physical stop depends on none of this.
 
 ## Signals, grippers and other machines

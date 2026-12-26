@@ -20,6 +20,7 @@ import json
 import pathlib
 import threading
 import time
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
@@ -30,7 +31,7 @@ from . import onrobot, sanding_program, sequences, stopping, tool_table
 from . import sanding as model
 from .access import full_access
 from .control import LeaseRefused
-from .driver import Overtaken, RobotError
+from .driver import Overtaken, RobotError, asked_at
 from .finite_model import FiniteModel
 from .lua_lint import fatal, lint_text
 from .onrobot import OnRobotSander, SanderLinkError
@@ -51,8 +52,28 @@ PREFIX = "/api/v1/sanding"
 #: because of a stop (driver.Overtaken.call). No call to the controller has
 #: this name.
 SANDER_START = "SanderStart"
+#: `detail.code` of the answer to an "on" for the sander that is not
+#: carried out because of an "off" (POST /sander/off). The status is 409.
+OVERTAKEN_BY_OFF = "overtaken_by_off"
 UI_PATH = "/ui/sanding"
 _UI_FILE = pathlib.Path(__file__).parent / "ui" / "sanding.html"
+
+
+class _AnOffCameFirst(Exception):
+    """An "on" for the sander that is not carried out: the sander is being
+    switched off, or has been since the request for the "on" arrived."""
+
+    def __init__(self, *, under_way: bool) -> None:
+        super().__init__(
+            f"{SANDER_START}: not sent: the sander is being switched off "
+            f"(POST {PREFIX}/sander/off). Ask again when that is done, if "
+            f"this is still wanted." if under_way else
+            f"{SANDER_START}: not sent: the sander has been switched off "
+            f"since this was asked for (POST {PREFIX}/sander/off), and an "
+            f"\"on\" that was asked for before an \"off\" is not carried "
+            f"out after it. Ask again if it is still wanted.")
+
+
 # The force signal is judged over this window, sampled at this period.
 SIGNAL_WINDOW_S = 5.0
 SIGNAL_PERIOD_S = 0.2
@@ -186,6 +207,57 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             tmp.write_text(json.dumps({k: sander.get(k) for k in
                                        ("commanded", "speed_rpm", "at", "by")}))
             tmp.replace(path)
+
+    # FOR THE SANDER ITS "OFF" HAS THE LAST WORD.
+    #
+    # Switching the sander off is no stop routine: it keeps nothing from
+    # the link and cancels nothing else (the driver's a_stop does both).
+    # But an "on" that was asked for before an "off" must not be carried
+    # out after it. A program that watches a run sends the "off" by itself
+    # when the run has ended; a person presses "on" and then "off". Either
+    # way the later one is the "off", and an "on" that was still waiting,
+    # for the link or for the answer to a question, started the sander
+    # after it.
+    #
+    # `running`: the offs whose commands are under way. `ended_at`: when
+    # the commands of the latest one had been sent, as time.monotonic()
+    # gave it. Its wait for the sander's feed comes after that and does
+    # not count: an "on" that arrives then is the later of the two.
+    offs: dict[str, Any] = {"running": 0, "ended_at": float("-inf")}
+    offs_lock = threading.Lock()
+
+    @contextlib.contextmanager
+    def _an_off() -> Iterator[None]:
+        with offs_lock:
+            offs["running"] += 1
+        try:
+            yield
+        finally:
+            with offs_lock:
+                offs["running"] -= 1
+                offs["ended_at"] = time.monotonic()
+
+    def _not_after_an_off() -> None:
+        """Raise _AnOffCameFirst when the sander is being switched off, or
+        has been since the request arrived that asked for the "on" this is
+        called for. Nothing is sent to find that out."""
+        with offs_lock:
+            running, ended = offs["running"], offs["ended_at"]
+        if running:
+            raise _AnOffCameFirst(under_way=True)
+        # When the request arrived is the gateway's note (driver.asked_now,
+        # made for every request). Where these routes run without it there
+        # is nothing to hold against an "off" that has ended, and what
+        # cannot be shown to be the earlier one is sent. That the sander is
+        # being switched off right now, above, needs no such note.
+        asked = asked_at()
+        if asked is None:
+            return
+        # `<=`, as the driver has it for a stop: where the clock gives both
+        # the same reading, the "on" counts as the earlier one. That is the
+        # side on which nothing is sent.
+        if asked <= ended:
+            raise _AnOffCameFirst(under_way=False)
 
     def _store() -> SandingStore:
         return get_store()
@@ -745,6 +817,10 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             raise HTTPException(422, "confirm=true required: this starts a "
                                      "rotating tool")
         _gate("motion", token)
+        # Before the controller is asked anything on its behalf: an "on"
+        # that arrives while the sander is being switched off is told so
+        # at once.
+        _not_after_an_off()
         ext = _extraction(hw)
         if ext["state"] != "unmapped" and ext["running"] is not True:
             raise HTTPException(409, (
@@ -752,36 +828,63 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                 f"{hw.extraction_input}: {ext['state']})"))
         return ext
 
-    def _undo_a_start(link: OnRobotSander, rpm: int, ext, request,
-                      late: Overtaken):
-        """A stop began, or ran from beginning to end, between the look
-        for one and the box's answer to the start. That stop told the box
-        to stop the sander. In which order the box took the two cannot be
-        told from here, so the box is told to stop once more, and the
-        request is answered as one that a stop overtook. Always raises."""
+    def _undo_a_start(switch_off: Callable[[], None], rpm, ext, request,
+                      late: Overtaken | _AnOffCameFirst, **where: Any):
+        """The start went out, and before it had been answered a stop
+        began or ran (`late` is the driver's Overtaken), or the sander was
+        switched off (`late` is _AnOffCameFirst).
+
+        A sander on the network: that stop, or that "off", told the box to
+        stop the sander, and in which order the box took the two cannot be
+        told from here. A sander on an output of the controller: the "off"
+        follows the start on the same link, but whether it was taken is
+        the other request's to say, and what the gateway remembers as last
+        commanded would depend on which of the two wrote it down last.
+
+        So the sander is switched off once more (`switch_off`), and the
+        request is answered as one that was overtaken. `where` says where
+        the start went, for the record. Always raises."""
+        by_off = isinstance(late, _AnOffCameFirst)
+        at_the_box = "link" in where
         try:
-            link.stop()
+            switch_off()
             again = "ok"
-        except SanderLinkError as e:
+        except (SanderLinkError, RobotError, OSError) as e:
             again = f"error: {e}"
         _remember(commanded="off" if again == "ok" else "off (failed)",
-                      at=time.time(), by="a gateway stop")
-        # A start did go to the box, so it is in the record.
+                      at=time.time(),
+                      by="a sander off" if by_off else "a gateway stop")
+        # A start did go out, so it is in the record.
         audit("sanding.sander.on", actor=_actor(request), speed_rpm=rpm,
-              link=link.host, confirmed=False, extraction=ext["state"],
-              overtaken_by_stop=True, stopped_again=again)
-        said = (f"{SANDER_START}: sent, and a stop began before the "
-                f"sander's box had answered. ")
+              **where, confirmed=False, extraction=ext["state"],
+              **{"overtaken_by_off" if by_off else "overtaken_by_stop": True},
+              stopped_again=again)
+        said = f"{SANDER_START}: sent, and " + (
+            f"the sander was switched off (POST {PREFIX}/sander/off)"
+            if by_off else "a stop began")
+        said += (" before the sander's box had answered. " if at_the_box
+                 else " before the controller had answered. ")
         if again == "ok":
-            said += ("What was asked for before a stop is not carried out "
-                     "after it, so the box was told to stop again. Ask "
-                     "again if it is still wanted.")
+            said += ("An \"on\" that was asked for before an \"off\" is "
+                     "not carried out after it" if by_off else
+                     "What was asked for before a stop is not carried out "
+                     "after it")
+            said += (", so the box was told to stop again." if at_the_box
+                     else ", so the output was switched off again.")
+            said += " Ask again if it is still wanted."
         else:
-            said += (f"The box was told to stop again and did not take it "
-                     f"({again}): the sander may be running. Switch it off "
-                     f"(POST {PREFIX}/sander/off) and look at it.")
-        raise HTTPException(409, {"message": said,
-                                  "stopped_again": again}) from late
+            said += ("The box was told to stop again and did not take it"
+                     if at_the_box else
+                     "The controller was told to switch the output off "
+                     "again and did not take it")
+            said += (f" ({again}): the sander may be running. Switch it "
+                     f"off (POST {PREFIX}/sander/off) and look at it.")
+        detail: dict[str, Any] = {"message": said, "stopped_again": again}
+        if by_off:
+            # A stop's code and call are added where every refusal for a
+            # stop gets them (app._say_why). This one is the sander's own.
+            detail.update(code=OVERTAKEN_BY_OFF, call=SANDER_START)
+        raise HTTPException(409, detail) from late
 
     def _on_by_link(link: OnRobotSander, hw, body, request, token):
         if body.speed_rpm is None:
@@ -808,9 +911,12 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         # is held against a stop (RobotDriver._call). So the start is held
         # against one here: now, and once more when the box has answered,
         # because between the two nothing keeps a stop out. A change of
-        # speed is the same call to the box, and goes the same way.
+        # speed is the same call to the box, and goes the same way. The
+        # sander's own "off" is looked for at the same two moments, after
+        # the stop: where both came, the answer names the stop.
         d = get_driver()
         d.not_overtaken(SANDER_START)
+        _not_after_an_off()
         try:
             link.start(rpm)
         except SanderLinkError as e:
@@ -820,14 +926,17 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             raise HTTPException(503, f"sander not started: {e}") from e
         # Noted before the second look, not after it: a stop that begins
         # once the look is over is then later than this note, and the note
-        # gives way to it (GET /sander). One that the look finds is noted
-        # by what undoes the start.
+        # gives way to it (GET /sander). An "off" that begins then writes
+        # its own note after this one. What the look finds is noted by what
+        # undoes the start.
         _remember(commanded="on", speed_rpm=rpm,
                       at=time.time(), by=_actor(request))
         try:
             d.not_overtaken(SANDER_START)
-        except Overtaken as late:
-            _undo_a_start(link, rpm, ext, request, late)
+            _not_after_an_off()
+        except (Overtaken, _AnOffCameFirst) as late:
+            _undo_a_start(link.stop, rpm, ext, request, late,
+                          link=link.host)
         live = link.wait_for(
             lambda st: st["target_rpm"] == rpm and not st["stopped"], 2.0)
         confirmed = bool(live["fresh"] and live.get("target_rpm") == rpm
@@ -857,11 +966,32 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         box is told to stop once more, and `detail.stopped_again` says
         whether it took that: "ok", or the error, and then the sander may
         be running.
+
+        For the sander its "off" has the last word (POST
+        /api/v1/sanding/sander/off). An "on" that arrives while the sander
+        is being switched off, or that was asked for before an "off" and
+        is still under way when it comes, is not carried out: 409 with
+        `detail.code` "overtaken_by_off", `detail.call` "SanderStart" and
+        `detail.message`. Where the "on" had already gone out, to the box
+        or to the controller, the gateway switches the sander off once
+        more and `detail.stopped_again` says whether that was taken. An
+        "on" that arrives after the "off" has been sent is carried out:
+        of two presses the later one wins.
         """
+        try:
+            return _on(body, request, x_fws_control_token)
+        except _AnOffCameFirst as late:
+            # Not sent. (One that was sent and then switched off again is
+            # answered by _undo_a_start.)
+            raise HTTPException(409, {
+                "code": OVERTAKEN_BY_OFF, "call": SANDER_START,
+                "message": str(late)}) from late
+
+    def _on(body: SanderStartBody, request: Request, token: str | None):
         hw = _store().hardware()
         link = _link(hw)
         if link is not None:
-            return _on_by_link(link, hw, body, request, x_fws_control_token)
+            return _on_by_link(link, hw, body, request, token)
         if hw.sander_output is None:
             raise HTTPException(409, "no sander output or network link is "
                                      "configured "
@@ -883,23 +1013,37 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                    else {"digital": {}, "analog": {}})
         except SandingError as e:
             _refuse(e)
-        ext = _start_checks(hw, body, x_fws_control_token)
+        ext = _start_checks(hw, body, token)
         d = get_driver()
+        run = hw.sander_output.index
+        # The "off" for this sander goes over the same link. So the look
+        # for one is taken with the link in hand (`first`): what is sent
+        # after it goes out before an "off" that comes later.
+        look = _not_after_an_off
         try:
             # Speed first, so the sander never starts at a stale selection.
             for idx, val in cmd["digital"].items():
-                d._ok(d._call("SetDO", int(idx), int(val), 0, 0), "SetDO")
+                d._ok(d._call("SetDO", int(idx), int(val), 0, 0,
+                              first=look), "SetDO")
             for idx, pct in cmd["analog"].items():
-                d._ok(d._call("SetAO", int(idx), float(pct) * 40.95, 0),
-                      "SetAO")
-            d._ok(d._call("SetDO", hw.sander_output.index, 1, 0, 0), "SetDO")
+                d._ok(d._call("SetAO", int(idx), float(pct) * 40.95, 0,
+                              first=look), "SetAO")
+            d._ok(d._call("SetDO", run, 1, 0, 0, first=look), "SetDO")
         except RobotError as e:
             # Half-applied is the worst state: make it off before reporting.
             with contextlib.suppress(RobotError, OSError):
-                d.set_safe_digital(hw.sander_output.index, 0)
+                d.set_safe_digital(run, 0)
             raise HTTPException(503, f"sander not started: {e}") from e
         _remember(commanded="on", speed_rpm=body.speed_rpm,
                       at=time.time(), by=_actor(request))
+        # An "off" that came while the controller was answering follows
+        # the "on" on the link. This request does not leave it at that:
+        # see _undo_a_start.
+        try:
+            _not_after_an_off()
+        except _AnOffCameFirst as late:
+            _undo_a_start(lambda: d.set_safe_digital(run, 0),
+                          body.speed_rpm, ext, request, late, output=run)
         audit("sanding.sander.on", actor=_actor(request),
               speed_rpm=body.speed_rpm, output=hw.sander_output.index,
               extraction=ext["state"])
@@ -918,6 +1062,16 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         It does not wait for a worker thread either: it runs on threads
         kept for switching a tool off, which are not the ones a stop runs
         on.
+
+        It is no stop routine, so it keeps nothing from the controller and
+        cancels nothing else. For the sander it has the last word: an "on"
+        (POST /api/v1/sanding/sander/on) that was asked for before it is
+        not carried out after it, and one that arrives while this is under
+        way is refused. Both are answered 409 with `detail.code`
+        "overtaken_by_off".
+
+        Where the sander has a network link and an output, both are
+        switched before this waits for the sander's feed to confirm.
         """
         def now() -> dict:
             hw = _store().hardware()
@@ -928,27 +1082,34 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                 raise HTTPException(409, "no sander output or network link is "
                                          "configured")
             results: list[str] = []
+            # Its commands, and what is remembered of them, as one piece:
+            # an "on" that was asked for before this piece has ended is not
+            # carried out (_not_after_an_off). The wait for the sander's
+            # feed comes after it and keeps nobody out.
+            with _an_off():
+                if link is not None:
+                    try:
+                        link.stop()
+                        results.append("ok")
+                    except SanderLinkError as e:
+                        results.append(f"error: {e}")
+                if has_output:
+                    try:
+                        get_driver().set_safe_digital(
+                            hw.sander_output.index, 0)
+                        results.append("ok")
+                    except (RobotError, OSError) as e:
+                        results.append(f"error: {e}")
+                bad = [r for r in results if r != "ok"]
+                result = "; ".join(bad) if bad else "ok"
+                _remember(commanded="off" if not bad else "off (failed)",
+                              at=time.time(), by=_actor(request))
             confirmed = False
             live = None
             if link is not None:
-                try:
-                    link.stop()
-                    results.append("ok")
-                except SanderLinkError as e:
-                    results.append(f"error: {e}")
                 live = link.wait_for(lambda st: st["stopped"]
                                      and st["target_rpm"] == 0, 3.0)
                 confirmed = bool(live["fresh"] and live.get("stopped"))
-            if has_output:
-                try:
-                    get_driver().set_safe_digital(hw.sander_output.index, 0)
-                    results.append("ok")
-                except (RobotError, OSError) as e:
-                    results.append(f"error: {e}")
-            bad = [r for r in results if r != "ok"]
-            result = "; ".join(bad) if bad else "ok"
-            _remember(commanded="off" if not bad else "off (failed)",
-                          at=time.time(), by=_actor(request))
             audit("sanding.sander.off", actor=_actor(request), result=result,
                   output=hw.sander_output.index if has_output else None,
                   link=link.host if link else None, confirmed=confirmed)

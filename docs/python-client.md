@@ -245,7 +245,7 @@ FWS says a great deal through its refusals — which bound was exceeded, which l
 ```python
 from fws.client import (
     FwsError, Refused, NeedsLease, HeldByAnother, NeedsConfirm,
-    OvertakenByStop, LeaseLost,
+    OvertakenByStop, OvertakenByOff, LeaseLost,
 )
 ```
 
@@ -255,6 +255,7 @@ from fws.client import (
 | `HeldByAnother` | 423 | `Refused` | Another client holds this domain — or you hold only a subset | Wait for it, or acquire every domain the block needs |
 | `NeedsConfirm` | 400 | `Refused` | The command has a stated consequence | Re-send with `confirm=true` if you mean it |
 | `OvertakenByStop` | 409 | `Refused` | The command was not sent: a stop is running, or has run since the request reached the gateway | Decide again whether it is still wanted; the client never re-sends it by itself. `.call` is the command. For a sander on the network, `detail["stopped_again"]` is there when the start had gone out and was undone |
+| `OvertakenByOff` | 409 | `Refused` | An "on" for the sander was not carried out: the sander is being switched off, or has been since the request reached the gateway | Decide again whether the sander is still wanted; the client never re-sends it by itself. `.call` is `SanderStart`. `detail["stopped_again"]` is there when the "on" had gone out and the sander was switched off once more |
 | `Refused` | other | `FwsError` | Any other refusal | Read `.detail` and act on it |
 | `LeaseLost` | — | `FwsError` | A heartbeat failed; the watchdog is about to stop the arm | Stop commanding; re-acquire |
 

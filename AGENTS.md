@@ -81,6 +81,11 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   before the command is sent and the docs say what is left (the
   controller's shell, `services_api.py`). What switches something off
   never asks.
+- The "on" of a sander is held against the sander's own "off" as well
+  (`sanding_api._not_after_an_off`), which is no stop routine: at the same
+  two moments for a sander on the network, and with the link in hand
+  (`RobotDriver._call(first=...)`) for one on an output. The "off" itself
+  waits for nothing and cancels nothing else.
   `tests/test_the_ways_out_of_the_gateway.py` lists every module that opens
   a connection, and fails for a new one.
 - Firmware facts live in `fws/support_matrix.py`. Change them only with a

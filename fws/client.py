@@ -115,6 +115,29 @@ class OvertakenByStop(Refused):
             self.args = (f"{status} on {path}: {detail['message']}",)
 
 
+class OvertakenByOff(Refused):
+    """409 with `detail.code` "overtaken_by_off" -- an "on" for the sander
+    that was not carried out: the sander is being switched off, or has
+    been since this request reached the gateway (POST
+    /api/v1/sanding/sander/off). For the sander its "off" has the last
+    word.
+
+    Nothing is wrong with the request. Decide again whether the sander is
+    still wanted, and send the "on" again if it is: this client never does
+    that by itself. `call` is "SanderStart".
+
+    The "on" can have gone out all the same, when the "off" came before
+    it had been answered. The gateway has then switched the sander off
+    once more, and `detail["stopped_again"]` says whether that was taken:
+    "ok", or the error, and then the sander may be running."""
+
+    def __init__(self, status: int, detail: Any, path: str) -> None:
+        super().__init__(status, detail, path)
+        self.call = detail.get("call")
+        if isinstance(detail.get("message"), str):
+            self.args = (f"{status} on {path}: {detail['message']}",)
+
+
 class LeaseLost(FwsError):
     """A heartbeat failed. The gateway's watchdog is about to stop the arm."""
 
@@ -453,4 +476,6 @@ def _refusal(status: int, detail: Any, path: str) -> Refused:
         return NeedsConfirm(status, detail, path)
     if isinstance(detail, dict) and detail.get("code") == "overtaken_by_stop":
         return OvertakenByStop(status, detail, path)
+    if isinstance(detail, dict) and detail.get("code") == "overtaken_by_off":
+        return OvertakenByOff(status, detail, path)
     return Refused(status, detail, path)
