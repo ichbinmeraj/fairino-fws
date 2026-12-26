@@ -75,6 +75,18 @@ geometry for a preview. It is not a program and nothing is sent to the robot.
 Speed outputs are written before the run output. `POST /sander/off` is never
 gated. FWS records what it commanded; it cannot read the output back.
 
+`GET /sander` answers "is the sander running?" in one word, `state.value`,
+and says in `state.source` where the word comes from. For a sander on an
+output it is that record: "on" after an "on", and "off" after an "off"
+that the controller took. An "off" that was not carried out is on record
+as "off (failed)", and that is no "off": `state.value` is then "unknown"
+until an "off" goes through, because the sander may be running. Look at
+it, and switch it off again. That is so after an earlier "off" that did
+go through as well: the gateway cannot see who else has started the sander
+since. A program on the controller sets the output, and a sander's box
+takes a start from anybody. "unknown" is also the answer where nothing is
+on record.
+
 For the sander its "off" has the last word. An "on" that was asked for
 before an "off" is not carried out after it, and one that arrives while
 the sander is being switched off is refused: `409` with `detail.code`
@@ -119,7 +131,13 @@ With a link set, `sander_output` and `speed_control` are not used:
   console shows it as one. A warning alone does not refuse a start.
 - Every gateway stop, including the open stop route and the lease watchdog,
   tells the box to stop the sander at the same moment it drives the safe
-  outputs. The result carries `SanderStop`.
+  outputs. The result carries `SanderStop`: "ok" when the box took the
+  command. When the box did not answer, it is an error and the stop counts
+  as failed, wherever the sander may be running: the last command on
+  record is an "on" or an "off" that was not carried out, or the feed says
+  that the motor runs. Where the gateway never started the sander, or has
+  switched it off since, it reads "not reached; the gateway had not
+  started the sander", and the stop does not count as failed for it.
 
 What this is not. The box's start command is an unauthenticated web request,
 so anything that can reach the box can start the sander; keep it off shared

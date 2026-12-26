@@ -19,6 +19,38 @@
   The gateway's own sander tests run on it now. Simulator only.
 
 ### Fixed
+- **An "off" that was not carried out is no longer read as an "off".**
+  When the controller does not take the write that switches a sander's
+  output off, or the sander's box does not answer its stop, the gateway
+  records "off (failed)" as what it last commanded. Whoever read that
+  record took every word but "on" for an "off":
+  - `GET /api/v1/sanding/sander` answered `state.value: "off"`, "commanded
+    by the gateway, not read back", for a sander on an output of the
+    controller whose output was still on. It answers "unknown" now, says
+    in `state.source` that the last "off" was not carried out, and carries
+    the record in `state.last_command`, until an "off" goes through. A
+    restart does not change that.
+  - A gateway stop that could not reach the box of a sander on the network
+    answered `SanderStop: "not reached; the gateway had not started the
+    sander"` and did not count as failed, after an "off" that had not
+    reached the box either. It is an error now, and the stop's `failed`
+    names it.
+  - The console's sander card read "commanded off — not read back". It
+    reads "state UNKNOWN" now, with a line that says that the last "off"
+    was not carried out and that the sander may still be spinning. Where
+    the sander's feed does not answer, the same line follows the one about
+    the feed.
+  - The gateway's own page (`/ui/sanding`) showed the record in the grey of
+    a sander that stands. It is red now, and the line under it says that
+    the sander may be running.
+
+  A word in the record that the gateway does not know, which another
+  version may have written, is not read as an "off" either. An "off" that
+  fails is on record as "off (failed)" also after one that went through:
+  the gateway cannot see who else has started the sander since. Read in
+  the code and reproduced on the simulator, with the stand-in for a
+  sander's box; not seen on a cell.
+
 - **The gateway no longer says "off" of a sander that nothing switched
   off.** A stop switches the sander off without passing through the
   sander's routes, so `GET /api/v1/sanding/sander` is where the record of

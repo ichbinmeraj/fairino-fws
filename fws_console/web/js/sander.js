@@ -37,6 +37,41 @@ export function warningLines(live) {
   return out;
 }
 
+/** The tag of a sander on a controller output, which cannot be read back:
+ * what the gateway last commanded. Only the record "off" is shown as off.
+ * An "off (failed)" was not carried out, so the sander may be running, and
+ * a record this card does not know says nothing it could take for an
+ * "off". */
+export function commandedTag(command) {
+  if (command == null) return { cls: 'tag', text: 'no record — unknown' };
+  if (command === 'on') {
+    return { cls: 'tag warn', text: 'commanded on — not read back' };
+  }
+  if (command === 'off') {
+    return { cls: 'tag', text: 'commanded off — not read back' };
+  }
+  return { cls: 'tag bad', text: 'state UNKNOWN' };
+}
+
+/** The line for a sander that cannot be seen (a feed that does not answer,
+ * an output that cannot be read back) and that the gateway has not switched
+ * off. Empty where the last command was an "off" that went through, or
+ * where there is none. The card puts it into the page through esc(). */
+export function mayRunLine(command) {
+  if (command === 'on') {
+    return 'It was last commanded ON. It may still be spinning: check '
+      + 'it by eye before anyone goes near it.';
+  }
+  if (command === 'off (failed)') {
+    return 'The last "off" was not carried out. It may still be spinning: '
+      + 'check it by eye before anyone goes near it, and press Stop again.';
+  }
+  if (command == null || command === 'off') return '';
+  return `The gateway's record of the sander reads "${command}", which `
+    + 'this page does not know. It may be spinning: check it by eye before '
+    + 'anyone goes near it.';
+}
+
 /** Speeds offered for a range: every 1000, plus both ends. */
 export function speedChoices(range) {
   const [lo, hi] = range || [];
@@ -114,19 +149,20 @@ export function sanderCard(host, api, log, toast) {
       why.push(`The sander's status feed is not answering${
         live.feed ? ` (${live.feed})` : ''}. Start is refused until it does.`);
       // A lost link is never "off": say what was last commanded.
-      const last = (s.state && s.state.last_command)
-        ?? (s.last_command || {}).commanded;
-      if (last === 'on') {
-        why.push('It was last commanded ON. It may still be spinning: check '
-          + 'it by eye before anyone goes near it.');
-      }
+      const line = mayRunLine((s.state && s.state.last_command)
+        ?? (s.last_command || {}).commanded);
+      if (line) why.push(line);
     } else {
       // A sander on a controller output cannot be read back.
       const c = s.last_command || {};
-      tag.className = c.commanded === 'on' ? 'tag warn' : 'tag';
-      tag.textContent = c.commanded == null ? 'no record — unknown'
-        : c.commanded === 'on' ? 'commanded on — not read back'
-          : 'commanded off — not read back';
+      const shown = commandedTag(c.commanded);
+      tag.className = shown.cls;
+      tag.textContent = shown.text;
+      // An "on" is in the tag. What is neither "on" nor "off" gets a line.
+      if (c.commanded !== 'on') {
+        const line = mayRunLine(c.commanded);
+        if (line) why.push(line);
+      }
       if (s.state && s.state.source && /restart/.test(s.state.source)) {
         why.push('Recorded before the gateway last restarted.');
       }
