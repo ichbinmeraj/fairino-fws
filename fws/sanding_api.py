@@ -7,7 +7,8 @@ nothing here starts a move, and the coverage plan is geometry, not a program.
 
 Switching the sander on is the one hazardous thing in this module, and it is
 only accepted when a stop would switch it off again: the sander's output must
-be listed in [safety] safe_outputs, and the caller must hold the motion lease
+be listed in [safety] safe_outputs, every stop must set it to 0 and to
+nothing else (a_stop_would_start), and the caller must hold the motion lease
 so the watchdog covers a client that disappears. Switching it off is never
 gated.
 """
@@ -157,6 +158,55 @@ class TraceBody(FiniteModel):
     abort_n: float | None = Field(default=None, gt=0, le=500)
 
 
+def stop_sets(out, safe_outputs, signals=None) -> stopping.Write | None:
+    """What a stop sets the sander's output to: of the writes a stop makes
+    to that output (stopping.stop_writes), the first that is not 0, and
+    where each is 0 the first of them. None where no stop writes that
+    output, or no output runs the sander (`out` is None).
+
+    A sander on an output is on at 1 and off at 0. That its output is
+    among [safety] safe_outputs does not say that a stop switches it off:
+    a safe value can be 1, an output can be listed twice, and a named
+    signal with a safe value can sit on the same output and is driven
+    after the list. One write that is not 0 is enough, whatever comes
+    after it: a sander takes it as its start.
+    """
+    if out is None:
+        return None
+    writes = [w for w in stopping.stop_writes(safe_outputs, signals)
+              if w.kind == out.kind and w.index == out.index]
+    return next((w for w in writes if w.value != 0),
+                writes[0] if writes else None)
+
+
+def a_stop_would_start(out, safe_outputs, signals=None) -> str | None:
+    """Why a stop would not switch the sander on this output off but set
+    the output to something else, in one sentence. None where every stop
+    sets it to 0, where none writes it, and where no output runs the
+    sander.
+
+    The start is refused with it, the check of the cell is blocked with
+    it, and the gateway's health carries it as a warning. Only a 1 on a
+    digital output is called a start: that is the gateway's own "on".
+    What the controller makes of another number, and a sander of a
+    percentage on an analog output, is not known here.
+    """
+    w = stop_sets(out, safe_outputs, signals)
+    if w is None or w.value == 0:
+        return None
+    digital = w.kind == "digital"
+    to = f"{w.value:g}" if digital else f"{w.value:g} %"
+    does = ("which would start the sander" if digital and w.value == 1
+            else "which is not the 0 that switches the sander off, and "
+                 "may start it")
+    source = (f"[safety] safe_outputs gives that output a safe value of {to}"
+              if w.signal is None else
+              f'the safe value of the named signal "{w.signal}" puts {to} '
+              f"on that output")
+    return (f"every gateway stop sets {w.kind} output {w.index} to {to}, "
+            f"{does}: {source}")
+
+
 class SanderStartBody(FiniteModel):
     speed_rpm: float | None = Field(
         default=None, gt=0, le=30000,
@@ -168,7 +218,11 @@ class SanderStartBody(FiniteModel):
 
 def build(get_driver, get_telemetry, get_settings, get_store,
           get_control, audit, make_link=OnRobotSander,
-          get_poses=None) -> APIRouter:
+          get_poses=None, get_signals=None) -> APIRouter:
+    """`get_signals` gives the named-signal layer that a stop drives
+    (signals.SignalIO), as safe_stop is given it. Without it only [safety]
+    safe_outputs is looked at for what a stop does to the sander's
+    output."""
     router = APIRouter()
     link_box: dict[str, Any] = {}
     link_lock = threading.Lock()
@@ -846,6 +900,12 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             s.kind == out.kind and s.index == out.index
             for s in get_settings().safety.safe_outputs)
 
+    def _a_stop_writes(hw: SandingHardware) -> tuple:
+        """What stop_sets() and a_stop_would_start() are asked with: the
+        sander's output and the two lists that a stop drives."""
+        return (hw.sander_output, get_settings().safety.safe_outputs,
+                get_signals() if get_signals is not None else None)
+
     def _link(hw: SandingHardware) -> OnRobotSander | None:
         """The network sander for this hardware profile, opened on first use
         and replaced when the profile names a different box."""
@@ -986,6 +1046,17 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         and its feed does not show it running. That stop answers "not
         reached" for it, and the record stays as it is.
 
+        `safe_value` is what a stop sets the sander's output to: 0, or
+        the first value a stop writes to it that is not 0. A stop writes
+        the outputs in [safety] safe_outputs as they are listed, also one
+        that is listed twice, and then the named signals that have a safe
+        value (GET /api/v1/io/signals). `null` where no stop writes that
+        output, and where no output runs the sander. `in_safe_outputs`
+        says only that the settings file lists the output. While
+        `safe_value` is not 0 a stop would not switch the sander off, and
+        with 1 it would start it: POST /api/v1/sanding/sander/on is
+        refused, and GET /api/v1/system/health says so.
+
         It follows only a stop that switches this sander off: a sander on
         the network, which every such stop tells to stop, or one on an
         output that is in [safety] safe_outputs with 0 as its safe value.
@@ -1005,6 +1076,8 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             "output": hw.sander_output.model_dump() if hw.sander_output
             else None,
             "in_safe_outputs": _in_safe_outputs(hw),
+            "safe_value": getattr(stop_sets(*_a_stop_writes(hw)), "value",
+                                  None),
             "speed_control": "network" if link else hw.speed_control,
             "speeds_rpm": (hw.speed_presets_rpm
                            if hw.speed_control == "presets" and not link
@@ -1210,9 +1283,14 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         Refused unless a stop would switch it off again. With a network link
         every gateway stop tells the box to stop the sander, and the start is
         only sent while the sander's status feed answers. With a controller
-        output, that output must be in [safety] safe_outputs. Either way the
-        motion lease must be held so the watchdog covers this client, and
-        where an extraction input is mapped it must read on.
+        output, that output must be in [safety] safe_outputs, and every stop
+        must set it to 0 and to nothing else: 409 where a stop would set it
+        to 1 or to another value, because [safety] safe_outputs gives it
+        such a safe value, lists it twice, or a named signal with a safe
+        value sits on it (`safe_value` in GET /api/v1/sanding/sander).
+        Either way the motion lease must be held so the watchdog covers
+        this client, and where an extraction input is mapped it must read
+        on.
 
         A start that a stop has overtaken is not carried out: 409 with
         `detail.code` "overtaken_by_stop", as for a command to the
@@ -1255,6 +1333,13 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         if hw.sander_output.kind != "digital":
             raise HTTPException(409, "the sander's run output must be "
                                      "digital")
+        # What a stop would do comes before what it would not: an output
+        # that a stop sets to 1 is worse than one it leaves alone.
+        starts = a_stop_would_start(*_a_stop_writes(hw))
+        if starts and not full_access():
+            raise HTTPException(409, (
+                f"{starts}. The sander is not started until every stop "
+                f"sets that output to 0 and to nothing else."))
         if not (_in_safe_outputs(hw) or full_access()):
             raise HTTPException(409, (
                 f"digital output {hw.sander_output.index} is not in "
@@ -1476,6 +1561,9 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         elif hw.sander_output is None:
             add("sander_output", "blocked", "Sander switched off by a stop",
                 "neither an output nor a network link runs the sander")
+        elif (starts := a_stop_would_start(*_a_stop_writes(hw))):
+            add("sander_output", "blocked", "Sander switched off by a stop",
+                starts)
         elif not _in_safe_outputs(hw):
             add("sander_output", "blocked", "Sander switched off by a stop",
                 f"{hw.sander_output.kind} output {hw.sander_output.index} "
@@ -1483,7 +1571,8 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         else:
             add("sander_output", "ok", "Sander switched off by a stop",
                 f"{hw.sander_output.kind} output {hw.sander_output.index} "
-                f"is driven safe first on every stop")
+                f"is set to 0 first on every gateway stop, and again once "
+                f"the program is stopped")
 
         ext = _extraction(hw)
         add("extraction",

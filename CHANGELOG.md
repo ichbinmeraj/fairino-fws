@@ -19,6 +19,48 @@
   The gateway's own sander tests run on it now. Simulator only.
 
 ### Fixed
+- **A sander is not started where a stop would start it too.** The gateway
+  starts a sander on an output of the controller only where a stop
+  switches it off again, and took the output's being listed in `[safety]
+  safe_outputs` for that. A stop can set a listed output to 1 all the
+  same:
+  - The list gives the output a safe value of 1. That is right for a
+    valve that is shut while it is on, and wrong for a sander, which is
+    on at 1.
+  - The list names the output twice, once with 1. A stop writes both, in
+    the order of the settings file.
+  - A named signal with a safe value sits on the same output
+    (`PUT /api/v1/io/signals`). A stop drives the named signals after the
+    list, so one whose safe value puts 1 on the wire has the last word.
+
+  In each of these `POST /api/v1/sanding/sander/on` was let through, and
+  `GET /api/v1/sanding/readiness` read "driven safe first on every stop"
+  for the sander's output. Every stop, and the lease watchdog, would then
+  have set that output to 1, which is the gateway's own "on" for the
+  sander. Now:
+  - `GET /api/v1/sanding/sander` has `safe_value`: what a stop sets the
+    sander's output to. 0, or the first value a stop writes to it that is
+    not 0, or `null` where no stop writes it and where no output runs the
+    sander. `in_safe_outputs` is what it was: whether the settings file
+    lists the output.
+  - While `safe_value` is not 0, the start is refused with 409 and the
+    reason: which output, which value, and whether it comes from `[safety]
+    safe_outputs` or from which named signal. `sander_output` in the
+    readiness answer is `blocked` with the same reason, and
+    `GET /api/v1/system/health` carries it as a warning, also on a cell
+    whose sander is started by a program or by hand.
+  - The gateway's sanding page and the console's sander card hold Start
+    and say why.
+  - The readiness detail of an output that passes reads "is set to 0
+    first on every gateway stop, and again once the program is stopped".
+
+  Only a 1 on a digital output is called a start. What the controller
+  makes of another number, or a sander of a percentage on an analog
+  output, is not known to the gateway: it says "may start it" and refuses
+  all the same. What a stop writes is not changed, and neither is the
+  start of a sander on the network. Found by reading the code and
+  reproduced on the simulator; not seen on a cell.
+  ([Sanding](docs/sanding.md#what-a-stop-sets-the-sanders-output-to))
 - **After a gateway stop, the sander's record says what that stop did to
   the sander.** A stop switches the sander off without passing through
   the sander's routes, and `GET /api/v1/sanding/sander` brings

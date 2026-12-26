@@ -345,6 +345,14 @@ function renderSander(s) {
   if (s.link) why = live && live.fresh ? (live.error_flags ? "The sander reports a fault." : "")
     : "The sander's box is not answering. Start is refused until it is.";
   else if (!s.output) why = "No sander output or network address is configured below.";
+  // What a stop sets the sander's output to. Only a 1 on a digital output
+  // is the gateway's own "on"; of any other value it is not known here
+  // what it does to a sander.
+  else if (s.safe_value != null && s.safe_value !== 0) why = "Every stop sets output " +
+    s.output.index + " to " + s.safe_value + (s.output.kind === "analog" ? " %" : "") +
+    (s.output.kind === "digital" && s.safe_value === 1 ? ", which would start the sander."
+      : ", which does not switch the sander off and may start it.") +
+    " Start is refused until a stop sets that output to 0.";
   else if (!s.in_safe_outputs) why = "Output " + s.output.index +
     " is not in the gateway's safe outputs, so a stop would not switch the sander off. Start is refused until it is.";
   if (!why && s.extraction.state !== "unmapped" && s.extraction.running !== true)

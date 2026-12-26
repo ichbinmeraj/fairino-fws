@@ -67,6 +67,11 @@ SAFE_MODBUS_TIMEOUT_S = 0.5
 #: of a stop (driver.Overtaken.call). No call to the controller has this
 #: name.
 MODBUS_WRITE = "ModbusWrite"
+#: An output of the controller as a signal names its kind, and as [safety]
+#: safe_outputs names it. The analog output on the tool flange has no
+#: entry there; its name here is made the same way.
+SAFE_OUTPUT_KINDS = {"do": "digital", "tool_do": "tool_digital",
+                     "ao": "analog", "tool_ao": "tool_analog"}
 
 # kind -> (how many, writable, digital, frame status key, trust key)
 CONTROLLER_KINDS: dict[str, tuple[int, bool, bool, str, str]] = {
@@ -407,8 +412,7 @@ class SignalStore:
         stays as it is when the arm stops. One in both with two different
         values is reported too, because the last one driven wins.
         """
-        config_kind = {"do": "digital", "ao": "analog",
-                       "tool_do": "tool_digital"}
+        config_kind = SAFE_OUTPUT_KINDS
         listed = {(o.kind, o.index): float(o.safe_value)
                   for o in safe_outputs}
         gaps = []
@@ -707,6 +711,41 @@ class SignalIO:
                 entry["_thread"] = t
                 t.start()
         return results
+
+    def stop_writes(self) -> list[tuple[str, int, float, str]]:
+        """What drive_safe() writes to outputs of the controller, in the
+        order it writes them. For each write: the output's kind as [safety]
+        safe_outputs names it (SAFE_OUTPUT_KINDS), its number, the value
+        on the wire and the signal's name. A digital output gets 0 or 1,
+        from an inverted signal the other way round. An analog one gets
+        percent of its range.
+
+        A signal on a Modbus device is no output of the controller and is
+        left out. So is one whose safe value cannot be sent, which
+        drive_safe() reports and does not write. Nothing is sent to find
+        any of this out.
+
+        It is for whoever has to know what a stop does to one output
+        before a stop comes (stopping.stop_writes): the sander's, where a
+        1 is a start.
+        """
+        writes: list[tuple[str, int, float, str]] = []
+        for sig in self.store.safe_signals():
+            # A signal on a Modbus device has none of these kinds.
+            kind = SAFE_OUTPUT_KINDS.get(sig.kind)
+            if kind is None:
+                continue
+            try:
+                raw = sig.to_raw(float(sig.safe_value or 0))
+            except SignalError:
+                continue
+            # As _send puts it on the wire, or refuses to.
+            if sig.digital:
+                raw = int(raw)
+            elif not 0 <= raw <= 100:
+                continue
+            writes.append((kind, sig.index, raw, sig.name))
+        return writes
 
     def _drive_one(self, sig: Signal, entry: dict[str, Any], driver) -> None:
         try:
