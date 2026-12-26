@@ -65,7 +65,7 @@ attention is the one thing seen.
 
 | Page | What it binds to |
 |---|---|
-| **Operate** | 10 Hz WebSocket telemetry, a 3D view of the arm in its real shape with each joint's angle and its room to the limit written at the joint, one jog pad for joint or Cartesian steps, per-joint limit headroom, joint torque, wrist force, and the **Zones** drawer: tables, columns and walls the gateway keeps the arm out of, drawn on the stage with live clearance |
+| **Operate** | 10 Hz WebSocket telemetry, a 3D view of the arm in its real shape with each joint's angle and its room to the limit written at the joint, one jog pad for joint or Cartesian steps, per-joint limit headroom, joint torque, wrist force, the Master card (control, arm power, the mode and the global speed), and the **Zones** drawer: tables, columns and walls the gateway keeps the arm out of, drawn on the stage with live clearance |
 
 A force block or a joint torque that nothing has confirmed on this robot
 software yet is drawn with the label "unconfirmed": it is the controller's
@@ -75,6 +75,21 @@ and the unit comes, when a person attests the reading. A card with nothing to dr
 says why in one line: the robot has not been heard yet, the numbers were not
 numbers, the reading did not match the controller's own answer, or this
 robot's status data holds none.
+
+The Master card holds what a run waits for: control, arm power, the mode and
+the global speed. The global speed scales every motion of the arm, a
+program's too. It has five buttons in the Master card and the same five in
+the Run column on Programs, and both show what the gateway says of it
+(`GET /api/v1/robot/speed`, which costs the controller no call), never the
+button that was pressed last. A button reads as pressed only while the
+gateway vouches for that speed. Where it does not, after a restart of the
+gateway or of the controller for one, the control reads "Not set" or
+"Unknown" and shows no button as pressed until the speed is set again. What
+was last set, and when, is under the buttons on Programs, on the state's
+tooltip on Operate, and once in the activity list
+([what the gateway vouches for](teach-and-release.md#single-step)). The
+slider in the jog pad, "Jog speed", is the speed of a jog step and nothing
+else.
 
 ### Programs
 

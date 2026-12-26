@@ -186,8 +186,9 @@
       </div>
 
       <div class="zone side-zone">
-        <div class="panel">
-          <h2>Master</h2>
+        <div class="panel master-panel">
+          <h2>Master
+            <span class="stop-says">Stop is a functional stop, not an emergency stop.</span></h2>
           <div class="lease-card">
             <div class="lease-ring" id="lease-ring">
               <svg width="44" height="44" viewBox="0 0 44 44">
@@ -203,7 +204,7 @@
               <svg viewBox="0 0 17 17"><use href="#i-key"/></svg>Take control
             </button>
           </div>
-          <div class="field-row" style="margin:12px 0 0">
+          <div class="field-row">
             <label for="switch-enable">Arm power</label>
             <button class="switch" role="switch" aria-checked="false"
                     id="switch-enable" disabled></button>
@@ -213,7 +214,7 @@
               <svg viewBox="0 0 17 17"><use href="#i-reset"/></svg>Reset faults
             </button>
           </div>
-          <div class="field-row" style="margin:10px 0 0">
+          <div class="field-row">
             <label id="mode-legend">Mode</label>
             <span class="seg" id="seg-mode" role="group" aria-labelledby="mode-legend">
               <button data-cmd="1" data-mode="auto" aria-pressed="false" disabled>AUTO</button>
@@ -221,8 +222,7 @@
             </span>
             <b class="small" id="mode-label">Unknown</b>
           </div>
-          <div class="small faint" style="margin-top:8px">
-            Stop is a functional stop, not an emergency stop.</div>
+          <div id="master-speed"></div>
         </div>
 
         <div class="panel" id="sander-card" hidden></div>
@@ -243,7 +243,7 @@
             <span class="seg" id="seg-step" role="group" aria-labelledby="step-legend"></span>
           </div>
           <div class="field-row">
-            <label for="in-vel">Speed</label>
+            <label for="in-vel">Jog speed</label>
             <input type="range" id="in-vel" min="1" max="30" value="15" step="1">
             <b class="small num" id="vel-label" style="width:38px;text-align:right">15%</b>
           </div>

@@ -10,7 +10,7 @@
 
 const CONTROLS = [
   ['PUT', '/robot/mode', 'the Mode switch on Operate'],
-  ['PUT', '/robot/speed', 'the speed override on Programs'],
+  ['PUT', '/robot/speed', 'the Global speed buttons on Operate'],
   ['POST', '/errors/reset', 'Reset faults on Operate'],
   ['POST', '/control', 'Take control on Operate'],
   ['POST', '/motion/stop', 'Stop, top right'],

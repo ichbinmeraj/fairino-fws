@@ -91,8 +91,11 @@ copy is a new file with a new hash and goes through the same release checks.
 That `Pause(0)` holds until resume has not yet been watched on a robot.
 
 While a program runs, `GET /execution` gives the state and, where the firmware
-supports it, the current line. `PUT /robot/speed` changes the speed override.
-An approval can carry a `speed_cap_pct`; the run answer reports it.
+supports it, the current line. `PUT /robot/speed` sets the global speed, which
+scales every motion; the console has its buttons in the Master card on Operate
+and in the Run column on Programs. An approval can carry a `speed_cap_pct`; the
+run answer reports it, and the console asks before it sets a speed above the
+cap of the version that is shown on Programs.
 
 `GET /robot/speed` answers the global speed as far as the gateway vouches for
 it. FWS knows no command that reads it back, so the gateway goes by
