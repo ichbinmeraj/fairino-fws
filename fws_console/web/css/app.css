@@ -693,6 +693,28 @@ body[data-stream]:not([data-stream="live"]) #tbl-tcp {
 
 /* ---------------------------------------------------------------- lease */
 
+/* The Master card. Its title line says what Stop is: the sentence stood
+   under the rows, and gave its line to the global speed. It gives way as a
+   whole: where the column is too narrow for title and sentence it goes
+   under the title, and it is never cut. */
+.panel.master-panel > h2 { flex-wrap: wrap; row-gap: 2px; justify-content: space-between; }
+.stop-says {
+  font-size: var(--fs-xs); font-weight: 400; line-height: 1.25;
+  color: var(--dim); text-transform: none; letter-spacing: 0;
+}
+.master-panel .field-row { margin: 10px 0 0; }
+
+/* The global speed in the Master card is one row, as high as its buttons:
+   the card shares its column with the jog pad, which stays whole on
+   screen. The name stands over the state, two lines beside the buttons,
+   and the buttons take the rest of the row: 44 px each in the 340 px
+   column of a tablet, where a button 30 px wide is a miss with a glove.
+   The state is narrower than the name, so the buttons do not move when it
+   goes from "Not set" to "50%". */
+.gs-row .gs-name { flex: none; display: flex; flex-direction: column; line-height: 1.2; }
+.gs-row .seg { flex: 1 1 0; display: flex; }
+.gs-row .seg button { flex: 1 1 0; padding: 5px 0; }
+
 .lease-card { display: flex; align-items: center; gap: 14px; }
 .lease-ring { position: relative; width: 44px; height: 44px; flex: none; }
 .lease-ring svg { transform: rotate(-90deg); }
@@ -1262,6 +1284,7 @@ section[data-tab="setup"] details > summary { cursor: pointer; color: var(--dim)
   .jog-pair .btn { width: 40px; height: 38px; }
   .side-zone > .panel { padding-top: 10px; padding-bottom: 10px; }
   .side-zone .field-row { margin: 6px 0; }
+  .master-panel .field-row { margin: 6px 0 0; }
 }
 @media (min-width: 1401px) and (max-height: 820px) {
   .side-zone > .panel { padding-top: 12px; padding-bottom: 12px; }

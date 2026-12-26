@@ -17,6 +17,7 @@ import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
 import { EE_PANELS } from './endeffectors.js';
 import { sanderCard } from './sander.js';
+import { globalSpeedControl } from './globalspeed.js';
 import { initCallouts } from './callouts.js';
 import { currentFault } from './faultinfo.js';
 import {
@@ -239,6 +240,21 @@ function log(msg, kind = '') {
   line.append(t, body);
   el.prepend(line);
   while (el.childElementCount > 300) el.lastElementChild.remove();
+}
+
+/** A log that keeps its lines until `release()`, and passes them on from
+ * then. The newest line is on top, so what is read while the console
+ * starts would lie under every line of the start. */
+function heldLog() {
+  let held = [];
+  return {
+    log: (msg, kind) => { if (held) held.push([msg, kind]); else log(msg, kind); },
+    release: () => {
+      const lines = held || [];
+      held = null;
+      for (const l of lines) log(...l);
+    },
+  };
 }
 
 /** Every command goes through here so no failure is ever silent.
@@ -1705,6 +1721,10 @@ async function boot() {
   buildStatusStrip();
   buildStepSeg();
   buildJogPads();
+  // The speed is read at once, and what the page says of it comes after
+  // the mode's line: the two lines a person reads first.
+  const speedSays = heldLog();
+  globalSpeedControl($('master-speed'), api, speedSays.log, toast);
   sanderCard($('sander-card'), api, log, toast);
   buildSparks();
   reflectEnable();
@@ -1794,6 +1814,7 @@ async function boot() {
 
   await loadToolFrame();
   await loadMode();
+  speedSays.release();
   refreshForceControl();
   refreshDrift();
   setInterval(refreshDrift, 10000);
@@ -2071,9 +2092,10 @@ const PLACES = [
   ['operate', 'Jog the arm', 'move joint cartesian step'],
   ['operate', 'Take or release control', 'lease master lock'],
   ['operate', 'Arm power and mode', 'enable disable auto manual'],
+  ['operate', 'Global speed', 'percent slower faster speed override program speed'],
   ['operate', 'Joint angles, torques and wrist force', 'live readings'],
   ['programs', 'Upload, load and run a program', 'lua start pause resume'],
-  ['programs', 'Speed override', 'percent slower faster'],
+  ['programs', 'Global speed', 'percent slower faster speed override program speed'],
   ['templates', 'Make a program from a template', 'painting pick and place palletise'],
   ['teach', 'Teach points', 'capture pose waypoint save position'],
   ['teach', 'Hand-guide the arm', 'drag free drive compliant'],

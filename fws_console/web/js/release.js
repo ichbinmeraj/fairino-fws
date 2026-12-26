@@ -12,6 +12,7 @@
 
 import { ApiError } from './api.js';
 import { confirmGateway, dialog, notice } from './ui.js';
+import { globalSpeedControl } from './globalspeed.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -97,17 +98,12 @@ const STATUS_TAG = { released: 'ok', checked: 'info', draft: 'warn',
 /* ------------------------------------------------------------- release */
 
 /** The release card on the Programs page. Returns {show(name)}.
- * parts.run, when given, is where the speed override and the step copy go
+ * parts.run, when given, is where the global speed and the step copy go
  * (the Run column of the Programs page); without it they stay under the
  * source, as one stack. */
 export function releaseCard(host, api, log, toast, parts = {}) {
   const runParts = `
-      <h2 style="margin-top:16px">Speed override
-        <span class="spacer"></span></h2>
-      <span class="seg prog-speed" id="rm-speed" role="group" aria-label="Speed override">
-        ${[5, 10, 25, 50, 100].map((v) =>
-    `<button data-cmd="1" data-speed="${v}" aria-pressed="false">${v}%</button>`).join('')}
-      </span>
+      <div id="rm-speed"></div>
       <div class="small faint" id="rm-cap" style="margin-top:6px"></div>
       <div class="field-row" style="align-items:flex-start">
         <button class="btn btn-sm" id="rm-step" data-cmd="1">Make step copy</button>
@@ -342,26 +338,21 @@ export function releaseCard(host, api, log, toast, parts = {}) {
     }
   };
 
-  for (const b of (parts.run || host).querySelectorAll('[data-speed]')) {
-    b.onclick = async () => {
-      const pct = Number(b.dataset.speed);
+  // The global speed (globalspeed.js): the buttons show what the gateway
+  // says of it. A speed above what the shown version was approved for is
+  // asked about first, wherever on the page its button is pressed, so the
+  // question names the program.
+  globalSpeedControl($('#rm-speed'), api, log, toast, {
+    heading: true,
+    beforeSet: async (pct) => {
       const cap = ((current || {}).record || {}).approval;
-      if (cap && cap.speed_cap_pct && pct > cap.speed_cap_pct
-          && !(await confirmGateway(
-            `This version was approved up to ${cap.speed_cap_pct}% speed. `
-            + `${pct}% is above that.`,
-            { title: 'Above the approved speed', confirmLabel: `Set ${pct}%` }))) {
-        return;
-      }
-      try {
-        await api.put('/api/v1/robot/speed', { percent: pct });
-        for (const x of b.parentElement.children) {
-          x.setAttribute('aria-pressed', String(x === b));
-        }
-        log(`speed override ${pct}%`, 'ok');
-      } catch (e) { toast(say(e), 'err'); }
-    };
-  }
+      return !(cap && cap.speed_cap_pct && pct > cap.speed_cap_pct)
+        || confirmGateway(
+          `The version of ${current.program} shown on Programs was approved `
+          + `up to ${cap.speed_cap_pct}% speed. ${pct}% is above that.`,
+          { title: 'Above the approved speed', confirmLabel: `Set ${pct}%` });
+    },
+  });
 
   $('#rm-step').onclick = async () => {
     if (!current || !source) { toast('show a program first', 'warn'); return; }

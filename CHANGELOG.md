@@ -2,6 +2,39 @@
 
 ## [Unreleased]
 
+### Fixed
+- **The console has the global speed on its Operate page, and its buttons
+  show what the gateway says.** Seen at a cell on 26 Dec 2026: the global
+  speed was to be set in the console before a run, and no speed was set for
+  more than half an hour. Why was not established. What the console
+  offered: the Operate page has the control lease, arm power and the mode,
+  and had a slider called "Speed" that is the speed of a jog step. The
+  global speed, which scales every motion and a program's too, was set on
+  Programs under "Speed override", in the replay card on Teach and in a
+  developer panel, and only the replay card said what the gateway knows of
+  it. The buttons on Programs showed the one pressed last in that page for
+  as long as it stayed open: also on a gateway that had been restarted
+  since, which vouches for no speed, and after the speed had been set to
+  another value from somewhere else. The Master card on Operate and the Run
+  column on Programs now carry one control, "Global speed": five buttons,
+  and with them what `GET /api/v1/robot/speed` answers. A button reads as
+  pressed only while the gateway vouches for that speed. Where it does not,
+  the control reads "Not set" or "Unknown" and shows no button as pressed;
+  what was last set, and how long ago, is under the buttons on Programs and
+  on the state's tooltip on Operate, and the activity list says it once.
+  On Operate the control is one row, so that the jog pad keeps its place on
+  a small screen. For that row the sentence "Stop is a functional stop, not
+  an emergency stop." went from the foot of the Master card to its title
+  line, word for word. The slider in the jog pad is called "Jog speed". A
+  press sends `PUT /api/v1/robot/speed` as before. The control asks the
+  gateway every three seconds while it is on screen, which costs the
+  controller no call. The question before a speed above what the version
+  shown on Programs was approved for is asked wherever on the page the
+  button is pressed, and names the program. The search finds the control
+  under "speed override" and "program speed" too. Where a refusal names
+  this route, the console points to "the Global speed buttons on Operate".
+  Run on the simulator only.
+
 ## [0.1.0a26] — 2026-12-26
 
 What the gateway says of a sander, and what it does with one. `GET

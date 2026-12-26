@@ -41,7 +41,7 @@ def test_a_route_with_a_control_is_named_by_the_control(tmp_path):
     assert got == [
         "hand-guiding is entered from MANUAL mode. Set manual with the Mode "
         "switch on Operate, with the person who will guide the arm",
-        "Set it first with the speed override on Programs.",
+        "Set it first with the Global speed buttons on Operate.",
         "upload it with the Upload .lua button on Programs, then take it through",
         "upload with the Upload .lua button on Programs, then load it",
         "write Setup \u203a Tool point here",
