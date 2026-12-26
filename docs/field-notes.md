@@ -120,6 +120,16 @@ The FR20 went from 3.8.1.1 to 3.9.8 through 3.8.2.1 in December 2026.
   end (3.8.5.1).
 - A healthy upload compiles in about 0.55 seconds. A wedged one answers −1
   after about 4.09 seconds, every time.
+- **A load can be answered with an HTTP error, and then it was not carried
+  out.** On an FR20 on 3.9.8 (26 Dec 2026, seen once) a `ProgramLoad` sent
+  right after a program upload was answered `HTTP 408 Request Timeout` by
+  the controller's own server. Three seconds later the controller still
+  reported the program that had been loaded before, and the same load sent
+  again was taken. Why it answered so, how often it happens and whether a
+  load answered so is ever carried out later are not known. A start runs
+  whatever is loaded, so read what is loaded before one. The gateway asks
+  the controller once and says it in its answer
+  ([A command is sent once](control-and-safety.md#a-command-is-sent-once)).
 
 ## Smaller surprises
 

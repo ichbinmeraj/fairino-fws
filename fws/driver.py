@@ -245,9 +245,23 @@ class ControllerFault(RobotError):
         self.fault_code = code
 
 
+#: How the error of a command ends that went out and whose answer did not
+#: come or could not be read, and how it ends where nothing went out.
+NOT_KNOWN = "It is not known whether the controller carried it out."
+NOT_SENT = "It was not sent."
+
+
 class TransportError(RobotError):
     """The request never reached the controller, or no answer came. Says
-    nothing about firmware support."""
+    nothing about firmware support.
+
+    `maybe_carried_out` is True for a command that went out and whose
+    answer did not come, or could not be read: nobody can tell from here
+    whether the controller carried it out, and the message ends with
+    NOT_KNOWN. It is False for a command that was not sent, and for every
+    read."""
+
+    maybe_carried_out: bool = False
 
 
 class Unreadable(TransportError):
@@ -1046,18 +1060,19 @@ class RobotDriver:
                 # What became of a command, as far as it can be told from
                 # here: with no connection opened nothing was sent, and
                 # after that nobody knows.
+                unknown = not is_read(method) and self._transport.opened
                 said = f"{method}: transport error: {e}"
                 if not is_read(method):
-                    said += (". It is not known whether the controller "
-                             "carried it out." if self._transport.opened
-                             else ". It was not sent.")
+                    said += f". {NOT_KNOWN}" if unknown else f". {NOT_SENT}"
+                error = TransportError(said)
+                error.maybe_carried_out = unknown
                 # A call given a shortened timeout (a background read) is
                 # not evidence that the controller is gone: on 3.9.8 it
                 # ignores connects for seconds during a run. Counting those
                 # tripped the breaker and refused pause, resume and loads
                 # mid-run. Only full-timeout failures count.
                 if timeout_s is not None:
-                    raise TransportError(said) from e
+                    raise error from e
                 if failed_at - self._last_transport_failure > FAILURE_WINDOW_S:
                     self._consecutive_transport_failures = 0
                 self._last_transport_failure = failed_at
@@ -1070,7 +1085,7 @@ class RobotDriver:
                     # different firmware (that is what an upgrade looks
                     # like from here). Read the version again.
                     self.software, self.firmware = None, None
-                raise TransportError(said) from e
+                raise error from e
             except (http.client.HTTPException, xmlrpc.client.Error) as e:
                 if flight.given_up:
                     # Ended for a stop while the answer was arriving: what
@@ -1082,11 +1097,11 @@ class RobotDriver:
                 # there, so this resets the count as a fault does.
                 self._consecutive_transport_failures = 0
                 why = _why_unreadable(e)
-                raise Unreadable(
+                unread = Unreadable(
                     f"{method}: the answer could not be read ({why})."
-                    + ("" if is_read(method) else
-                       " It is not known whether the controller carried it "
-                       "out."), why) from e
+                    + ("" if is_read(method) else f" {NOT_KNOWN}"), why)
+                unread.maybe_carried_out = not is_read(method)
+                raise unread from e
             self._consecutive_transport_failures = 0
             if method == "GetSoftwareVersion":
                 self._note_version(result)

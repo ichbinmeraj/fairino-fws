@@ -662,6 +662,16 @@ start sent twice is a second command.
   state back before you send it again.
 - **When no connection could be opened** nothing went out, and the message
   ends with "It was not sent."
+- **A load says what is loaded.** When the answer to a program load does not
+  come, or cannot be read, the load is not sent again either. The gateway
+  asks the controller once what it has loaded, and its `503` says that in
+  place of "It is not known...": another program, with "a start now would
+  run" and its name, because a start runs whatever is loaded; the program
+  that was asked for, which may have been loaded before and so does not
+  show that this load was carried out; or that this could not be read
+  either. An FR20 on 3.9.8 answered a load with `HTTP 408 Request Timeout`
+  and had not carried it out
+  ([Field notes](field-notes.md#loading-and-running-programs)).
 - **A read is asked a second time, once.** Asking changes nothing on the
   controller.
 - **A stop is sent a second time, once:** `ProgramStop`, `ImmStopJOG`,

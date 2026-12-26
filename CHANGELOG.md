@@ -2,6 +2,56 @@
 
 ## [Unreleased]
 
+### Changed
+- A program load whose answer was lost says what the controller reports as
+  loaded. On an FR20 on robot software 3.9.8 (26 Dec 2026, seen once) the
+  controller's own server answered a `ProgramLoad`, sent right after a
+  program upload, with `HTTP 408 Request Timeout`. The gateway answered
+  `502` with "ProgramLoad: ProgramLoad: the answer could not be read (HTTP
+  408 Request Timeout). It is not known whether the controller carried it
+  out." Three seconds later the controller still reported the program that
+  had been loaded before, and the same load sent again was taken. A start
+  runs whatever is loaded, so a start in between would have run the
+  program from before.
+
+  Now the gateway asks the controller once, right afterwards, what it has
+  loaded, and says it: "...the controller reports /fruser/one.lua as
+  loaded, not /fruser/two.lua: a start now would run /fruser/one.lua.
+  Nothing was started. Try again." Where the controller reports the
+  program that was asked for, the answer says that this shows nothing,
+  because it may have been loaded before. Where what is loaded could not
+  be read either, it says that. The load is not sent a second time: a
+  command is sent once. This holds for `POST /programs/{name}/load` and
+  `POST /programs/{name}/select`, and for the load that go-to, a replay and
+  switching force control off each make.
+
+  **For a client, on an update.** Such a load answers `503` where it
+  answered `502`: the status the docs give for a command whose answer did
+  not come, and the one a route answers that leaves the driver's error to
+  the gateway. A load that was not sent (no connection, the driver busy,
+  the controller taken for unreachable) answers `503` as well. A load the
+  controller refuses is `502` as before. The call's name stands once in
+  each of these messages; it stood twice. The audit line
+  `program.load_failed` carries the same status and words. One read is new
+  on the wire, and only after a load that went out and was not answered:
+  `GetLoadedProgram`, once, with at most 2 s for its turn on the link and
+  2 s for the answer. `openapi.json` is unchanged. All of this was run on
+  the simulator only; what was seen on an arm is the one load above.
+
+### Added
+- The simulator answers a call with an HTTP status.
+  `FakeController.answer_with_http("ProgramLoad")` answers the next
+  `ProgramLoad` with `HTTP 408 Request Timeout` and does not carry it out,
+  as the FR20 did; its text says what was seen and what is not known. It is
+  not one of the five scenario calls that are frozen
+  ([Testing](docs/testing.md#the-scenario-api-a-frozen-surface)).
+- `fws.driver.TransportError.maybe_carried_out`: true for a command that
+  went out and whose answer did not come or could not be read, false for a
+  command that was not sent and for every read. A program can go by it
+  where a person reads the sentence at the end of the message, which
+  `fws.driver.NOT_KNOWN` and `NOT_SENT` now name.
+- Field notes: a load that was answered with an HTTP error.
+
 ## [0.1.0a27] — 2026-12-26
 
 The console's global speed, and nothing else. The global speed scales every
