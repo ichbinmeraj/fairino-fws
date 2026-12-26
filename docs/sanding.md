@@ -75,6 +75,13 @@ geometry for a preview. It is not a program and nothing is sent to the robot.
 Speed outputs are written before the run output. `POST /sander/off` is never
 gated. FWS records what it commanded; it cannot read the output back.
 
+For the sander its "off" has the last word. An "on" that was asked for
+before an "off" is not carried out after it, and one that arrives while
+the sander is being switched off is refused: `409` with `detail.code`
+`overtaken_by_off`
+([control and safety](control-and-safety.md#the-sanders-off-has-the-last-word)).
+Send the "on" again if the sander is still wanted.
+
 ```toml
 [[safety.safe_outputs]]
 kind = "digital"

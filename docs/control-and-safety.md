@@ -421,11 +421,10 @@ What this does not cover:
   a second connection, so that the link is not held meanwhile. Those calls
   are neither kept out nor refused. None of them moves the arm or starts a
   program.
-- **One call of the stop path by itself**, such as the sander switched off
-  or the arm taken out of hand-guide, is not a stop routine. It keeps
-  nothing out and cancels nothing: a "sander on" that was asked for before
-  `POST /sanding/sander/off` and is still under way starts the sander after
-  it.
+- **One call of the stop path by itself**, such as the arm taken out of
+  hand-guide, is not a stop routine. It keeps nothing out and cancels
+  nothing. Switching the sander off is the same in that, and has one rule
+  of its own, [below](#the-sanders-off-has-the-last-word).
 - **A route that keeps a driver error inside its own answer** says the
   reason in that answer's words, without the code. The check before a
   hand-guided replay is one.
@@ -434,6 +433,61 @@ What this does not cover:
 - **A program that uses `RobotDriver` by itself** has no requests. It says
   what counts as one piece of work with `fws.driver.asked_now()`. Without
   that, its commands wait for a stop and are then sent.
+
+### The sander's "off" has the last word
+
+`POST /sanding/sander/off` is no stop routine. It keeps nothing from the
+link and cancels no other command. For the sander it has the last word all
+the same. A program that watches a run sends it by itself when the run has
+ended, and a person presses "on" and then "off". In both the "off" is the
+later of the two, and it has to stay the later one.
+
+On the simulator it did not. A "sander on" that was still waiting, for the
+link or for the answer to its question about the extraction, started the
+sander after the "off" and was answered `200`. Found in review; not seen on
+a cell.
+
+Since 0.1.0a25:
+
+- An "on" that arrives while the sander is being switched off is refused
+  at once.
+- An "on" that was asked for before an "off" had been sent is not carried
+  out after it.
+- Where the "on" had already gone out, the gateway switches the sander off
+  once more. That is the case when the two crossed on their way to the
+  sander's box, which takes its commands in the order they reach it, and
+  when the "off" came while the controller was answering an "on" for an
+  output.
+- An "on" that arrives after the "off" has been sent is carried out, also
+  while the "off" still waits for the sander's feed to confirm. Of two
+  presses the later one wins.
+
+The answer to such an "on" is `409`:
+
+```json
+{"detail": {"code": "overtaken_by_off", "call": "SanderStart",
+            "message": "SanderStart: not sent: the sander has been switched off since this was asked for (POST /api/v1/sanding/sander/off), and an \"on\" that was asked for before an \"off\" is not carried out after it. Ask again if it is still wanted."}}
+```
+
+`stopped_again` is there when the "on" had gone out: `"ok"`, or
+`"error: ..."` when the second "off" was not taken. Then the sander may be
+running, and `message` says so. Such an "on" is in the audit log as
+`sanding.sander.on` with `overtaken_by_off`. `fws.client` raises
+`OvertakenByOff`. Where a stop and an "off" both came, the answer names the
+stop.
+
+For a sander on an output of the controller the gateway looks for an "off"
+with the link in hand, so nothing of an "on" that was overtaken is sent,
+the outputs that select its speed included.
+
+With a network link and an output both configured, the "off" switches both
+before it waits for the sander's feed. Before, the output waited for that
+feed, for up to three seconds.
+
+What this does not cover: an output that runs a sander can also be set as
+a plain output (`PUT /io/digital/outputs/{n}`), and by a program on the
+controller. Neither is the sander's "on", and the sander's "off" holds
+neither back.
 
 ### A thread to run on
 

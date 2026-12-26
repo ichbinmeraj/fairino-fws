@@ -139,8 +139,14 @@ class TestTheWaysOut:
         assert sanding.count("link.start(") == 1
         before, after = sanding.split("link.start(")
         assert before.rstrip().endswith("try:")
-        assert "d.not_overtaken(SANDER_START)\n        try:" in before
+        # A stop is looked for, and after it the sander's own "off":
+        # before the start, and again when the box has answered.
+        assert ("d.not_overtaken(SANDER_START)\n"
+                "        _not_after_an_off()\n"
+                "        try:") in before
         assert after.count("d.not_overtaken(SANDER_START)") == 1
+        assert after.count("d.not_overtaken(SANDER_START)\n"
+                           "            _not_after_an_off()\n") == 1
         signals = (PACKAGE / "signals.py").read_text(encoding="utf-8")
         assert signals.count("client.write(") == 2
         assert signals.count(

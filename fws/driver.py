@@ -323,6 +323,16 @@ def asked_now() -> Iterator[None]:
         _asked.reset(mark)
 
 
+def asked_at() -> float | None:
+    """When the work that is done in this context was asked for, as
+    time.monotonic() gave it, or None where nobody said (asked_now).
+
+    For whoever holds a command against something that is no stop routine,
+    and so cannot ask RobotDriver.not_overtaken: the "on" of a sander
+    against its "off" (sanding_api)."""
+    return _asked.get()
+
+
 class _Flight:
     """The call that has the link now."""
 
@@ -804,7 +814,8 @@ class RobotDriver:
               allow_refused: bool = False, priority: bool = False,
               lock_wait_s: Any = _DEFAULT_WAIT,
               timeout_s: float | None = None,
-              ask_again: bool = False) -> Any:
+              ask_again: bool = False,
+              first: Callable[[], None] | None = None) -> Any:
         """Send one command. allow_refused is a keyword-only escape hatch
         for the single route (shutdown) that legitimately needs a refused
         command.
@@ -832,6 +843,15 @@ class RobotDriver:
         the stop path and for what the routine itself sends. Every other
         call waits here until the routine has ended, and a command some
         request asked for is not sent at all (_not_overtaken).
+
+        first is the caller's own last look. It is called with the link in
+        hand, after the look for a stop and right before the command is
+        sent. What it raises goes to the caller, and nothing is sent. It
+        is how a command is held against something that goes over this
+        link and is no stop routine (the "on" of a sander against its
+        "off"): what is sent after such a look goes out before whatever
+        waits for the link. It must be quick, send nothing, and raise no
+        OSError, which is read here as a lost connection.
         """
         # What a stop routine sends on its own thread, and a call of the
         # stop path wherever it comes from: neither waits for a routine to
@@ -960,6 +980,8 @@ class RobotDriver:
                 # link is given back.
                 if refusable:
                     self._not_overtaken(method)
+                if first is not None:
+                    first()
                 if method in _CHANGES_THE_PAYLOAD:
                     # Whatever comes of it, an answer kept from before may
                     # not be what the controller holds after.

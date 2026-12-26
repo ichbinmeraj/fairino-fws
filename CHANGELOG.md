@@ -168,8 +168,29 @@
   the box to stop once more, and the answer has `detail.stopped_again`
   (`ok`, or the error when the box did not take it). That start is in the
   audit log with `overtaken_by_stop`. Found in review; not seen on a cell.
-  `POST /api/v1/sanding/sander/off` is no stop routine: a start that was
-  asked for before it and is still under way is sent after it.
+  `POST /api/v1/sanding/sander/off` is no stop routine; what holds for it
+  is the next entry.
+- For the sander its "off" has the last word. `POST
+  /api/v1/sanding/sander/off` keeps nothing back, and on the simulator a
+  `POST /api/v1/sanding/sander/on` that was still waiting, for the link or
+  for the answer to its question about the extraction, started the sander
+  after the "off" and was answered 200. A program that watches a run sends
+  the "off" by itself when the run has ended, and a person presses "on" and
+  then "off": in both the "off" is the later one. Now an "on" that arrives
+  while the sander is being switched off is refused at once, and one that
+  was asked for before an "off" had been sent is not carried out after it:
+  `409` with `detail.code` `overtaken_by_off`, `detail.call` `SanderStart`
+  and `detail.message`. Where the "on" had already gone out (the two
+  crossed on their way to the sander's box, or the "off" came while the
+  controller was answering an "on" for an output), the gateway switches
+  the sander off once more, `detail.stopped_again` says whether that was
+  taken, and the "on" is in the audit log with `overtaken_by_off`. An "on"
+  that arrives after the "off" has been sent is carried out: of two
+  presses the later one wins. The "off" still cancels nothing else. With a
+  network link and an output both configured, it now switches both before
+  it waits for the sander's feed; the output used to wait for that feed,
+  for up to three seconds. `fws.client` raises `OvertakenByOff`. Found in
+  review; not seen on a cell.
 - `POST /api/v1/execution/stop`, which the console's program card sends,
   sent `ProgramStop` and `StopMotion` as ordinary calls. They waited in the
   queue for the link behind whatever was there (3.99 s on the simulator,
