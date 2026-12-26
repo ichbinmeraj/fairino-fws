@@ -2,6 +2,56 @@
 
 ## [Unreleased]
 
+## [0.1.0a28] — 2026-12-26
+
+Two changes, both from one day at a cell with an FR20 (26 Dec 2026, gateway
+0.1.0a25, robot software 3.9.8).
+
+A program load that the controller did not answer says what the controller
+reports as loaded. The controller's own server answered one `ProgramLoad`
+with `HTTP 408 Request Timeout` and kept the program from before loaded.
+The gateway said that it did not know whether the load was carried out, and
+asked nothing more. It now asks once what is loaded and says it, with what
+a start would run.
+
+A client can leave a notice on the start of a program. A client had loaded
+a program and given control back, so that the arm could be moved by hand
+before the run. The program was then started from the console, and the
+checks that client makes last before a start were skipped. Nothing said
+that it had plans for the loaded program. It can now say so: the console
+shows the notice over Run and asks about it first, and a start through the
+gateway is refused with it until the start names the notice as read. It is
+a notice and no lock.
+
+Two faults were found on the way and are fixed: a request body with half of
+a character in a text was answered `500`, and a quoted text with no blank
+in it ran out of a dialog of the console.
+
+**For a client, on an update, in short.** Each entry below says more.
+
+- One read is new on the wire, and only after a load that went out and was
+  not answered: `GetLoadedProgram`, once. The notice sends nothing to a
+  controller.
+- A load that was not answered, or not sent, answers `503` where it
+  answered `502`.
+- `GET /api/v1/execution` has one more key, `start_notice`: `null` unless a
+  client has left a notice on the loaded program.
+- `POST /execution/run` and `POST /programs/{name}/select` take one more
+  field, `start_notice_seen`, and refuse a start in one more case: `409`
+  with `detail.code` `start_notice`, and only where a client has left a
+  notice.
+- Three routes are new: `PUT`, `GET` and `DELETE
+  /api/v1/programs/{name}/start-notice`.
+- A body that fails validation and holds half of a character in a text is
+  answered `422` where it was `500`.
+- No setting is added, and none changes.
+
+Everything in this release was run on the simulator only. What was seen on
+an arm is the one load that was answered with an HTTP error, and the start
+that the notice comes from. No notice has been left on a real cell. When
+this was cut, PyPI's newest release was 0.1.0a20: this release holds
+everything in the sections of 0.1.0a21 to 0.1.0a27 below as well.
+
 ### Changed
 - A program load whose answer was lost says what the controller reports as
   loaded. On an FR20 on robot software 3.9.8 (26 Dec 2026, seen once) the
