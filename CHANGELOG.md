@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+- **A stand-in for a sander's box, `fws.testing.FakeSanderBox`.** The
+  simulator had no sander: with none configured, `POST
+  /api/v1/sanding/sander/on` and `/off` answer 409, so a client that
+  switches a sander could not be run against it. The stand-in takes the
+  start and the stop of an OnRobot Compute Box with one Sander and sends
+  the sander's feed, on 127.0.0.1. A test gives the gateway its address in
+  the hardware profile, reads what the box was sent (`calls`, `running`,
+  `rpm`, `set_rpm`) and sets what can go wrong on a cell: commands
+  answered with 503, a feed that goes quiet, fault flags, a warning, a
+  sander that takes its time to stand, a box that drops off the network.
+  As a real box was seen to, it keeps the speed last set in the feed's
+  `target_rpm` after a stop. Where it is weaker than a real box is in its
+  docstring and in [Testing](docs/testing.md#a-sander-on-the-network).
+  The gateway's own sander tests run on it now. Simulator only.
+
 ### Fixed
 - **The gateway no longer says "off" of a sander that nothing switched
   off.** A stop switches the sander off without passing through the

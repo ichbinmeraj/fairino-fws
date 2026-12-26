@@ -1,114 +1,38 @@
 """The sander behind an OnRobot Compute Box, switched over the network.
 
-The box here is a stand-in that behaves like the real one was observed to:
-start and stop are plain GETs, and the sander's state only comes back on a
-socket.io feed. What is pinned: a start is only sent to a sander the gateway
-can see, a start is confirmed from the feed and not assumed, switching off
-needs neither lease nor confirmation, and every gateway stop tells the box
-to stop without waiting for it.
+The box here is the stand-in of `fws.testing` (fake_sander_box.py, which
+says what it has from a real one): start and stop are plain GETs, and the
+sander's state only comes back on a socket.io feed. Its own tests are in
+test_the_stand_in_for_the_sanders_box.py.
+
+What is pinned: a start is only sent to a sander the gateway can see, a
+start is confirmed from the feed and not assumed, switching off needs
+neither lease nor confirmation, and every gateway stop tells the box to stop
+without waiting for it.
 """
 from __future__ import annotations
 
-import http
-import json
 import threading
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from websockets.sync.server import serve
 
 from fws import app as app_mod
 from fws import config as config_mod
 from fws import onrobot, sanding_api, stopping
 from fws.sanding import SandingHardware
+from fws.testing import FakeSanderBox
 
 P = "/api/v1/sanding"
 
 
-class FakeBox:
-    """One Compute Box with one Sander, on 127.0.0.1.
-
-    `target` is the speed it runs at, 0 while it stands. `set_rpm` is the
-    speed it was last given, and a stop leaves it: the feed's `target_rpm`
-    is that one. In five recordings of the feed of a Sander (firmware
-    2.0.2) that had been set to 4000 rpm, `target_rpm` read 4000 in every
-    row, while it ran, at the stop and minutes after it (18 and 19 Dec
-    2026).
-
-    `feed_paused = True` keeps the feed's connection and sends nothing on
-    it."""
-
-    def __init__(self):
-        self.calls: list[str] = []
-        self.target = 0
-        self.set_rpm = 0
-        self.feed_paused = False
-        self._closed = threading.Event()
-        self.error_flags = 0
-        self.warning = 0
-        self.answer_commands = True
-        self._server = serve(self._feed, "127.0.0.1", 0,
-                             process_request=self._http)
-        self.port = self._server.socket.getsockname()[1]
-        self._thread = threading.Thread(target=self._server.serve_forever,
-                                        daemon=True)
-        self._thread.start()
-
-    def _http(self, connection, request):
-        path = request.path
-        if not path.startswith("/api/"):
-            return None                              # the feed: upgrade
-        self.calls.append(path)
-        if not self.answer_commands:
-            return connection.respond(http.HTTPStatus.SERVICE_UNAVAILABLE, "")
-        parts = path.strip("/").split("/")
-        if parts[:4] == ["api", "dc", "sdr", "start"]:
-            self.target = self.set_rpm = int(parts[5])
-        elif parts[:4] == ["api", "dc", "sdr", "stop"]:
-            self.target = 0
-        return connection.respond(http.HTTPStatus.OK, "ok")
-
-    def message(self) -> dict:
-        on = self.target > 0
-        return {"devices": [{
-            "deviceId": 0, "deviceType": 16,
-            "constants": {"serialNumber": "1000000000",
-                          "firmwareVersion": "2.0.2"},
-            "variable": {
-                "status": 1, "warning": self.warning,
-                "error_flags": self.error_flags,
-                "current_rpm": self.target, "target_rpm": self.set_rpm,
-                "current_temp_c": 31.5, "motor_power_w": 8 if on else 0,
-                "vibration_g": 0.0, "motor_stopped": not on,
-                "motor_running": on, "motor_ramping_up": False,
-                "motor_ramping_down": False, "button_pressed": False}}]}
-
-    def _feed(self, ws):
-        ws.send('0{"sid":"x","pingInterval":25000}')
-        ws.recv(timeout=2)                           # "40"
-        ws.send('40{"sid":"y"}')
-        try:
-            # Until the box is closed: a paused feed sends nothing, so it
-            # would never learn that from a send.
-            while not self._closed.is_set():
-                if not self.feed_paused:
-                    ws.send("42" + json.dumps(["message", self.message()]))
-                time.sleep(0.03)
-        except Exception:
-            return
-
-    def close(self):
-        self._closed.set()
-        self._server.shutdown()
-
-
 @pytest.fixture
 def box():
-    b = FakeBox()
-    yield b
-    b.close()
+    # Three times the real feed's rate, so that the waits here are short.
+    with FakeSanderBox(feed_interval_s=0.03) as b:
+        yield b
 
 
 def _client(fake, tmp_path):
@@ -197,7 +121,7 @@ class TestTheLink:
 
     def test_a_sander_that_runs_after_that_moment_does_not_stand(self, box):
         link = onrobot.OnRobotSander("127.0.0.1", box.port, feed=False)
-        box.target = box.set_rpm = 3000
+        link.start(3000)
         told = time.monotonic()
         link.feed_message(box.message())             # heard after: it runs
         t0 = time.monotonic()
@@ -324,12 +248,12 @@ class TestRoutes:
         r = c.post(f"{P}/sander/off")
         assert r.status_code == 200, r.text
         assert r.json()["result"] == "ok" and r.json()["confirmed"] is True
-        assert box.calls[-1] == "/api/dc/sdr/stop/0" and box.target == 0
+        assert box.calls[-1] == "/api/dc/sdr/stop/0" and box.rpm == 0
 
     def test_off_is_answered_when_the_sander_stands_not_three_seconds_later(
             self, fake, tmp_path, box):
         """The feed's `target_rpm` is the speed last set, and a stop does
-        not bring it to 0 (FakeBox). The "off" waited for that 0 until its
+        not bring it to 0 (FakeSanderBox). The "off" waited for that 0 until its
         three seconds were up, every time."""
         c = _client(fake, tmp_path)
         h = _setup(c, box.port)
@@ -345,6 +269,26 @@ class TestRoutes:
         assert body["live"]["stopped"] is True
         assert body["live"]["target_rpm"] == 3000
         assert took < 1.5, f"the off was answered after {took:.1f} s"
+
+    def test_off_waits_for_a_sander_that_takes_its_time_to_stand(
+            self, fake, tmp_path, box):
+        """The answer comes when the feed says that it stands: not with the
+        first message after the command, and not when the time is up."""
+        c = _client(fake, tmp_path)
+        h = _setup(c, box.port)
+        _wait_live(c)
+        c.post(f"{P}/sander/on", headers=h,
+               json={"speed_rpm": 3000, "confirm": True})
+        box.run_down_s = 0.6
+        t0 = time.monotonic()
+        r = c.post(f"{P}/sander/off")
+        took = time.monotonic() - t0
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["result"] == "ok" and body["confirmed"] is True
+        assert body["live"]["stopped"] is True
+        assert body["live"]["current_rpm"] == 0
+        assert 0.55 <= took < 2.0, f"the off was answered after {took:.2f} s"
 
     def test_off_is_not_confirmed_by_what_the_feed_said_before_it(
             self, fake, tmp_path, box, monkeypatch):
@@ -375,7 +319,7 @@ class TestRoutes:
                json={"speed_rpm": 3000, "confirm": True})
         r = c.post("/api/v1/motion/stop")            # the open stop route
         assert r.status_code == 200, r.text
-        assert "/api/dc/sdr/stop/0" in box.calls and box.target == 0
+        assert "/api/dc/sdr/stop/0" in box.calls and box.rpm == 0
         assert c.get(f"{P}/sander").json()["last_command"]["commanded"] == "off"
 
     def test_a_running_sander_the_stop_cannot_reach_is_a_failed_stop(

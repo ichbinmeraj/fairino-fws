@@ -133,6 +133,10 @@ client 6.6.1, Compute Box firmware 150, Sander firmware 2.0.2). It is not a
 documented API. After a box firmware update, check `GET /sander` and one
 start and stop in the air before relying on it.
 
+To try these routes with no sander, or to test a client against them, use
+the stand-in for the box that ships with the package:
+[A sander on the network](testing.md#a-sander-on-the-network).
+
 ## Force
 
 `GET /api/v1/sanding/force` gives the force along the pad axis with its age
