@@ -112,6 +112,13 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   does not know says nothing (`sanding_api._may_run`, `commandedTag` in
   the console's `sander.js`). Every reader took each word but "on" for an
   "off", and reported a sander as off that nothing had switched off.
+- Whether a stop makes an output safe is read from what a stop writes to
+  it (`stopping.stop_writes`), never from the output's being listed. A
+  stop writes `[safety] safe_outputs` as they are listed, an output that
+  is listed twice both times, and then the named signals that have a safe
+  value. The sander's start took "listed" for "switched off by a stop",
+  and was let through for an output that every stop would have set to 1
+  (`sanding_api.a_stop_would_start`).
 - Firmware facts live in `fws/support_matrix.py`. Change them only with a
   source (release note, manual page or a measurement).
 - Text that came from outside is never code. A comment in a program the

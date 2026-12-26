@@ -249,6 +249,13 @@ are touched, and again once the program is stopped.
 `[safety] safe_outputs` in the config file stays the floor: it cannot be
 changed through the API. Signal safe values add to it.
 
+They are written after it. A named signal on an output that the config
+file lists as well has the last word for that output, and `stop_gaps` in
+`GET /io/signals` reports a hazard output whose two values differ. For
+the output that runs a sander the gateway looks at both: it starts the
+sander only where every write a stop makes to that output is 0
+([sanding](sanding.md#what-a-stop-sets-the-sanders-output-to)).
+
 The outputs are commanded, not confirmed. An output that must be off for a
 person to be safe needs a hardwired interlock as well.
 

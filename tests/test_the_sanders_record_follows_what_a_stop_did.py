@@ -188,12 +188,17 @@ class TestASanderOnAnOutput:
             self, fake, tmp_path, writes):
         """The settings can name 1 as the safe value of an output (a valve
         that is shut while it is on). Named for the sander's output it is
-        no "off": the stop sets the output, and the sander runs on."""
+        no "off": the stop sets the output, and the sander runs on.
+
+        The gateway starts no sander on such an output
+        (tests/test_a_stop_that_would_start_the_sander.py). So the sander
+        is started first here, and the safe value is another one when the
+        stop comes."""
         c = _gateway(fake, tmp_path)
         h = _a_sander_on_an_output(c)
+        _switch_on(c, h)
         app_mod.settings.safety.safe_outputs = (config_mod.SafeOutput(
             kind="digital", index=OUTPUT, name="sander", safe_value=1),)
-        _switch_on(c, h)
         assert _stop(c)["ok"] is True
         assert fake.state.do[OUTPUT] == 1
         s = _sander(c)

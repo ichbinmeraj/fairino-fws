@@ -66,14 +66,63 @@ geometry for a preview. It is not a program and nothing is sent to the robot.
 
 `POST /api/v1/sanding/sander/on` is refused unless all of these hold:
 
-1. the sander's output is listed in `[safety] safe_outputs`, so every stop and
-   the lease watchdog switch it off first;
+1. the sander's output is listed in `[safety] safe_outputs`, and every stop
+   sets it to 0 and to nothing else, so every stop and the lease watchdog
+   switch it off first ([below](#what-a-stop-sets-the-sanders-output-to));
 2. the caller holds the `motion` lease, so a client that disappears is covered;
 3. `confirm` is true;
 4. where an extraction input is mapped, it reads on.
 
 Speed outputs are written before the run output. `POST /sander/off` is never
 gated. FWS records what it commanded; it cannot read the output back.
+
+### What a stop sets the sander's output to
+
+A sander on an output is on at 1 and off at 0. That its output is listed
+in `[safety] safe_outputs` does not say that a stop switches it off. A
+stop writes that list in the order of the settings file, and then the
+named signals that have a `safe_value` ([inputs and outputs](io.md#stops)).
+So a stop can set the sander's output to 1 in three ways:
+
+- the list gives the output a safe value of 1, which is right for a valve
+  that is shut while it is on, and wrong for a sander;
+- the list names the output twice, once with 1: both are written;
+- a named signal sits on the same output, and its safe value puts 1 on the
+  wire (`"safe_value": 1`, or 0 on a signal with `"invert": true`). It is
+  written after the list, so it has the last word.
+
+`GET /sander` says what a stop does, in `safe_value`:
+
+| `safe_value` | What a stop does to the sander's output |
+|---|---|
+| `0` | every write a stop makes to it is 0 |
+| another number | the first value a stop writes to it that is not 0 |
+| `null` | no stop writes it, or no output runs the sander |
+
+`in_safe_outputs` says only that the settings file lists the output. While
+`safe_value` is not 0, a stop would not switch the sander off, and with 1
+it would start it. The gateway then
+
+- refuses `POST /sander/on` with `409` and the reason: which output, which
+  value, and whether it comes from `[safety] safe_outputs` or from which
+  named signal;
+- answers `blocked` for `sander_output` in `GET /readiness`, with the same
+  reason;
+- carries that reason as a warning in `GET /api/v1/system/health`, from its
+  start on and for as long as the settings say so, also on a cell whose
+  sander is started by a program or by hand;
+- holds Start on its sanding page and on the console's sander card, with
+  the reason beside it.
+
+Only a 1 on a digital output is called a start: that is the gateway's own
+"on". What the controller makes of another number, or a sander of a
+percentage on an analog output, is not known to the gateway. It says "may
+start it" there, and refuses all the same. The stop itself is not changed
+by any of this: it writes what the settings say. A sander on the network
+is stopped through its box, and its start is not held by this.
+
+This was found by reading the code and reproduced on the simulator. It has
+not been seen on a cell.
 
 `GET /sander` answers "is the sander running?" in one word, `state.value`,
 and says in `state.source` where the word comes from. For a sander on an

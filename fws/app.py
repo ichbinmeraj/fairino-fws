@@ -106,6 +106,7 @@ from .safety_settings import build as build_safety_settings_api
 from .sanding import STORE_FILENAME as SANDING_FILENAME
 from .sanding import SandingStore
 from .sanding_api import UI_PATH as SANDING_UI_PATH
+from .sanding_api import a_stop_would_start
 from .sanding_api import build as build_sanding_api
 from .services_api import build as build_services_api
 from .setup_api import build as build_setup_api
@@ -1677,6 +1678,19 @@ def health():
             "no safe outputs are configured ([safety] safe_outputs): a stop "
             "and the lease watchdog halt the program and motion but leave "
             "every tool output, including a spray gun, as it is")
+    # A stop that sets the sander's output to something other than 0. Said
+    # here, before anybody asks for a start: every stop does it, also on a
+    # cell whose sander is started by a program or by hand.
+    starts = a_stop_would_start(sanding.hardware().sander_output,
+                                settings.safety.safe_outputs, signal_io)
+    if starts:
+        warnings.append(
+            f"{starts}. The sanding hardware profile names that output as "
+            f"the one that runs the sander (GET /api/v1/sanding/sander). "
+            + ("With full access on, the gateway starts the sander all "
+               "the same" if full_access() else
+               "The gateway refuses to start the sander until every stop "
+               "sets that output to 0 and to nothing else"))
     if not control.require_lease:
         warnings.append(
             "writes do not require a lease ([safety] require_lease_for_writes "
@@ -2811,6 +2825,7 @@ app.include_router(build_powerup_api(lambda: driver))
 app.include_router(build_sanding_api(
     lambda: driver, lambda: telemetry, lambda: settings, lambda: sanding,
     lambda: control, _audit, get_poses=lambda: poses,
+    get_signals=lambda: signal_io,
 ))
 register_open_path(SANDING_UI_PATH)
 # Generic invoker and controller file manager. fws/invoke.py owns the gating

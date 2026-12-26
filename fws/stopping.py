@@ -61,7 +61,7 @@ import functools
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from .driver import RobotError, stop_waits
 from .finite import finite
@@ -181,6 +181,67 @@ def safe_output(kind: str, index: int, value: float) -> tuple[
     value that was written to it. A stop that sets an output to 1 has not
     left it at 0, so the value is part of the name."""
     return ("output", str(kind), int(index), float(value))
+
+
+class Write(NamedTuple):
+    """One write that a stop makes to an output of the controller."""
+
+    #: The output's kind as [safety] safe_outputs names it: "digital",
+    #: "tool_digital" or "analog". "tool_analog" is the analog output on
+    #: the tool flange, which only a named signal can drive.
+    kind: str
+    index: int
+    #: As it is sent: 0 or 1 to a digital output, percent of its range to
+    #: an analog one.
+    value: float
+    #: The named signal whose safe value it is. None for an entry of
+    #: [safety] safe_outputs.
+    signal: str | None
+
+
+def written(out) -> float | None:
+    """What a stop writes to one of [safety] safe_outputs: a whole number
+    to a digital output, the safe value as it stands to an analog one.
+    None where it writes nothing, because the safe value is no finite
+    number. _drive_outputs does the writing, and
+    tests/test_a_stop_that_would_start_the_sander.py holds the two
+    together."""
+    if not finite(out.safe_value):
+        return None
+    if out.kind in ("digital", "tool_digital"):
+        return int(out.safe_value)
+    return out.safe_value
+
+
+def stop_writes(safe_outputs, signals=None) -> list[Write]:
+    """Every write that safe_stop makes to an output of the controller
+    when it makes the outputs safe, in the order it makes them: [safety]
+    safe_outputs as they are listed, then the named signals that have a
+    safe value (`signals`, as safe_stop is given it). A stop does all of
+    that twice, before the program is stopped and again after.
+
+    Nothing is sent. It is for whoever has to know what a stop does to
+    one output before a stop comes. An output can be listed twice, a safe
+    value can be 1, and a named signal can sit on an output that the
+    settings file lists with another value. The last write stands, and
+    for a sander on that output a 1 on the way is a start
+    (fws/sanding_api.py).
+    """
+    writes = [Write(out.kind, out.index, value, None)
+              for out in safe_outputs
+              if (value := written(out)) is not None]
+    named = getattr(signals, "stop_writes", None)
+    if named is not None:
+        writes += [Write(*w) for w in named()]
+    return writes
+
+
+def written_to(safe_outputs, kind: str, index: int,
+               signals=None) -> list[float]:
+    """The values that a stop writes to one output, in the order it writes
+    them (stop_writes). Empty where no stop writes that output."""
+    return [w.value for w in stop_writes(safe_outputs, signals)
+            if w.kind == kind and w.index == index]
 
 
 def _note_outputs(driver, safe_outputs, results) -> None:

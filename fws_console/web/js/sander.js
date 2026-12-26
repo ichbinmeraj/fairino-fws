@@ -85,6 +85,25 @@ export function speedChoices(range) {
  * Mount the card into `host` (a .panel). It stays hidden until the gateway
  * says a sander is set up. Returns {refresh}.
  */
+/** What the card says, and holds Start with, where a stop would not switch
+ * this sander off: `safe_value` in the gateway's answer is what every stop
+ * sets the sander's output to, and it is not 0. The gateway refuses the
+ * start then. Only a 1 on a digital output is the gateway's own "on"; of
+ * any other value it is not known here what it does to a sander. Nothing
+ * for a sander on the network, which is stopped through its box, and
+ * nothing for a gateway whose answer has no such value. */
+export function stopStartsLine(s) {
+  if (!s || s.link || !s.output) return '';
+  const v = s.safe_value;
+  if (v == null || v === 0) return '';
+  const analog = s.output.kind === 'analog';
+  return `Every gateway stop sets output ${s.output.index} to ${v}${
+    analog ? ' %' : ''}, ${!analog && v === 1
+    ? 'which would start this sander.'
+    : 'which does not switch this sander off and may start it.'
+  } Start is refused until a stop sets that output to 0.`;
+}
+
 export function sanderCard(host, api, log, toast) {
   host.hidden = true;
   host.innerHTML = `
@@ -167,18 +186,22 @@ export function sanderCard(host, api, log, toast) {
         why.push('Recorded before the gateway last restarted.');
       }
     }
+    const onAStop = stopStartsLine(s);
+    if (onAStop) why.push(onAStop);
     const ext = s.extraction;
     if (ext && ext.state !== 'unmapped' && ext.running !== true) {
       why.push('Dust extraction is not proven running. Start is refused.');
     }
     // Start follows what the gateway will answer: it refuses while the feed
-    // is down, while the sander reports a fault, and without extraction.
+    // is down, while the sander reports a fault, where a stop would not
+    // switch the sander off, and without extraction.
     const extOff = ext && ext.state !== 'unmapped' && ext.running !== true;
     // A running sander is not blocked: Start then sets a new speed.
     const blockedNow = block($('#sd-on'),
       live && !live.fresh ? "The sander's status feed is not answering."
         : live && live.error_flags ? 'The sander reports a fault.'
-          : extOff ? 'Dust extraction is not proven running.' : '');
+          : onAStop || (extOff
+            ? 'Dust extraction is not proven running.' : ''));
     $('#sd-sub').textContent = bits.join(' · ');
     $('#sd-why').innerHTML = why.map((w) =>
       `<div style="margin-top:6px">${esc(w)}</div>`).join('');
