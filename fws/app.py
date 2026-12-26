@@ -2810,11 +2810,7 @@ app.include_router(build_powerup_api(lambda: driver))
 # every number on it comes from the API above.
 app.include_router(build_sanding_api(
     lambda: driver, lambda: telemetry, lambda: settings, lambda: sanding,
-    lambda: control, _audit,
-    lambda ts: any(e["ts"] >= ts and e["action"].endswith("stop")
-                   and not e["action"].startswith("sanding.")
-                   for e in audit.recent(200)),
-    get_poses=lambda: poses,
+    lambda: control, _audit, get_poses=lambda: poses,
 ))
 register_open_path(SANDING_UI_PATH)
 # Generic invoker and controller file manager. fws/invoke.py owns the gating

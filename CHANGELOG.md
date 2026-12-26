@@ -2,6 +2,47 @@
 
 ## [Unreleased]
 
+### Fixed
+- **The gateway no longer says "off" of a sander that nothing switched
+  off.** A stop switches the sander off without passing through the
+  sander's routes, so `GET /api/v1/sanding/sander` is where the record of
+  what was last commanded catches up. It looked for that stop in the audit
+  log: any entry since the "on" whose name ends in "stop", among the
+  latest 200. Four things have such a name and stop no sander: the end of
+  a telemetry recording, the end of a hand-guided recording,
+  `POST /api/v1/execution/stop`, and a single stop command sent through
+  `POST /api/v1/invoke/{name}`. After each of them `last_command` read
+  "off" by "a gateway stop" while the sander ran. For a sander on an
+  output of the controller, which cannot be read back, `state.value` is
+  that record, and it read "off" as well. Read in the code and reproduced
+  on the simulator; not seen on a cell.
+
+  The same look was wrong in three more ways. A stop with more than 200
+  audit entries after it, before anyone asked about the sander, was not
+  found, and the record stayed "on". A stop that leaves the sander's
+  output alone counted as one that switched it off: that is a sander
+  started with every guard standing aside on an output that is not in
+  `[safety] safe_outputs`. And `at` was the time of the question, not of
+  the stop.
+
+  The driver now counts the runs of the stop routine
+  (`RobotDriver.safe_stops_begun`), and an "on" notes how many had begun
+  when it was let through. The record gives way to a run that began after
+  that and switches this sander off, and to nothing else; `at` is when
+  that run began. A record from before a restart gives way to the first
+  such run of the new gateway. For a sander on an output the "on" looks
+  for a stop once more with the link in hand, after it has read that
+  count: a stop that begins at that moment would follow the "on" on the
+  link, so the "on" is not sent (`409`, `overtaken_by_stop`). Notes are
+  written one at a time, and the look for a stop is one piece with the
+  note it leads to, so an "on" or an "off" that comes meanwhile is the
+  later note.
+
+  Still as before: whether the sander took the stop's command is not in
+  the record. A box that the stop could not reach, or an output the
+  controller did not set, reads "off" in `last_command`. Tested on the
+  simulator only; no sander was switched.
+
 ## [0.1.0a25] — 2026-12-26
 
 A stop that does not wait. On an FR20 on robot software 3.9.8 (25 Dec

@@ -88,6 +88,12 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   waits for nothing and cancels nothing else.
   `tests/test_the_ways_out_of_the_gateway.py` lists every module that opens
   a connection, and fails for a new one.
+- What the stop routine switches off without telling its owner (the
+  sander) is brought up to date from `RobotDriver.safe_stops_begun`: the
+  owner reads it where an "on" is let through, and its record gives way to
+  a run that began after that and switches the thing off. Never from the
+  audit log: a name that ends in "stop" says nothing about what was
+  switched off.
 - Firmware facts live in `fws/support_matrix.py`. Change them only with a
   source (release note, manual page or a measurement).
 - Text that came from outside is never code. A comment in a program the
