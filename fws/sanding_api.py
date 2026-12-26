@@ -264,13 +264,28 @@ def build(get_driver, get_telemetry, get_settings, get_store,
     # not started it (read in the code and reproduced on the simulator,
     # 26 Dec 2026; not seen on a cell).
     #
-    # Now each run notes with the driver what became of its command for
-    # the sander (RobotDriver.note_safe_stop): the routine for the write
-    # of the output, _stop_sander_on_stop for the box. The record gives
-    # way to the latest run that began after its own command, by what
-    # that run did: "off" where its command was taken, "off (failed)"
-    # where it was not. A record made under another driver, or read from
-    # the file after a restart, is older than every run of this one.
+    # After that each run noted with the driver what became of its
+    # command for the sander (RobotDriver.note_safe_stop):
+    # _stop_sander_on_stop for the box, and the routine for each entry
+    # of [safety] safe_outputs, under the output and the value it had
+    # written. The record gave way to the latest run that began after
+    # its own command: "off" where its command was taken, "off (failed)"
+    # where it was not. For a sander on an output it went by the note
+    # for that output at 0. But a run can write to one output more than
+    # once: the output can be listed twice, and a named signal can sit
+    # on it, which is written after the list. A run that wrote 0 and
+    # then 1 left "off" on record for an output that stood at 1. One
+    # whose only write was a 1 left the record as it was. And a 0 from a
+    # named signal was not seen at all (read in the code and reproduced
+    # on the simulator, 26 Dec 2026; not seen on a cell).
+    #
+    # Now a sander on the network is as it was, and for each output of
+    # the controller that a run wrote to it makes one note: where it
+    # left the output, or that this cannot be said
+    # (RobotDriver.note_safe_stop_output). The record of a sander on an
+    # output goes by that (_after_a_stop_wrote). A record made under
+    # another driver, or read from the file after a restart, is older
+    # than every run of this one.
     #
     # `stops` is the count that goes with what is on record. For an "on":
     # how many runs had begun before the look that let it through. For an
@@ -362,32 +377,26 @@ def build(get_driver, get_telemetry, get_settings, get_store,
 
     def _switched_by_a_stop(hw: SandingHardware) -> Hashable:
         """The name under which a run of the stop routine notes what
-        became of its command for this sander (RobotDriver.note_safe_stop).
-
-        A sander on the network: its box, which every run tells to stop
-        (_stop_sander_on_stop). A sander on an output: that output at 0,
-        which the routine writes where the output is among the safe
-        outputs with 0 as its safe value (stopping.safe_output).
-
-        A sander that no run switches off has nothing under its name. One
-        that was started on another output, with every guard standing
-        aside, is left running by a stop, and so is one whose output a
-        stop sets to 1. The record says so. None: no sander is set up."""
+        became of its command for a sander on the network
+        (RobotDriver.note_safe_stop): its box, which every run tells to
+        stop (_stop_sander_on_stop). None: the sander is not on the
+        network."""
         cfg = hw.sander_link
-        if cfg is not None:
-            return ("sander", cfg.host, cfg.port, cfg.device_id)
-        out = hw.sander_output
-        if out is None:
+        if cfg is None:
             return None
-        return stopping.safe_output(out.kind, out.index, 0)
+        return ("sander", cfg.host, cfg.port, cfg.device_id)
 
     def _after_a_stop(hw: SandingHardware) -> None:
         """Bring the record up to date with the stops since its last
-        command. The latest of them that has got as far as its command
-        for this sander is the one that counts. `at` is when that run of
-        the stop routine began, not when somebody asked. While none has
-        got that far, the record stays as it is: a stop that has begun
-        has switched nothing off yet.
+        command. The latest of them that has got as far as this sander
+        is the one that counts. `at` is when that run of the stop routine
+        began, not when somebody asked. While none has got that far, the
+        record stays as it is: a stop that has begun has switched nothing
+        off yet.
+
+        A sander on the network, by what became of the run's command for
+        its box. A sander on an output, by where the run left that output
+        (_after_a_stop_wrote).
 
         Its command was not taken: "off (failed)", whatever the record
         said before. Also after an "off" that went through, and where
@@ -401,12 +410,15 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         who said so and when."""
         d = get_driver()
         what = _switched_by_a_stop(hw)
-        if what is None:
+        if what is None and hw.sander_output is None:
             return
         with noting:
             noted = stops["driver"]
             before = (stops["begun"]
                       if noted is not None and noted() is d else 0)
+            if what is None:
+                _after_a_stop_wrote(d, hw.sander_output, before)
+                return
             took, refused = (
                 run if run is not None and run[0] > before else None
                 for run in d.safe_stops_left(what))
@@ -420,6 +432,42 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                 stops.update(driver=weakref.ref(d), begun=refused[0])
             elif took is not None and sander["commanded"] != "off":
                 _remember(commanded="off", by="a gateway stop", at=took[1])
+
+    def _after_a_stop_wrote(d, out, before: int) -> None:
+        """The same for a sander on an output of the controller: by where
+        the latest run that wrote to that output left it
+        (RobotDriver.safe_stop_left_output). `before` is the count that
+        goes with what is on record, and `noting` is held.
+
+        Left at 0: "off", as where a box took its command.
+
+        A digital output left at 1: "on". That run has started the
+        sander, or left it running: a 1 on that output is what the
+        gateway's own "on" writes. At which speed, nobody has said.
+
+        Everything else: "off (failed)". An analog output that was left
+        at another value, which the gateway does not take for a start
+        and cannot take for an "off". And an output of which it cannot
+        be said where it stands, because the controller did not take a
+        write (stopping.left_at).
+
+        An "on" and an "off (failed)" are on record whatever was there
+        before, and what comes after that run is held against it."""
+        left = d.safe_stop_left_output(out.kind, out.index)
+        if left is None or left[0][0] <= before:
+            return
+        run, at = left
+        if at == 0:
+            if sander["commanded"] != "off":
+                _remember(commanded="off", by="a gateway stop", at=run[1])
+            return
+        if at == 1 and out.kind == "digital":
+            _remember(commanded="on", speed_rpm=None, by="a gateway stop",
+                      at=run[1])
+        else:
+            _remember(commanded="off (failed)", by="a gateway stop",
+                      at=run[1])
+        stops.update(driver=weakref.ref(d), begun=run[0])
 
     # FOR THE SANDER ITS "OFF" HAS THE LAST WORD.
     #
@@ -1021,15 +1069,28 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         sander's routes: POST /api/v1/motion/stop, POST
         /api/v1/safety/stop, a lease for motion or for programs that
         lapses, a zone, the end of the gateway. The record follows it
-        here, by what became of that stop's command for the sander.
-        Where the sander's box answered it, or the controller took the
-        write of the sander's output that the stop makes once the program
-        is stopped, `last_command` reads "off" by "a gateway stop". Where
-        that stop failed for the sander, because its box could not be
-        reached or the controller did not take that write, it reads "off
-        (failed)" by "a gateway stop": the sander may be running. `at` is
-        when that stop began. While a stop has not got that far, the
-        record stays as it was.
+        here, by what that stop did for the sander. `at` is when that
+        stop began. While a stop has not got that far, the record stays
+        as it was.
+
+        A sander on the network: where its box answered the stop,
+        `last_command` reads "off" by "a gateway stop". Where the box
+        could not be reached, it reads "off (failed)" by "a gateway
+        stop": the sander may be running.
+
+        A sander on an output: the record goes by where the stop left
+        that output, from the writes it made to it once the program was
+        stopped. A stop can write to one output more than once, and the
+        last write stands (see `safe_value` below). Left at 0: "off" by
+        "a gateway stop". A digital output left at 1: "on" by "a gateway
+        stop", with `speed_rpm` null, because that stop has started the
+        sander or left it running. Everything else reads "off (failed)"
+        by "a gateway stop", and the sander may be running: an analog
+        output left at another value, and an output of which it cannot
+        be said where it stands, because the controller did not take a
+        write. Such a write may have been carried out all the same, so
+        after it the output is known only where it stood at that value
+        already, or where a later write was taken.
 
         Only a stop from after the last command counts: one that began
         after an "on" was let through, or after an "off" was noted. Of
@@ -1037,7 +1098,8 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         was there before, also after an "off" that went through and
         where nothing was: the gateway cannot see whether a program on
         the controller, or somebody at the box, has started the sander
-        since. A stop that was taken is on record too, also where
+        since. So is a stop that left the sander's output at 1. A stop
+        that switched the sander off is on record too, also where
         nothing was. Only an "off" that went through stays as it is
         then, with who sent it and when.
 
@@ -1057,12 +1119,13 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         with 1 it would start it: POST /api/v1/sanding/sander/on is
         refused, and GET /api/v1/system/health says so.
 
-        It follows only a stop that switches this sander off: a sander on
-        the network, which every such stop tells to stop, or one on an
-        output that is in [safety] safe_outputs with 0 as its safe value.
-        The end of a recording, POST /api/v1/execution/stop and a single
-        stop command sent through POST /api/v1/invoke/{name} stop no
-        sander, and leave the record as it is.
+        It follows only a stop that does something to this sander: a
+        sander on the network, which every such stop tells to stop, or
+        one on an output that such a stop writes to. A stop that writes
+        nothing to the sander's output leaves the record as it is
+        (`safe_value` is null where no stop does). So do the end of a
+        recording, POST /api/v1/execution/stop and a single stop command
+        sent through POST /api/v1/invoke/{name}: they stop no sander.
 
         That the controller took a write is its answer to the command and
         no reading of the output, which is commanded and never confirmed.

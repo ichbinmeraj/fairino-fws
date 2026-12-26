@@ -324,7 +324,11 @@ function renderSander(s) {
   $("sdetail").textContent = c ? "by " + (s.last_command.by || "?") +
     ", " + ago(s.last_command.at) + ". Output state cannot be read back." +
     (c === "off (failed)" ? " The \"off\" was not carried out, so the sander" +
-      " may be running: look at it, and switch it off again." : "") : "";
+      " may be running: look at it, and switch it off again." : "") +
+    // An "on" that nobody asked for: the latest stop left the output at 1.
+    (c === "on" && s.last_command.by === "a gateway stop" ? " That stop left" +
+      " the output at 1, which starts the sander: look at it, and switch" +
+      " it off." : "") : "";
   const sel = $("sspeed"), keep = sel.value;
   let opts = [];
   if (s.speed_control === "network") {

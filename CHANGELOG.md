@@ -19,6 +19,55 @@
   The gateway's own sander tests run on it now. Simulator only.
 
 ### Fixed
+- **After a gateway stop, the record of a sander on an output says where
+  that stop left the output.** A stop can write to one output of the
+  controller more than once: `[safety] safe_outputs` can list it twice,
+  and a named signal with a safe value can sit on it, which is written
+  after the list. The last write stands. `GET /api/v1/sanding/sander`
+  went by one of those writes only, the one from the settings' list that
+  sets the sander's output to 0:
+  - A stop that wrote 0 and then 1 left `last_command` "off" by "a gateway
+    stop", and `state.value` "off", for an output that stood at 1.
+  - A stop whose only write to the output was a 1 left the record as it
+    was: "off" after an "off" that had gone through, and nothing where
+    nothing was on record.
+  - A 0 that a named signal wrote, to an output that the list does not
+    name or names with 1, was not seen. The record stayed "on" for a
+    sander that the stop had switched off.
+  - A 0 from the list that the controller did not take, and then a 0 from
+    a named signal that it took, read "off (failed)" for a sander that
+    stood.
+  - A 0 that was taken and then a 1 that was not read "off". A write that
+    fails may have been carried out all the same, when only its answer
+    got lost on the way.
+
+  Now the stop routine notes for each output it wrote to where the writes
+  after the program was stopped left it, the safe outputs and the named
+  signals together, and the record goes by that:
+  - left at 0: "off" by "a gateway stop". An "off" that went through
+    before it stays as it is.
+  - a digital output left at 1: "on" by "a gateway stop", with `speed_rpm`
+    null. That stop has started the sander, or left it running.
+  - everything else: "off (failed)" by "a gateway stop", and `state.value`
+    "unknown". That is an analog output left at another value, and an
+    output of which nobody can say where it stands, because the
+    controller did not take a write. After such a write an output is
+    known again only where it stood at that value already, or where a
+    later write was taken.
+
+  An "on" and an "off (failed)" are on record whatever was there before.
+  The console's sander card and the gateway's sanding page say under
+  "commanded on" that a stop left the output at 1.
+
+  What a stop sends is not changed, nor what it answers, and nothing more
+  is sent for the note (`RobotDriver.note_safe_stop_output`,
+  `safe_stop_left_output`, `stopping.left_at`). A sander on the network is
+  as it was. With the settings of the fourth case the gateway does start
+  a sander. For the others to show, the settings were changed after the
+  start, or the sander was started by a program or by hand: the gateway
+  starts none on an output that a stop would set to anything but 0. Found
+  by reading the code and reproduced on the simulator; not seen on a cell.
+  ([Sanding](docs/sanding.md#what-a-stop-sets-the-sanders-output-to))
 - **A sander is not started where a stop would start it too.** The gateway
   starts a sander on an output of the controller only where a stop
   switches it off again, and took the output's being listed in `[safety]

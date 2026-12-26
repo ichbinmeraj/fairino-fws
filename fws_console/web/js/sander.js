@@ -72,6 +72,18 @@ export function mayRunLine(command) {
     + 'anyone goes near it.';
 }
 
+/** The line for a record that reads "on" by "a gateway stop": the sander
+ * is on a digital output of the controller, and the latest stop left that
+ * output at 1 (GET /api/v1/sanding/sander). The tag says "commanded on",
+ * and nobody has commanded it. Empty for every other record. The card puts
+ * it into the page through esc(). */
+export function startedByAStopLine(lastCommand) {
+  const c = lastCommand || {};
+  if (c.commanded !== 'on' || c.by !== 'a gateway stop') return '';
+  return 'A gateway stop left its output at 1, which starts it. It may be '
+    + 'spinning: check it by eye before anyone goes near it, and press Stop.';
+}
+
 /** Speeds offered for a range: every 1000, plus both ends. */
 export function speedChoices(range) {
   const [lo, hi] = range || [];
@@ -182,6 +194,9 @@ export function sanderCard(host, api, log, toast) {
         const line = mayRunLine(c.commanded);
         if (line) why.push(line);
       }
+      // And so does an "on" that nobody asked for.
+      const byAStop = startedByAStopLine(c);
+      if (byAStop) why.push(byAStop);
       if (s.state && s.state.source && /restart/.test(s.state.source)) {
         why.push('Recorded before the gateway last restarted.');
       }

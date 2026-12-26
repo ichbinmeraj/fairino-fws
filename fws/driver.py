@@ -803,6 +803,13 @@ class RobotDriver:
         # the same lock.
         self._left_by_safe_stops: dict[
             Hashable, list[tuple[int, float | None] | None]] = {}
+        # How the latest of those runs that wrote to an output of the
+        # controller left it (see note_safe_stop_output): by the output's
+        # kind and number, that run and the value, None where the value
+        # cannot be said. Under the same lock.
+        self._outputs_left_by_safe_stops: dict[
+            tuple[str, int],
+            tuple[tuple[int, float | None], float | None]] = {}
         # Circuit breaker. See _call: after this many consecutive transport
         # failures the driver stops dialling for a moment instead of making
         # every caller wait out the socket timeout behind the lock.
@@ -1291,8 +1298,9 @@ class RobotDriver:
         A routine that stops the program and the motion and nothing else
         (stopping.stop_program) is not counted. It switches nothing off.
 
-        That a run has begun does not say what it did. What became of its
-        command for one output or one tool is in safe_stops_left.
+        That a run has begun does not say what it did. How it left an
+        output of the controller is in safe_stop_left_output, and what
+        became of its command for a tool in safe_stops_left.
         """
         return self._safe_stops
 
@@ -1301,9 +1309,10 @@ class RobotDriver:
         """Note what became of the command that a run of that routine
         sent for `what`: whether it was taken. Nothing is sent.
 
-        `what` names the thing the command was for: a safe output with
-        the value that was written to it (stopping.safe_output), or a
-        tool on a network of its own, by a name its owner chooses.
+        `what` names the thing the command was for: a tool on a network
+        of its own, by a name its owner chooses. An output of the
+        controller has a note of its own (note_safe_stop_output), because
+        one run can write to it more than once.
 
         `run` says which run sent it, as safe_stops_begun gave it before
         the command went out. It is for a step that has a thread to
@@ -1342,13 +1351,69 @@ class RobotDriver:
         out. A run with a higher number sent its command after that one,
         and here is what became of it.
 
-        That a command was taken is the controller's or the tool's answer
-        to it. It is not a reading of the output: an output is commanded
-        and never confirmed (config.SafeOutput).
+        That a command was taken is the tool's answer to it, and no
+        reading of the tool.
         """
         with self._safe_stops_lock:
             left = self._left_by_safe_stops.get(what)
             return (left[0], left[1]) if left else (None, None)
+
+    def note_safe_stop_output(
+            self, kind: str, index: int, left_at: float | None,
+            run: tuple[int, float | None] | None = None) -> None:
+        """Note how a run of that routine left an output of the
+        controller that it wrote to: at `left_at`, the value it was
+        written with, or None where that cannot be said
+        (stopping.left_at). Nothing is sent.
+
+        One note for an output and a run, when the run has made its last
+        write to it. A run writes to an output more than once where the
+        settings list it twice, and where a named signal sits on an
+        output that the settings list as well. The last write stands, so
+        a note for each write would say "left at 0" of an output that the
+        same run then set to 1.
+
+        `kind` is the output's kind as [safety] safe_outputs names it.
+        `run` as for note_safe_stop: left out, it is the run of the
+        routine on this thread, and outside one nothing is noted. Of two
+        runs the later one stays.
+        """
+        if run is None:
+            run = getattr(self._routine, "safe_stop", None)
+        if run is None:
+            return
+        key = (str(kind), int(index))
+        at = None if left_at is None else float(left_at)
+        with self._safe_stops_lock:
+            noted = self._outputs_left_by_safe_stops.get(key)
+            # Two runs at once note in either order. The later run stays.
+            if noted is None or noted[0][0] <= run[0]:
+                self._outputs_left_by_safe_stops[key] = (run, at)
+
+    def safe_stop_left_output(self, kind: str, index: int) -> tuple[
+            tuple[int, float | None], float | None] | None:
+        """The latest run of the stop routine that wrote to this output
+        of the controller, and how it left the output. The run is as
+        safe_stops_begun gives it, the number it began as and when it
+        began. The value is the one the output was written with: 0 or 1
+        for a digital output, percent of its range for an analog one. It
+        is None where it cannot be said, because a write was not taken
+        (stopping.left_at). None altogether where no run has written to
+        the output. Nothing is sent.
+
+        It is for the record of something on that output which the
+        routine switches without telling its owner (the sander:
+        fws/sanding_api.py). Such a record notes how many runs had begun
+        when its own command went out. A run with a higher number wrote
+        to the output after that command.
+
+        That a write was taken is the controller's answer to it. It is
+        not a reading of the output: an output is commanded and never
+        confirmed (config.SafeOutput).
+        """
+        with self._safe_stops_lock:
+            return self._outputs_left_by_safe_stops.get(
+                (str(kind), int(index)))
 
     def _not_overtaken(self, method: str) -> None:
         """Raise Overtaken when `method` is a command that a request asked

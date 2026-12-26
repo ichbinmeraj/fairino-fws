@@ -23,9 +23,9 @@ THE ORDER IS THE POINT.
 5. Safe outputs once more. Between step 1 and step 2 the Lua program was still
    running and could have set the output again. Writing it a second time once
    the program is stopped closes that gap for the price of one call per output.
-   How that write went is what the routine notes with the driver for each
-   output (RobotDriver.note_safe_stop), for the records of what a stop
-   switches off without telling its owner. Nothing is sent for the note.
+   Where those writes leave each output is what the routine notes with
+   the driver (RobotDriver.note_safe_stop_output), for the records of what
+   a stop switches without telling its owner. Nothing is sent for the note.
 
 From the first step to the last the link to the controller is kept for the
 stop (RobotDriver.a_stop): only the calls of a stop are sent, a question
@@ -174,15 +174,6 @@ def _drive_outputs(driver, safe_outputs) -> list[dict[str, Any]]:
     return results
 
 
-def safe_output(kind: str, index: int, value: float) -> tuple[
-        str, str, int, float]:
-    """The name under which a run of safe_stop notes how it left a safe
-    output (RobotDriver.note_safe_stop): its kind, its number and the
-    value that was written to it. A stop that sets an output to 1 has not
-    left it at 0, so the value is part of the name."""
-    return ("output", str(kind), int(index), float(value))
-
-
 class Write(NamedTuple):
     """One write that a stop makes to an output of the controller."""
 
@@ -244,28 +235,73 @@ def written_to(safe_outputs, kind: str, index: int,
             if w.kind == kind and w.index == index]
 
 
-def _note_outputs(driver, safe_outputs, results) -> None:
-    """Tell the driver how this run left each safe output: whether the
-    controller took the value that was written to it. `results` are those
-    of the write after the program was stopped. A program can set an
-    output between the two writes, so the first does not say how the run
-    left it.
+def left_at(tried) -> float | None:
+    """Where a series of writes leaves one output. `tried` has, for each
+    write in the order it was made, the value and whether the controller
+    took it. None: it cannot be said.
 
-    For the records of what a stop switches off without telling its owner
+    A write that was taken leaves the output at its value. One that was
+    not taken may have been carried out all the same, when only its answer
+    got lost on the way. So after it the output is known only where it
+    stood at that value already."""
+    at: float | None = None
+    for value, took in tried:
+        if took:
+            at = float(value)
+        elif at != value:
+            at = None
+    return at
+
+
+def _note_outputs(driver, safe_outputs, results, named=()) -> None:
+    """Tell the driver how this run left each output of the controller
+    that it wrote to (RobotDriver.note_safe_stop_output): at which value,
+    or that this cannot be said (left_at).
+
+    `results` and `named` are those of the writes after the program was
+    stopped, the safe outputs and then the named signals, which is the
+    order they were made in. A program can set an output between the two
+    rounds, so the first round does not say how the run left it. One
+    output can be written more than once in a round: it can be listed
+    twice, and a named signal can sit on an output that is listed as
+    well. The last write stands, so there is one note for an output, made
+    from all of them. A note for each write said "left at 0" of an output
+    that the same run then set to 1.
+
+    Each entry of `named` says what it put on the wire (`_wrote`,
+    SignalIO.drive_safe): an output and a value, or None for a signal
+    that wrote to no output of the controller. Where one of them does not
+    say it (the layer failed as a whole, or it is a stand-in in a test),
+    it may have written to any output after the list did. Every output
+    that this run is known to have written to is then noted as one of
+    which nothing can be said.
+
+    For the records of what a stop switches without telling its owner
     (the sander: fws/sanding_api.py). It sends nothing, and a driver that
     cannot keep it (a stand-in in a test, one from before this was kept)
     changes nothing about the stop."""
     with contextlib.suppress(Exception):
+        note = driver.note_safe_stop_output
+        tried: dict[tuple[str, int], list[tuple[float, bool]]] = {}
         for out, entry in zip(safe_outputs, results, strict=False):
-            if not finite(out.safe_value):
+            value = written(out)
+            if value is None:
                 continue                # held back: nothing was written
-            # As _drive_outputs writes it.
-            written = (int(out.safe_value)
-                       if out.kind in ("digital", "tool_digital")
-                       else out.safe_value)
-            driver.note_safe_stop(
-                safe_output(out.kind, out.index, written),
-                entry["result"] == "ok")
+            tried.setdefault((out.kind, out.index), []).append(
+                (value, entry["result"] == "ok"))
+        said = True
+        for entry in named:
+            try:
+                wrote = entry["_wrote"]
+                if wrote is None:
+                    continue
+                kind, index, value = wrote
+                tried.setdefault((str(kind), int(index)), []).append(
+                    (float(value), entry["result"] == "ok"))
+            except Exception:
+                said = False
+        for (kind, index), series in tried.items():
+            note(kind, index, left_at(series) if said else None)
 
 
 def _drive_signals(signals, driver) -> list[dict[str, Any]]:
@@ -490,16 +526,23 @@ def _steps(driver, safe_outputs, abortables, *, program: bool, motion: bool,
 
     results["safe_outputs_after_program_stop"] = _drive_outputs(
         driver, safe_outputs)
-    _note_outputs(driver, safe_outputs,
-                  results["safe_outputs_after_program_stop"])
     if named:
         results["safe_signals_after_program_stop"] = _drive_signals(
             signals, driver)
+    # After the last write of this run to an output of the controller,
+    # and before the wait for the devices on other networks: where the
+    # run left each of those outputs is known from here on.
+    _note_outputs(driver, safe_outputs,
+                  results["safe_outputs_after_program_stop"],
+                  results.get("safe_signals_after_program_stop", ()))
+    if named:
         for key in ("safe_signals", "safe_signals_after_program_stop"):
             with contextlib.suppress(Exception):
                 signals.settle(results[key])
             for entry in results[key]:
-                entry.pop("_thread", None)     # results must stay plain data
+                # results must stay plain data, and say what they said
+                entry.pop("_thread", None)
+                entry.pop("_wrote", None)
 
     if motion:
         for name, hook in list(AFTER_STOP):
