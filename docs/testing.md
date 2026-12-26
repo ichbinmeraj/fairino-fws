@@ -180,6 +180,8 @@ The builtins the fake knows on v3.8.5.1, with their accepted arity, mirror what 
 | `FT_Click` | 6 | |
 | `Lin` / `ARC` / `Circle` | 11 / 1–40 / 1–40 | Present, but fail the point-name lookup on a cell with no taught points |
 
+A fake of another release (`FakeController.for_release("v3.9.8")`) lays the calls that were measured on an arm with that release over this table: `MoveL` takes 30 arguments on a fake of 3.8.1.1 or 3.9.8, and a fake of 3.9.8 knows `Pause`, `FT_FindSurface`, `FT_ComplianceStop` and the reads of pose and kinematics at the counts an FR20 accepted. The measured counts are in [Firmware support](firmware-support.md#lua-argument-counts). A script can add a call of its own: `fake.lua_builtins["Name"] = (min_args, max_args)`.
+
 `PrintMsg` is documented in the manual but **absent** on this firmware — a program that calls it is rejected. The fake also models the wedged validator (a dead web socket returns `-1` at a fixed ~4.09 s with nothing written to the log), but that knob is part of the implementation detail, not the frozen scenario API.
 
 ### The static check before an upload
@@ -197,8 +199,9 @@ and what happens on a robot software nobody has measured, are in
 Faithful does not mean identical. Known, intentional departures:
 
 - **Stricter on argument counts.** The fake validates RPC arity where the real controller is looser — `MoveL` insists on a 33-element array, tool frame ids on `1–15`, work-object ids on `0–14`, and so on. A malformed call fails in CI rather than moving a real arm.
-- **Weaker Lua parsing.** The compiler only recognises a call that is a whole statement on its own line (matched by a simple regex). Calls nested in expressions or control flow are not analysed, so a program the fake calls `success` is not a guarantee the real compiler agrees.
-- **One Lua compiler for every release.** The fake's compiler is the FR5's (v3.8.5.1) whichever release it plays, so a fake of 3.9.8 still wants a 33-argument `MoveL` at upload, while the real 3.9.8 took 30 and the static check holds a 3.9.8 program to 30. Until the fake's compiler follows the release, test an upload against the fake of the release the counts were written for.
+- **Weaker Lua parsing.** The compiler only recognises a call that is a whole statement on its own line (matched by a simple regex). Calls nested in expressions or control flow, and calls through a table (`RB.MoveL = MoveL`), are not analysed, so a program the fake calls `success` is not a guarantee the real compiler agrees. A function that the file defines may be called anywhere in it: the fake keeps no scopes.
+- **The Lua compiler follows the release only where an arm was measured.** A fake of 3.8.1.1 or 3.9.8 takes the measured calls from the lowest to the highest count the arm accepted, and refuses every other count of them, though nobody gave the arm most of those. What was not measured on that release it answers as v3.8.5.1 does, which is a guess, and so does a fake of a release with nothing measured.
+- **It runs nothing.** The upload check of 3.9.8 runs the script against stub functions, and can refuse a valid script that uses what a call returns (measured on an FR20, 17 Dec 2026). The fake reads the text only and passes such a script.
 - **The default jog latency is fast.** As above, `gateway()` uses a 0.05 s start latency for speed; construct your own `FakeController()` for the real >270 ms.
 - **File-transfer ports stay bound.** On hardware the transfer ports appear roughly 250 ms *after* the matching `FileUpload`/`FileDownload` RPC, so a client must retry the connect. The fake keeps them bound throughout — a client cannot discover an ephemeral port that does not exist yet — so it does **not** exercise that retry path.
 

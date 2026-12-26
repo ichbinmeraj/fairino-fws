@@ -40,6 +40,17 @@ field (SIMULATOR_QNX), which a controller fills with its QNX release; the
 gateway reads that to say that agreeing with its own simulator proves
 nothing about a real arm.
 
+The Lua calls it knows are those measured on the upload check of v3.8.5.1
+(LUA_BUILTINS). A fake of another build lays the calls measured on an arm
+with that build over them and refuses every count the arm was not seen to
+accept (lua_builtins_for); what was not measured on that build it answers
+as v3.8.5.1 does. The upload check of 3.9.8 runs the script against stub
+functions, and a script that uses what a call returns can be refused
+there although it is valid (an FR20, 17 Dec 2026). The fake reads the
+text and runs nothing: a call through a table or inside an expression it
+does not look at, and a script that 3.9.8 refuses for that reason passes
+here.
+
 Its joint torque is six fixed numbers on the scale GetJointTorques answers
 in. They follow no load and no pose. On an FR20 on 3.9.8 that number was not
 N·m at the joint: one unit of it was about 140 N·m (docs/joint-torque.md).
@@ -84,6 +95,7 @@ from dataclasses import dataclass, field
 
 from .. import firmware as fw
 from .. import model as model_mod
+from .. import support_matrix
 from . import kinematics
 
 # How often the fake's own server threads look at its stop flag. This is the
@@ -169,6 +181,35 @@ LUA_BUILTINS: dict[str, tuple[int, int]] = {
     "Circle": (1, 40),
 }
 LUA_NEEDS_A_TAUGHT_POINT = frozenset({"Lin", "ARC", "Circle"})
+#: The build whose own upload check LUA_BUILTINS was measured on.
+LUA_BUILTINS_BUILD = "3.8.5.1"
+
+
+def lua_builtins_for(software_version: str) -> dict[str, tuple[int, int]]:
+    """The upload check's table for a fake of one robot software build:
+    each call it knows, with the lowest and the highest argument count it
+    takes.
+
+    v3.8.5.1 is LUA_BUILTINS, which was measured on that build's own
+    check. For another build, the calls measured on an arm with that
+    build (fws/support_matrix.py, LUA_CALLS) are laid over it: such a call
+    is taken from the lowest to the highest count the arm accepted, and
+    at no other. A count that nobody gave the arm is refused here, though
+    nothing is known about it there; a program that passes is then one
+    with measured counts.
+
+    What was not measured on that build stays as v3.8.5.1 has it, a call
+    that is "a nil value" there included. That is a guess: nobody asked
+    that build's check. A build with nothing measured gets all of
+    LUA_BUILTINS for the same reason.
+    """
+    table = dict(LUA_BUILTINS)
+    version = fw.FirmwareVersion.parse(software_version)
+    if version is None or str(version) == LUA_BUILTINS_BUILD:
+        return table
+    for name, call in (support_matrix.lua_calls(version) or {}).items():
+        table[name] = (min(call.accepted), max(call.accepted))
+    return table
 
 # A call that is a whole statement (see the module docstring's stated weakness).
 LUA_CALL = re.compile(r"^([A-Za-z_]\w*)\s*\((.*)\)\s*;?\Z")
@@ -182,9 +223,15 @@ LUA_TYPE_GUARD = re.compile(
 # chunk, so a call to a function the program itself defines is fine at any
 # arity; without this the fake rejected `local function log(...)` programs
 # that v3.8.5.1 verifiably compiles (same class of gap as MoveJ above).
+#
+# Anywhere on a line, not only at its start: a program that an FR20 on 3.9.8
+# loaded and ran has `if MODE == 9 then local function job()`, and the fake
+# called `job()` "a nil value". A field of a table (`t.job = function`) does
+# not define the bare name. The fake keeps no scopes: a function defined
+# anywhere in the file may be called anywhere in it.
 LUA_LOCAL_DEF = re.compile(
-    r"^(?:local\s+)?function\s+([A-Za-z_]\w*)\s*[(.:]"
-    r"|^(?:local\s+)?([A-Za-z_]\w*)\s*=\s*function\b")
+    r"\bfunction\s+([A-Za-z_]\w*)\s*[(.:]"
+    r"|(?<![.:\w])([A-Za-z_]\w*)\s*=\s*function\b")
 
 # A wedged validator answers at a fixed ~4.09 s (the retry cycle on a dead web
 # socket, not a validation result).
@@ -509,7 +556,7 @@ class FakeController:
         self.upgrade_fails: int | None = None
 
         # -- the Lua compiler and the log it answers on ------------------
-        self.lua_builtins = dict(LUA_BUILTINS)
+        self.lua_builtins = lua_builtins_for(software_version)
         self.lua_needs_a_taught_point = set(LUA_NEEDS_A_TAUGHT_POINT)
         # Verdicts from the current run, in order, as log lines.
         self.lua_log: list[str] = []
@@ -637,7 +684,12 @@ class FakeController:
     def for_release(cls, software_version: str, **kw) -> FakeController:
         """A fake of one robot software release, with the status frame that
         release sends: 429 bytes on 3.8.1.x, 433 on 3.8.5.x, and the 657 of
-        the V3.9.0 manual from 3.9.0 (documented, not seen on site)."""
+        the V3.9.0 manual from 3.9.0 (documented, not seen on site).
+
+        Its upload check takes the Lua calls measured on an arm with that
+        release, where there are any (lua_builtins_for). That goes by the
+        release the fake is made with: a fake that is upgraded while it
+        runs keeps the check it had."""
         v = fw.FirmwareVersion.parse(software_version)
         parts = v.parts if v is not None else ()
         if parts >= (3, 9, 0):
@@ -2064,8 +2116,7 @@ class FakeController:
         text = source.decode("utf-8", "replace")
         defined: set[str] = set()
         for raw in text.splitlines():
-            m = LUA_LOCAL_DEF.match(raw.split("--", 1)[0].strip())
-            if m:
+            for m in LUA_LOCAL_DEF.finditer(raw.split("--", 1)[0]):
                 defined.add(m.group(1) or m.group(2))
         # Names the program itself tests for before calling. Lua resolves
         # globals at run time, so
