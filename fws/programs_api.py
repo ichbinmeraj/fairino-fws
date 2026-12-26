@@ -21,7 +21,7 @@ from pydantic import Field
 from . import stopping, support_matrix
 from .access import full_access
 from .control import LeaseRefused
-from .driver import RobotError
+from .driver import NOT_KNOWN, RobotError, TransportError
 from .files import TransferError, delete_lua, download_lua, upload_lua
 from .finite_model import FiniteModel
 from .pathcheck import validate as validate_path
@@ -40,6 +40,9 @@ PROGRAM_STATE = {1: "stopped", 2: "running", 3: "paused"}
 PROGRAM_DIR = "/fruser/"
 #: How long a started program may take to be seen running.
 RUN_CONFIRM_S = 1.5
+#: How long a load whose answer was lost waits to hear what the controller
+#: has loaded: for the link, and then for the answer.
+READ_BACK_S = 2.0
 
 
 def program_path(name: str) -> str:
@@ -70,13 +73,76 @@ def runnable_loaded(d, loaded: str) -> bool:
     return load_form(d) == "name_only" or "/" in loaded
 
 
+def _named(method: str, e: Exception) -> str:
+    """The driver's words for a `method` that failed, with its name in
+    front once. The driver's errors begin with the call they are about,
+    and that can be another one, made first on this one's behalf (the
+    version of the robot software)."""
+    said = str(e)
+    return said if said.startswith(f"{method}:") else f"{method}: {said}"
+
+
+def _after_a_lost_answer(d, e: TransportError, arg: str, path: str) -> str:
+    """What to say of a ProgramLoad that went out and was not answered, or
+    whose answer could not be read: the driver's words, and what the
+    controller reports as loaded when it is asked once, right afterwards.
+
+    The load is not sent a second time: a command is sent once. A start
+    runs whatever is loaded, so the program that was loaded before is
+    named where it still is. The program that was asked for shows nothing
+    where it is reported: it may have been loaded before.
+
+    OBSERVED on an FR20 on robot software 3.9.8 (26 Dec 2026), once: the
+    controller's own server answered a load with HTTP 408. Three seconds
+    later it still reported the program that had been loaded before, and
+    it took the same load when that was sent again. Whether a controller
+    carries out, later, a load it answered so or did not answer in time
+    is not known, so this says what is loaded now and no more."""
+    said = _named("ProgramLoad", e)
+    loaded, why = None, ""
+    try:
+        rtn = d._call("GetLoadedProgram", lock_wait_s=READ_BACK_S,
+                      timeout_s=READ_BACK_S)
+    except RobotError as back:
+        why = str(back).rstrip(".")
+    else:
+        code = rtn[0] if isinstance(rtn, list) and rtn else rtn
+        if code != 0:
+            why = f"GetLoadedProgram returned error {code}"
+        elif (isinstance(rtn, list) and len(rtn) > 1
+              and isinstance(rtn[1], str)):
+            loaded = rtn[1]
+        else:
+            why = "GetLoadedProgram gave no name"
+    if loaded is None:
+        return (f"{said} What it has loaded now could not be read either "
+                f"({why}). Nothing was started. Read what is loaded before "
+                f"a start: GET /api/v1/execution.")
+    asked = (f"{said.removesuffix(NOT_KNOWN).rstrip()} Asked right "
+             f"afterwards, the controller reports")
+    # As after a load that was answered: name-only firmware may report the
+    # name or the path, and both are this program.
+    if loaded in (arg, path):
+        return (f"{asked} {loaded} as loaded. Whether this load did that is "
+                f"not known: it may have been loaded before. Nothing was "
+                f"started. Try again to be sure.")
+    if not loaded:
+        return (f"{asked} no program as loaded, so {arg} is not loaded. "
+                f"Nothing was started. Try again.")
+    return (f"{asked} {loaded} as loaded, not {arg}: a start now would run "
+            f"{loaded}. Nothing was started. Try again.")
+
+
 def load_on_controller(d, name: str) -> str:
     """ProgramLoad in the form this firmware takes (full path up to 3.9.6,
     name only from 3.9.7), then ask the controller what it loaded.
 
     Raises HTTP 409 while a program is running or paused, and 502 when the
     controller refuses, or accepts and then reports another program: a load
-    that answered 0 is not yet a loaded program.
+    that answered 0 is not yet a loaded program. Raises 503 when the load
+    was not sent or not answered, or its answer could not be read; where it
+    went out, the message says what the controller reports as loaded
+    (_after_a_lost_answer).
     Returns the path that was loaded.
     """
     path = program_path(name)
@@ -97,8 +163,16 @@ def load_on_controller(d, name: str) -> str:
             f"stop it, then load {name} again. Nothing was loaded."))
     try:
         rtn = d._call("ProgramLoad", arg)
+    except TransportError as e:
+        # The controller did not answer, or was not asked: 503, as for any
+        # call it did not answer. Where the load went out, nobody knows
+        # what became of it, and the controller is asked what it has
+        # loaded now.
+        raise HTTPException(503, (
+            _after_a_lost_answer(d, e, arg, path) if e.maybe_carried_out
+            else _named("ProgramLoad", e))) from e
     except RobotError as e:
-        raise HTTPException(502, f"ProgramLoad: {e}") from e
+        raise HTTPException(502, _named("ProgramLoad", e)) from e
     code = rtn[0] if isinstance(rtn, list) else rtn
     if code != 0:
         raise HTTPException(502, f"ProgramLoad returned error {code}")

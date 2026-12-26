@@ -11,9 +11,12 @@ not fit. No caller expects those. A route answered 500 where it means to
 say 503, and the start-up sweep gave up at the first one ("probe failed")
 where it means to mark one feature unknown.
 
-No Fairino controller was seen answering like this. These are the ways an
-HTTP answer can be unusable, sent here by a few lines of socket code, so
-that what the library raises on each Python is what the driver is asked to
+One of these has been seen on a controller: an FR20 on robot software 3.9.8
+answered a ProgramLoad with "HTTP 408 Request Timeout" (26 Dec 2026, once;
+tests/test_a_load_with_no_answer_says_what_is_loaded.py). No Fairino
+controller was seen sending any of the others. These are the ways an HTTP
+answer can be unusable, sent here by a few lines of socket code, so that
+what the library raises on each Python is what the driver is asked to
 handle.
 """
 from __future__ import annotations

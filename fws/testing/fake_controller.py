@@ -337,6 +337,25 @@ class Fault(xmlrpc.client.Fault):
         return self.faultCode
 
 
+class _Handler(xmlrpc.server.SimpleXMLRPCRequestHandler):
+    """Answers a request with an HTTP status where a test asked for one
+    (FakeController.answer_with_http). That is done before the call is
+    looked up, so it is not carried out."""
+
+    def decode_request_content(self, data):
+        data = super().decode_request_content(data)
+        if data is None:
+            return None                      # the library has answered
+        ask = self.server.http_answer_for
+        answer = ask(data) if ask is not None else None
+        if answer is None:
+            return data
+        self.send_response(*answer)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return None
+
+
 class _Server(socketserver.ThreadingMixIn, xmlrpc.server.SimpleXMLRPCServer):
     """Reports unknown methods as fault -506, the way the controller does (FWS
     relies on that code to tell a missing method from a failed call).
@@ -357,6 +376,10 @@ class _Server(socketserver.ThreadingMixIn, xmlrpc.server.SimpleXMLRPCServer):
     # so a fake with a short queue teaches its users to expect failures the
     # real machine does not produce.
     request_queue_size = 128
+    #: Set by the fake. Given a request's body, it says whether that
+    #: request is answered with an HTTP status, as (status, reason), or
+    #: None for the usual answer.
+    http_answer_for = None
 
     def _dispatch(self, method, params):
         func = self.funcs.get(method)
@@ -578,6 +601,13 @@ class FakeController:
         self._late: dict[str, tuple[float, bool]] = {}
         #: How many requests are waiting that way now.
         self.unanswered = 0
+        # Calls that are answered with an HTTP status and not carried out;
+        # see answer_with_http().
+        self._http_next: dict[str, int] = {}
+        self._http_with: dict[str, tuple[int, str]] = {}
+        #: (method, status) of every call that was answered that way, in
+        #: the order they came.
+        self.http_answers: list[tuple[str, int]] = []
         self.shut_down = False                       # ShutDownRobotOS reached
         self._corrupt_frames = 0                     # corrupt_next_frame()
         self.gripper_position = 0                    # MoveGripper
@@ -635,7 +665,9 @@ class FakeController:
         # fws/files_wire.py.
         self.point_table_download_header = 46
 
-        self._rpc = _Server((host, 0), allow_none=True, logRequests=False)
+        self._rpc = _Server((host, 0), requestHandler=_Handler,
+                            allow_none=True, logRequests=False)
+        self._rpc.http_answer_for = self._http_answer_for
         self.rpc_port = self._rpc.server_address[1]
         self._register()
 
@@ -831,6 +863,12 @@ class FakeController:
         had timed out was carried out. This fake answers other connections
         at once.
 
+        A command that is answered late is carried out late too: the fake
+        waits first and carries it out when its answer goes, so a caller
+        that gave up waiting finds it done a moment afterwards. What a
+        controller has done with a command by the time it answers late is
+        not measured.
+
         A request that is waiting when the fake stops is answered then.
         `unanswered` says how many are waiting now.
         """
@@ -839,6 +877,57 @@ class FakeController:
                 self._late[method] = (float(seconds), only_while_running)
             else:
                 self._late.pop(method, None)
+
+    def answer_with_http(self, method: str, status: int = 408,
+                         reason: str = "Request Timeout", *,
+                         times: int = 1) -> None:
+        """The next `times` calls to `method` are answered with this HTTP
+        status and nothing else, and are not carried out. `times=0` ends
+        that.
+
+        OBSERVED on an FR20 on robot software 3.9.8 (26 Dec 2026), once: a
+        ProgramLoad sent right after a program upload was answered "HTTP
+        408 Request Timeout" by the controller's own server. Three seconds
+        later the controller still reported the program that had been
+        loaded before, and the same load sent again was taken.
+
+        Not known: why the controller answered so, how long it took to,
+        what the answer held besides its status line, how often it
+        happens, and whether a call that is answered so is ever carried
+        out. This fake answers at once, with an empty body, and never
+        carries the call out: the one case that was seen.
+
+        Such a call is not in `calls`, and neither fail_once() nor
+        answer_late() reaches it: it is answered before it is looked up.
+        `http_answers` lists each one.
+        """
+        with self._lock:
+            if times > 0:
+                self._http_next[method] = int(times)
+                self._http_with[method] = (int(status), str(reason))
+            else:
+                self._http_next.pop(method, None)
+
+    def _http_answer_for(self, body: bytes) -> tuple[int, str] | None:
+        """The HTTP status this request is answered with, where
+        answer_with_http() asked for one. Counts it."""
+        if not self._http_next:
+            return None             # as a rule: no request is read twice
+        try:
+            _params, method = xmlrpc.client.loads(body)
+        except Exception:
+            return None             # the library says what is wrong with it
+        with self._lock:
+            left = self._http_next.get(method, 0)
+            if not left:
+                return None
+            if left > 1:
+                self._http_next[method] = left - 1
+            else:
+                del self._http_next[method]
+            answer = self._http_with[method]
+            self.http_answers.append((method, answer[0]))
+        return answer
 
     def _blind(self) -> bool:
         """True when position getters should refuse. [PN 3.4]
