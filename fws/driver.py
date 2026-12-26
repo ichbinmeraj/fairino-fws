@@ -16,7 +16,7 @@ import time
 import xmlrpc.client
 from collections.abc import Callable, Hashable, Iterator
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, NamedTuple
 
 from . import firmware as fw
 from .access import full_access
@@ -331,6 +331,26 @@ def asked_at() -> float | None:
     and so cannot ask RobotDriver.not_overtaken: the "on" of a sander
     against its "off" (sanding_api)."""
     return _asked.get()
+
+
+class _OutputLeft(NamedTuple):
+    """What the driver keeps of one output of the controller that runs of
+    the stop routine wrote to (RobotDriver.note_safe_stop_output)."""
+
+    #: The run that noted it, as safe_stops_begun gave it. Of runs that
+    #: wrote to it at once, the one that began last.
+    run: tuple[int, float | None]
+    #: Where the output was left. None: it cannot be said.
+    at: float | None
+    #: How many runs had begun when it was last noted. A run with a
+    #: higher number began after every write that is in this.
+    begun: int
+    #: One run only has noted it since the runs before had made their
+    #: last write to it.
+    alone: bool
+    #: How many notes had been kept, for all outputs, when it was last
+    #: noted (RobotDriver.safe_stop_outputs_noted).
+    noted: int
 
 
 class _Flight:
@@ -803,13 +823,15 @@ class RobotDriver:
         # the same lock.
         self._left_by_safe_stops: dict[
             Hashable, list[tuple[int, float | None] | None]] = {}
-        # How the latest of those runs that wrote to an output of the
-        # controller left it (see note_safe_stop_output): by the output's
-        # kind and number, that run and the value, None where the value
-        # cannot be said. Under the same lock.
+        # How those runs left each output of the controller that they
+        # wrote to (see note_safe_stop_output), by the output's kind and
+        # number. Under the same lock.
         self._outputs_left_by_safe_stops: dict[
-            tuple[str, int],
-            tuple[tuple[int, float | None], float | None]] = {}
+            tuple[str, int], _OutputLeft] = {}
+        # How many such notes have been kept, for all outputs together
+        # (see safe_stop_outputs_noted). Counted under the same lock;
+        # reading needs none.
+        self._safe_stop_outputs_noted = 0
         # Circuit breaker. See _call: after this many consecutive transport
         # failures the driver stops dialling for a moment instead of making
         # every caller wait out the socket timeout behind the lock.
@@ -1300,7 +1322,9 @@ class RobotDriver:
 
         That a run has begun does not say what it did. How it left an
         output of the controller is in safe_stop_left_output, and what
-        became of its command for a tool in safe_stops_left.
+        became of its command for a tool in safe_stops_left. Nor does it
+        say that the run has made its last write: see
+        safe_stop_outputs_noted.
         """
         return self._safe_stops
 
@@ -1375,8 +1399,24 @@ class RobotDriver:
 
         `kind` is the output's kind as [safety] safe_outputs names it.
         `run` as for note_safe_stop: left out, it is the run of the
-        routine on this thread, and outside one nothing is noted. Of two
-        runs the later one stays.
+        routine on this thread, and outside one nothing is noted.
+
+        Runs can be under way at the same moment, and each notes where
+        its own writes left the output. In which order the writes of two
+        of them went out, nobody has noted. Of two such runs the note of
+        the one that began later was kept, whichever of them had written
+        last: where every stop writes 1 and then 0, and the 0 of the run
+        that began earlier was not taken, "left at 0" was kept for an
+        output that stood at 1 (reproduced on the simulator, 26 Dec 2026;
+        not seen on a cell).
+
+        So the notes of runs at once are held against each other. A run
+        that began when the runs before had noted the output wrote after
+        them, and what it says stands alone. A run that had begun before
+        that wrote at the same time as they did: the output is then known
+        only where it says what they said, because the write that was
+        made last is one of theirs. The run that is kept is the one of
+        them that began last.
         """
         if run is None:
             run = getattr(self._routine, "safe_stop", None)
@@ -1385,35 +1425,83 @@ class RobotDriver:
         key = (str(kind), int(index))
         at = None if left_at is None else float(left_at)
         with self._safe_stops_lock:
-            noted = self._outputs_left_by_safe_stops.get(key)
-            # Two runs at once note in either order. The later run stays.
-            if noted is None or noted[0][0] <= run[0]:
-                self._outputs_left_by_safe_stops[key] = (run, at)
+            self._safe_stop_outputs_noted += 1
+            noted = self._safe_stop_outputs_noted
+            begun = self._safe_stops[0]
+            kept = self._outputs_left_by_safe_stops.get(key)
+            if kept is None or run[0] > kept.begun:
+                # It began after the last of those notes, and a run
+                # notes after its last write.
+                left = _OutputLeft(run, at, begun, True, noted)
+            elif kept.alone and run[0] == kept.run[0]:
+                # The same run once more, and no other has noted since.
+                left = _OutputLeft(kept.run, at, begun, True, noted)
+            else:
+                left = _OutputLeft(
+                    run if run[0] > kept.run[0] else kept.run,
+                    at if at == kept.at else None,
+                    begun, False, noted)
+            self._outputs_left_by_safe_stops[key] = left
+
+    def safe_stop_outputs_noted(self) -> int:
+        """How many notes of how a run of the stop routine left an output
+        of the controller have been kept (note_safe_stop_output), for all
+        outputs together. Nothing is sent.
+
+        It is for the record of something on such an output that the
+        routine switches without telling its owner (the sander:
+        fws/sanding_api.py). Read before a command of the owner's own goes
+        out, it says afterwards which notes are from after that:
+        safe_stop_left_output gives, with how an output was left, how many
+        notes there were when it was last noted.
+
+        How many runs had begun does not say that (safe_stops_begun). A
+        run writes to the outputs before the program is stopped and again
+        after, so a command can go out in the middle of a run that began
+        before it, and that run's last write follows the command.
+
+        One count for all outputs, because which output the owner's thing
+        is on can change.
+
+        A run notes when all its writes are done. So a note from after a
+        command says that the run was still writing when the command went
+        out. Its last write to that output may have come just before the
+        command all the same.
+        """
+        return self._safe_stop_outputs_noted
 
     def safe_stop_left_output(self, kind: str, index: int) -> tuple[
-            tuple[int, float | None], float | None] | None:
+            tuple[int, float | None], float | None, int] | None:
         """The latest run of the stop routine that wrote to this output
-        of the controller, and how it left the output. The run is as
-        safe_stops_begun gives it, the number it began as and when it
-        began. The value is the one the output was written with: 0 or 1
-        for a digital output, percent of its range for an analog one. It
-        is None where it cannot be said, because a write was not taken
-        (stopping.left_at). None altogether where no run has written to
-        the output. Nothing is sent.
+        of the controller, how the output was left, and how many notes
+        had been kept when that was last noted. None altogether where no
+        run has written to the output. Nothing is sent.
 
-        It is for the record of something on that output which the
-        routine switches without telling its owner (the sander:
-        fws/sanding_api.py). Such a record notes how many runs had begun
-        when its own command went out. A run with a higher number wrote
-        to the output after that command.
+        The run is as safe_stops_begun gives it, the number it began as
+        and when it began. Of runs that wrote to the output at once it is
+        the one that began last.
+
+        The value is the one the output was written with: 0 or 1 for a
+        digital output, percent of its range for an analog one. It is
+        None where it cannot be said: a write was not taken
+        (stopping.left_at), or runs that wrote to the output at once did
+        not leave it at the same value (note_safe_stop_output).
+
+        The count is as safe_stop_outputs_noted gives it. It is for the
+        record of something on that output which the routine switches
+        without telling its owner (the sander: fws/sanding_api.py). Such
+        a record reads the count before its own command goes out. Where
+        this one is higher, a run was still writing to the output then,
+        or has written to it since.
 
         That a write was taken is the controller's answer to it. It is
         not a reading of the output: an output is commanded and never
         confirmed (config.SafeOutput).
         """
         with self._safe_stops_lock:
-            return self._outputs_left_by_safe_stops.get(
+            kept = self._outputs_left_by_safe_stops.get(
                 (str(kind), int(index)))
+        return None if kept is None else (kept.run, kept.at, kept.noted)
 
     def _not_overtaken(self, method: str) -> None:
         """Raise Overtaken when `method` is a command that a request asked

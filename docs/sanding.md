@@ -139,11 +139,12 @@ on record.
 A stop switches the sander off without passing through these routes: `POST
 /api/v1/motion/stop`, `POST /api/v1/safety/stop`, a lease that lapses, a
 zone, the end of the gateway. `GET /sander` brings the record up to date
-with the latest stop since the last command, by what that stop did for the
-sander. `at` is when that stop began. While a stop has begun and has not
+with the stops since the last command, by what they did for the sander.
+`at` is when the latest of them began. While a stop has begun and has not
 got that far, the record stays as it was.
 
-For a sander on the network it goes by the box's answer:
+For a sander on the network it goes by the box's answer to the latest
+stop that began after the last command:
 
 - The sander's box answered the stop: "off" by "a gateway stop". An "off"
   that went through before it stays as it is, with who sent it and when.
@@ -174,6 +175,27 @@ was taken and then a 1 that was not is "off (failed)". An "on" and an "off
 the console's sander card and the gateway's sanding page then say that a
 stop left the output at 1.
 
+Stops can run at the same moment: a person presses Stop while a lease
+lapses, or two programs that watch a run both send one. Each of them
+writes to the sander's output, and the gateway does not note in which
+order their writes went out. So it says where they left the output only
+where they all left it at the same value. Otherwise nobody can say where
+it stands.
+
+And a stop writes to the outputs before it stops the program and again
+after. An "off" for the sander can arrive in between, and that stop's last
+write follows it. So the record goes by every stop that was not done with
+its writes when the command on record was sent, whenever that stop began.
+In which order an "off" and the last write of such a stop went out, the
+gateway does not note either. Where the "off" came last, the record says
+what the stop left all the same: "on" or "off (failed)" for a sander that
+the "off" has stopped. Look at it and switch it off again. An "off" that
+is sent when the stop has ended is on record as what it is.
+
+Where every stop sets the sander's output to 0 and to nothing else, the
+record reads "off (failed)" after a stop only where a stop has answered
+that a write to that output failed.
+
 A stop that writes nothing to the sander's output leaves the record as it
 is. That the controller took a write is its answer to the command; it is
 not a reading of the output.
@@ -184,6 +206,16 @@ then 1 left "off" on record for an output that stood at 1, a stop whose
 only write was a 1 left the record as it was, and a 0 that a named signal
 wrote was not seen. This was found by reading the code and reproduced on
 the simulator. It has not been seen on a cell.
+
+After that, of two stops at the same moment the record went by the one
+that began later, and it held an "off" only against the stops that began
+after it. Where every stop writes 1 and then 0, and the 0 of the stop that
+began earlier was not taken, the record read "off" for an output that
+stood at 1. And an "off" in the middle of a stop that then left the output
+at 1 stayed "off" on record. Both were found by reading the code and
+reproduced on the simulator, and neither has been seen on a cell. Both
+need settings under which a stop writes something other than 0 to the
+sander's output, with which the gateway starts no sander.
 
 For the sander its "off" has the last word. An "on" that was asked for
 before an "off" is not carried out after it, and one that arrives while
