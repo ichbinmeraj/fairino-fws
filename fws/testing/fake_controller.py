@@ -40,11 +40,14 @@ field (SIMULATOR_QNX), which a controller fills with its QNX release; the
 gateway reads that to say that agreeing with its own simulator proves
 nothing about a real arm.
 
-The Lua calls it knows are those measured on the upload check of v3.8.5.1
-(LUA_BUILTINS). A fake of another build lays the calls measured on an arm
-with that build over them and refuses every count the arm was not seen to
-accept (lua_builtins_for); what was not measured on that build it answers
-as v3.8.5.1 does. The upload check of 3.9.8 runs the script against stub
+The Lua calls it knows are those measured on the upload check of v3.8.5.1:
+the probe of 282 names (fws/protocol/lua_firmware.py), each at the one
+argument count the probe gave it, and over that sixteen kept by hand
+(LUA_BUILTINS), two of which differ from the probe (lua_builtins_for). A
+fake of another build lays the calls measured on an arm with that build
+over them and refuses every count the arm was not seen to accept; what
+was not measured on that build it answers as v3.8.5.1 does, which is a
+guess. The upload check of 3.9.8 runs the script against stub
 functions, and a script that uses what a call returns can be refused
 there although it is valid (an FR20, 17 Dec 2026). The fake reads the
 text and runs nothing: a call through a table or inside an expression it
@@ -96,6 +99,7 @@ from dataclasses import dataclass, field
 from .. import firmware as fw
 from .. import model as model_mod
 from .. import support_matrix
+from ..protocol.lua_firmware import LUA_FIRMWARE
 from . import kinematics
 
 # How often the fake's own server threads look at its stop flag. This is the
@@ -143,9 +147,12 @@ MM_PER_SEC_PER_PCT = 10.0
 
 # ---------------------------------------------------------------- Lua compiler
 #
-# What the upload validator knows on v3.8.5.1. Names map to the accepted arity
-# RANGE (minimum and maximum, optional parameters between). Only the arity is
-# used; neither the fake nor the controller type-checks.
+# The calls of the upload validator of v3.8.5.1 that are kept by hand. Names
+# map to the accepted arity RANGE (minimum and maximum, optional parameters
+# between). Only the arity is used; neither the fake nor the controller
+# type-checks. Every other name the fake knows comes from the upload-check
+# probe (fws/protocol/lua_firmware.py), at the one count the probe gave it:
+# see lua_builtins_for, which lays this table over the probe.
 #
 #   MoveL     32 and 33 accepted, 34 rejected
 #   WaitMs    1 accepted; 0 and 4 rejected
@@ -181,8 +188,17 @@ LUA_BUILTINS: dict[str, tuple[int, int]] = {
     "Circle": (1, 40),
 }
 LUA_NEEDS_A_TAUGHT_POINT = frozenset({"Lin", "ARC", "Circle"})
-#: The build whose own upload check LUA_BUILTINS was measured on.
+#: The build whose own upload check LUA_BUILTINS was measured on, and whose
+#: upload-check probe is fws/protocol/lua_firmware.py.
 LUA_BUILTINS_BUILD = "3.8.5.1"
+#: A call that is there, with no argument count known to compile: the probe
+#: gave it the manual's count, that was refused, and no other was tried. No
+#: call has -1 arguments, so the fake refuses every count of it.
+LUA_NO_COUNT_KNOWN = (-1, -1)
+
+
+def _lua_probe() -> dict:
+    return LUA_FIRMWARE["v" + LUA_BUILTINS_BUILD]
 
 
 def lua_builtins_for(software_version: str) -> dict[str, tuple[int, int]]:
@@ -190,26 +206,66 @@ def lua_builtins_for(software_version: str) -> dict[str, tuple[int, int]]:
     each call it knows, with the lowest and the highest argument count it
     takes.
 
-    v3.8.5.1 is LUA_BUILTINS, which was measured on that build's own
-    check. For another build, the calls measured on an arm with that
-    build (fws/support_matrix.py, LUA_CALLS) are laid over it: such a call
-    is taken from the lowest to the highest count the arm accepted, and
-    at no other. A count that nobody gave the arm is refused here, though
+    v3.8.5.1 is what was measured on that build's own check. The probe
+    (fws/protocol/lua_firmware.py) uploaded one line per name, at the
+    count of FAIRINO's manual, or with one argument where the manual has
+    no count:
+
+    - a name that compiled is taken at that count and at no other;
+    - a name that answered "failed to query the database" (the name it
+      was given is not taught) is kept at that count as well, and
+      answers the same here (lua_needs_a_taught_point_for);
+    - a name that was refused for its count is there and passes at no
+      count (LUA_NO_COUNT_KNOWN);
+    - a name the probe found missing, or never asked, is "a nil value".
+
+    LUA_BUILTINS, kept by hand, lies over all of that. It has what one
+    count per name cannot give: MoveL with 32 and 33 accepted and 34
+    refused, WaitMs with 1 accepted and 0 and 4 refused. Where its other
+    ranges come from is not recorded. Two of its sixteen differ from the
+    probe: PTP compiles here with 1 to 20 arguments, where the probe's
+    PTP failed its lookup, and Circle takes up to 40 and waits for a
+    taught point, where the probe compiled it with 51.
+
+    For another build, the calls measured on an arm with that build
+    (fws/support_matrix.py, LUA_CALLS) are laid over it: such a call is
+    taken from the lowest to the highest count the arm accepted, and at
+    no other. A count that nobody gave the arm is refused here, though
     nothing is known about it there; a program that passes is then one
     with measured counts.
 
     What was not measured on that build stays as v3.8.5.1 has it, a call
     that is "a nil value" there included. That is a guess: nobody asked
-    that build's check. A build with nothing measured gets all of
-    LUA_BUILTINS for the same reason.
+    that build's check. A build with nothing measured gets the whole
+    table of v3.8.5.1 for the same reason.
     """
-    table = dict(LUA_BUILTINS)
+    table: dict[str, tuple[int, int]] = {}
+    for name, found in _lua_probe().items():
+        if found.status == "wrong_arity":
+            table[name] = LUA_NO_COUNT_KNOWN
+        elif found.present:
+            table[name] = (found.probed_arity, found.probed_arity)
+    table.update(LUA_BUILTINS)
     version = fw.FirmwareVersion.parse(software_version)
     if version is None or str(version) == LUA_BUILTINS_BUILD:
         return table
     for name, call in (support_matrix.lua_calls(version) or {}).items():
         table[name] = (min(call.accepted), max(call.accepted))
     return table
+
+
+def lua_needs_a_taught_point_for(software_version: str) -> set[str]:
+    """The calls that answer "failed to query the database" on a fake of
+    one robot software build: those that answered so in the probe of
+    v3.8.5.1, and the three kept by hand. A call that an arm of that
+    build took (LUA_CALLS) is not among them."""
+    names = {name for name, found in _lua_probe().items()
+             if found.status == "present_other" and name not in LUA_BUILTINS}
+    names |= LUA_NEEDS_A_TAUGHT_POINT
+    version = fw.FirmwareVersion.parse(software_version)
+    if version is not None and str(version) != LUA_BUILTINS_BUILD:
+        names -= set(support_matrix.lua_calls(version) or {})
+    return names
 
 # A call that is a whole statement (see the module docstring's stated weakness).
 LUA_CALL = re.compile(r"^([A-Za-z_]\w*)\s*\((.*)\)\s*;?\Z")
@@ -557,7 +613,8 @@ class FakeController:
 
         # -- the Lua compiler and the log it answers on ------------------
         self.lua_builtins = lua_builtins_for(software_version)
-        self.lua_needs_a_taught_point = set(LUA_NEEDS_A_TAUGHT_POINT)
+        self.lua_needs_a_taught_point = lua_needs_a_taught_point_for(
+            software_version)
         # Verdicts from the current run, in order, as log lines.
         self.lua_log: list[str] = []
         # Verdicts from an earlier run, in a log file whose name and mtime both

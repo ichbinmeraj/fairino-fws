@@ -70,6 +70,36 @@
   a script that uses what a call returns (an FR20, 17 Dec 2026); the
   simulator passes such a script. `fws --simulator` still starts a
   controller of v3.8.5.1.
+- **The simulator of v3.8.5.1 agrees with the upload-check probe of
+  v3.8.5.1.** `fws/protocol/lua_firmware.py` has what that robot
+  software's own upload check answered for 282 Lua names, and
+  `GET /api/v1/lua/firmware` serves it. The simulator kept a table of
+  sixteen calls of its own and answered "a nil value" for every other
+  name: for 162 that the probe saw compile, for 34 that are there and
+  answered "failed to query the database" (the name they were given is
+  not taught), and for 19 that are there and were refused for their
+  argument count. A program with `Pause(1)` or with `FT_FindSurface`
+  and its 7 arguments was refused by `fws --simulator` with `422`, on
+  the robot software that compiles it, while the gateway's own table
+  said it compiles.
+
+  Now the simulator answers a name it does not keep by hand as the probe
+  measured it: it compiles at the probe's argument count, fails the
+  database lookup at that count, or is refused for its count, and the
+  answer of the upload says which (`wrong_argument_count`, not
+  `unknown_function`).
+  The sixteen hand-kept calls are as they were. Two of them still differ
+  from the probe: `PTP` compiles in the simulator with 1 to 20 arguments,
+  where the probe's point name was not taught and the lookup failed, and
+  `Circle` takes up to 40 arguments and waits for a taught point, where
+  the probe compiled it with the manual's 51.
+
+  The simulator is stricter than the probe knows. It refuses every count
+  of a call other than the one the probe gave it, and every count of a
+  call that the probe saw refused for its count, because no count of
+  such a call is known to compile. A simulator of another release
+  answers what no arm of that release measured from this table, which is
+  a guess. Simulator and tests only.
 
 ## [0.1.0a25] — 2026-12-26
 

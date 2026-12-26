@@ -50,6 +50,21 @@ def _fake(build: str) -> FakeController:
         "v" + build, jog_start_latency_s=0.05, transfer_port_delay_s=0.05)
 
 
+@pytest.fixture
+def fake_of():
+    """A simulator of one build that is not started: its upload check
+    needs no connection. Its ports are closed after the test."""
+    made: list[FakeController] = []
+
+    def make(build: str) -> FakeController:
+        made.append(_fake(build))
+        return made[-1]
+
+    yield make
+    for fake in made:
+        fake.stop()
+
+
 def _measured():
     """(build, call, count, whether the arm accepted it), for every count
     that fws/support_matrix.py records."""
@@ -70,7 +85,8 @@ class TestTheCheckOfABuildThatWasMeasured:
         with _fake("3.9.8") as fake:
             assert fake.compile_lua("job.lua", job.encode()) == "success"
 
-    @pytest.mark.parametrize("build, name, count, accepted", _measured())
+    @pytest.mark.parametrize("build, name, count, accepted",
+                             list(_measured()))
     def test_answers_each_count_as_the_arm_did(self, build, name, count,
                                                accepted):
         with _fake(build) as fake:
@@ -125,8 +141,8 @@ class TestAFunctionTheProgramDefines:
         "do local job = function() WaitMs(1) end\njob()\nend\n",
     ], ids=["local function, after a then", "name = function, after a then",
             "local name = function, after a do"])
-    def test_defined_after_other_words_on_its_line(self, source):
-        assert _fake("3.8.5.1").compile_lua(
+    def test_defined_after_other_words_on_its_line(self, fake_of, source):
+        assert fake_of("3.8.5.1").compile_lua(
             "job.lua", source.encode()) == "success"
 
     @pytest.mark.parametrize("source", [
@@ -136,46 +152,48 @@ class TestAFunctionTheProgramDefines:
         "local job = function()\n  WaitMs(1)\nend\njob()\n",
     ], ids=["local function", "function", "name = function",
             "local name = function"])
-    def test_defined_at_the_start_of_a_line_as_before(self, source):
-        assert _fake("3.8.5.1").compile_lua(
+    def test_defined_at_the_start_of_a_line_as_before(self, fake_of,
+                                                      source):
+        assert fake_of("3.8.5.1").compile_lua(
             "job.lua", source.encode()) == "success"
 
-    def test_a_field_of_a_table_does_not_define_the_bare_name(self):
-        verdict = _fake("3.8.5.1").compile_lua(
+    def test_a_field_of_a_table_does_not_define_the_bare_name(self, fake_of):
+        verdict = fake_of("3.8.5.1").compile_lua(
             "job.lua", b"RB = {}\nif A then RB.job = function() end end\n"
                        b"job()\n")
         assert "attempt to call global job (a nil value)" in verdict
 
-    def test_words_in_a_comment_define_nothing(self):
-        verdict = _fake("3.8.5.1").compile_lua(
+    def test_words_in_a_comment_define_nothing(self, fake_of):
+        verdict = fake_of("3.8.5.1").compile_lua(
             "job.lua", b"x = 1 -- local function job() comes later\n"
                        b"job()\n")
         assert "attempt to call global job (a nil value)" in verdict
 
-    def test_a_name_nothing_defines_is_still_refused(self):
-        verdict = _fake("3.8.5.1").compile_lua(
+    def test_a_name_nothing_defines_is_still_refused(self, fake_of):
+        verdict = fake_of("3.8.5.1").compile_lua(
             "job.lua", b"if MODE == 9 then local function job()\nend\n"
                        b"other()\nend\n")
         assert "attempt to call global other (a nil value)" in verdict
 
 
 class TestTheOtherBuilds:
-    def test_v3851_checks_as_before(self):
-        with FakeController() as fake:
-            assert fake.lua_builtins == LUA_BUILTINS
-            for n, ok in ((30, False), (32, True), (33, True), (34, False)):
-                verdict = fake.compile_lua(
-                    "one.lua", _call("MoveL", n).encode())
-                assert (verdict == "success") is ok, (n, verdict)
-            # Present on that build's own check, which is what this table
-            # is; the Lua lint is stricter and takes 33 only.
-            assert "a nil value" in fake.compile_lua(
-                "one.lua", _call("FT_FindSurface", 7).encode())
+    def test_v3851_goes_by_its_own_upload_check(self, fake_of):
+        """Not by LUA_CALLS, which has MoveL at 33 only for that build:
+        its upload check passes 32 as well, and the simulator is that
+        check. The Lua lint is the stricter one."""
+        fake = fake_of("3.8.5.1")
+        for name, counts in LUA_BUILTINS.items():
+            assert fake.lua_builtins[name] == counts, name
+        for n, ok in ((30, False), (32, True), (33, True), (34, False)):
+            verdict = fake.compile_lua("one.lua", _call("MoveL", n).encode())
+            assert (verdict == "success") is ok, (n, verdict)
 
-    def test_a_build_nobody_measured_checks_as_v3851(self):
+    def test_a_build_nobody_measured_checks_as_v3851(self, fake_of):
         assert "3.9.0" not in support_matrix.LUA_CALLS
-        with _fake("3.9.0") as fake:
-            assert fake.lua_builtins == LUA_BUILTINS
+        unmeasured, v3851 = fake_of("3.9.0"), fake_of("3.8.5.1")
+        assert unmeasured.lua_builtins == v3851.lua_builtins
+        assert (unmeasured.lua_needs_a_taught_point
+                == v3851.lua_needs_a_taught_point)
 
     def test_a_script_can_still_add_a_call_of_its_own(self):
         with _fake("3.9.8") as fake:

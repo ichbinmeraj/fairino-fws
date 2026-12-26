@@ -164,9 +164,9 @@ The compiler on this firmware produces one of four verdicts:
 | `success` | Every call is known and well-formed |
 | `attempt to call global <fn> (a nil value)` | The function is not on this firmware |
 | `bad argument #N to <fn> (Error number of parameters)` | The function exists but the argument count is wrong |
-| `failed to query the database (the data does not exist)` | A `Lin`/`ARC`/`Circle` call on a cell with no taught points |
+| `failed to query the database (the data does not exist)` | A call that looks a taught name up (`Lin`, `ARC`, `Circle` and 34 more) on a cell where nothing is taught |
 
-The builtins the fake knows on v3.8.5.1, with their accepted arity, mirror what the firmware actually accepts and rejects:
+Sixteen calls are kept by hand on v3.8.5.1 (`LUA_BUILTINS`), with the range of argument counts each one takes. For some of them more than one count was tried on the controller, which the probe below did not do:
 
 | Function | Arity | Notes |
 |---|---|---|
@@ -174,11 +174,24 @@ The builtins the fake knows on v3.8.5.1, with their accepted arity, mirror what 
 | `MoveJ` | 29 | |
 | `MoveL` | 32–33 | 34 rejected |
 | `PTP` | 1–20 | |
-| `SetDO` | 2–4 | |
+| `SetDO` / `SetToolDO` | 2–4 | |
+| `SetAO` / `SetToolAO` | 2–3 | |
+| `LoadTPD` / `MoveTPD` | 1 / 3 | |
 | `FT_Control` | 24 | The manual says 21; the firmware wants 24 |
 | `FT_Guard` | 26 | |
 | `FT_Click` | 6 | |
 | `Lin` / `ARC` / `Circle` | 11 / 1–40 / 1–40 | Present, but fail the point-name lookup on a cell with no taught points |
+
+Every other name is answered as the upload-check probe of v3.8.5.1 measured it (`fws/protocol/lua_firmware.py`, served at `GET /api/v1/lua/firmware`). The probe uploaded one line per name, 282 names in all: at the argument count of FAIRINO's manual, or with one argument for the eight names with no documented count. Nothing was loaded or run.
+
+| The probe's answer | Names | The fake |
+|---|---|---|
+| Compiled | 173 | Compiles at that count, and is refused at any other |
+| Refused for its argument count | 21 | Refused at every count: no count is known to compile |
+| "failed to query the database": the name it was given is not taught | 37 | Fails the same lookup at that count, and is refused at any other |
+| Not on this robot software | 51 | "a nil value", as is a name the probe never asked |
+
+The sixteen hand-kept calls are among the 282 (11 compiled, 2 were refused for their count, 3 failed the lookup). For those the hand-kept range decides.
 
 A fake of another release (`FakeController.for_release("v3.9.8")`) lays the calls that were measured on an arm with that release over this table: `MoveL` takes 30 arguments on a fake of 3.8.1.1 or 3.9.8, and a fake of 3.9.8 knows `Pause`, `FT_FindSurface`, `FT_ComplianceStop` and the reads of pose and kinematics at the counts an FR20 accepted. The measured counts are in [Firmware support](firmware-support.md#lua-argument-counts). A script can add a call of its own: `fake.lua_builtins["Name"] = (min_args, max_args)`.
 
@@ -201,6 +214,8 @@ Faithful does not mean identical. Known, intentional departures:
 - **Stricter on argument counts.** The fake validates RPC arity where the real controller is looser — `MoveL` insists on a 33-element array, tool frame ids on `1–15`, work-object ids on `0–14`, and so on. A malformed call fails in CI rather than moving a real arm.
 - **Weaker Lua parsing.** The compiler only recognises a call that is a whole statement on its own line (matched by a simple regex). Calls nested in expressions or control flow, and calls through a table (`RB.MoveL = MoveL`), are not analysed, so a program the fake calls `success` is not a guarantee the real compiler agrees. A function that the file defines may be called anywhere in it: the fake keeps no scopes.
 - **The Lua compiler follows the release only where an arm was measured.** A fake of 3.8.1.1 or 3.9.8 takes the measured calls from the lowest to the highest count the arm accepted, and refuses every other count of them, though nobody gave the arm most of those. What was not measured on that release it answers as v3.8.5.1 does, which is a guess, and so does a fake of a release with nothing measured.
+- **Two hand-kept calls differ from the probe.** `PTP` compiles in the fake with 1 to 20 arguments; in the probe its point name was not taught and the lookup failed. `Circle` takes up to 40 arguments in the fake and fails the point lookup; the probe compiled it with the manual's 51.
+- **Stricter on the counts of a probed call.** The probe gave each name one argument count. The fake refuses every other count of it, though nothing is known about those on the controller. A call that the probe saw refused for its count (`NewSpiral`, `ServoCart` and 17 more) is refused at every count, the right one included, because nobody found the right one. A script that knows it can set it: `fake.lua_builtins["NewSpiral"] = (n, n)`.
 - **It runs nothing.** The upload check of 3.9.8 runs the script against stub functions, and can refuse a valid script that uses what a call returns (measured on an FR20, 17 Dec 2026). The fake reads the text only and passes such a script.
 - **The default jog latency is fast.** As above, `gateway()` uses a 0.05 s start latency for speed; construct your own `FakeController()` for the real >270 ms.
 - **File-transfer ports stay bound.** On hardware the transfer ports appear roughly 250 ms *after* the matching `FileUpload`/`FileDownload` RPC, so a client must retry the connect. The fake keeps them bound throughout — a client cannot discover an ephemeral port that does not exist yet — so it does **not** exercise that retry path.
