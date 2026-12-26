@@ -20,6 +20,7 @@ import json
 import pathlib
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -160,8 +161,8 @@ class SanderStartBody(FiniteModel):
 
 
 def build(get_driver, get_telemetry, get_settings, get_store,
-          get_control, audit, stopped_since=lambda ts: False,
-          make_link=OnRobotSander, get_poses=None) -> APIRouter:
+          get_control, audit, make_link=OnRobotSander,
+          get_poses=None) -> APIRouter:
     router = APIRouter()
     link_box: dict[str, Any] = {}
     link_lock = threading.Lock()
@@ -176,6 +177,37 @@ def build(get_driver, get_telemetry, get_settings, get_store,
     # (16 Dec 2026: after a restart the record was gone and every run had to
     # be started on a person's word that the sander was still).
     kept: dict[str, Any] = {"loaded_from": None}
+
+    # A STOP SWITCHES THE SANDER OFF AND DOES NOT PASS THROUGH HERE.
+    #
+    # The stop routine (stopping.safe_stop) makes the sander's output
+    # safe, or tells its box to stop, from wherever it is run: the open
+    # stop route, the lease watchdog, a zone, the end of the gateway. What
+    # was last commanded is then "off", and GET /sander is where the
+    # record catches up (_after_a_stop).
+    #
+    # It used to look for that stop in the audit log: an entry since the
+    # "on" whose name ends in "stop", among the latest two hundred. The
+    # end of a recording has such a name, and so have the stop on the
+    # program card and a stop-class command through the invoker. None of
+    # them switches a sander off, and after each the record said "off" of
+    # a sander that ran (read in the code and reproduced on the
+    # simulator, 26 Dec 2026; not seen on a cell).
+    #
+    # Now the driver counts the runs of that routine
+    # (RobotDriver.safe_stops_begun), and an "on" notes how many had begun
+    # before the look that let it through (`stops`). The record gives way
+    # to a run that began after that, and to nothing else. A record made
+    # under another driver, or read from the file after a restart, is
+    # older than every run of this one.
+    #
+    # `noting`: one note at a time, and the look for a stop in one piece
+    # with the note it leads to. Without it an "on" could write its note
+    # between the two and have it overwritten with "off". Nothing on the
+    # way of a stop takes this lock: the routine's hook below notes
+    # nothing, and an "off" has switched the sander before it notes that.
+    stops: dict[str, Any] = {"driver": None, "begun": 0}
+    noting = threading.RLock()
 
     def _state_file() -> pathlib.Path:
         return pathlib.Path(_store().path).parent / SANDER_STATE_FILENAME
@@ -198,15 +230,49 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             sander["restored_after_restart"] = True
 
     def _remember(**kw: Any) -> None:
-        _recall()
-        sander.update(kw)
-        sander.pop("restored_after_restart", None)
-        with contextlib.suppress(OSError):
-            path = _state_file()
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({k: sander.get(k) for k in
-                                       ("commanded", "speed_rpm", "at", "by")}))
-            tmp.replace(path)
+        with noting:
+            _recall()
+            sander.update(kw)
+            sander.pop("restored_after_restart", None)
+            with contextlib.suppress(OSError):
+                path = _state_file()
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(
+                    {k: sander.get(k) for k in
+                     ("commanded", "speed_rpm", "at", "by")}))
+                tmp.replace(path)
+
+    def _remember_on(d, begun: int, speed_rpm, request: Request) -> None:
+        """Note an "on" that went out. `begun`: how many runs of the stop
+        routine had begun on `d` (RobotDriver.safe_stops_begun) before the
+        look that let this "on" through."""
+        with noting:
+            _remember(commanded="on", speed_rpm=speed_rpm,
+                      at=time.time(), by=_actor(request))
+            stops.update(driver=weakref.ref(d), begun=begun)
+
+    def _after_a_stop(hw: SandingHardware, link) -> None:
+        """Note "off" where the last command on record is an "on" and a
+        run of the stop routine has begun since it was let through.
+
+        Only where that routine switches this sander off: one on the
+        network, which every run tells to stop (_stop_sander_on_stop), or
+        one on an output that is among the safe outputs. A sander that
+        was started on another output, with every guard standing aside,
+        is left running by a stop, and the record says so.
+
+        `at` is when that run began, not when somebody asked."""
+        d = get_driver()
+        switched = link is not None or _in_safe_outputs(hw)
+        with noting:
+            if sander["commanded"] != "on":
+                return
+            noted = stops["driver"]
+            before = (stops["begun"]
+                      if noted is not None and noted() is d else 0)
+            begun, at = d.safe_stops_begun()
+            if switched and begun > before:
+                _remember(commanded="off", by="a gateway stop", at=at)
 
     # FOR THE SANDER ITS "OFF" HAS THE LAST WORD.
     #
@@ -751,14 +817,41 @@ def build(get_driver, get_telemetry, get_settings, get_store,
 
     @api.get("/sander")
     def sander_state():
+        """The sander: how it is wired, what the gateway last told it,
+        and for a sander on the network what its own feed reports.
+
+        `last_command` is what the gateway last commanded: "on", "off" or
+        "off (failed)", with `at` and `by`. A sander on an output of the
+        controller cannot be read back, so for it `state` is that record,
+        and `state.source` says so. For a sander on the network `state`
+        comes from the feed (`live`), and a feed that does not answer is
+        "unknown", never "off".
+
+        A stop switches the sander off without passing through the
+        sander's routes: POST /api/v1/motion/stop, POST
+        /api/v1/safety/stop, a lease for motion or for programs that
+        lapses, a zone, the end of the gateway. The record follows it
+        here. Where the last command was an "on" and such a stop has
+        begun since that "on" was let through, `last_command` reads
+        "off" by "a gateway stop", and `at` is when the latest of those
+        stops began.
+
+        It follows only a stop that switches this sander off: a sander on
+        the network, which every such stop tells to stop, or one on an
+        output that is in [safety] safe_outputs. The end of a recording,
+        POST /api/v1/execution/stop and a single stop command sent
+        through POST /api/v1/invoke/{name} stop no sander, and leave the
+        record as it is.
+
+        Whether the sander took the stop's command is not in the record.
+        An output is commanded and never confirmed, and a box that the
+        stop could not reach reads "off" in `last_command` all the same;
+        there `live` is what tells.
+        """
         _recall()
         hw = _store().hardware()
-        # A stop from anywhere (the open stop route, the lease watchdog)
-        # switches the sander off without passing through here.
-        if sander["commanded"] == "on" and stopped_since(sander["at"]):
-            _remember(commanded="off", by="a gateway stop",
-                          at=time.time())
         link = _link(hw)
+        _after_a_stop(hw, link)
         out: dict[str, Any] = {
             "output": hw.sander_output.model_dump() if hw.sander_output
             else None,
@@ -924,13 +1017,14 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             with contextlib.suppress(SanderLinkError):
                 link.stop()
             raise HTTPException(503, f"sander not started: {e}") from e
-        # Noted before the second look, not after it: a stop that begins
-        # once the look is over is then later than this note, and the note
-        # gives way to it (GET /sander). An "off" that begins then writes
-        # its own note after this one. What the look finds is noted by what
-        # undoes the start.
-        _remember(commanded="on", speed_rpm=rpm,
-                      at=time.time(), by=_actor(request))
+        # Noted before the second look, not after it, with the stops that
+        # have begun by now: one that begins once the look is over is then
+        # one more than that, and the note gives way to it (_after_a_stop).
+        # An "off" that begins then writes its own note after this one.
+        # A stop from between the first look and this line is among what
+        # the second look finds, and that is noted by what undoes the
+        # start.
+        _remember_on(d, d.safe_stops_begun()[0], rpm, request)
         try:
             d.not_overtaken(SANDER_START)
             _not_after_an_off()
@@ -1019,23 +1113,38 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         # The "off" for this sander goes over the same link. So the look
         # for one is taken with the link in hand (`first`): what is sent
         # after it goes out before an "off" that comes later.
-        look = _not_after_an_off
+        #
+        # A stop makes the output safe over that link as well. The driver
+        # has looked for one before `first` is called; how many had begun
+        # is read here and the driver asked once more, so that a stop
+        # which begins between the two is not counted as one from before
+        # this "on". It refuses what was let through a moment ago, and
+        # nothing has been sent.
+        begun = {"before": 0}
+
+        def look(call: str) -> Callable[[], None]:
+            def with_the_link_in_hand() -> None:
+                _not_after_an_off()
+                begun["before"] = d.safe_stops_begun()[0]
+                d.not_overtaken(call)
+            return with_the_link_in_hand
+
         try:
             # Speed first, so the sander never starts at a stale selection.
             for idx, val in cmd["digital"].items():
                 d._ok(d._call("SetDO", int(idx), int(val), 0, 0,
-                              first=look), "SetDO")
+                              first=look("SetDO")), "SetDO")
             for idx, pct in cmd["analog"].items():
                 d._ok(d._call("SetAO", int(idx), float(pct) * 40.95, 0,
-                              first=look), "SetAO")
-            d._ok(d._call("SetDO", run, 1, 0, 0, first=look), "SetDO")
+                              first=look("SetAO")), "SetAO")
+            d._ok(d._call("SetDO", run, 1, 0, 0, first=look("SetDO")),
+                  "SetDO")
         except RobotError as e:
             # Half-applied is the worst state: make it off before reporting.
             with contextlib.suppress(RobotError, OSError):
                 d.set_safe_digital(run, 0)
             raise HTTPException(503, f"sander not started: {e}") from e
-        _remember(commanded="on", speed_rpm=body.speed_rpm,
-                      at=time.time(), by=_actor(request))
+        _remember_on(d, begun["before"], body.speed_rpm, request)
         # An "off" that came while the controller was answering follows
         # the "on" on the link. This request does not leave it at that:
         # see _undo_a_start.

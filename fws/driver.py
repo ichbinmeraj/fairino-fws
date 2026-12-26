@@ -792,6 +792,11 @@ class RobotDriver:
         # How many stop routines run on the thread that reads this (see
         # a_stop): what such a thread sends is the routine's own.
         self._routine = threading.local()
+        # How many runs of the routine that makes the outputs safe have
+        # begun, and when the latest did (see safe_stops_begun). The lock
+        # is for two that begin together; reading needs none.
+        self._safe_stops: tuple[int, float | None] = (0, None)
+        self._safe_stops_lock = threading.Lock()
         # Circuit breaker. See _call: after this many consecutive transport
         # failures the driver stops dialling for a moment instead of making
         # every caller wait out the socket timeout behind the lock.
@@ -1219,7 +1224,7 @@ class RobotDriver:
         return self._lock.locked()
 
     @contextlib.contextmanager
-    def a_stop(self) -> Iterator[None]:
+    def a_stop(self, *, safe_stop: bool = False) -> Iterator[None]:
         """A stop routine runs inside this, from before its first call to
         after its last (fws/stopping.py: safe_stop and stop_program).
 
@@ -1240,14 +1245,42 @@ class RobotDriver:
 
         One call of the stop path by itself (a tool switched off, the arm
         taken out of hand-guide) is no routine and has none of this.
+
+        `safe_stop` is for the routine that makes the outputs safe and
+        tells the tools to stop (stopping.safe_stop), and for no other:
+        its runs are counted, from here on (see safe_stops_begun).
         """
         self._lock.reserve()
+        if safe_stop:
+            # After the link is kept for the routine and before its first
+            # call: a command that is let through from now on is one the
+            # routine's own follow.
+            with self._safe_stops_lock:
+                self._safe_stops = (self._safe_stops[0] + 1, time.time())
         self._routine.depth = getattr(self._routine, "depth", 0) + 1
         try:
             yield
         finally:
             self._routine.depth -= 1
             self._lock.unreserve()
+
+    def safe_stops_begun(self) -> tuple[int, float | None]:
+        """How many runs of the stop routine that makes the outputs safe
+        (stopping.safe_stop) have begun on this driver, and when the
+        latest of them began (time.time(); None before the first). Nothing
+        is sent to find that out.
+
+        It is for whoever keeps a record of something that routine
+        switches off without telling them (the sander: fws/sanding_api.py).
+        Read before the look that lets an "on" through (not_overtaken),
+        the number says afterwards whether a run has begun since: such a
+        run sent its "off" after that "on". A run from before the look had
+        ended when the "on" was let through, or the look refused it.
+
+        A routine that stops the program and the motion and nothing else
+        (stopping.stop_program) is not counted. It switches nothing off.
+        """
+        return self._safe_stops
 
     def _not_overtaken(self, method: str) -> None:
         """Raise Overtaken when `method` is a command that a request asked

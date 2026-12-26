@@ -281,17 +281,21 @@ def _link(waits: list[dict[str, Any]], took_s: float) -> dict[str, Any]:
 
 
 @contextlib.contextmanager
-def _as_a_stop(driver):
+def _as_a_stop(driver, *, safe_stop: bool = False):
     """Tell the driver that a stop routine runs from here to the end of
     the block (RobotDriver.a_stop): until then nothing but a stop gets the
     link, and a command some request asked for is not sent.
+
+    `safe_stop` says that it is the routine that makes the outputs safe
+    and tells the tools to stop. The driver counts those runs, for the
+    records of what such a run switches off (RobotDriver.safe_stops_begun).
 
     A stop must run whatever becomes of that, so a driver that cannot say
     it (a stand-in in a test, one from before 0.1.0a25) changes nothing
     about the steps: they run as they did."""
     with contextlib.ExitStack() as told:
         with contextlib.suppress(Exception):
-            told.enter_context(driver.a_stop())
+            told.enter_context(driver.a_stop(safe_stop=safe_stop))
         yield
 
 
@@ -347,7 +351,7 @@ def safe_stop(driver, safe_outputs, abortables=None, *,
     device that does not answer cannot delay the motion stop.
     """
     started = time.monotonic()
-    with _as_a_stop(driver), stop_waits() as waits:
+    with _as_a_stop(driver, safe_stop=True), stop_waits() as waits:
         out = _steps(driver, safe_outputs, abortables, program=program,
                      motion=motion, signals=signals)
     out["link"] = _link(waits, time.monotonic() - started)
