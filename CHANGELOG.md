@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+### Fixed
+- A question of the path check that got no answer is no longer taken for a
+  finding. The check asks the controller for inverse kinematics of every
+  move that goes to its pose and for forward kinematics of every joint
+  move. A question that was lost made a pose "unreachable: no
+  inverse-kinematics solution", which refused a start with `409` and the
+  advice to resend with `skip_validation`. For a joint move it left the
+  line unchecked, which refuses no start, with its joints not held to the
+  floor: on the simulator such a start went out. Now the check ends at
+  that question.
+  `POST /api/v1/programs/{name}/validate` answers `503` and gives no
+  report, `POST /api/v1/execution/run` answers `503` and says that the
+  program was not started, `POST /api/v1/release/programs/{name}/check`
+  answers `503` and puts nothing on record, and a go-to answers `503` and
+  says that the move was not started. A start whose check could not be made
+  because the program's text was not read back (`502`) says "was NOT
+  started" as well, where it said "cannot validate". Where a stop has run
+  since the start was asked for, the start is answered as a command that a
+  stop overtook (`409`, `overtaken_by_stop`). The gateway asks no question
+  a second time by itself. What the controller answers is a finding as
+  before: a pose it has no solution for fails. Seen on an FR20 on robot
+  software 3.9.8 (28 Dec 2026, gateway 0.1.0a25): 2 of 94 targets of a
+  program were failed at a start, one after the controller had answered
+  the question with `HTTP 408 Request Timeout`, the other after the
+  gateway had ended the read itself for a stop. The same program passed
+  all 94 twice about ten minutes later. Run on the simulator only.
+
 ## [0.1.0a28] — 2026-12-26
 
 Two changes, both from one day at a cell with an FR20 (26 Dec 2026, gateway

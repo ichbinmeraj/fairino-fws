@@ -21,7 +21,9 @@ controls, and names for inputs and outputs.
 4. **Upload**: `PUT /programs/{name}`.
 5. **Check**: `POST /release/programs/{name}/check` runs lint and the path
    check on the controller's copy and stores the result under the SHA-256 of
-   those bytes.
+   those bytes. A path check that could not be made, because the controller
+   did not answer one of its questions, stores nothing and answers 503: run
+   the check again.
 6. **Preview**: watch the 3D preview, then
    `POST /release/programs/{name}/preview` with your name.
 7. **Approve**: `POST /release/programs/{name}/approve`.
@@ -202,6 +204,12 @@ joints are not at its tool pose the message says how far apart the two are,
 which tool and work frame the pose was saved with and which are active now,
 and `frames` holds the four numbers. `program_written` says whether
 `fws_goto.lua` was written to the controller.
+
+A path check that could not be made is no refusal of the move and no pass
+either. When the controller does not answer a question of the check, the
+answer is 503 and begins with "the move to … was not started", followed
+by whether `fws_goto.lua` was written. Nothing is loaded or started. Ask
+again if the move is still wanted.
 
 The move does not use the RPC move that once went 300 mm wrong. It is a
 one-line program with a literal `MoveJ`. Its text is path checked before the
