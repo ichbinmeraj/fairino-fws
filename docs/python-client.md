@@ -202,7 +202,7 @@ fws.execution()                                           # GET /api/v1/executio
 
 - `upload_program(name, source, *, overwrite=True)` uploads and compiles. The name ends in `.lua`. A rejection carries the compiler's *real* complaint, recovered from the controller log — read `.detail` on the raised `Refused`. Requires a lease; uses the slow (120 s) timeout.
 - `validate_program(name)` checks every literal motion target with the controller's kinematics *before* you run it: a `MoveL` from its pose, a `MoveJ` on the joints it gives ([Motion](motion.md)). No lease needed; slow timeout.
-- `run_program(name, *, start_notice_seen=None)` loads the program and starts execution (both confirmed). Requires a lease. It raises `StartNotice` when a client left a notice on the start of this program.
+- `run_program(name, *, start_notice_seen=None)` loads the program and starts execution (both confirmed). Requires a lease. It raises `StartNotice` when a client left a notice on the start of this program. Its answer has `start_answered: False` and a `note` when the controller did not answer the start itself and the program was seen running all the same ([Motion](motion.md#the-program-loop)).
 - `execution()` reports current execution state, with the notice on the loaded program as `start_notice`.
 - `set_start_notice(name, text, *, ttl_s=900.0)` leaves a [notice on the start](motion.md#a-notice-on-the-start) of a program, and `clear_start_notice(name)` takes it off. Both require the `program` lease.
 

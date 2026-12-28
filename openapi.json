@@ -7665,7 +7665,7 @@
     },
     "/api/v1/execution/run": {
       "post": {
-        "description": "Start the loaded program.\n\nA Lua program commands motion directly on the controller: the gateway's\njog bounds, step limits and IK pre-flight do not apply.",
+        "description": "Start the loaded program.\n\nA Lua program commands motion directly on the controller: the gateway's\njog bounds, step limits and IK pre-flight do not apply.\n\n`running` and `seen_running` say whether the program was seen\nrunning right after the start. When the controller does not answer\nthe start itself, or its answer cannot be read, the start is not\nsent a second time, and the program is looked for all the same.\nSeen running, the answer is as for any start, with\n`start_answered: false` and a `note`. Not seen running, the answer\nis 503 and says what the controller reports the program as, or\nthat this could not be read either. A start that fails is in the\naudit log as `execution.run_failed`.",
         "operationId": "run_api_v1_execution_run_post",
         "parameters": [
           {
@@ -12197,7 +12197,7 @@
     },
     "/api/v1/programs/{name}/select": {
       "post": {
-        "description": "Load a program and optionally start it, with the same guards\nas run: motion lock, confirmation, non-faulted controller, and a\nnotice that a client left on its start (`start_notice_seen`).",
+        "description": "Load a program and optionally start it, with the same guards\nas run: motion lock, confirmation, non-faulted controller, and a\nnotice that a client left on its start (`start_notice_seen`). A\nstart that the controller did not answer is answered as\nPOST /execution/run answers it.",
         "operationId": "select_program_api_v1_programs__name__select_post",
         "parameters": [
           {

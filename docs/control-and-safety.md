@@ -672,6 +672,20 @@ start sent twice is a second command.
   either. An FR20 on 3.9.8 answered a load with `HTTP 408 Request Timeout`
   and had not carried it out
   ([Field notes](field-notes.md#loading-and-running-programs)).
+- **A start says whether the program runs.** When the answer to a program
+  start does not come, or cannot be read, the start is not sent again
+  either. The gateway looks for the program as it does after a start that
+  was answered, for as long. Seen running, the start is answered as a start,
+  with `start_answered: false` and a `note`. Not seen running, its `503`
+  says what the controller reports the program as in place of "It is not
+  known...", and that it is not known whether the controller starts it
+  later. Where the state could not be read either, it says so, and to treat
+  the arm as moving until `GET /api/v1/execution` says what the program is
+  doing. A start that nobody looks for afterwards, because the program is
+  too short to be seen running, keeps "It is not known...". An FR20 on
+  3.9.8 answered a start with `HTTP 408 Request Timeout` (28 Dec 2026) and
+  did not run the program
+  ([Field notes](field-notes.md#loading-and-running-programs)).
 - **A read is asked a second time, once.** Asking changes nothing on the
   controller.
 - **A stop is sent a second time, once:** `ProgramStop`, `ImmStopJOG`,
