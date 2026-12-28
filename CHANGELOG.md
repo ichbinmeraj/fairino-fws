@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+### Added
+
+- **What an HTTP error answer of the controller held is kept.** The
+  controller's own server has answered calls with `HTTP 408 Request
+  Timeout` on an FR20 on robot software 3.9.8: a program load and the read
+  after it, a load right after an upload, and on 28 Dec 2026 one
+  `GetJointSoftLimitDeg`, one `GetInverseKin` and one `ProgramRun`. Why is
+  not known, and of each answer the gateway kept the status line and
+  nothing else: not what that server calls itself, not what it sent with
+  the status, not how long it took to. For the next one it keeps the call,
+  the status, the seconds from the moment the call had the link, the
+  headers and the first 400 bytes of the body. The journal has one line
+  for each,
+  `[robot] the controller answered a call with an HTTP error: {...}`, with
+  the answer as JSON, so that it is one line whatever the answer held;
+  after 50 lines the rest are counted only. The event stream has
+  `driver.http_error` with the same fields, and `GET /system/health` has
+  `controller_http_errors`: how many, how many with each status, and the
+  call, status and time of the last. Health is read without a key and does
+  not say what the answer held.
+
+  Nothing more is read from the controller for this. The library read the
+  body of such an answer where the answer says how long it is, and threw it
+  away; the beginning of that is kept now. A call takes as long as it took
+  and its caller is told what it was told, a stop's too. This does not say
+  why such an answer comes, and nothing is asked a second time because of
+  one.
+
+  `FakeController.answer_with_http(..., body=b"...")` sends a body behind
+  the status. What a controller sends there is not on record, so a body in
+  a test is made up. Run on the simulator only.
+
 ## [0.1.0a28] — 2026-12-26
 
 Two changes, both from one day at a cell with an FR20 (26 Dec 2026, gateway

@@ -350,9 +350,11 @@ class _Handler(xmlrpc.server.SimpleXMLRPCRequestHandler):
         answer = ask(data) if ask is not None else None
         if answer is None:
             return data
-        self.send_response(*answer)
-        self.send_header("Content-Length", "0")
+        status, reason, body = answer
+        self.send_response(status, reason)
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        self.wfile.write(body)
         return None
 
 
@@ -604,7 +606,7 @@ class FakeController:
         # Calls that are answered with an HTTP status and not carried out;
         # see answer_with_http().
         self._http_next: dict[str, int] = {}
-        self._http_with: dict[str, tuple[int, str]] = {}
+        self._http_with: dict[str, tuple[int, str, bytes]] = {}
         #: (method, status) of every call that was answered that way, in
         #: the order they came.
         self.http_answers: list[tuple[str, int]] = []
@@ -880,10 +882,10 @@ class FakeController:
 
     def answer_with_http(self, method: str, status: int = 408,
                          reason: str = "Request Timeout", *,
-                         times: int = 1) -> None:
+                         times: int = 1, body: bytes = b"") -> None:
         """The next `times` calls to `method` are answered with this HTTP
-        status and nothing else, and are not carried out. `times=0` ends
-        that.
+        status, and with `body` behind it where a test gives one, and are
+        not carried out. `times=0` ends that.
 
         OBSERVED on an FR20 on robot software 3.9.8 (26 Dec 2026), once: a
         ProgramLoad sent right after a program upload was answered "HTTP
@@ -900,17 +902,24 @@ class FakeController:
         Such a call is not in `calls`, and neither fail_once() nor
         answer_late() reaches it: it is answered before it is looked up.
         `http_answers` lists each one.
+
+        `body` goes out with its length in a Content-Length header. What a
+        controller sent with such a status is not on record (see "Not
+        known"), so a body given here is made up by the test that gives
+        it, and shows what the gateway does with one and nothing about a
+        controller.
         """
         with self._lock:
             if times > 0:
                 self._http_next[method] = int(times)
-                self._http_with[method] = (int(status), str(reason))
+                self._http_with[method] = (int(status), str(reason),
+                                           bytes(body))
             else:
                 self._http_next.pop(method, None)
 
-    def _http_answer_for(self, body: bytes) -> tuple[int, str] | None:
-        """The HTTP status this request is answered with, where
-        answer_with_http() asked for one. Counts it."""
+    def _http_answer_for(self, body: bytes) -> tuple[int, str, bytes] | None:
+        """The HTTP status this request is answered with, and what is sent
+        behind it, where answer_with_http() asked for one. Counts it."""
         if not self._http_next:
             return None             # as a rule: no request is read twice
         try:

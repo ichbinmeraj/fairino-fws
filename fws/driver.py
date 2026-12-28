@@ -54,6 +54,15 @@ SLOW_CALL_S = 0.5
 # been sent when a connect fails, so retrying it cannot repeat a command.
 CONNECT_TIMEOUT_S = 1.0
 CONNECT_ATTEMPTS = 2
+#: What is kept of an answer that came with an HTTP status other than 200
+#: (see RobotDriver.http_errors): this much of the beginning of its body,
+#: this many of its headers, and this many characters of each header and of
+#: the reason behind the status. What a device at the controller's address
+#: sends is not the gateway's to choose, and it is kept in memory, written
+#: to the journal and published as an event.
+ERROR_BODY_BYTES = 400
+ERROR_HEADERS = 24
+ERROR_HEADER_CHARS = 200
 _DEFAULT_WAIT = object()   # sentinel: use the driver's own lock wait
 
 
@@ -574,13 +583,52 @@ class ConnectStalls:
                     "failed": self.failed, "last": self.last}
 
 
+class _Response(http.client.HTTPResponse):
+    """An answer that keeps the beginning of its body where its status is
+    not 200.
+
+    It reads nothing of its own. The library reads the body of such an
+    answer to its end where the answer says how long it is, and throws it
+    away (xmlrpc.client.Transport.single_request); where it does not say,
+    the library reads none of it. The first ERROR_BODY_BYTES of what is
+    read there are kept here. So a call takes as long as it took without
+    this and ends the way it ended, a stop's too."""
+
+    #: The beginning of the body, and how many bytes of it were read.
+    kept = b""
+    body_bytes = 0
+
+    def read(self, amt: int | None = None) -> bytes:
+        try:
+            data = super().read(amt)
+        except http.client.IncompleteRead as e:
+            # The server closed before the length it had named. What came
+            # is all there is of it.
+            self._keep(e.partial)
+            raise
+        self._keep(data)
+        return data
+
+    def _keep(self, data: bytes) -> None:
+        if self.status == 200:
+            return                  # an answer, and the parser's to read
+        room = ERROR_BODY_BYTES - len(self.kept)
+        if room > 0:
+            self.kept += data[:room]
+        self.body_bytes += len(data)
+
+
 class _Connection(http.client.HTTPConnection):
     """An HTTP connection that dials with its own short timeout and tries a
     fresh socket instead of waiting out the kernel's SYN backoff."""
 
+    response_class = _Response
     connect_timeout_s = CONNECT_TIMEOUT_S
     connect_attempts = CONNECT_ATTEMPTS
     stalls: ConnectStalls | None = None
+    #: The answer to the request in hand, once its status line and headers
+    #: are in. None before that, and for a request that got none.
+    answer: _Response | None = None
     #: Called when a socket to the controller is open. Until then nothing
     #: of the request has been sent.
     on_open: Any = None
@@ -615,6 +663,13 @@ class _Connection(http.client.HTTPConnection):
     def close(self) -> None:
         with self._sock_lock:
             super().close()
+
+    def getresponse(self) -> http.client.HTTPResponse:
+        self.answer = None
+        answer = super().getresponse()
+        if isinstance(answer, _Response):
+            self.answer = answer
+        return answer
 
     def connect(self) -> None:
         last: OSError | None = None
@@ -699,6 +754,9 @@ class _Transport(xmlrpc.client.Transport):
         conn.connect_attempts = self._connect_attempts
         conn.stalls = self._stalls
         conn.close()
+        # One object serves every call: the answer of the call before is
+        # not this one's.
+        conn.answer = None
         conn.on_open = self._note_open
         conn.given_up = self._given_up
         return conn
@@ -709,6 +767,17 @@ class _Transport(xmlrpc.client.Transport):
     def _given_up(self) -> bool:
         flight = self.flight
         return flight is not None and flight.given_up
+
+    def error_answer(self) -> _Response | None:
+        """The answer of the call in hand, where it came with an HTTP
+        status that is not 200. Asked with the link in hand, when the call
+        has ended."""
+        cached = self._connection
+        conn = cached[1] if cached else None
+        answer = conn.answer if isinstance(conn, _Connection) else None
+        if answer is None or answer.status == 200:
+            return None
+        return answer
 
     def end_read(self) -> None:
         """Called on the thread of a stop, for the read that has the link:
@@ -804,6 +873,11 @@ class RobotDriver:
         # Called as on_slow(method, held_s) when a call held the connection
         # longer than SLOW_CALL_S. Never fails a call.
         self.on_slow = None
+        # Called as on_http_error(note, nth) when a call was answered with
+        # an HTTP status that is not 200: what http_errors keeps as its
+        # last, and which one it is, counted from 1. It runs with the link
+        # given back and can never fail a call.
+        self.on_http_error: Any = None
         # Called with nothing; says whether the status stream shows, now,
         # a program that runs or is paused: True, False, or None when the
         # stream cannot say. While it says True the reads in
@@ -816,6 +890,11 @@ class RobotDriver:
         self._kept: dict[str, tuple[Any, float, float]] = {}
         self.slow_calls: dict[str, Any] = {"count": 0, "worst_s": 0.0,
                                            "by_method": {}, "last": None}
+        # Answers that came with an HTTP status other than 200 (see
+        # _http_error_of): how many, how many with each status, and what
+        # the last one held. Counted with the link in hand.
+        self.http_errors: dict[str, Any] = {"count": 0, "by_status": {},
+                                            "last": None}
         self._lock = PriorityLock()
         self._lock_wait_s = lock_wait_s
         # The call that has the link, for a stop to end if it is a read.
@@ -1023,6 +1102,7 @@ class RobotDriver:
         # the one that goes to the front of the queue included.
         self._transport.ask_again = ask_again or is_read(method)
         self._transport.opened = False
+        http_error: tuple[dict[str, Any], int] | None = None
         try:
             try:
                 if flight.given_up:
@@ -1096,6 +1176,9 @@ class RobotDriver:
                 # of (see _Transport.parse_response). The controller is
                 # there, so this resets the count as a fault does.
                 self._consecutive_transport_failures = 0
+                # What an answer with such a status held, for whoever asks
+                # later why it came. Said once the link is given back.
+                http_error = self._http_error_of(method, flight)
                 why = _why_unreadable(e)
                 unread = Unreadable(
                     f"{method}: the answer could not be read ({why})."
@@ -1121,6 +1204,9 @@ class RobotDriver:
             self._transport.call_timeout = None
             self._lock.release()
             self._note_held(method, time.monotonic() - held_from)
+            if http_error is not None and self.on_http_error is not None:
+                with contextlib.suppress(Exception):
+                    self.on_http_error(*http_error)
         if self.on_sent is not None:
             with contextlib.suppress(Exception):
                 self.on_sent(method, args, result)
@@ -1204,6 +1290,51 @@ class RobotDriver:
         return GivenUp(
             f"{flight.method}: given up after {at - flight.since:.2f} s on "
             f"the wire: a stop was waiting for the link")
+
+    def _http_error_of(self, method: str, flight: _Flight
+                       ) -> tuple[dict[str, Any], int] | None:
+        """What the answer of the call in hand held, where it came with an
+        HTTP status that is not 200, and which such answer it is, counted
+        from 1. None for every other answer. Called with the link in hand,
+        which is what keeps the count; it never fails a call.
+
+        SEEN on an FR20 on robot software 3.9.8 (23, 26 and 28 Dec 2026):
+        the controller's own server answered two program loads, the read
+        after one of them, two questions of a path check and a start with
+        "HTTP 408 Request Timeout". The gateway kept the status line of
+        each and nothing else, so what that server calls itself, what it
+        sent with the status and how long it took to are not known. This
+        keeps them for the next one. It does not say why one comes.
+
+        `after_s` runs from the moment the call had the link to the moment
+        its answer had been read, the connect included.
+        """
+        try:
+            answer = self._transport.error_answer()
+            if answer is None:
+                return None
+            note = {
+                "method": method,
+                "status": int(answer.status),
+                "reason": str(answer.reason or "")[:ERROR_HEADER_CHARS],
+                "after_s": round(time.monotonic() - flight.since, 3),
+                "headers": {
+                    str(name)[:ERROR_HEADER_CHARS]:
+                        str(value)[:ERROR_HEADER_CHARS]
+                    for name, value in answer.getheaders()[:ERROR_HEADERS]},
+                # As text, whatever it is: a byte that is no UTF-8 becomes
+                # the replacement character.
+                "body": answer.kept.decode("utf-8", "replace"),
+                "body_bytes": answer.body_bytes,
+                "at": time.time()}
+            kept = self.http_errors
+            kept["count"] += 1
+            status = str(note["status"])
+            kept["by_status"][status] = kept["by_status"].get(status, 0) + 1
+            kept["last"] = note
+            return note, kept["count"]
+        except Exception:
+            return None
 
     def _note_held(self, method: str, held_s: float) -> None:
         """Record a call that kept everyone else waiting. On the FR20 a
