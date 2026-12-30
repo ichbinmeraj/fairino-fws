@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+A program that owns the push of its sanding jobs can offer it to the console.
+A job page beside the gateway keeps the push in its own store, because it
+knows the limits and puts the value into the next run. The console could not
+show it, and a second value in the gateway would have differed from the one
+in use sooner or later. The program now offers its values and limits
+(`PUT /api/v1/sanding/push-setting`), the console shows them on Operate, and
+a change made there is handed to the program, which takes or refuses it. The
+gateway keeps no value, calls nobody and sends nothing to the controller.
+[docs/sanding.md](docs/sanding.md) has the routes.
+
 ## [0.1.0a28] — 2026-12-26
 
 Two changes, both from one day at a cell with an FR20 (26 Dec 2026, gateway

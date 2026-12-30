@@ -297,6 +297,37 @@ are reported as `flat`, meaning nothing is measuring, and not as 0 N.
 `POST /force/evaluate` scores a recorded trace against its set-point: time to
 settle, overshoot, share of samples in band.
 
+## A push that another program owns
+
+A job page or run program beside the gateway may own the push of its sanding
+jobs: it knows the limits, keeps the values and puts them into the next run.
+It can offer them to the console, so that both show and change the same
+values. The gateway keeps none of its own.
+
+- `PUT /api/v1/sanding/push-setting` is for that program. It offers its parts
+  (`id`, `label`, `min`, `max`, `step`, `default`, `value`, all in N) and
+  renews the offer before `ttl_s` is up (10 s unless it says otherwise). The
+  answer's `change` is what a person asked for, or `null`. The program takes
+  or refuses it and offers again with `answer` (`id`, `taken`, `message`) and
+  the values as they are then.
+- `locked` says why nothing can be changed now, for example during a run.
+- `POST /api/v1/sanding/push-setting/change` asks for a change, as the
+  console does. It needs control of `config`. It is not in force before the
+  program has taken it: read `GET /api/v1/sanding/push-setting` until
+  `answer.id` is the `id` that was given. A change nobody fetched lapses
+  after 15 s.
+
+The console shows the offer as "Sanding pressure" on Operate, and no card while
+there is no offer. Nothing here asks the controller anything or sends it
+anything, and all of it is kept in memory: after a restart the program offers
+again.
+
+```bash
+curl -X PUT localhost:8000/api/v1/sanding/push-setting -H 'content-type: application/json' -d '{
+  "owner": "job page",
+  "parts": [{"id": "top", "label": "Top", "min": 8, "max": 18, "step": 1, "default": 15, "value": 15}]}'
+```
+
 ## Readiness
 
 `GET /api/v1/sanding/readiness` lists what still stands between the cell and

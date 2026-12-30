@@ -1970,6 +1970,200 @@
         "title": "ProvenForceProgram",
         "type": "object"
       },
+      "PushAnswer": {
+        "description": "What the owner did with a change.",
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "taken": {
+            "title": "Taken",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "taken"
+        ],
+        "title": "PushAnswer",
+        "type": "object"
+      },
+      "PushChange": {
+        "properties": {
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "the new push in N, by the id of the part",
+            "maxProperties": 12,
+            "minProperties": 1,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "PushChange",
+        "type": "object"
+      },
+      "PushOffer": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "to the change that was fetched last"
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why nothing can be changed now, for example a run",
+            "title": "Locked"
+          },
+          "owner": {
+            "description": "who keeps the values, for a person",
+            "title": "Owner",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PushPart"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          },
+          "ttl_s": {
+            "default": 10.0,
+            "description": "seconds until the offer lapses",
+            "exclusiveMinimum": 0.0,
+            "maximum": 14400.0,
+            "title": "Ttl S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "owner",
+          "parts"
+        ],
+        "title": "PushOffer",
+        "type": "object"
+      },
+      "PushPart": {
+        "description": "The push of one part of the job, in N.",
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "number"
+          },
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "the name a person reads",
+            "title": "Label",
+            "type": "string"
+          },
+          "last_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "and the largest",
+            "title": "Last Max"
+          },
+          "last_median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what that run measured: the median",
+            "title": "Last Median"
+          },
+          "last_set": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the last measured run was set to",
+            "title": "Last Set"
+          },
+          "max": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 500.0,
+            "title": "Max",
+            "type": "number"
+          },
+          "min": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 500.0,
+            "title": "Min",
+            "type": "number"
+          },
+          "step": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 500.0,
+            "title": "Step",
+            "type": "number"
+          },
+          "value": {
+            "description": "what the next run uses",
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "min",
+          "max",
+          "step",
+          "default",
+          "value"
+        ],
+        "title": "PushPart",
+        "type": "object"
+      },
       "RebootRequest": {
         "properties": {
           "confirm": {
@@ -14348,6 +14542,130 @@
           }
         },
         "summary": "Program",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/push-setting": {
+      "get": {
+        "description": "The push setting another program offers, or `offer: null`.\n\n`change` is one that still waits for that program, `answer` what\nbecame of the latest one. Asks the controller nothing.",
+        "operationId": "read_push_setting_api_v1_sanding_push_setting_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Push Setting Api V1 Sanding Push Setting Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Push Setting",
+        "tags": [
+          "sanding"
+        ]
+      },
+      "put": {
+        "description": "For the program that owns the values: offer them, and fetch a change.\n\nSend it again before `ttl_s` is up, or the offer lapses. `change` in\nthe answer is what a person asked for, or null: check it, take it or\nrefuse it, and offer again with `answer` and the values as they are\nthen. It comes again until it is answered, and lapses after 15 s.\nNeeds no control, because it changes nothing in the cell. Sends\nnothing to the controller.",
+        "operationId": "offer_push_setting_api_v1_sanding_push_setting_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushOffer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Offer Push Setting Api V1 Sanding Push Setting Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offer Push Setting",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/push-setting/change": {
+      "post": {
+        "description": "Ask the program that owns the values to change them.\n\nThe change is held for that program and is not in force yet: read\nthe route until `answer.id` is the `id` given here. Refused with 409\nwhile no program offers a setting, while it is locked and while\nanother change waits, and with 422 for a value outside the limits.\nSends nothing to the controller.",
+        "operationId": "change_push_setting_api_v1_sanding_push_setting_change_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Push Setting",
         "tags": [
           "sanding"
         ]
