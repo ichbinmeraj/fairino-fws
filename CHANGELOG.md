@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0a29] — 2026-12-30
+
 A program that owns the push of its sanding jobs can offer it to the console.
 A job page beside the gateway keeps the push in its own store, because it
 knows the limits and puts the value into the next run. The console could not
