@@ -3,6 +3,42 @@
 ## [Unreleased]
 
 ### Added
+- **Robot software 4.0.3 is in the firmware table.** Fairino's SDKs for
+  robot software 4.0.3 are of 24 Dec 2026 (Python 2.3.3 and C++ 2.4.3),
+  and the release watch opened an issue for the release. The call table is
+  regenerated from the tags of the Python SDK: every earlier release comes
+  out as it was, and 4.0.3 adds fourteen calls for a polishing head and
+  changes the shape of none. The gateway sends none of the fourteen.
+
+  A controller that reports 4.0.3 was `unlisted` until now. A call that
+  can move the arm and whose shape has changed between releases before,
+  `MoveL` for one, was refused there unless
+  `robot.trust_unlisted_firmware` was set. The release is `documented`
+  now, and such a call is sent in the shape Fairino's SDK for 4.0.3 sends
+  it, which is the shape of 4.0.2. `GET /system/updates` gives
+  `newest_known` as 4.0.3, and the upgrade target stays 3.9.8: no arm
+  here has run 4.0.3.
+
+  What is known of 4.0.3 comes from the two SDKs and nothing else.
+  Fairino's change log ended at 4.0.2 when it was read on 1 Jan 2027, so
+  the release has no date in the table, and what the controller itself
+  changes is not known. In both SDKs the status data is that of 4.0.2: the
+  CNDE fields and their types, the status structure and the error codes.
+  Eight of the fourteen calls carry the names of Lua functions that the
+  manual lists under "Grinding equipment" and that compiled on an FR5 on
+  3.8.5.1. Whether a controller before 4.0.3 answers them over XML-RPC is
+  not known ([firmware support](docs/firmware-support.md)).
+
+  The release watch reports the change log's entry for such a release
+  once it is there. It passed over every release the table already had,
+  so an entry written from the SDK alone would never have been held
+  against the change log. A release the table describes without a date is
+  now reported when the change log lists it, with the entry and what is
+  left to do.
+
+  The same read of the change log gave the dates of 3.7.6, 3.7.8 and
+  3.8.0, which the table did not have, and `GET /system/support` gives
+  `reviewed` as 2027-01-01.
 - **What an HTTP error answer of the controller held is kept.** The
   controller's own server has answered calls with `HTTP 408 Request
   Timeout` on an FR20 on robot software 3.9.8: a program load and the read

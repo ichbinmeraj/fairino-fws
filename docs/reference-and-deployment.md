@@ -231,7 +231,7 @@ with, and Fairino changes shapes between robot software releases. `MoveL` took
 twelve arguments up to 3.8.1, thirteen by 3.8.4, and one flat list of 33 values
 from 3.8.5. FWS reads the controller's version (`GetSoftwareVersion`) and
 checks what it is about to send against a table of all published releases
-(3.7.6 to 4.0.2), generated from the SDK Fairino tags for each one.
+(3.7.6 to 4.0.3), generated from the SDK Fairino tags for each one.
 
 - `GET /api/v1/system/firmware` — the version, how well FWS knows it, whether
   the 8083 status frame has the length that version should send, and every

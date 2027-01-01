@@ -1431,7 +1431,7 @@ class FakeController:
         def GetJointTorques(*a):
             # Answered like this on robot software 3.8.1.1 and 3.8.5.1, on
             # site. The vendor's Python SDK for robot software 3.7.6 to
-            # 4.0.2 does not send the call, and whether a 3.9 or 4.0
+            # 4.0.3 does not send the call, and whether a 3.9 or 4.0
             # controller answers it is not known: the simulator
             # answers on every release. A test of a controller that does
             # not removes it from the server's functions.

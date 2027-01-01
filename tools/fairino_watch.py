@@ -13,7 +13,9 @@ Three sources, each checked against what FWS already describes:
      most: a changed shape for a call FWS sends breaks that call.
   2. Fairino's change log (CobotsManual/version_intro). Versions not in
      fws/support_matrix.py are reported with their notes, and the words in
-     them that usually touch FWS are pointed out.
+     them that usually touch FWS are pointed out. So is a version the
+     matrix describes without a date: it got there from the SDK, before
+     the change log had it, and the entry is reported once it is there.
   3. The distributor's download list. Versions offered for download that the
      matrix does not describe are reported.
 
@@ -153,6 +155,16 @@ def _todo(version: str) -> str:
         "Nothing is sent to a robot by this check.")
 
 
+def _todo_once_listed(version: str) -> str:
+    return (
+        "To do:\n"
+        f"- [ ] Give {version} its date in `fws/support_matrix.py`\n"
+        "- [ ] Check the change log entry for status-frame, Lua, fault-table "
+        "and safety changes, and write what it changes for FWS\n"
+        "- [ ] Decide whether it changes the upgrade target\n\n"
+        "Nothing is sent to a robot by this check.")
+
+
 # -- 2. change log -----------------------------------------------------------
 def fetch(url: str) -> str:
     req = urllib.request.Request(url, headers={
@@ -183,22 +195,37 @@ def changelog_sections(text: str) -> dict[str, str]:
 
 
 def changelog_findings(text: str) -> list[tuple[str, str, str]]:
+    """Releases the change log lists and the matrix does not describe, and
+    releases the matrix describes without a date. An SDK can be out before
+    the change log lists its release (4.0.3 was), so the matrix can have a
+    release from the SDK alone; the entry that comes later is the first
+    account of what the controller itself changes."""
     newest = max(support_matrix.MATRIX, key=key)
     findings = []
     for v, notes in changelog_sections(text).items():
-        if v in support_matrix.MATRIX or key(v) <= key(newest):
+        described = support_matrix.MATRIX.get(v)
+        if described is not None and described.date is None:
+            lead = (f"Fairino's change log lists robot software **{v}**. "
+                    f"`fws/support_matrix.py` describes it without a date: "
+                    f"it was written before the change log had the "
+                    f"release.")
+            todo = _todo_once_listed(v)
+        elif described is not None or key(v) <= key(newest):
             continue
+        else:
+            lead = (f"Fairino's change log lists robot software **{v}**, "
+                    f"which `fws/support_matrix.py` does not describe "
+                    f"(newest there: {newest}).")
+            todo = _todo(v)
         notes = notes[:6000]
         hits = sorted({w.strip() for w in TOUCHES if w in notes.lower()})
         body = (
-            f"Fairino's change log lists robot software **{v}**, which "
-            f"`fws/support_matrix.py` does not describe (newest there: "
-            f"{newest}).\n\nWords in the entry that usually touch FWS: "
+            f"{lead}\n\nWords in the entry that usually touch FWS: "
             f"{', '.join(f'`{h}`' for h in hits) or 'none'}\n\n"
             f"Change log entry, as published ({CHANGE_LOG}):\n\n"
             + "\n".join(f"> {line}" for line in notes.splitlines()
                         if line.strip())
-            + "\n\n" + _todo(v))
+            + "\n\n" + todo)
         findings.append((v, "changelog", body))
     return findings
 

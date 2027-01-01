@@ -12,7 +12,7 @@ Fairino changes call shapes, the status frame and Lua between releases, and
 much of the controller's command set is not in the manuals. FWS maps those
 differences so your code does not have to:
 
-- **A firmware support matrix** for robot software 3.7.6 to 4.0.2, with what
+- **A firmware support matrix** for robot software 3.7.6 to 4.0.3, with what
   each release changes ([firmware support](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/firmware-support.md)).
 - **594 controller commands** catalogued with their wire shapes, browsable
   over the API.
