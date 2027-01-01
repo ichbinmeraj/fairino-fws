@@ -97,7 +97,7 @@ export function speedChoices(range) {
  * `at_rest`, which is true where a fresh feed says stopped and reads
  * 0 rpm, false where it reads a speed, and null where that cannot be told.
  *
- * A gateway before 0.1.0a30 gives no `at_rest`. This module is a plain
+ * A gateway up to 0.1.0 gives no `at_rest`. This module is a plain
  * file, so a page can carry it and talk to such a gateway, and a browser
  * can keep a page open across a step back to one. Its answer still has the
  * two values that `at_rest` is made of, `stopped` and `current_rpm`. The

@@ -6,7 +6,7 @@
 > full simulator (`fws --simulator`), an operator console in the browser
 > (`fws-console`), a dependency-free Python client, a test harness for CI,
 > firmware-aware call shapes, program validation, and prompt-to-program
-> drafting. Install: `pip install --pre fairino-fws`.
+> drafting. Install: `pip install fairino-fws`.
 
 Rules for assistants: develop against the simulator first; talk to FWS, never
 to the controller directly; treat lease and confirmation refusals as answers,
@@ -64,5 +64,5 @@ FWS is independent and not affiliated with Fairino / FAIR Innovation.
 ## Optional
 
 - [OpenAPI spec](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/openapi.json): every route, request and response.
-- [Changelog](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/CHANGELOG.md): what changed in each alpha.
+- [Changelog](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/CHANGELOG.md): what changed in each release.
 - [AGENTS.md](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/AGENTS.md): rules for coding agents using or changing FWS.

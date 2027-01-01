@@ -9,7 +9,7 @@ for that reason.
 
 ## If you are using FWS for a user's Fairino project
 
-1. **Start on the simulator.** `pip install --pre fairino-fws`, then
+1. **Start on the simulator.** `pip install fairino-fws`, then
    `fws --simulator`. Everything (state, programs, jogging, the lease) works
    with no robot. Point at a real controller only when the user asks, with
    `fws --robot-ip <ip>`.

@@ -28,7 +28,7 @@ SUMMARY = (
     "> full simulator (`fws --simulator`), an operator console in the browser\n"
     "> (`fws-console`), a dependency-free Python client, a test harness for CI,\n"
     "> firmware-aware call shapes, program validation, and prompt-to-program\n"
-    "> drafting. Install: `pip install --pre fairino-fws`.\n"
+    "> drafting. Install: `pip install fairino-fws`.\n"
 )
 
 NOTES = """\
@@ -94,7 +94,7 @@ def llms_txt() -> str:
         lines.append(f"- [{title}]({RAW}{rel})" + (f": {desc}" if desc else ""))
     optional = [
         ("OpenAPI spec", "openapi.json", "every route, request and response."),
-        ("Changelog", "CHANGELOG.md", "what changed in each alpha."),
+        ("Changelog", "CHANGELOG.md", "what changed in each release."),
         ("AGENTS.md", "AGENTS.md", "rules for coding agents using or changing FWS."),
     ]
     lines += ["", "## Optional", ""]

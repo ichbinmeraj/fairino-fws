@@ -20,14 +20,14 @@ FWS does not replace Fairino's own software. Pick by what you are building:
 
 ## Connect your assistant with MCP
 
-`pip install --pre "fairino-fws[mcp]"` adds `fws-mcp`, an MCP server that
+`pip install "fairino-fws[mcp]"` adds `fws-mcp`, an MCP server that
 lets an assistant read the robot, explain faults, lint Lua and draft programs,
 without being able to move the arm. See [The MCP server](mcp.md).
 
 ## The 60-second start
 
 ```bash
-pip install --pre fairino-fws
+pip install fairino-fws
 fws --simulator
 curl http://127.0.0.1:8000/api/v1/state
 ```

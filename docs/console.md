@@ -17,7 +17,7 @@ programs, I/O, force readout, fault decoding and the audit trail.
 The console ships with the gateway. One install brings both:
 
 ```bash
-pip install --pre fairino-fws   # early alpha; --pre selects the pre-release
+pip install fairino-fws         # the gateway and the console
 fws-console --simulator         # no hardware needed
 ```
 
@@ -188,7 +188,7 @@ upgrade:
 
 ```bash
 pip uninstall fairino-fws-console
-pip install --pre --upgrade fairino-fws
+pip install --upgrade fairino-fws
 ```
 
 If the old package was removed after the upgrade, it took the page with it.

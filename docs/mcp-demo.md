@@ -11,7 +11,7 @@ was produced by the commands shown, against `fws --simulator --read-only`.
 ## Run it
 
 ```bash
-pip install --pre "fairino-fws[mcp]"
+pip install "fairino-fws[mcp]"
 python examples/05_mcp_demo.py
 ```
 

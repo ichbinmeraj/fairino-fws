@@ -200,7 +200,7 @@ The FR20 went from 3.8.1.1 to 3.9.8 through 3.8.2.1 in December 2026.
   2026). The gateway of that day took a feed as ended after a second
   without data and waited two more before it connected again, which fits
   the 3.09 s, and it logged nothing, so whether the controller's feed was
-  silent or closed is not known. From 0.1.0a30 the gateway says which, and
+  silent or closed is not known. The releases after 0.1.0 say which, and
   for how long the stream stood still
   ([When the status connection ends](events-and-observability.md#when-the-status-connection-ends)).
   A client that stops a program when it gets no fresh status for two

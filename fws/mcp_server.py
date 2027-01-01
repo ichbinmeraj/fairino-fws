@@ -1,7 +1,7 @@
 """An MCP server for FWS: lets an AI assistant read a Fairino robot and draft
 programs for it, through a running gateway.
 
-    pip install --pre "fairino-fws[mcp]"
+    pip install "fairino-fws[mcp]"
     fws --simulator &          # or a gateway in front of a real controller
     fws-mcp                    # stdio; FWS_URL and FWS_API_KEY configure it
 
@@ -297,7 +297,7 @@ def main() -> None:
         server = build_server()
     except ImportError:
         raise SystemExit(
-            'fws-mcp needs the MCP SDK: pip install --pre "fairino-fws[mcp]"'
+            'fws-mcp needs the MCP SDK: pip install "fairino-fws[mcp]"'
         ) from None
     server.run()
 
