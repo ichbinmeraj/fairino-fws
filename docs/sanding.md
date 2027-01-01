@@ -14,6 +14,19 @@ number on it comes from the API with the key you type in.
     the dust-extraction interlock and the sander's hardware off path are
     decided at the cell.
 
+!!! note "Experimental in the 0.1 line"
+    Sanding is one of the two experimental parts of FWS: its routes can
+    change in any release, and less of it has run on real hardware than of
+    the rest ([Versioning & contract](versioning.md)). Its tests run against
+    the simulator and a stand-in for the sander's box. Noted from one cell,
+    an FR20 on robot software 3.9.8 with an OnRobot Sander (firmware 2.0.2):
+    with 0.1.0a28 and 0.1.0a29 the sander was switched on six times and off
+    six times through the gateway, and a program beside the gateway has
+    offered its push setting to it. There an "off" was answered `confirmed`
+    and `stopped` while `current_rpm` still read 1939 and 3689, and 0 rpm
+    was read half a second later: go by `current_rpm` before anyone touches
+    the pad.
+
 ## What you set up once
 
 `PUT /api/v1/sanding/hardware` describes what is on the flange:

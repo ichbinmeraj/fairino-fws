@@ -12,7 +12,7 @@ In spirit it is what ABB's Robot Web Services is for ABB controllers: a language
 ## Install and run
 
 ```bash
-pip install --pre fairino-fws   # early alpha — --pre selects the pre-release
+pip install fairino-fws         # the gateway, its console and the simulator
 fws --simulator                 # run the whole gateway with no robot
 ```
 
@@ -50,4 +50,4 @@ curl http://127.0.0.1:8000/api/v1/state
 - **[Deployment](reference-and-deployment.md)** — binding, authentication, and the two-network host model FWS expects.
 
 !!! warning "Pre-1.0"
-    FWS is early alpha. The API surface does not change silently — `openapi.json` is committed and CI fails on drift — but pin an exact alpha while pre-1.0, e.g. `fairino-fws==0.1.0a29`. FWS is an independent project and is not affiliated with or endorsed by Fairino / FAIR Innovation.
+    FWS is pre-1.0, and 0.1.0 is its first release without the alpha label. The API surface does not change silently — `openapi.json` is committed and CI fails on drift — and a breaking change outside the two experimental parts, sanding and end effectors, waits for the next minor release ([Versioning & contract](versioning.md)). On a cell, pin the release you tested, e.g. `fairino-fws==0.1.0`. FWS is an independent project and is not affiliated with or endorsed by Fairino / FAIR Innovation.

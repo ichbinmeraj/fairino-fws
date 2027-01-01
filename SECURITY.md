@@ -15,6 +15,12 @@ If that button is not there, open an issue with the "Question" form that
 says only that you have a security report, without the details. You will be
 given a private way to send them.
 
+## Supported versions
+
+Fixes go into the newest release. 0.1.0 is the first release without the
+alpha label. The alphas before it get no fixes of their own: a report
+against one of them is answered with the release that holds the fix.
+
 ## In scope
 
 - Bypassing the control lock, the refusal list, or the typed-route ownership in

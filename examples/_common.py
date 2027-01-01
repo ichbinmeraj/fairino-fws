@@ -52,7 +52,7 @@ def connect(description: str):
         # "you have a broken install" into "you passed the wrong flag".
         raise SystemExit(
             f"could not import fws.testing ({e}).\n"
-            f"Either install the gateway (pip install --pre fairino-fws), "
+            f"Either install the gateway (pip install fairino-fws), "
             f"or point this at a running one with --url.") from e
     print("· no --url given: starting a simulated gateway "
           "(nothing will move)\n")

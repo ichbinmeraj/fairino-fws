@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fairino-fws"
-version = "0.1.0a29"
+version = "0.1.0"
 description = "REST + WebSocket gateway for Fairino (FAIRINO) FR-series cobots, with a tested map of what each robot software release does"
 authors = [{ name = "Meraj Safari" }]
 readme = "README.md"
@@ -13,7 +13,7 @@ license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 keywords = ["fairino", "frcobot", "fr5", "fr20", "robot", "cobot", "robotics", "firmware", "rest", "websocket", "gateway", "console", "mcp"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Intended Audience :: Manufacturing",
   "Intended Audience :: Developers",
   "Topic :: Scientific/Engineering :: Interface Engine/Protocol Translator",

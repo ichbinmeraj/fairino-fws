@@ -198,7 +198,7 @@ async def run(url: str, raw: bool) -> int:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
     except ImportError:
-        raise SystemExit('needs the MCP SDK: pip install --pre '
+        raise SystemExit('needs the MCP SDK: pip install '
                          '"fairino-fws[mcp]"') from None
 
     env = dict(os.environ, FWS_URL=url)

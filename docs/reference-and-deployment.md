@@ -374,20 +374,24 @@ FWS is pre-1.0, but the API surface does not change silently.
   release without notice, because they cannot break a client that was not using
   them.
 - **Breaking changes** — a removed route, a new required field, a changed type —
-  are allowed while pre-1.0 but are never silent: each is called out in the
-  changelog and flagged by the contract-classification CI.
+  are never silent: each is called out in the changelog and flagged by the
+  contract-classification CI. From 0.1.0 on they wait for the next minor
+  release (0.2.0), except in the two experimental parts, sanding and end
+  effectors, where they can come in any release.
 
-!!! note "Pin an exact alpha"
-    While pre-1.0, any alpha may carry a breaking change, so pin the exact one
-    you tested against:
+!!! note "Pin the release you tested"
+    On a cell, pin the exact release you tested against, so that an upgrade
+    is a decision:
 
     ```
-    fairino-fws==0.1.0a29
+    fairino-fws==0.1.0
     ```
 
-    Once 1.0 ships, a compatible-release pin (`fairino-fws~=1.0`) will be safe,
-    because breaking changes will then require a major-version bump. The full
-    additive-vs-breaking table is in [Versioning &amp; contract](versioning.md).
+    A compatible-release pin (`fairino-fws~=0.1.0`) takes the later releases
+    of the 0.1 line and never 0.2.0. They carry no breaking change outside
+    the experimental parts, but a fix can change what a failure answers, so
+    read the changelog before you take one. The full additive-vs-breaking
+    table is in [Versioning &amp; contract](versioning.md).
 
 ---
 
@@ -401,7 +405,7 @@ with the robot network on one interface and your network on another.
 
 ```bash
 python3 --version          # expect 3.11.x on Bookworm
-pip install --pre fairino-fws
+pip install fairino-fws
 fws --robot-ip 192.168.57.2
 ```
 
