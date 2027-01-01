@@ -112,21 +112,36 @@ hand-edit them.
 
 ## Releasing
 
-Releases publish to PyPI automatically via `.github/workflows/release.yml`,
-using PyPI Trusted Publishing (no stored token). To cut a release:
+Releases publish to PyPI via `.github/workflows/release.yml`, using PyPI
+Trusted Publishing (no stored token). To cut a release:
 
 1. Bump `version` in `pyproject.toml`.
 2. Update `CHANGELOG.md`.
-3. Tag and push:
+3. Merge that, and publish the merged commit in one of two ways.
 
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
+**By a tag.** Tag the commit and push the tag:
 
-The tag triggers the workflow, which builds the wheel + sdist and publishes
-`fairino-fws` to PyPI. The one-time PyPI trusted-publisher setup is documented
-at the top of the release workflow file.
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The tag starts the workflow, which builds the wheel and the sdist and
+publishes `fairino-fws` to PyPI.
+
+**By hand.** Put the notes for the GitHub release on master as
+`.github/release-notes/<version>.md`. Then start the workflow: Actions ->
+Release -> Run workflow, with the version and the full id of the commit on
+master that holds it. It is a dry run unless that box is cleared: the run
+holds the two texts against the repository (`tools/check_release.py`: the
+commit is on master and holds that version, and neither a tag nor PyPI has
+it yet), builds, and ends there. With the box cleared it publishes what it
+built, and then makes the tag and the GitHub release at that commit.
+
+What is published to PyPI stays there, so run it dry first.
+
+The one-time PyPI trusted-publisher setup is documented at the top of the
+release workflow file.
 
 ## Reporting a security issue
 
