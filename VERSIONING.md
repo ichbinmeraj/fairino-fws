@@ -27,7 +27,7 @@ While the version is `0.x`:
 - **Additive changes happen without notice.** A new route, a new optional
   request field, a new field in a response — these cannot break a client that
   was not using them, so they arrive in any release.
-- **Breaking changes are allowed, but never silent.** Removing a route,
+- **Breaking changes are never silent.** Removing a route,
   removing an operation, adding a required parameter or body field, changing a
   type — any of these will be:
   1. called out in [`CHANGELOG.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/CHANGELOG.md) under the release, and
@@ -36,8 +36,14 @@ While the version is `0.x`:
 
   A breaking change is a decision someone made and wrote down, not something
   you discover when your integration starts returning 422.
+- **From 0.1.0 on, a breaking change moves the middle number.** 0.1.0 is the
+  first release without the alpha label. A release that differs from it only
+  in its last number (0.1.1, 0.1.2) carries fixes and additive changes. A
+  breaking change waits for 0.2.0. The [experimental parts](#experimental-parts)
+  are the exception. Every release before 0.1.0 was an alpha, and any of
+  them could carry a breaking change.
 
-At 1.0 the second rule tightens: breaking changes will require a major version
+At 1.0 the third rule tightens: breaking changes will require a major version
 bump. The mechanism is already in place; only the promise changes.
 
 ## What "breaking" means here
@@ -55,6 +61,29 @@ yesterday fail today:
 | New optional field | additive |
 | A required field made optional | additive |
 
+A fix is not in this table, and it can still change what a client sees:
+another status code for a failure, another message, another timing. Such
+changes are listed under "Changed" and "Fixed" in the changelog. Read those
+parts before a cell moves to a new release.
+
+## Experimental parts
+
+Two parts of FWS are experimental in the 0.1 line:
+
+| Part | Routes | Pages |
+|---|---|---|
+| Sanding | every route under `/api/v1/sanding` | the page at `/ui/sanding`, the console's sander and sanding pressure cards |
+| End effectors | every route under `/api/v1/cell/end-effectors` and `/api/v1/gripper` | the console's end effector cards |
+
+Experimental means two things:
+
+- **Less of it has run on real hardware** than of the rest. Each part's page
+  says what has: [sanding](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/sanding.md),
+  [end effectors](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/end-effectors.md) and
+  [the gripper](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/io.md).
+- **A breaking change can come in any release**, one of the 0.1 line
+  included. It is still called out in the changelog and still flagged by CI.
+
 ## Checking a change yourself
 
 ```bash
@@ -65,16 +94,28 @@ python tools/check_contract.py
 python tools/check_contract.py --write     # then commit openapi.json
 
 # Is my pending change breaking, versus the last release?
-python tools/check_contract.py --since v0.1.0a13
+python tools/check_contract.py --since v0.1.0
 ```
 
 ## Pinning
 
-Pin the alpha you tested against, since any alpha may carry a breaking change:
+On a cell, pin the exact release you tested against, so that an upgrade is
+a decision and not a side effect of an install:
 
 ```
-fairino-fws==0.1.0a13        # exact, while pre-1.0
+fairino-fws==0.1.0           # exact
 ```
 
-Once 1.0 ships, a compatible-release pin (`fairino-fws~=1.0`) will be safe,
-because breaking changes will move the major version.
+A compatible-release pin takes the later releases of the 0.1 line and never
+0.2.0:
+
+```
+fairino-fws~=0.1.0           # 0.1.x
+```
+
+That fits a client library or a CI job that stays out of the experimental
+parts. `pip` installs an alpha only when it is asked to, with `--pre` or
+with an exact pin.
+
+Once 1.0 ships, a compatible-release pin (`fairino-fws~=1.0`) will be safe
+in the same way, because breaking changes will move the major version.

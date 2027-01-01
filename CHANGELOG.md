@@ -2,6 +2,143 @@
 
 ## [Unreleased]
 
+## [0.1.0] — 2027-01-01
+
+The first release without the alpha label. Its code is the code of
+0.1.0a29: no file of the packages `fws` and `fws_console` differs between
+the two. What differs is the version, the package's classifier (Beta, was
+Alpha), and what the readme and the docs say about installing and pinning.
+`pip install fairino-fws` installs it without `--pre`.
+
+When this was cut, PyPI's newest release was 0.1.0a20: this release holds
+everything in the sections of 0.1.0a21 to 0.1.0a29 below as well.
+
+### Run on an arm
+
+0.1.0a29 has been the gateway of one cell, an FR20 on robot software
+3.9.8, since 31 Dec 2026, and 0.1.0a28 was from 28 to 31 Dec 2026. This is
+from the notes of the client that ran the programs there, up to 1 Jan
+2027, and nothing of it was measured for this release:
+
+- With 0.1.0a29, seven programs were uploaded and loaded, and five were
+  started. Every start was answered `200`. Four programs ran to their
+  normal end, after 682 s, 1527 s, 1537 s and 25 s, and one was stopped by
+  that client's own watch on the force.
+- No call is noted as answered `408`, `502` or `503`, and the gateway was
+  not restarted.
+- Three stops are noted with their answers, each answered `200` with `ok`
+  true and nothing in `failed`. One of them ended a read that had the link
+  to the controller, with no program running.
+- The wheel that runs there has the same bytes as a wheel built from the
+  commit of 0.1.0a29.
+
+This release's code has not been run on another arm or on another robot
+software release. What was measured on an FR5 on robot software 3.8.5.1
+and on an FR20 on 3.8.1.1 was measured with earlier alphas.
+
+### Experimental
+
+Two parts are experimental in the 0.1 line: sanding (every route under
+`/api/v1/sanding`, the page at `/ui/sanding`, the console's sander and
+sanding pressure cards) and end effectors (every route under
+`/api/v1/cell/end-effectors` and `/api/v1/gripper`, and the console's end
+effector cards). Less of them has run on real hardware than of the rest,
+and a breaking change to their routes can come in any release.
+[VERSIONING.md](VERSIONING.md) says what that means, and each part's page
+says what has run on a cell.
+
+### Changed
+- From 0.1.0 on, a breaking change to the API outside the experimental
+  parts waits for the next minor release (0.2.0). A release of the 0.1
+  line (0.1.1, 0.1.2) carries fixes and additive changes. Before, any
+  release could carry a breaking change. [VERSIONING.md](VERSIONING.md)
+  has the promise, the table of what counts as breaking, and how to pin.
+- The install lines in the readme, the docs and the examples no longer
+  say `--pre`, and the pages that pin a version pin `fairino-fws==0.1.0`.
+- `SECURITY.md` says which releases get fixes: the newest one.
+
+### Known
+
+What was seen on an arm and is still in this release. Each of these was
+seen on one arm, an FR20 on robot software 3.9.8. A fix for each of the
+first four is merged for the next release. None of those fixes has run
+on an arm, which is why they are not in this one.
+
+- **A call to the controller takes about 0.2 s through the gateway, and
+  a stop's calls are sent the same way.** One read, sent twelve times
+  through `POST /api/v1/invoke/{name}` with 0.1.0a25, took 0.21 to 0.28 s
+  each time. Three stop routines with 0.1.0a29 (31 Dec 2026) took 0.59 to
+  0.62 s once they had the link, and each was answered 0.4 to 0.5 s later
+  than its routine took. A likely cause is in the gateway, in every
+  release from 0.1.0a15 on: it writes a request in two parts and its
+  connection does not set `TCP_NODELAY`, so the operating system holds
+  the second part back until the first is acknowledged. Whether that is
+  what costs the 0.2 s on an arm is not shown: no call was timed there
+  with the option set.
+- **The path check counts a question that the controller did not answer
+  as a target that cannot be reached.** On 28 Dec 2026 the check inside a
+  start refused 2 of 94 targets of a program with `409`. To one
+  `GetInverseKin` the controller had answered `HTTP 408 Request Timeout`.
+  The other was ended for a stop of the gateway's own: the check took
+  about 22 s, the lease of the client that had asked for the start was
+  not renewed meanwhile, and the gateway sends its stop when a lease
+  lapses. `POST /api/v1/programs/{name}/validate` passed all 94 twice
+  about ten minutes later. Each failure's `problems` says which it was.
+- **The status stream can stand still for about three seconds right
+  after a start.** On 28 Dec 2026 it stood still for 3.09 s in 2 of 15
+  starts, once with 0.1.0a25 and once with 0.1.0a28, each time while
+  `POST /api/v1/execution/run` was still open. Afterwards `GET
+  /api/v1/robot/speed` said that the speed is not known, and the speed
+  had to be set again. The gateway's reader takes a CNDE feed that has
+  been silent for a second as dead, closes it, and waits two seconds
+  before it connects again. Why the controller's feed was silent for a
+  second is not known. A client that stops a program when it gets no
+  fresh state for two seconds stops it then. It is not in that client's
+  notes for 0.1.0a29.
+- **A start whose answer was lost says only that it is not known whether
+  the controller carried it out**, and answers `502`. On 28 Dec 2026,
+  with 0.1.0a25, the controller's own server answered one `ProgramRun`
+  with `HTTP 408 Request Timeout`, and the program did not run. It
+  answered a `ProgramLoad` the same way on 26 Dec 2026, and two reads,
+  `GetJointSoftLimitDeg` and `GetInverseKin`, on 28 Dec 2026. Why it
+  answers so is not known. No such answer is noted with 0.1.0a29.
+- **A program line of 0 is not the end of a program.** On 29 Dec 2026,
+  with 0.1.0a28, a program stood at a pause of its own while a console
+  page was loaded. `GET /api/v1/frames/tool`, which a page asks when it
+  loads, was open for about half a second and was answered `503`. During
+  it the program line in the status stream went from the line of the
+  pause to 0 and stayed there, while the program state stayed paused.
+  That is one case and a match in time only. Go by the program state.
+  Where something goes by the program line, keep that route and a fresh
+  console page away from a program that stands at a pause.
+- **In the experimental sanding part, an "off" is answered as stopped
+  while the pad still turns.** On a cell with an OnRobot Sander an "off"
+  was answered with `confirmed` true and `stopped` true while
+  `current_rpm` read 1939 (28 Dec 2026, 0.1.0a28) and 3689 (31 Dec 2026,
+  0.1.0a29). 0 rpm was read 0.5 s after each. The console's sander card
+  reads "stopped" on that flag. Go by `current_rpm` before anyone
+  touches the pad. A fix is merged for the next release and has not run
+  on a cell.
+- The message of `fws-mcp` for a missing MCP SDK still says `pip install
+  --pre`. `--pre` is no longer needed.
+
+The release notes of 0.1.0 say more under "Known" and "Not tested":
+<https://github.com/ichbinmeraj/fairino-fws/releases/tag/v0.1.0>.
+
+### Upgrading
+
+From 0.1.0a29: nothing changes for a client or for a settings file.
+
+From 0.1.0a20, PyPI's release before this one: run this release's `fws
+--check --config <file>` before restarting a service on it. A setting
+name inside a section that the gateway does not know was ignored before
+and stops the start now. Then read the "Changed" and "Fixed" parts of
+the sections of 0.1.0a21 to 0.1.0a28 below for what a client sees
+differently. Two faults of 0.1.0a20 are fixed on the way: a stop could
+wait for seconds behind a read that the controller answered late (fixed
+in 0.1.0a25), and the path check could pass a joint move whose joints
+stand in a zone or past a joint limit (fixed in 0.1.0a22).
+
 ## [0.1.0a29] — 2026-12-30
 
 A program that owns the push of its sanding jobs can offer it to the console.

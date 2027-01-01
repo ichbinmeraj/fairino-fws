@@ -13,6 +13,12 @@ collision fault.
 
 Nothing on this page moves the arm.
 
+!!! note "Experimental in the 0.1 line"
+    End effectors are one of the two experimental parts of FWS: the routes
+    under `/api/v1/cell/end-effectors` and `/api/v1/gripper` can change in
+    any release, and less of them has run on real hardware than of the rest
+    ([Versioning & contract](versioning.md)).
+
 !!! note "Run on the simulator only so far"
     Every test of the mount step is on the simulator. The calls it sends
     are the ones the [setup](setup.md) and force routes already send, in a

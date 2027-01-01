@@ -1,7 +1,7 @@
 # FWS — Fairino Web Services
 
 [![CI](https://github.com/ichbinmeraj/fairino-fws/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ichbinmeraj/fairino-fws/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/fairino-fws?include_prereleases)](https://pypi.org/project/fairino-fws/)
+[![PyPI](https://img.shields.io/pypi/v/fairino-fws)](https://pypi.org/project/fairino-fws/)
 [![Python](https://img.shields.io/pypi/pyversions/fairino-fws)](https://pypi.org/project/fairino-fws/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/ichbinmeraj/fairino-fws/blob/master/LICENSE)
 
@@ -33,7 +33,7 @@ language over HTTP, no vendor SDK in your client.
 ## Five minutes, no robot needed
 
 ```bash
-pip install --pre fairino-fws   # early alpha; --pre selects the pre-release
+pip install fairino-fws         # the gateway, its console and the simulator
 fws --simulator                 # the whole gateway, with a simulated FR5
                                 # (--arm fr20 for an FR20, or any FR model)
 ```
@@ -146,7 +146,7 @@ firmware differences handled for you. If you already run ROS 2, a read-only
 bridge publishes what FWS knows as standard topics
 ([docs/ros2.md](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/ros2.md)).
 
-**Building with an AI assistant?** `pip install --pre "fairino-fws[mcp]"`
+**Building with an AI assistant?** `pip install "fairino-fws[mcp]"`
 and run `fws-mcp`: an MCP server that reads the robot, explains faults, lints
 Lua and drafts programs, and cannot move the arm ([docs/mcp.md](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/mcp.md)).
 Also point it at
@@ -168,7 +168,7 @@ To watch it read a simulated cell and be refused a move, run
 ## Install
 
 ```bash
-pip install --pre fairino-fws    # from PyPI (early alpha; --pre selects it)
+pip install fairino-fws          # from PyPI
 # or, from source:
 pip install .
 # or with Docker:
@@ -290,13 +290,25 @@ first if you do.
 
 ## Stability
 
+0.1.0 is the first release without the alpha label. Its code is the code of
+0.1.0a29, which has been the gateway of one cell, with an FR20 on robot
+software 3.9.8, since 31 Dec 2026. The
+[changelog](https://github.com/ichbinmeraj/fairino-fws/blob/master/CHANGELOG.md) says what ran through it there, what is known to be
+wrong in it and what was not tested. On other arms and on other robot
+software releases this release's code has not been run.
+
+Two parts are experimental: sanding (`/api/v1/sanding`) and end effectors
+(`/api/v1/cell/end-effectors`, `/api/v1/gripper`). Less of them has run on
+real hardware, and their routes can change in any release.
+
 FWS is pre-1.0, but the API surface does not change silently. `openapi.json`
 is committed and CI fails if the app drifts from it, so every change is a
 reviewed commit; [`VERSIONING.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/VERSIONING.md) states which changes are
-additive (any release) and which are breaking (changelog + CI classification).
+additive (any release) and which are breaking (the next minor release, with
+the changelog and CI classification).
 The WebSocket streams, which OpenAPI cannot describe, are documented in
-[`WEBSOCKETS.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/WEBSOCKETS.md). Pin an exact alpha while pre-1.0:
-`fairino-fws==0.1.0a29`.
+[`WEBSOCKETS.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/WEBSOCKETS.md). On a cell, pin the release you tested:
+`fairino-fws==0.1.0`.
 
 ## Development
 

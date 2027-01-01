@@ -8,7 +8,7 @@ the arm.**
 ## Install and run
 
 ```bash
-pip install --pre "fairino-fws[mcp]"
+pip install "fairino-fws[mcp]"
 fws --simulator            # or a gateway in front of a real controller
 fws-mcp                    # speaks MCP over stdio
 ```

@@ -164,6 +164,13 @@ network and the cell.
 
 ## The gripper
 
+!!! note "Experimental in the 0.1 line"
+    The routes under `/api/v1/gripper` belong to the end effectors, one of
+    the two experimental parts of FWS: they can change in any release
+    ([Versioning & contract](versioning.md)). The controller's gripper
+    commands have not been compared with a real controller ("What has been
+    measured" above).
+
 The definition is the `gripper` section of `io.json`, set with
 `PUT /api/v1/gripper/config` (`config` lease, `confirm`, `reason`):
 
