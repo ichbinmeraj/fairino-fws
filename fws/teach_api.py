@@ -383,9 +383,14 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
         # The path check, on the text that is about to be sent, and before
         # the confirmation for the reason the zones are asked there. It asks
         # the controller for calculations only, so a move that is not passed
-        # is never written to it.
+        # is never written to it. A check that cannot be made is no pass
+        # either: the hook answers for it, in these words.
+        not_started = f"the move to {pose.name} was not started"
         _unless_passed(
-            programs_api.HOOKS["check_source"](heartbeat.wrap(source)),
+            programs_api.HOOKS["check_source"](
+                heartbeat.wrap(source),
+                not_done=f"{not_started} and nothing was written to the "
+                         f"controller"),
             pose, written=False)
 
         if not (confirm or full_access()):
@@ -411,8 +416,12 @@ def build(get_driver, get_telemetry, get_poses, get_settings, get_control,
             raise HTTPException(502, f"could not upload the move: {e}") from e
         # What is loaded and started is the controller's copy, so the check
         # is made again on the text it gives back.
-        _unless_passed(programs_api.HOOKS["check_path"](GOTO_PROGRAM), pose,
-                       written=True)
+        _unless_passed(
+            programs_api.HOOKS["check_path"](
+                GOTO_PROGRAM,
+                not_done=f"{not_started} ({GOTO_PROGRAM} was written to "
+                         f"the controller and is not loaded)"),
+            pose, written=True)
 
         # Recorded BEFORE anything that moves: if this process dies after
         # the start, the trail still says what was sent.

@@ -896,17 +896,21 @@ class FakeController:
         status and nothing else, and are not carried out. `times=0` ends
         that.
 
-        OBSERVED on an FR20 on robot software 3.9.8 (26 Dec 2026), once: a
+        OBSERVED on an FR20 on robot software 3.9.8. 26 Dec 2026: a
         ProgramLoad sent right after a program upload was answered "HTTP
         408 Request Timeout" by the controller's own server. Three seconds
         later the controller still reported the program that had been
-        loaded before, and the same load sent again was taken.
+        loaded before, and the same load sent again was taken. Three days
+        before, a load and the read after it had been answered the same
+        way. 28 Dec 2026: two questions of a path check
+        (GetJointSoftLimitDeg, GetInverseKin) and a ProgramRun.
 
         Not known: why the controller answered so, how long it took to,
         what the answer held besides its status line, how often it
         happens, and whether a call that is answered so is ever carried
         out. This fake answers at once, with an empty body, and never
-        carries the call out: the one case that was seen.
+        carries the call out: that is what was seen of the load of 26 Dec,
+        and it is not known of the others.
 
         Such a call is not in `calls`, and neither fail_once() nor
         answer_late() reaches it: it is answered before it is looked up.
