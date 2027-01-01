@@ -30,11 +30,10 @@
   ([The log](docs/reference-and-deployment.md#the-log))
 
   `all` stays the default because the lines are read by programs too. At
-  that cell a client looks through the last half minute of them before it
-  starts a program, to see whether a console page is open or another
-  client is reading. With no line for a read it would find nothing and
-  take that for quiet. A site sets `changes` once it knows that no
-  program of its own reads these lines.
+  that cell a program of the site's own reads them, to see whether
+  anything else is asking the gateway. With no line for a read it would
+  find nothing and take that for quiet. A site sets `changes` once it
+  knows that no program of its own reads these lines.
 
   **On an update** nothing changes in what is written. `fws --check` and
   the lines of a start have one more line, `access_log`, after `mqtt`.

@@ -11,10 +11,10 @@ lost, could not be read there any more.
 So a site can leave out the line of a request that is routine and went
 well: `server.access_log = "changes"`. It is a setting a site turns on, and
 not what a gateway does unless told. The lines are read by programs too: at
-that cell a client looks through the last half minute of them before it
-starts a program, to see whether a console page is open or another client
-is reading. With no line for a read it would find nothing and take that for
-quiet. So nothing changes under a site that did not ask for it.
+that cell a program of the site's own reads them, to see whether anything
+else is asking the gateway. With no line for a read it would find nothing
+and take that for quiet. So nothing changes under a site that did not ask
+for it.
 """
 from __future__ import annotations
 

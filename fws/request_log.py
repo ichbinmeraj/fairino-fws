@@ -21,12 +21,11 @@ when a device's feed was lost, could not be read there any more.
 - `off`: none.
 
 `all` stays what a gateway does unless told, because the lines are read by
-programs too. At that cell a client looks through the last half minute of
-them before it starts a program, to see whether a console page is open or
-another client is reading. With no line for a read it would find nothing
-and take that for quiet. A default that changed under it would have
-switched that check off without a word. So a site sets `changes` in its own
-file, once it knows that nothing of its own reads these lines.
+programs too. At that cell a program of the site's own reads them, to see
+whether anything else is asking the gateway. With no line for a read it
+would find nothing and take that for quiet. A default that changed under it
+would have switched that check off without a word. So a site sets `changes`
+in its own file, once it knows that nothing of its own reads these lines.
 
 What the gateway writes itself (why a request was refused or failed, a
 status connection that ended, the watchdog's stop) is not one of these lines

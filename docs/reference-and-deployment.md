@@ -648,14 +648,14 @@ or `FWS_SERVER__ACCESS_LOG=changes`.
 
 **Before you set it**, make sure that no program of yours reads request
 lines out of the journal: a monitor that counts them, or a client that
-looks there for other clients. At that cell one does. Before it starts a
-program it looks through the last half minute of request lines, to see
-whether a console page is open or another client is reading. With `changes`
-it would find no read and take that for quiet. That is why `all` stays what
-a gateway does unless told: a default that changed under such a program
-would have switched its check off without a word. A site that has to show
-who read what keeps `all` too, and gives its journal the room for it. A
-read that was refused for its key is written in every setting but `off`.
+looks there for other clients. At that cell one does: a program of the
+site's own reads them to see whether anything else is asking the gateway.
+With `changes` it would find no read and take that for quiet. That is why
+`all` stays what a gateway does unless told: a default that changed under
+such a program would have switched its check off without a word. A site
+that has to show who read what keeps `all` too, and gives its journal the
+room for it. A read that was refused for its key is written in every
+setting but `off`.
 
 A log without reads can be taken for a gateway that nobody asked. So
 `fws --check`, the lines of a start and `GET /api/v1/system/health`, under
