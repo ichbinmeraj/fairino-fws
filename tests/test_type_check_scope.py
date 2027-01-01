@@ -16,7 +16,7 @@ read:
   then only reached by import. `follow_imports = "silent"` now gives every
   checkout CI's answer, and those two files are named in the command.
 
-The list is kept by hand, in five places. Tests hold the five to each
+The list is kept by hand, in six places. Tests hold the six to each
 other and the list to what the layer loads: every file
 tools/check_protocol_imports.py finds is in it.
 
@@ -41,7 +41,8 @@ pytest.importorskip("mypy")
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = ["fws/protocol", "fws/driver.py", "fws/telemetry.py",
            "fws/files.py", "fws/firmware.py", "fws/frames.py",
-           "fws/trust.py", "fws/access.py", "fws/finite.py"]
+           "fws/trust.py", "fws/access.py", "fws/finite.py",
+           "fws/status_loss.py"]
 COMMAND = "mypy " + " ".join(TARGETS)
 NOT_ANNOTATED = "\n\ndef _not_annotated(a):\n    return a\n"
 WRONG_VALUE = '\n\n_wrong_value: int = "x"\n'
@@ -113,6 +114,13 @@ class TestTheLintJobsCommand:
         guide gave and still fail the lint job."""
         assert f"\n{COMMAND}\n" in (ROOT / guide).read_text()
 
+    def test_the_pull_request_template_names_the_command_ci_runs(self):
+        """Its checklist names what a change is to pass before its pull
+        request is opened. No test held it, so the list could grow and the
+        template keep the shorter one."""
+        template = (ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text()
+        assert f"- [ ] `{COMMAND}`\n" in template
+
     def test_it_passes_where_no_installed_package_points(self, lint):
         code, out = lint
         assert code == 0, out
@@ -158,7 +166,8 @@ class TestTheListCoversTheProtocolLayer:
         assert not outside, (
             f"the protocol layer loads {outside}; add them to TARGETS here, "
             "to the override in pyproject.toml, and to the mypy command in "
-            "ci.yml, AGENTS.md and CONTRIBUTING.md")
+            "ci.yml, AGENTS.md, CONTRIBUTING.md and the pull request "
+            "template")
 
 
 class TestWhereTheStrictFlagsApply:

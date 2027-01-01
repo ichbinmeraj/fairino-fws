@@ -554,6 +554,18 @@ class FakeController:
         #: Every CNDE output config received, as (period_ms, [names]).
         self.cnde_configs: list[tuple[int, list[str]]] = []
         self.cnde_clients = 0
+        #: How many CNDE connections were taken so far, the closed ones too.
+        self.cnde_served = 0
+        #: Connections up to this number send no more frames and stay open
+        #: (cnde_go_silent).
+        self.cnde_silent_up_to = 0
+        #: Set: a connection is closed right after its feed was started, as
+        #: a feed that keeps ending would be. Not seen on a controller.
+        self.cnde_ends_after_start = False
+        #: Cleared: a connection made from then on is taken and gets no
+        #: answer to anything, as from a server that has stalled. Not seen
+        #: on a controller.
+        self.cnde_answers = True
         #: GetTLSEnableState's answer on 4.0 and later.
         self.tls_enabled = False
         # 433 is the v3.8.5.1 frame; 429 is the v3.8.1.1 one (the same
@@ -2198,9 +2210,24 @@ class FakeController:
             threading.Thread(target=self._cnde_client, args=(conn,),
                              daemon=True).start()
 
+    def cnde_go_silent(self) -> None:
+        """Every CNDE connection there is now sends no more frames and stays
+        open. A connection made after this gets its frames.
+
+        Fidelity: this only lets a test make a feed silent. On an FR20 on
+        robot software 3.9.8 the gateway's status stream stood still for
+        3.09 s right after a program start, twice (28 Dec 2026), which fits
+        a feed that was silent for a second, and the waits of the reader at
+        the time. Whether that controller's feed was silent or closed, and
+        whether a silent feed there goes on by itself, was not recorded."""
+        self.cnde_silent_up_to = self.cnde_served
+
     def _cnde_client(self, conn: socket.socket) -> None:
         from .. import cnde
         self.cnde_clients += 1
+        self.cnde_served += 1
+        number = self.cnde_served
+        answers = self.cnde_answers
         self._status_conn(conn, True)
         split = cnde.Splitter()
         names: list[str] = []
@@ -2214,6 +2241,9 @@ class FakeController:
         def pump() -> None:
             with contextlib.suppress(OSError):
                 while not self._stop.is_set() and sending.is_set():
+                    if number <= self.cnde_silent_up_to:
+                        time.sleep(period)
+                        continue
                     vals = self.cnde_values()
                     data = b""
                     for n in names:
@@ -2237,6 +2267,8 @@ class FakeController:
                     continue
                 if not chunk:
                     return
+                if not answers:
+                    continue
                 for _c, ftype, data in split.feed(chunk):
                     if ftype == cnde.T_OUTPUT_CONFIG:
                         period_ms = struct.unpack_from("<H", data, 0)[0]
@@ -2258,6 +2290,8 @@ class FakeController:
                             msg(3, "no output configured")
                             continue
                         msg(0)
+                        if self.cnde_ends_after_start:
+                            return
                         if not sending.is_set():
                             sending.set()
                             threading.Thread(target=pump, daemon=True).start()

@@ -50,6 +50,36 @@ configured size is dropped and counted (`cnde.bad_frames`), never read.
 CNDE takes several clients at once, unlike 8083. The output configuration
 belongs to FWS's own connection and changes nothing on the controller.
 
+### When the feed ends
+
+FWS takes a feed as ended when no data has come for ten periods, and for
+at least a second, or when the controller closes the connection. It then
+makes a new connection and asks for the same fields.
+
+- After a connection that had lasted two seconds, the new one is asked for
+  at once. CNDE takes several clients, so there is no place to wait for.
+- If that brings no feed, the next attempt is made two seconds after the
+  loss, which is when the first one was made before 0.1.0a30. An attempt
+  at once that is still waiting for the controller then is given up for
+  it. So the attempt at once takes the place of a wait, and FWS asks no
+  later than it did.
+- From then on FWS waits two seconds after each attempt that failed and
+  after each connection that ended within two seconds. A feed that keeps
+  ending is asked for every two seconds, not in a loop.
+
+The log and `GET /api/v1/system/health` say why a connection ended and for
+how long the stream stood still
+([When the status connection ends](events-and-observability.md#when-the-status-connection-ends)).
+
+On an FR20 on robot software 3.9.8 the stream stood still for 3.09 s right
+after a program start, in 2 of 15 starts on 28 Dec 2026. The gateway then
+waited two seconds before every new connection. The 3.09 s fit a feed
+that was silent for a second, those two seconds, and the time a new
+connection takes. They do not show it: the gateway logged nothing at the
+time. Whether that feed was silent or closed, why, and whether that
+controller takes a new connection at once are not known. So the new
+attempt at once has run on the simulator only.
+
 ## Turning it on
 
 ```yaml

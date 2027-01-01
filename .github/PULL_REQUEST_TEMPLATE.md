@@ -20,6 +20,6 @@
 
 - [ ] `pytest -q -n 4`
 - [ ] `ruff check fws fws_console tools tests`
-- [ ] `mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py fws/finite.py`
+- [ ] `mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py fws/finite.py fws/status_loss.py`
 - [ ] If a route changed: `openapi.json` is regenerated, and "Why" says what changed in it
 - [ ] If a user would notice the change: `CHANGELOG.md` has a line for it

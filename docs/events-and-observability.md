@@ -270,6 +270,60 @@ has now:
 
 The metrics carry the same pair as `fws_telemetry_connection_number`.
 
+### When the status connection ends
+
+Without a status connection, status stands still: no new frame comes, and
+every value goes stale. When a connection that carried frames ends and the
+gateway did not ask for that, the gateway says so in its log, and again
+when frames come:
+
+```text
+CNDE status connection 1 ended after 13.5 s and 1486 frames: no data for 1 s
+CNDE status connection 2 carries frames again: the stream stood still for 1.04 s
+```
+
+`GET /api/v1/system/health` keeps the last such loss:
+
+```json
+"status_connection_last_loss": {
+  "number": 1,
+  "at": 1798795080.22,
+  "reason": "no data for 1 s",
+  "lasted_s": 13.5,
+  "frames": 1486,
+  "stood_still_s": 1.044
+}
+```
+
+(Both from the simulator, whose feed was made silent.)
+
+- `number` is the connection that ended, and `at` is when the gateway saw
+  it end.
+- `reason` is why the gateway took it as ended. `no data for 1 s` is a
+  CNDE feed that went silent: no data for ten periods, and for at least a
+  second. `no data for 5 s` is the same for the 8083 frame. `controller
+  closed ...` is a connection the other side ended. Anything else is the
+  error of the socket.
+- `lasted_s` is how long the connection had been there, and `frames` how
+  many frames it carried.
+- `stood_still_s` is the time from the last frame before the loss to the
+  first frame after it: for that long a client got no new status. It is
+  `null` until a frame has come.
+- The whole value is `null` while no connection has been lost since the
+  gateway started.
+
+A connection that carried no frame is no loss, and is in neither place:
+port 8083 takes a second connection and sends it nothing while another
+client is on the port. A gateway that is stopped loses nothing either.
+
+Both log lines are warnings, with the source in front, `CNDE` or `8083`.
+The loggers are `fws.cnde` and `fws.telemetry`.
+
+What the gateway does next depends on the source. With CNDE it connects
+again at once when the connection had lasted two seconds, and otherwise
+two seconds later. With the 8083 frame it waits two seconds: that port
+serves one client. [CNDE](cnde.md#when-the-feed-ends) has the reasons.
+
 ### When the controller answers with an HTTP error
 
 The controller's own server can answer a call with an HTTP status that is
