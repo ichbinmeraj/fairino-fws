@@ -139,6 +139,17 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   value. The sander's start took "listed" for "switched off by a stop",
   and was let through for an output that every stop would have set to 1
   (`sanding_api.a_stop_would_start`).
+- A thread that keeps something up for as long as the gateway runs (the
+  lease watchdog, a feed) catches every error in its loop, says it where
+  its state is read, and goes on: `ControlLock._reap_loop`,
+  `OnRobotSander._run_feed`. One that ends on an error takes its duty with
+  it, and the state keeps what it said last. The sander's feed did, on a
+  message of a shape it did not know.
+- What a device or a box sends is read where it comes in. A value the
+  gateway works on (a flag that a start is refused on, a number it
+  compares) is not guessed at when it cannot be read, and never read as
+  0: the message is not taken, and the state says why
+  (`onrobot.unreadable`).
 - Firmware facts live in `fws/support_matrix.py`. Change them only with a
   source (release note, manual page or a measurement).
 - Text that came from outside is never code. A comment in a program the

@@ -210,6 +210,47 @@
   keeps nobody from the pad. How long a pad turns that is pressed on work,
   or that ran at another speed, was not measured. The change has run on
   the simulator only, and no sander was switched for it.
+- The feed of a sander on the network goes on after an error that is not
+  the network's, and says it. The live values of an OnRobot Sander are read
+  on a thread of their own. A lost connection, a refused one and a silent
+  box were said in `live.feed` (`feed lost: ...`), and the feed was tried
+  again. An error of any other kind ended that thread. Nothing took the
+  feed up again before the gateway was restarted, and `live.feed` kept
+  what it had said last, so a start stayed refused with no reason, or
+  with an old one. Two shapes of a message did that, a `devices` that is
+  a number or `true`, and so did a frame nested deeper than the JSON
+  reader goes. Such messages and frames are passed over now. Any other
+  error is said as `feed error: ...` in `live.feed`, in one line of at
+  most 300 characters, and the feed is taken up again like a lost one,
+  0.5 to 5 seconds apart. The log has such an error once for as long as it
+  stays the same and the feed is not heard again, and at most 20 times
+  from one link.
+
+  A message that was taken could make every read of the sander fail. The
+  fault flags (`error_flags`) are the one value of the feed that the
+  gateway works on as a number, and a start is refused on them. With
+  flags that are no number (a text that is none, a list, an object, NaN
+  or an infinity), `GET /api/v1/sanding/sander` and a start of the sander
+  were answered `500` until the box sent a message that could be read.
+  Nothing was sent to the box for such a start. A gateway stop was
+  answered `200` and sent the sander its "off", as always. Where the box
+  did not take that "off", the sander's step failed on the read that
+  follows: the stop's answer named that error in place of the box's, and
+  the record of what was last commanded kept "on" where it says
+  "off (failed)". Such a message is not taken now. `live.feed` says
+  `feed error: a message of the sander cannot be read, error_flags is no
+  number: ...`, the values of the message before it stay and age, and a
+  start is refused `503` with that reason once they are older than two
+  seconds. The flags are not read as 0 there: that would hide a fault.
+  `constants` that are no object no longer fail a read either: the
+  serial number and the firmware then read as not known.
+
+  No real box was seen to send any of this: the shapes in the tests are
+  made up, and the interface is not a documented one. This is also not
+  what kept the feed of one cell at `feed lost: timed out` from 31 Dec
+  2026 into 1 Jan 2027: that text is the network's, and why the box did
+  not answer there is not known. Run on the simulator only, against the
+  stand-in for the box.
 - The hint of `fws-mcp` for a missing MCP SDK no longer says `pip install
   --pre`. 0.1.0 is a final release, and `--pre` would take the next alpha
   or release candidate in its place.
