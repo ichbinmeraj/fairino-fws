@@ -158,6 +158,39 @@ The FR20 went from 3.8.1.1 to 3.9.8 through 3.8.2.1 in December 2026.
   sent with the status, not how long it took to. The gateway keeps those
   now
   ([When the controller answers with an HTTP error](events-and-observability.md#when-the-controller-answers-with-an-http-error)).
+- **A program line of 0 is not the end of a program.** The status stream
+  over CNDE carries the line a program is at (`line_number`). The gateway
+  hands it on as it comes, as `status.prog_cur_line` in `/ws/state`. On an
+  FR20 it read 0 in the middle of programs that ran or stood at a pause:
+    - In 34 recordings of 18 to 25 Dec 2026 the line fell to 0 and came
+      back 2942 times, while the program state read running or paused.
+      About two thirds of these lasted under 0.4 s, one in ten lasted 5 s
+      or longer, and the longest 51 s. The state read running throughout
+      in 2907 of them, paused throughout in 29, and changed between the
+      two in 6.
+    - In 31 recordings of one other program, 28 to 31 Dec 2026, with
+      18,421 s of a running or paused program in all, the line did not
+      fall to 0 and come back once.
+    - On 29 Dec 2026 that program stood at a pause of its own on line
+      1179 when the line went to 0, and the state stayed paused. The
+      client that had started the program stopped it 0.19 s later, before
+      any motion, so whether the line would have come back is not known.
+      A read of the tool frame (`GET /api/v1/frames/tool`, which a console
+      page asks for when it loads) had been open for about 0.3 s when the
+      line went to 0. That is a match in time, in one case. In the older
+      recordings nothing was found that ties a drop to a request.
+
+    What makes the controller send 0 is not known. The recordings with
+    drops are of other programs and of older gateways than the ones
+    without, and a gateway's version decides what it asks of the
+    controller while a program runs, so neither the program nor the
+    gateway is ruled out. The robot software was 3.9.8 by the site's
+    notes, since 17 Dec 2026; the recordings do not hold it. Not looked
+    at: the line that `GetCurrentLine` answers, any other arm and any
+    other robot software.
+
+    A line of 0 says that no line is reported, and nothing about the end.
+    Go by the program state. The gateway decides nothing on the line.
 
 ## Smaller surprises
 

@@ -32,6 +32,18 @@
   `FakeController.answer_with_http(..., body=b"...")` sends a body behind
   the status. What a controller sends there is not on record, so a body in
   a test is made up. Run on the simulator only.
+- **Field note: a program line of 0 is not the end of a program.** On an
+  FR20 the line in the status stream (`status.prog_cur_line`, the
+  controller's `line_number` over CNDE) read 0 in the middle of programs
+  that ran or stood at a pause: 2942 times in 34 recordings of 18 to 25
+  Dec 2026, for under 0.4 s in about two thirds of them and for 5 s or
+  longer in one of ten. On 29 Dec 2026 it went to 0 under a program that
+  stood at its own pause, and the client that had started the program
+  stopped it 0.19 s later. What makes the controller send 0 is not known.
+  The note says what was counted, what was not looked at, and to go by
+  the program state ([Field notes](docs/field-notes.md)). Nothing in the
+  gateway changes: it hands the line on as it comes and decides nothing
+  on it.
 
 ### Changed
 - A program start whose answer was lost says whether the program runs. On
