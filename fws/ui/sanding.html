@@ -310,9 +310,17 @@ function renderSander(s) {
     c ? "commanded " + c : "not commanded");
   const live = s.live;
   if (s.link && live && live.fresh) {
-    pill($("sstate"), live.error_flags ? "bad" : live.stopped ? "idle" : "warn",
+    // "stopped" only for a pad that stands: at_rest, which is true where
+    // the feed says stopped and reads 0 rpm. The box says stopped as soon
+    // as it has taken the stop, while the pad still turns.
+    const rest = live.at_rest;
+    pill($("sstate"),
+      live.error_flags ? "bad" : live.stopped && rest === true ? "idle" : "warn",
       live.error_flags ? "fault: " + (live.errors.join(", ") || live.error_flags)
-      : live.stopped ? "stopped" : Math.round(live.current_rpm) + " rpm");
+      : !live.stopped ? Math.round(live.current_rpm) + " rpm"
+      : rest === true ? "stopped"
+      : rest === false ? "off, still turning at " + Math.round(live.current_rpm) + " rpm"
+      : "off, speed not read");
     $("sdetail").textContent = "Read from the sander: target " + live.target_rpm +
       " rpm, " + (+live.temperature_c).toFixed(0) + " °C" +
       (c ? ". Last command " + c + " by " + (s.last_command.by || "?") + ", " + ago(s.last_command.at) + "." : ".");
@@ -428,6 +436,12 @@ async function refresh() {
     pill($("conn"), "ok", "connected");
     renderReadiness(o.readiness); renderSander(o.sander);
     renderDisc(o.disc); renderHardware(o.hardware); renderRecipes();
+    // A sander that is switched off and whose pad still turns: look again
+    // in a second, so that the pill follows it down to "stopped".
+    const live = o.sander && o.sander.live;
+    clearTimeout(refresh.soon);
+    if (live && live.fresh && live.stopped && live.at_rest === false)
+      refresh.soon = setTimeout(refresh, 1000);
   } catch (e) {
     pill($("conn"), "bad", e.status === 401 ? "API key needed" : "gateway unreachable");
   }

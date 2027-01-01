@@ -258,7 +258,7 @@ What a test reads from it and sets on it:
 | `box.answer_commands = False` | Every command is answered with HTTP 503 and changes nothing |
 | `box.feed_paused = True` | The feed keeps its connection and sends nothing |
 | `box.error_flags`, `box.warning` | The fault flags and the warning number in the feed |
-| `box.run_down_s = 0.8` | The sander takes that long to stand after a stop |
+| `box.run_down_s = 0.8` | The pad turns on for that long after a stop: the feed says stopped at once, and its speed falls to 0 |
 | `box.close()` | The box drops off the network |
 | `FakeSanderBox(feed_interval_s=0.03)` | A faster feed than a real box's ten messages a second, for short waits in a test |
 | `FakeSanderBox(device_id=2)` | The sander is the box's device 2, not its device 0 |
@@ -274,17 +274,30 @@ five recordings of a Sander that had been set to 4000 rpm, the feed's
 `target_rpm` read 4000 in every row, while the sander ran, at the stop and
 minutes after it (18 and 19 Dec 2026).
 
+And its flags after a stop. With `run_down_s` set, the feed says
+`motor_stopped`, not running and neither ramping flag from the stop on,
+while its speed still falls: `motor_stopped` is the box's word that it took
+the stop, and no speed. The answers to two "off"s that met the Sander of
+that cell at 4000 rpm, with the pad in the air, read so at 1939 rpm (28 Dec
+2026) and at 3689 rpm (31 Dec 2026), each 0.07 s after the request. What the
+gateway makes of it is in
+[Switched off is not at rest](sanding.md#switched-off-is-not-at-rest).
+
 Where it is weaker, or only a choice:
 
-- **It stands at once.** A real Sander at 4000 rpm took under a second: in
-  those recordings, one row every 0.21 s, the first row that was not running
-  had a speed of 45 to 504 rpm, the next 0 to 3 rpm, and the one after
-  0 rpm. `run_down_s` models that. The speed then falls in a straight line,
-  the feed says `motor_stopped` when it is 0, and `motor_ramping_down` until
-  then. When a real feed's `motor_stopped` turns true after a stop was not
-  recorded, and neither was `motor_ramping_down`.
-- **It reaches a new speed at once.** How a real sander runs up was not
-  recorded.
+- **It stands at once.** A real Sander at 4000 rpm took about half a second
+  with the pad in the air: a recording with a reading every 0.2 s read 14
+  and 33 rpm 0.3 s after those two stops and 0 rpm 0.5 s after them. In the
+  recordings of 18 and 19 Dec, one row every 0.21 s, the first row that was
+  not running had a speed of 45 to 504 rpm, the next 0 to 3 rpm, and the one
+  after 0 rpm. `run_down_s` models that, and the speed then falls in a
+  straight line, which is a choice: how the speed of a real sander falls
+  between two readings was not recorded, nor how long a pad turns that is
+  pressed on work or that ran at another speed.
+- **It reaches a new speed at once**, and never sets a ramping flag. The
+  answer to an "on" on that cell read running and ramping at 0 rpm, and
+  3996 to 4001 rpm eleven seconds later (28 Dec 2026). How long a real
+  sander takes to run up was not recorded.
 - **It takes any whole number as a speed.** What a real box does with one
   outside 1000 to 10000 rpm is not known, and the gateway never sends one.
 - **Its answers to a command are a choice.** The body `ok`, and 404 for a

@@ -93,6 +93,78 @@ export function speedChoices(range) {
   return [...out].sort((a, b) => a - b);
 }
 
+/** The tag of a sander on the network whose feed is fresh and reports no
+ * fault. "stopped" is shown only for a pad that stands: the gateway's
+ * `at_rest`, which is true where the feed says stopped and reads 0 rpm.
+ * The box says stopped as soon as it has taken the stop, while the pad
+ * still turns (1939 and 3689 rpm in two answers on one cell). So that flag
+ * alone is shown as a sander that is switched off and still turns, or
+ * whose speed was not read. */
+export function feedTag(live) {
+  if (!live.stopped) {
+    return { cls: 'tag warn', text: `${live.ramping ? 'RAMPING' : 'RUNNING'} ${
+      rpm(live.current_rpm ?? 0)}` };
+  }
+  if (live.at_rest === true) return { cls: 'tag ok', text: 'stopped' };
+  if (live.at_rest === false) {
+    return { cls: 'tag warn',
+      text: `OFF, STILL TURNING ${rpm(live.current_rpm ?? 0)}` };
+  }
+  return { cls: 'tag', text: 'off, speed not read' };
+}
+
+/** Whether the card asks the gateway each second: while the sander runs,
+ * and after an "off" for as long as its pad still turns. */
+export function stillTurns(live) {
+  return !!(live && live.fresh && (!live.stopped || live.at_rest === false));
+}
+
+/** What the card says after an "off", from the gateway's answer: a toast,
+ * a line for the log, and the kind of both. Only a pad that the sander's
+ * feed read at rest is said to be stopped. A sander on an output has no
+ * `live` in its answer: no speed is read from it, so its "off" is said as
+ * what it is, a command that was taken, with what is left to do. */
+export function offSaid(r) {
+  const unsure = !!(r && ((r.live && r.confirmed === false)
+    || (r.result && r.result !== 'ok')));
+  if (unsure) {
+    return { kind: 'err', log: 'sander stop sent, not confirmed',
+      toast: 'Stop was sent, but the sander has not confirmed it. Check the sander.' };
+  }
+  const live = r && r.live;
+  if (live && live.at_rest === true) {
+    return { kind: 'ok', log: 'sander stopped', toast: 'Sander is stopped.' };
+  }
+  if (live && live.at_rest === false) {
+    const speed = rpm(live.current_rpm ?? 0);
+    return { kind: 'warn',
+      log: `sander switched off, still turning at ${speed}`,
+      toast: `Sander is switched off. Its pad still turns at ${speed}: `
+        + 'wait until the card reads stopped.' };
+  }
+  if (live) {
+    return { kind: 'warn', log: 'sander switched off, speed not read',
+      toast: 'Sander is switched off. Its speed was not read: wait until '
+        + 'the pad stands.' };
+  }
+  return { kind: 'ok', log: 'sander switched off',
+    toast: 'Sander is switched off. Its speed is not read on this cell: '
+      + 'wait until the pad stands.' };
+}
+
+/** What the card says after an "on". A confirmed "on" is the box's word
+ * that it took the start at that speed, and no pad that turns at it: on
+ * one cell the feed read 0 rpm and ramping in that answer. The tag shows
+ * the speed as the feed reads it. */
+export function onSaid(r, speed) {
+  return {
+    toast: r.confirmed ? `Sander is on, set to ${rpm(speed)}.`
+      : 'Start was sent, but the sander has not confirmed it.',
+    log: `sander started at ${rpm(speed)}${
+      r.confirmed ? '' : ' (not confirmed by the sander)'}`,
+  };
+}
+
 /**
  * Mount the card into `host` (a .panel). It stays hidden until the gateway
  * says a sander is set up. Returns {refresh}.
@@ -165,13 +237,12 @@ export function sanderCard(host, api, log, toast) {
         tag.className = 'tag bad'; tag.textContent = 'FAULT';
         why.push(`The sander reports: ${
           (live.errors || []).join(', ') || `error ${live.error_flags}`}.`);
-      } else if (live.stopped) {
-        tag.className = 'tag ok'; tag.textContent = 'stopped';
       } else {
-        tag.className = 'tag warn';
-        tag.textContent = `${live.ramping ? 'RAMPING' : 'RUNNING'} ${
-          rpm(live.current_rpm ?? 0)}`;
-        if (live.target_rpm) bits.push(`set ${rpm(live.target_rpm)}`);
+        const shown = feedTag(live);
+        tag.className = shown.cls; tag.textContent = shown.text;
+        if (!live.stopped && live.target_rpm) {
+          bits.push(`set ${rpm(live.target_rpm)}`);
+        }
       }
       if (live.temperature_c != null) bits.push(`${live.temperature_c} °C`);
       why.push(...warningLines(live));
@@ -252,10 +323,9 @@ export function sanderCard(host, api, log, toast) {
     try {
       const r = await api.post('/api/v1/sanding/sander/on',
         { speed_rpm: speed, confirm: true });
-      log(`sander started at ${rpm(speed)}${
-        r.confirmed ? '' : ' (not confirmed by the sander)'}`, 'warn');
-      toast(r.confirmed ? `Sander is running at ${rpm(speed)}.`
-        : 'Start was sent, but the sander has not confirmed it.', 'warn');
+      const said = onSaid(r, speed);
+      log(said.log, 'warn');
+      toast(said.toast, 'warn');
     } catch (e) {
       toast(say(e), 'err'); log(`sander start: ${say(e)}`, 'err');
     } finally { busy = false; refresh(); }
@@ -266,14 +336,9 @@ export function sanderCard(host, api, log, toast) {
   $('#sd-off').onclick = async () => {
     try {
       const r = await api.post('/api/v1/sanding/sander/off', {});
-      // Only a networked sander can confirm; `live` is absent otherwise.
-      const unsure = !!(r && ((r.live && r.confirmed === false)
-        || (r.result && r.result !== 'ok')));
-      log(unsure ? 'sander stop sent, not confirmed' : 'sander stopped',
-        unsure ? 'err' : 'ok');
-      toast(unsure
-        ? 'Stop was sent, but the sander has not confirmed it. Check the sander.'
-        : 'Sander is stopped.', unsure ? 'err' : 'ok');
+      const said = offSaid(r);
+      log(said.log, said.kind);
+      toast(said.toast, said.kind);
     } catch (e) {
       toast(`Sander stop failed: ${say(e)}`, 'err');
       log(`sander stop: ${say(e)}`, 'err');
@@ -281,13 +346,13 @@ export function sanderCard(host, api, log, toast) {
     refresh();
   };
 
-  // Once a second while it turns, every three otherwise.
+  // Once a second while it turns, also after an "off" until its pad
+  // stands. Every three otherwise.
   let n = 0;
   const timer = setInterval(() => {
     if (host.closest('section')?.hidden || document.hidden) return;
     n += 1;
-    const turning = last && last.live && last.live.fresh && !last.live.stopped;
-    if (turning || n % 3 === 0) refresh();
+    if (stillTurns(last && last.live) || n % 3 === 0) refresh();
   }, 1000);
   void timer;
   refresh();

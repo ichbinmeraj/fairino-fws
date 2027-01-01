@@ -160,7 +160,7 @@ class TestASanderOnAnOutput:
         s = _sander(c)
         assert _last(c) == ("off", BY_A_STOP)
         assert s["state"] == {
-            "value": "off",
+            "value": "off", "at_rest": None,
             "source": "commanded by the gateway, not read back"}
 
     def test_a_stop_that_has_sent_nothing_yet_has_not_switched_it_off(

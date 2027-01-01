@@ -161,6 +161,51 @@
   why, and whether that controller takes a new connection at once are not
   known: the log will say the first the next time, and the attempt at
   once has run on the simulator only.
+- A sander that is switched off is called stopped only when its speed
+  reads 0. On a cell with an OnRobot Sander that had run at its set speed
+  of 4000 rpm with the pad in the air, the answers to two "off"s came
+  0.07 s after the request and read `confirmed` true, `stopped` true and
+  `ramping` false while `current_rpm` read 1939 (28 Dec 2026, 0.1.0a28)
+  and 3689 (31 Dec 2026, 0.1.0a29). A recording with a reading every 0.2 s
+  read 14 and 33 rpm 0.3 s after those "off"s and 0 rpm 0.5 s after them.
+  So the feed's `motor_stopped` is the box's word that it took the stop,
+  and no pad that stands. The gateway, the console's sander card and the
+  gateway's sanding page all went by that flag: for such an answer the
+  card shows a green "stopped" and the toast "Sander is stopped." That
+  was reproduced on the simulator. What the card showed on that cell was
+  not recorded.
+  - `at_rest` is new, and it is `true` only while the feed is fresh, says
+    stopped and reads 0 rpm. It is `false` while the feed says that the
+    sander runs or reads a speed, and `null` where that cannot be told: a
+    feed that does not answer, a message without a speed, and every sander
+    on an output, which cannot be read back. It is in `live` and in `state`
+    of `GET /api/v1/sanding/sander`, in the answer to `POST
+    /api/v1/sanding/sander/off` and in that "off"'s line of the audit log,
+    with the speed that was read
+    ([docs](docs/sanding.md#switched-off-is-not-at-rest)).
+  - The console's card reads "stopped" only for a sander at rest, "OFF,
+    STILL TURNING" with the speed until then, and "off, speed not read"
+    where the speed cannot be read. After Stop it says which of these it
+    was, and while the pad turns it asks every second. The gateway's
+    sanding page does the same. After Start the card says "Sander is on,
+    set to 4,000 rpm." where it said "Sander is running at 4,000 rpm.":
+    the answer to an "on" on that cell read 0 rpm and ramping, and 3996 to
+    4001 rpm eleven seconds later (28 Dec 2026).
+  - The stand-in for the box (`fws.testing.FakeSanderBox`) says stopped
+    from the stop on and lets its speed fall for `run_down_s`, as the real
+    feed did. It said stopped only at 0 rpm, which is why no test saw this.
+
+  **For a client, on an update.** Nothing that was answered changes:
+  `state.value` "off", `live.stopped` and `confirmed` say what they said,
+  and the "off" is answered as fast as before. It does not wait for the
+  pad. A client that needs the pad to stand asks `GET
+  /api/v1/sanding/sander` until `state.at_rest` is `true`. `state` has one
+  more key, also for a sander on an output, where it is `null`.
+
+  `at_rest` is what the sander's own feed reads and no safety function: it
+  keeps nobody from the pad. How long a pad turns that is pressed on work,
+  or that ran at another speed, was not measured. The change has run on
+  the simulator only, and no sander was switched for it.
 
 ## [0.1.0a29] — 2026-12-30
 

@@ -83,18 +83,22 @@ class TestTheBox:
             link.close()
 
     def test_it_stands_at_once_unless_it_is_given_a_run_down(self, box):
+        """With one, its flags are at once what a real box's were seen to
+        be while the speed still read 1939 and 3689 rpm: stopped, not
+        running, and neither ramping flag. Only the speed falls."""
         link = _link(box, feed=False)
         link.start(4000)
         box.run_down_s = 0.4
         link.stop()
         v = _values(box)
         assert v["motor_running"] is False           # at once, as recorded
-        assert v["motor_stopped"] is False
+        assert v["motor_stopped"] is True
         assert 0 < v["current_rpm"] <= 4000 and v["target_rpm"] == 4000
-        assert v["motor_ramping_down"] is True
+        assert v["motor_ramping_down"] is False
+        assert v["motor_ramping_up"] is False
         assert box.running is False and 0 < box.rpm <= 4000
-        assert _until(lambda: _values(box)["motor_stopped"], 1.0)
-        assert _values(box)["current_rpm"] == 0 and box.rpm == 0
+        assert _until(lambda: _values(box)["current_rpm"] == 0, 1.0)
+        assert _values(box)["motor_stopped"] is True and box.rpm == 0
 
     def test_a_start_ends_a_run_down(self, box):
         link = _link(box, feed=False)

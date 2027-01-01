@@ -458,7 +458,7 @@ class TestSanderRecordSurvivesARestart:
         assert c.post(f"{P}/sander/on", headers=h,
                       json={"confirm": True}).status_code == 200
         st = c.get(f"{P}/sander").json()["state"]
-        assert st == {"value": "on",
+        assert st == {"value": "on", "at_rest": None,
                       "source": "commanded by the gateway, not read back"}
         # A restart is a new process reading the same files: give a fresh
         # data directory the same files, so nothing in memory carries over.

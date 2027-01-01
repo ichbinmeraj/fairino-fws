@@ -24,7 +24,7 @@ Scenario switches, for the failures that matter on a real cell:
     box.feed_paused = True        keep the feed's connection and send nothing
     box.error_flags = 0x008       the fault flags the feed reports
     box.warning = 32              the warning number the feed reports
-    box.run_down_s = 0.8          how long the sander takes to stand
+    box.run_down_s = 0.8          how long the pad turns on after a stop
     box.close()                   the box drops off the network
 
 And two things to choose when it is made:
@@ -42,20 +42,28 @@ Sander firmware 2.0.2):
   recordings of a Sander that had been set to 4000 rpm it read 4000 in
   every row: while the sander ran, at the stop and minutes after it (18 and
   19 Dec 2026).
-* With a run-down, the feed says "not running" while the speed still
-  falls. In those recordings, one row every 0.21 s, the first row that was
-  not running had a speed of 45 to 504 rpm; one row later it read 0 to
-  3 rpm, and 0 rpm after that.
+* With a run-down, the feed says "stopped" and "not running" from the
+  stop on, with neither ramping flag set, while the speed still falls:
+  `motor_stopped` is the box's word that it took the stop, and no speed.
+  The answers to two "off"s that met the Sander of that cell at 4000 rpm,
+  with the pad in the air, read `motor_stopped` true, `motor_running`
+  false and no ramping at 1939 rpm (28 Dec 2026) and at 3689 rpm (31 Dec
+  2026), each 0.07 s after the request. A recording with a reading every
+  0.2 s read 14 and 33 rpm 0.3 s after those stops and 0 rpm 0.5 s after
+  them. In the recordings of 18 and 19 Dec, one row every 0.21 s, the
+  first row that was not running had a speed of 45 to 504 rpm; one row
+  later it read 0 to 3 rpm, and 0 rpm after that.
 
 Where it is weaker than a real box, or only a choice:
 
 * It stands at once unless `run_down_s` is set. With it, the speed falls
-  in a straight line, `motor_stopped` comes when the speed is 0, and
-  `motor_ramping_down` is true until then. When the real feed's
-  `motor_stopped` turns true after a stop was not recorded, and neither
-  was `motor_ramping_down`.
-* It reaches a new speed at once. How a real sander runs up was not
-  recorded.
+  in a straight line from the speed it had. How the speed of a real
+  sander falls between two readings was not recorded, nor how long a pad
+  turns that is pressed on work or that ran at another speed.
+* It reaches a new speed at once, and never sets a ramping flag. The
+  answer to an "on" on that cell read running and ramping at 0 rpm, and
+  3996 to 4001 rpm eleven seconds later (28 Dec 2026). How long a real
+  sander takes to run up was not recorded.
 * It takes any whole number as a speed. What the real box does with one
   outside 1000 to 10000 rpm is not known, and the gateway never sends one.
 * It answers a command with the body `ok`, and with 404 a path it does not
@@ -179,9 +187,12 @@ class FakeSanderBox:
                 "current_rpm": rpm, "target_rpm": self.set_rpm,
                 "current_temp_c": 31.5, "motor_power_w": 8 if running else 0,
                 "vibration_g": 0.0,
-                "motor_stopped": not running and rpm == 0,
+                # What the box was seen to say after a stop, while the
+                # speed still read 1939 and 3689 rpm: stopped, not
+                # running, and neither ramping flag.
+                "motor_stopped": not running,
                 "motor_running": running, "motor_ramping_up": False,
-                "motor_ramping_down": not running and rpm > 0,
+                "motor_ramping_down": False,
                 "button_pressed": False}}]}
 
     # ------------------------------------------------------------- the wire

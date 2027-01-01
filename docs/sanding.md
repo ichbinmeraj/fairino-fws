@@ -124,11 +124,14 @@ is stopped through its box, and its start is not held by this.
 This was found by reading the code and reproduced on the simulator. It has
 not been seen on a cell.
 
-`GET /sander` answers "is the sander running?" in one word, `state.value`,
-and says in `state.source` where the word comes from. For a sander on an
-output it is that record: "on" after an "on", and "off" after an "off"
-that the controller took. An "off" that was not carried out is on record
-as "off (failed)", and that is no "off": `state.value` is then "unknown"
+`GET /sander` answers "is the sander switched on?" in one word,
+`state.value`, and says in `state.source` where the word comes from.
+Whether its pad stands is a second answer, `state.at_rest`, which only a
+sander on the network can give
+([Switched off is not at rest](#switched-off-is-not-at-rest)). For a sander
+on an output the word is that record: "on" after an "on", and "off" after
+an "off" that the controller took. An "off" that was not carried out is on
+record as "off (failed)", and that is no "off": `state.value` is then "unknown"
 until an "off" goes through, because the sander may be running. Look at
 it, and switch it off again. That is so after an earlier "off" that did
 go through as well: the gateway cannot see who else has started the sander
@@ -246,11 +249,18 @@ With a link set, `sander_output` and `speed_control` are not used:
 - `POST /sander/on` takes `speed_rpm`, a whole number from 1000 to 10000. It
   is only sent while the sander's status feed answers and reports no fault,
   and the answer says `confirmed: true` only when the feed shows the new
-  target speed and a motor that is no longer stopped.
+  target speed and a motor that is no longer stopped. That is the box's
+  word that it took the start, and no pad that turns at that speed: on one
+  cell the feed read 0 rpm and ramping in that answer, and 3996 to
+  4001 rpm eleven seconds later (28 Dec 2026). Go by `live.current_rpm`
+  where the work needs the speed.
 - `POST /sander/off` needs no lease and no confirmation. It answers when a
-  message of the feed that came after the stop command shows the motor
-  stopped (`confirmed: true`), or after three seconds (`confirmed: false`).
+  message of the feed that came after the stop command says "stopped"
+  (`confirmed: true`), or after three seconds (`confirmed: false`).
   What the feed said before the command is not taken as confirmation.
+  "Stopped" is the box's word that it took the stop, and the answer does
+  not wait for the pad: `at_rest` in it says whether the pad stood then
+  ([Switched off is not at rest](#switched-off-is-not-at-rest)).
 - `GET /sander` returns `live`: speed, target, temperature, vibration and
   fault flags as the sander reports them, with their age. `target_rpm` is
   the speed last set, and a stop leaves it: a sander that stands can show a
@@ -288,6 +298,42 @@ start and stop in the air before relying on it.
 To try these routes with no sander, or to test a client against them, use
 the stand-in for the box that ships with the package:
 [A sander on the network](testing.md#a-sander-on-the-network).
+
+#### Switched off is not at rest
+
+The feed's `motor_stopped` says that the box took the stop. It does not say
+that the pad stands. On a cell with an OnRobot Sander that had run at its
+set speed of 4000 rpm with the pad in the air, the answers to two "off"s
+came 0.07 s after the request and read `stopped` true, `running` false and
+`ramping` false while `current_rpm` read 1939 (28 Dec 2026) and 3689
+(31 Dec 2026). A recording with a reading every 0.2 s read 14 and 33 rpm
+0.3 s after those "off"s and 0 rpm 0.5 s after them. How long a pad turns
+that is pressed on work, or that ran at another speed, was not measured.
+
+So the gateway keeps the two apart:
+
+| What | It says | Where |
+|---|---|---|
+| `state.value` "off", `live.stopped`, and `confirmed` in the answer to an "off" | The box says that the sander is switched off | `GET /sander`, `POST /sander/off` |
+| `at_rest` | The pad stands, as far as the feed reads: it is fresh, says stopped and reads 0 rpm | `state.at_rest` and `live.at_rest` in `GET /sander`; `at_rest` and `live.at_rest` in the answer to an "off" |
+
+`at_rest` is `true` only then. It is `false` while the feed says that the
+sander runs or reads a speed, and `null` where it cannot be told: a feed
+that does not answer, a message without a speed, and every sander on an
+output of the controller, which cannot be read back. The "off" does not
+wait for it. A client that needs the pad to stand asks `GET /sander` until
+`state.at_rest` is `true`.
+
+The console's sander card and the gateway's sanding page read "stopped"
+only for a sander that is at rest. Until then the card reads "OFF, STILL
+TURNING" and the page "off, still turning at", each with the speed, and
+both ask again every second. Where the speed cannot be read, they read
+"off, speed not read".
+
+`at_rest` is what the sander's own feed reads, as old as `live.age_s`
+says. It is no safety function: it keeps nobody from the pad, and a box
+that reports a speed of 0 wrongly is not caught. Look at the pad before
+anyone touches it.
 
 ## Force
 

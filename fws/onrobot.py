@@ -29,6 +29,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import json
+import math
 import threading
 import time
 import urllib.error
@@ -85,6 +86,29 @@ def guess_warning(value: Any) -> list[str]:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         return []
     return decode_errors(value)
+
+
+def at_rest(variable: dict[str, Any]) -> bool | None:
+    """Whether the pad stands, going by one message of the feed: the box
+    says stopped and its speed reads 0. False where it says anything else
+    or reads a speed, None where it says stopped and the message has no
+    speed that can be read.
+
+    `motor_stopped` alone does not say it. It is the box's word that it
+    took the stop: the answers to two "off"s that met a Sander at
+    4000 rpm, with the pad in the air, read `motor_stopped` true,
+    `motor_running` false and neither ramping flag at 1939 rpm (28 Dec
+    2026) and at 3689 rpm (31 Dec 2026), and 0 rpm was read half a second
+    after those stops.
+
+    This is a reading of the sander's own feed and no safety function."""
+    if not variable.get("motor_stopped"):
+        return False
+    rpm = variable.get("current_rpm")
+    if (isinstance(rpm, bool) or not isinstance(rpm, (int, float))
+            or not math.isfinite(rpm)):
+        return None
+    return rpm == 0
 
 
 def parse_frame(text: str) -> tuple[str, Any]:
@@ -180,7 +204,12 @@ class OnRobotSander:
     # -------------------------------------------------------------- status
     def status(self, max_age_s: float = 2.0) -> dict[str, Any]:
         """What the feed last said. `fresh` is False when that is older than
-        max_age_s or nothing was ever heard; the values are then history."""
+        max_age_s or nothing was ever heard; the values are then history.
+
+        `at_rest` is the one value here that is about now and not a field
+        of the feed: true only while the feed is fresh, says stopped and
+        reads 0 rpm (at_rest above), and None, not known, where the feed
+        is not fresh."""
         return self._status_and_when(max_age_s)[0]
 
     def _status_and_when(self, max_age_s: float = 2.0
@@ -190,18 +219,20 @@ class OnRobotSander:
         with self._lock:
             dev, at, err = self._last, self._last_at, self._feed_error
         if dev is None or at is None:
-            return ({"fresh": False, "age_s": None, "feed": err or "no data"},
-                    None)
+            return ({"fresh": False, "age_s": None, "feed": err or "no data",
+                     "at_rest": None}, None)
         v = dev["variable"]
         age = time.monotonic() - at
+        fresh = age <= max_age_s
         flags = int(v.get("error_flags") or 0)
         const = dev.get("constants") or {}
         return {
-            "fresh": age <= max_age_s,
+            "fresh": fresh,
             "age_s": round(age, 2),
             "feed": err or "connected",
             "running": bool(v.get("motor_running")),
             "stopped": bool(v.get("motor_stopped")),
+            "at_rest": at_rest(v) if fresh else None,
             "ramping": bool(v.get("motor_ramping_up")
                             or v.get("motor_ramping_down")),
             "current_rpm": v.get("current_rpm"),
@@ -232,9 +263,13 @@ class OnRobotSander:
 
     def wait_stopped(self, after: float, timeout_s: float
                      ) -> tuple[dict[str, Any], bool]:
-        """Wait until the feed says that the motor stands, in a message
-        that came at or after `after` (a time.monotonic() value). Returns
-        the last status, and whether such a message came in time.
+        """Wait until the feed says "stopped", in a message that came at
+        or after `after` (a time.monotonic() value). Returns the last
+        status, and whether such a message came in time.
+
+        That is the box's word that it took the stop. The pad can still
+        turn then, and this does not wait for it: the status that is
+        returned says whether it was at rest (`at_rest`).
 
         `after` is the moment the sander was told to stop. What its feed
         said before that says nothing about the stop: a sander that stood,

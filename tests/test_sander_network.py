@@ -270,16 +270,20 @@ class TestRoutes:
         assert body["live"]["target_rpm"] == 3000
         assert took < 1.5, f"the off was answered after {took:.1f} s"
 
-    def test_off_waits_for_a_sander_that_takes_its_time_to_stand(
+    def test_off_does_not_wait_for_the_pad_to_stand(
             self, fake, tmp_path, box):
-        """The answer comes when the feed says that it stands: not with the
-        first message after the command, and not when the time is up."""
+        """The answer comes when the feed says "stopped", which is the
+        box's word that it took the stop. This test used to wait for a
+        feed that says so only when the pad stands, and a real box does
+        not: on a cell its answer came 0.07 s after the request, at
+        1939 rpm. What the answer then says of the pad is in
+        tests/test_the_sander_is_at_rest_when_its_speed_reads_0.py."""
         c = _client(fake, tmp_path)
         h = _setup(c, box.port)
         _wait_live(c)
         c.post(f"{P}/sander/on", headers=h,
                json={"speed_rpm": 3000, "confirm": True})
-        box.run_down_s = 0.6
+        box.run_down_s = 30.0
         t0 = time.monotonic()
         r = c.post(f"{P}/sander/off")
         took = time.monotonic() - t0
@@ -287,8 +291,8 @@ class TestRoutes:
         body = r.json()
         assert body["result"] == "ok" and body["confirmed"] is True
         assert body["live"]["stopped"] is True
-        assert body["live"]["current_rpm"] == 0
-        assert 0.55 <= took < 2.0, f"the off was answered after {took:.2f} s"
+        assert 0 < body["live"]["current_rpm"] <= 3000
+        assert took < 2.0, f"the off was answered after {took:.2f} s"
 
     def test_off_is_not_confirmed_by_what_the_feed_said_before_it(
             self, fake, tmp_path, box, monkeypatch):
