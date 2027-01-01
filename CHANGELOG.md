@@ -54,8 +54,9 @@
   that went well, which is about 100,000 lines a day. A journal has a
   size, and these lines fill it. On an FR20 cell the journal reached back
   less than ten hours when it was read on 1 Jan 2027, by the site's notes
-  because of the request lines. What the gateway had written the evening
-  before, when a device's feed was lost, could not be read there any more.
+  because of the request lines. Whether the gateway had written anything
+  the evening before, when a device's feed was lost, could not be read
+  there any more.
 
   `server.access_log` says which requests get a line. `changes`, which is
   the default: a request that can change something (every method but GET,

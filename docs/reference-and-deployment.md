@@ -635,8 +635,8 @@ lines in 30 seconds on the simulator, all of them reads and keep-alives that
 went well: about 100,000 lines a day. A journal has a size, and these lines
 fill it. On an FR20 cell the journal reached back less than ten hours when
 it was read on 1 Jan 2027, by the site's notes because of the request lines.
-What the gateway had written the evening before, when a device's feed was
-lost, could not be read there any more.
+Whether the gateway had written anything the evening before, when a device's
+feed was lost, could not be read there any more.
 
 A log without reads can be taken for a gateway that nobody asked. So
 `fws --check`, the lines of a start and `GET /api/v1/system/health`, under

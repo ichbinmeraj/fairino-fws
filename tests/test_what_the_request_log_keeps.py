@@ -4,8 +4,9 @@ The web server writes a line for every request. A cell's own programs read
 the gateway many times a second, so nearly all of those lines are reads that
 went well, and they push the rest out. On an FR20 cell the journal of the
 gateway's computer reached back less than ten hours when it was read on
-1 Jan 2027 (by the site's notes because of the request lines), and what the
-gateway had written the evening before was gone.
+1 Jan 2027 (by the site's notes because of the request lines). Whether the
+gateway had written anything the evening before, when a device's feed was
+lost, could not be read there any more.
 
 So a request that is routine and went well gets no line unless the site asks
 for every one: `server.access_log`.
