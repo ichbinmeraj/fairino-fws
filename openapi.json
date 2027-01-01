@@ -7859,7 +7859,7 @@
     },
     "/api/v1/execution/run": {
       "post": {
-        "description": "Start the loaded program.\n\nA Lua program commands motion directly on the controller: the gateway's\njog bounds, step limits and IK pre-flight do not apply.",
+        "description": "Start the loaded program.\n\nA Lua program commands motion directly on the controller: the gateway's\njog bounds, step limits and IK pre-flight do not apply.\n\nIts literal targets are checked first, as POST\n/programs/{name}/validate checks them, unless `skip_validation` is\nset. A target that fails refuses the start: 409, with the failures.\nA check that could not be made refuses it as well, and is no\nfinding about the program: 503 when a question of the check to the\ncontroller got no answer, 502 when the program's text could not be\nread back. Both say that the program was not started. Where a stop\nhas run since the start was asked for, the answer is the one of a\ncommand that a stop overtook: 409, `detail.code`\n`overtaken_by_stop`.\n\n`running` and `seen_running` say whether the program was seen\nrunning right after the start. When the controller does not answer\nthe start itself, or its answer cannot be read, the start is not\nsent a second time, and the program is looked for all the same.\nSeen running, the answer is as for any start, with\n`start_answered: false` and a `note`. Not seen running, the answer\nis 503 and says what the controller reports the program as, or\nthat this could not be read either. A start that fails is in the\naudit log as `execution.run_failed`.",
         "operationId": "run_api_v1_execution_run_post",
         "parameters": [
           {
@@ -12391,7 +12391,7 @@
     },
     "/api/v1/programs/{name}/select": {
       "post": {
-        "description": "Load a program and optionally start it, with the same guards\nas run: motion lock, confirmation, non-faulted controller, and a\nnotice that a client left on its start (`start_notice_seen`).",
+        "description": "Load a program and optionally start it, with the same guards\nas run: motion lock, confirmation, non-faulted controller, and a\nnotice that a client left on its start (`start_notice_seen`). A\nstart that the controller did not answer is answered as\nPOST /execution/run answers it.",
         "operationId": "select_program_api_v1_programs__name__select_post",
         "parameters": [
           {
@@ -12619,7 +12619,7 @@
     },
     "/api/v1/programs/{name}/validate": {
       "post": {
-        "description": "Check a program's motion targets without running it.\n\nEach literal motion target is checked with the controller's own\nkinematics against its soft limits and the zones: a linear move\nsolved backwards from its pose, a joint move (MoveJ) on the joints\nit gives, which have to be at the pose in the same line. Read\n`unchecked` before trusting `safe_to_run`: point names, computed\nposes and a joint move whose joints and pose are two places cannot\nbe passed.",
+        "description": "Check a program's motion targets without running it.\n\nEach literal motion target is checked with the controller's own\nkinematics against its soft limits and the zones: a linear move\nsolved backwards from its pose, a joint move (MoveJ) on the joints\nit gives, which have to be at the pose in the same line. Read\n`unchecked` before trusting `safe_to_run`: point names, computed\nposes and a joint move whose joints and pose are two places cannot\nbe passed.\n\nA check that could not be made gives no report. 503: a question of\nthe check to the controller got no answer, its soft limits or the\nkinematics of one target. 502: the program's text could not be read\nback. Neither is a finding about the program: nothing failed and\nnothing is unchecked. Ask again.",
         "operationId": "validate_program_api_v1_programs__name__validate_post",
         "parameters": [
           {

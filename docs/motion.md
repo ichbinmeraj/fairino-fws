@@ -380,6 +380,30 @@ same check automatically unless you pass `skip_validation: true` with a
 `validation_note` (recorded in the audit log); a failed target blocks the
 run with 409 and the list of failures.
 
+**A check that could not be made is not a report.** The check asks the
+controller for its soft limits once, for inverse kinematics of every move
+that goes to its pose, and for forward kinematics of every joint move. When
+one of those questions gets no answer, the check ends there: `validate`
+answers 503 with what became of the question, and nothing is counted as
+failed or left unchecked. `run` answers 503 as well and says that the
+program was not started; it gives no advice to skip the check, because the
+check found nothing. When the program's text cannot be read back for the
+check, both answer 502. If a stop has run since the start was asked for,
+`run` answers as every command does that a stop overtook: 409 with
+`detail.code` `overtaken_by_stop`. Ask again if the check or the start is
+still wanted: the gateway does not ask the controller a second time by
+itself.
+
+Up to 0.1.0a28 a kinematics question that got no answer was taken for an
+answer. A move to a pose was reported as `unreachable: no
+inverse-kinematics solution`, which refused the start with 409 and the
+advice to resend with `skip_validation`. A joint move was listed as
+unchecked, which refuses no start. Seen on an FR20 on robot software 3.9.8
+(28 Dec 2026): 2 of 94 targets of a program were failed at a start, one
+after the controller had answered the question with `HTTP 408 Request
+Timeout`, the other after the gateway had ended the read itself for a
+stop. The same program passed all 94 twice about ten minutes later.
+
 !!! note "`unchecked` is the part nobody verified"
     Validation can only check literal targets. Point names, computed poses and
     arcs cannot be solved statically — they land in `unchecked`, not `failed`.
@@ -459,6 +483,39 @@ of those calls is in the list, or `unchecked` says why the list may be short:
 
 All of this was measured against Lua 5.1 to 5.4 and LuaJIT on a workstation.
 Nothing was measured on a controller.
+
+**Run** (`POST /execution/run`) answers with `running` and `seen_running`:
+whether the program was seen running in the 1.5 s after the start. A program
+that is over sooner is answered `false`, with a `note`.
+
+When the controller does not answer the start itself, or its answer cannot be
+read, the start is not sent a second time. The gateway looks for the program
+all the same, for the same 1.5 s:
+
+- **Seen running**, the answer is `200` as for any start, with
+  `start_answered: false` and a `note` that says what became of the start's
+  own answer. The audit line of the start carries it as `answer_lost`.
+- **Not seen running**, the answer is `503` and says what the controller
+  reports the program as, and that it is not known whether the controller
+  starts it later.
+- **Where the program's state cannot be read either**, the `503` says so, and
+  to treat the arm as moving until `GET /api/v1/execution` says what the
+  program is doing.
+
+The `503` for a start that a controller answered with an HTTP error, as an
+FR20 on 3.9.8 did once (28 Dec 2026), reads:
+
+```text
+ProgramRun: the answer could not be read (HTTP 408 Request Timeout). In the
+1.5 s after it the program was not seen running: the controller reports it
+as stopped. Whether the controller starts it later is not known. The start
+was not sent again. Read GET /api/v1/execution before another start.
+```
+
+A start that fails leaves an `execution.run_failed` line in the audit log,
+with the status and the text it was answered with. `select` with
+`start: true` answers and records the same
+([A command is sent once](control-and-safety.md#a-command-is-sent-once)).
 
 **Watch** with `GET /api/v1/execution` — it reports `state` (`stopped`,
 `running`, `paused`), and the loaded program and current line where the

@@ -481,12 +481,61 @@ def _note_slow_call(link: RobotDriver, method: str, held_s: float) -> None:
                     held_s=round(held_s, 3))
 
 
+#: How many answers with an HTTP error get a line in the journal, for one
+#: driver. A device that answers every call so is no controller, and what
+#: it sends must not fill the journal. Each one is counted and published
+#: all the same.
+HTTP_ERRORS_SAID = 50
+
+
+def _note_http_error(link: RobotDriver, note: dict[str, typing.Any],
+                     nth: int) -> None:
+    """The controller's own server answered a call with an HTTP status
+    that is not 200 (RobotDriver._http_error_of). What the answer held goes
+    to the journal and to the event stream, for whoever asks later why it
+    came: the status alone has not said.
+
+    The journal's line is one line whatever the answer held. Its reason,
+    headers and body are text from outside, so they are written as JSON,
+    in which a line feed or a control character is an escape.
+
+    Only for the driver the process holds, as in _note_slow_call."""
+    if link is not driver:
+        return
+    said = {k: note[k] for k in ("method", "status", "reason", "after_s",
+                                 "headers", "body", "body_bytes")}
+    with contextlib.suppress(Exception):
+        bus.publish("driver.http_error", **said)
+    with contextlib.suppress(Exception):
+        if nth <= HTTP_ERRORS_SAID:
+            print("[robot] the controller answered a call with an HTTP "
+                  f"error: {json.dumps(said)}", flush=True)
+        if nth == HTTP_ERRORS_SAID:
+            print(f"[robot] that was HTTP error answer number {nth} since "
+                  "this gateway started. Further ones are counted and not "
+                  "written here: GET /api/v1/system/health has the count, "
+                  "and each is the event driver.http_error.", flush=True)
+
+
+def _http_errors_told() -> dict[str, typing.Any]:
+    """What GET /system/health says of them: how many, how many with each
+    status, and of the last one the call, the status and when. Not what
+    the answer held: health is read without a key, and that is whatever a
+    device at the controller's address sent."""
+    kept = driver.http_errors
+    last = kept["last"]
+    return {"count": kept["count"], "by_status": dict(kept["by_status"]),
+            "last": last and {k: last[k] for k in (
+                "method", "status", "reason", "after_s", "at")}}
+
+
 def _make_telemetry() -> typing.Any:
     """The status reader, with its evidence store, wired to the driver so
     commands the gateway sends become evidence about the frame."""
     trust = FieldTrust(settings.server.data_dir / "telemetry_trust.json")
     link = driver
     link.on_slow = lambda method, held_s: _note_slow_call(link, method, held_s)
+    link.on_http_error = lambda note, nth: _note_http_error(link, note, nth)
     r = settings.robot
 
     def frame_reader() -> Telemetry:
@@ -1871,6 +1920,10 @@ def health():
         # every other call wait, the stop path included.
         "slow_controller_calls": dict(driver.slow_calls,
                                       threshold_s=SLOW_CALL_S),
+        # Calls the controller's own server answered with an HTTP status
+        # that is not 200. What each answer held is in the journal and in
+        # the event driver.http_error.
+        "controller_http_errors": _http_errors_told(),
         # How often the gateway itself reads the position over RPC to check
         # the status frame (0 = never). Not readable elsewhere without the
         # config file.

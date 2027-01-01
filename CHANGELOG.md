@@ -2,6 +2,87 @@
 
 ## [Unreleased]
 
+### Added
+- **What an HTTP error answer of the controller held is kept.** The
+  controller's own server has answered calls with `HTTP 408 Request
+  Timeout` on an FR20 on robot software 3.9.8: a program load and the read
+  after it, a load right after an upload, and on 28 Dec 2026 one
+  `GetJointSoftLimitDeg`, one `GetInverseKin` and one `ProgramRun`. Why is
+  not known, and of each answer the gateway kept the status line and
+  nothing else: not what that server calls itself, not what it sent with
+  the status, not how long it took to. For the next one it keeps the call,
+  the status, the seconds from the moment the call had the link, the
+  headers and the first 400 bytes of the body. The journal has one line
+  for each,
+  `[robot] the controller answered a call with an HTTP error: {...}`, with
+  the answer as JSON, so that it is one line whatever the answer held;
+  after 50 lines the rest are counted only. The event stream has
+  `driver.http_error` with the same fields, and `GET /system/health` has
+  `controller_http_errors`: how many, how many with each status, and the
+  call, status and time of the last. Health is read without a key and does
+  not say what the answer held.
+
+  Nothing more is read from the controller for this. The library read the
+  body of such an answer where the answer says how long it is, and threw it
+  away; the beginning of that is kept now. A call takes as long as it took
+  and its caller is told what it was told, a stop's too. This does not say
+  why such an answer comes, and nothing is asked a second time because of
+  one.
+
+  `FakeController.answer_with_http(..., body=b"...")` sends a body behind
+  the status. What a controller sends there is not on record, so a body in
+  a test is made up. Run on the simulator only.
+
+### Changed
+- A program start whose answer was lost says whether the program runs. On
+  an FR20 on robot software 3.9.8 (28 Dec 2026, seen once) the controller's
+  own server answered a `ProgramRun`, sent a few seconds after a load that
+  it had answered, with `HTTP 408 Request Timeout`. The gateway answered
+  `502` with "ProgramRun: ProgramRun: the answer could not be read (HTTP
+  408 Request Timeout). It is not known whether the controller carried it
+  out." The program did not run, and the same start was taken about ten
+  minutes later. Whoever had asked for the start was left to find out
+  whether the arm moves.
+
+  Now the gateway looks for the program as it does after a start that was
+  answered, for the same 1.5 s. Seen running or paused, the program runs,
+  whatever became of the answer: the start is answered `200` as any start
+  is, with `start_answered: false` and a `note` that says so. Not seen
+  running, the answer is `503`: "...In the 1.5 s after it the program was
+  not seen running: the controller reports it as stopped. Whether the
+  controller starts it later is not known. The start was not sent again.
+  Read GET /api/v1/execution before another start." Where the program's
+  state cannot be read either, it says that, and to treat the arm as
+  moving until `GET /api/v1/execution` says what the program is doing. The
+  start is not sent a second time: a command is sent once. This holds for
+  `POST /execution/run` and `POST /programs/{name}/select`, and for the
+  start that a replay makes and that a go-to makes for a move of a degree
+  or more.
+
+  **For a client, on an update.** A start that was not answered, or whose
+  answer could not be read, answers `503` where it answered `502`, also
+  for a client that takes `seen_running: false` for an answer: a start
+  that was answered and not seen running may have finished at once, and
+  one that was not answered may not have been taken at all. A start that
+  was not sent (no connection, the driver busy, the controller taken for
+  unreachable) answers `503` as well. So does a start that nobody looks
+  for afterwards (switching force control off, a go-to of less than a
+  degree), which keeps "It is not known whether the controller carried it
+  out." A start the controller refuses is `502` as before. The call's
+  name stands once in each of these messages; it stood twice. The answer
+  to a start has two more keys, `start_answered` and `note`, and only
+  where the start's own answer was lost and the program was seen running.
+  Every start of `run` and `select` that fails leaves a line
+  `execution.run_failed` in the audit log, with the status and the words
+  it was answered with, and the line `execution.run` carries `answer_lost`
+  where the start's own answer was lost. One read follows where none did:
+  after a start that went out and was not answered, `GetProgramState`, as
+  after every start that was answered, for 1.5 s, each with at most 2 s
+  for its turn on the link and 2 s for the answer. A stop ends one that is
+  on the wire. The console shows the `503` as any refusal, and does not
+  show the `note` yet. All of this was run on the simulator only; what was
+  seen on an arm is the one start above.
+
 ### Fixed
 - A request to the controller is not held back for an acknowledgement.
   `http.client` writes a request in two parts, the header and then the
@@ -21,6 +102,31 @@
   says so now, and the new tests have a server that acknowledges late. What
   the gateway sends is the same, byte for byte. Only the moment at which
   the body of a request leaves has changed.
+- A question of the path check that got no answer is no longer taken for a
+  finding. The check asks the controller for inverse kinematics of every
+  move that goes to its pose and for forward kinematics of every joint
+  move. A question that was lost made a pose "unreachable: no
+  inverse-kinematics solution", which refused a start with `409` and the
+  advice to resend with `skip_validation`. For a joint move it left the
+  line unchecked, which refuses no start, with its joints not held to the
+  floor: on the simulator such a start went out. Now the check ends at
+  that question.
+  `POST /api/v1/programs/{name}/validate` answers `503` and gives no
+  report, `POST /api/v1/execution/run` answers `503` and says that the
+  program was not started, `POST /api/v1/release/programs/{name}/check`
+  answers `503` and puts nothing on record, and a go-to answers `503` and
+  says that the move was not started. A start whose check could not be made
+  because the program's text was not read back (`502`) says "was NOT
+  started" as well, where it said "cannot validate". Where a stop has run
+  since the start was asked for, the start is answered as a command that a
+  stop overtook (`409`, `overtaken_by_stop`). The gateway asks no question
+  a second time by itself. What the controller answers is a finding as
+  before: a pose it has no solution for fails. Seen on an FR20 on robot
+  software 3.9.8 (28 Dec 2026, gateway 0.1.0a25): 2 of 94 targets of a
+  program were failed at a start, one after the controller had answered
+  the question with `HTTP 408 Request Timeout`, the other after the
+  gateway had ended the read itself for a stop. The same program passed
+  all 94 twice about ten minutes later. Run on the simulator only.
 - The gateway says when its status connection ends, and a CNDE feed is
   back sooner. On an FR20 on robot software 3.9.8 the status stream stood
   still for 3.09 s right after a program start, in 2 of 15 starts on

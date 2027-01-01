@@ -21,7 +21,7 @@ from pydantic import Field, field_validator
 from . import start_notice, stopping, support_matrix
 from .access import full_access
 from .control import LeaseRefused
-from .driver import NOT_KNOWN, RobotError, TransportError
+from .driver import NOT_KNOWN, Overtaken, RobotError, TransportError
 from .events import request_actor
 from .files import TransferError, delete_lua, download_lua, upload_lua
 from .finite_model import FiniteModel
@@ -41,8 +41,10 @@ PROGRAM_STATE = {1: "stopped", 2: "running", 3: "paused"}
 PROGRAM_DIR = "/fruser/"
 #: How long a started program may take to be seen running.
 RUN_CONFIRM_S = 1.5
-#: How long a load whose answer was lost waits to hear what the controller
-#: has loaded: for the link, and then for the answer.
+#: How long a question waits that follows a command whose answer was lost:
+#: for the link, and then for the answer. After a load it asks what the
+#: controller has loaded, and after a start each look at what the program
+#: is doing.
 READ_BACK_S = 2.0
 
 
@@ -81,6 +83,13 @@ def _named(method: str, e: Exception) -> str:
     version of the robot software)."""
     said = str(e)
     return said if said.startswith(f"{method}:") else f"{method}: {said}"
+
+
+def _answered_with(e: HTTPException) -> int:
+    """The status a refusal is answered with: 409 where it was raised from
+    the driver's refusal of a command that a stop overtook, whatever status
+    the route gave it (app._say_why), and else its own."""
+    return 409 if isinstance(e.__cause__, Overtaken) else e.status_code
 
 
 def _after_a_lost_answer(d, e: TransportError, arg: str, path: str) -> str:
@@ -190,8 +199,76 @@ def load_on_controller(d, name: str) -> str:
     return arg
 
 
+def _watched_for(d, **how: Any) -> tuple[bool, int | None, str]:
+    """Look for a started program during RUN_CONFIRM_S, ten times a second
+    at most. Returns whether it was seen running or paused. Where it was
+    not: the state the controller last reported, or None and why no state
+    could be read. `how` is how each look is put to the driver."""
+    state: int | None = None
+    why = ""
+    deadline = time.monotonic() + RUN_CONFIRM_S
+    while True:
+        try:
+            rtn = d._call("GetProgramState", **how)
+        except RobotError as e:
+            why = str(e).rstrip(".")
+        else:
+            seen = None
+            with contextlib.suppress(IndexError, TypeError):
+                seen = rtn[1]
+            if seen in (2, 3):
+                return True, seen, ""
+            code = rtn[0] if isinstance(rtn, list) and rtn else rtn
+            if code != 0:
+                why = f"GetProgramState returned error {code}"
+            elif isinstance(seen, int) and not isinstance(seen, bool):
+                state, why = seen, ""
+            else:
+                why = "GetProgramState gave no state"
+        if time.monotonic() >= deadline:
+            return False, state, why
+        time.sleep(0.1)
+
+
+def _after_a_lost_start(d, said: str) -> str | None:
+    """What to say of a ProgramRun that went out and was not answered, or
+    whose answer could not be read: `said`, the driver's words for it, and
+    what the program was seen doing afterwards. None when it was seen
+    running: the program runs, whatever became of the answer.
+
+    The start is not sent a second time: a command is sent once. The
+    program is looked for as after a start that was answered, for the same
+    time. Each look waits no longer than READ_BACK_S for the link and for
+    its answer: it is made for a message, after a call that has failed
+    already. A look is a read, so a stop ends one that is on the wire.
+
+    OBSERVED on an FR20 on robot software 3.9.8 (28 Dec 2026), once: the
+    controller's own server answered a start with HTTP 408, a few seconds
+    after a load that it had answered. The program did not run, and the
+    same start was taken about ten minutes later. Whether a controller
+    carries out, later, a start it answered so or did not answer in time
+    is not known, so this says what the program was seen doing and that
+    the rest is not known."""
+    seen, state, why = _watched_for(d, lock_wait_s=READ_BACK_S,
+                                    timeout_s=READ_BACK_S)
+    if seen:
+        return None
+    if state is None:
+        return (f"{said} What the program is doing could not be read either "
+                f"({why}). The start was not sent again. Treat the arm as "
+                f"moving until GET /api/v1/execution says what the program "
+                f"is doing.")
+    return (f"{said.removesuffix(NOT_KNOWN).rstrip()} In the "
+            f"{RUN_CONFIRM_S:g} s after it the program was not seen running: "
+            f"the controller reports it as "
+            f"{PROGRAM_STATE.get(state, f'state {state}')}. Whether the "
+            f"controller starts it later is not known. The start was not "
+            f"sent again. Read GET /api/v1/execution before another start.")
+
+
 def run_on_controller(d, *, expect_running: bool = True,
-                      strict: bool = True) -> bool | None:
+                      strict: bool = True,
+                      lost: list[str] | None = None) -> bool | None:
     """ProgramRun, then watch for the interpreter to report running.
 
     Returns True when it was seen running, None when that was not looked
@@ -200,24 +277,42 @@ def run_on_controller(d, *, expect_running: bool = True,
     "moving", and saying so sends a person back to press the button again.
     With strict=False a program that was not seen running returns False
     instead, for programs short enough to finish between two looks.
+
+    Raises 503 when the start was not sent or not answered, or its answer
+    could not be read. Where it went out, the program is looked for all
+    the same (_after_a_lost_start). Seen running, the start is a start:
+    this returns True, and the driver's words for what became of the
+    start's own answer are added to `lost` where the caller gave a list.
+    Not seen running, the 503 says what the controller reports the program
+    as, also with strict=False: a start that was answered and not seen
+    running may have finished at once, and one that was not answered may
+    not have been taken at all. Where nobody looks for the program
+    (`expect_running` false), the 503 is the driver's words. The start is
+    sent once in every case.
     """
     try:
         rtn = d._call("ProgramRun")
+    except TransportError as e:
+        # The controller did not answer, or was not asked: 503, as for any
+        # call it did not answer.
+        said = _named("ProgramRun", e)
+        if not (e.maybe_carried_out and expect_running):
+            raise HTTPException(503, said) from e
+        told = _after_a_lost_start(d, said)
+        if told is not None:
+            raise HTTPException(503, told) from e
+        if lost is not None:
+            lost.append(said.removesuffix(NOT_KNOWN).rstrip())
+        return True
     except RobotError as e:
-        raise HTTPException(502, f"ProgramRun: {e}") from e
+        raise HTTPException(502, _named("ProgramRun", e)) from e
     code = rtn[0] if isinstance(rtn, list) else rtn
     if code != 0:
         raise HTTPException(502, f"ProgramRun returned error {code}")
     if not expect_running:
         return None
-    deadline = time.monotonic() + RUN_CONFIRM_S
-    while True:
-        with contextlib.suppress(RobotError, IndexError, TypeError):
-            if d._call("GetProgramState")[1] in (2, 3):
-                return True
-        if time.monotonic() >= deadline:
-            break
-        time.sleep(0.1)
+    if _watched_for(d)[0]:
+        return True
     if not strict:
         return False
     raise HTTPException(502, (
@@ -296,8 +391,29 @@ RUN_GATES: list[Any] = []
 # Set by build(): `check_path(name)` checks a program's literal targets in
 # the text read back from the controller, `check_source(text)` in a text that
 # has not been sent yet. Other routers use them so that every path check in
-# the gateway applies the same limits.
+# the gateway applies the same limits. Both take `not_done`, what is not
+# done when the check cannot be made, and raise NotChecked then.
 HOOKS: dict[str, Any] = {}
+
+
+class NotChecked(HTTPException):
+    """A path check that could not be made: the program's text was not
+    read back from the controller (502), or a question of the check to the
+    controller got no answer (503). Neither is a finding about the
+    program, so there is no report: nothing failed, nothing is left
+    unchecked, and nothing goes on record.
+
+    It is an HTTPException, so a route that does nothing about it answers
+    with it. Its text begins with what was not done for it, in the words
+    of whoever asked for the check."""
+
+
+def _no_answer(not_done: str, e: Exception) -> NotChecked:
+    """The answer to a check that ended at a question nobody answered."""
+    return NotChecked(503, (
+        f"{not_done}: a question of the path check to the controller got "
+        f"no answer ({str(e).rstrip('.')}). That is not a finding about "
+        f"the program. Ask again if it is still wanted."))
 
 
 def _run_gates(name: str) -> dict[str, Any]:
@@ -460,6 +576,37 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                   detail=str(e.detail))
             raise
 
+    def _start(d, program: str, notice: start_notice.Notice | None,
+               release: dict[str, Any], **line: Any
+               ) -> tuple[bool | None, dict[str, Any]]:
+        """Start what is loaded, and leave a line in the audit log whatever
+        becomes of it: `execution.run` for a start that went through, and
+        `execution.run_failed` for one that did not, with the status and
+        the words it was answered with. A start may have gone out before
+        it failed, so the trail holds every one. `line` is what both lines
+        say besides.
+
+        Returns whether the program was seen running, and what the answer
+        says besides where the start's own answer was lost and the program
+        was seen running all the same."""
+        lost: list[str] = []
+        try:
+            seen = run_on_controller(d, strict=False, lost=lost)
+        except HTTPException as e:
+            audit("execution.run_failed", program=program, **line,
+                  status=_answered_with(e), detail=str(e.detail))
+            raise
+        audit("execution.run", program=program, **line, seen_running=seen,
+              **release, **({"answer_lost": lost[0]} if lost else {}),
+              **_passed(notice))
+        if not lost:
+            return seen, {}
+        return seen, {"start_answered": False, "note": (
+            f"No answer to the start itself could be read "
+            f"({lost[0].rstrip('.')}). The program was seen running right "
+            f"afterwards, so it is reported as started. The start was sent "
+            f"once.")}
+
     # ------------------------------------------------------------ programs
     @router.get("/programs")
     def list_programs():
@@ -563,7 +710,9 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                        x_fws_control_token: str | None = Header(default=None)):
         """Load a program and optionally start it, with the same guards
         as run: motion lock, confirmation, non-faulted controller, and a
-        notice that a client left on its start (`start_notice_seen`)."""
+        notice that a client left on its start (`start_notice_seen`). A
+        start that the controller did not answer is answered as
+        POST /execution/run answers it."""
         _lock("program", x_fws_control_token)
         name = _safe_name(name)
         _load(name)
@@ -595,11 +744,10 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                 f'start_notice_seen="{notice.id}", or repeat this call '
                 f'with start_notice_seen="{notice.id}"')
         release = _run_gates(name)
-        seen = run_on_controller(d, strict=False)
-        audit("execution.run", program=name, via="select",
-              seen_running=seen, **release, **_passed(notice))
+        seen, lost = _start(d, name, notice, release, via="select")
         out["started"] = True
         out["seen_running"] = seen
+        out.update(lost)
         return out
 
     @router.put("/programs/{name}/start-notice")
@@ -662,21 +810,35 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
               actor=_who(x_fws_control_token))
         return {"cleared": name, "was": was.as_dict() if was else None}
 
-    def _check_path(name: str) -> dict[str, Any]:
+    def _check_path(name: str, *,
+                    not_done: str | None = None) -> dict[str, Any]:
         """Check every literal motion target in a program, in the text the
-        controller gives back for it: that copy is what is loaded and run."""
+        controller gives back for it: that copy is what is loaded and run.
+
+        `not_done` is what is not done when the check cannot be made, in
+        the words of whoever asks for it: a start says that its program
+        was not started. NotChecked begins with it."""
         try:
             src = download_lua(get_driver(), name).decode("utf-8", "replace")
         except (TransferError, RobotError) as e:
-            raise HTTPException(502, (
-                f"cannot validate {name}: its source could not be read "
-                f"back from the controller ({e})")) from e
-        return _check_source(src)
+            raise NotChecked(502, (
+                f"{not_done or f'cannot validate {name}'}: its source could "
+                f"not be read back from the controller ({e})")) from e
+        return _check_source(src,
+                             not_done=not_done or f"{name} was not checked")
 
-    def _check_source(src: str) -> dict[str, Any]:
+    def _check_source(src: str, *,
+                      not_done: str = "the program was not checked"
+                      ) -> dict[str, Any]:
         """Check every literal motion target in a program's text. Sends no
         motion and writes nothing: GetInverseKin and GetForwardKin are
-        calculations on the controller."""
+        calculations on the controller.
+
+        A question of the check that got no answer ends it (NotChecked,
+        503): the soft limits, or the kinematics of one target. The check
+        used to go on past a lost kinematics question and report the
+        target as one that cannot be reached, or as a joint move it could
+        not compare, which holds no start."""
         d = get_driver()
 
         def ik(pose):
@@ -685,15 +847,19 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         current = None
         with contextlib.suppress(RobotError):
             current = d._call("GetActualTCPPose", 1)[1:]
-        return validate_path(
-            src, inverse_kin=ik, forward_kin=d.forward_kin,
-            joint_limits=d.joint_limits, current_pose=current,
-            limit_margin_deg=get_settings().limits.limit_margin_deg,
-            # pathcheck has always supported the floor; nothing passed it, so
-            # a configured z_floor_mm silently protected nothing.
-            z_floor=get_settings().limits.z_floor_mm,
-            zone_check=(get_zone_guard().program_checker()
-                        if get_zone_guard is not None else None))
+        try:
+            return validate_path(
+                src, inverse_kin=ik, forward_kin=d.forward_kin,
+                joint_limits=d.joint_limits, current_pose=current,
+                limit_margin_deg=get_settings().limits.limit_margin_deg,
+                # pathcheck has always supported the floor; nothing passed
+                # it, so a configured z_floor_mm silently protected nothing.
+                z_floor=get_settings().limits.z_floor_mm,
+                zone_check=(get_zone_guard().program_checker()
+                            if get_zone_guard is not None else None),
+                not_answered=(TransportError,))
+        except TransportError as e:
+            raise _no_answer(not_done, e) from e
 
     HOOKS["check_path"] = _check_path
     HOOKS["check_source"] = _check_source
@@ -709,6 +875,12 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         `unchecked` before trusting `safe_to_run`: point names, computed
         poses and a joint move whose joints and pose are two places cannot
         be passed.
+
+        A check that could not be made gives no report. 503: a question of
+        the check to the controller got no answer, its soft limits or the
+        kinematics of one target. 502: the program's text could not be read
+        back. Neither is a finding about the program: nothing failed and
+        nothing is unchecked. Ask again.
         """
         name = _safe_name(name)
         report = _check_path(name)
@@ -766,6 +938,27 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
 
         A Lua program commands motion directly on the controller: the gateway's
         jog bounds, step limits and IK pre-flight do not apply.
+
+        Its literal targets are checked first, as POST
+        /programs/{name}/validate checks them, unless `skip_validation` is
+        set. A target that fails refuses the start: 409, with the failures.
+        A check that could not be made refuses it as well, and is no
+        finding about the program: 503 when a question of the check to the
+        controller got no answer, 502 when the program's text could not be
+        read back. Both say that the program was not started. Where a stop
+        has run since the start was asked for, the answer is the one of a
+        command that a stop overtook: 409, `detail.code`
+        `overtaken_by_stop`.
+
+        `running` and `seen_running` say whether the program was seen
+        running right after the start. When the controller does not answer
+        the start itself, or its answer cannot be read, the start is not
+        sent a second time, and the program is looked for all the same.
+        Seen running, the answer is as for any start, with
+        `start_answered: false` and a `note`. Not seen running, the answer
+        is 503 and says what the controller reports the program as, or
+        that this could not be read either. A start that fails is in the
+        audit log as `execution.run_failed`.
         """
         _lock("motion", x_fws_control_token)
         if guard:
@@ -811,7 +1004,20 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             audit("execution.validation_skipped", program=loaded,
                   reason=req.validation_note or "(none given)")
         else:
-            report = _check_path(loaded.rsplit("/", 1)[-1])
+            try:
+                report = _check_path(loaded.rsplit("/", 1)[-1],
+                                     not_done=f"{loaded} was NOT started")
+            except NotChecked as e:
+                # A stop takes the link from a read that is on the wire,
+                # and that read can be a question of this check (503). The
+                # start is then one that a stop overtook, and is answered
+                # as one: it would not have gone out after the stop,
+                # whatever the check came to. The program's text is
+                # fetched with a command, which is refused by itself after
+                # a stop and keeps its own name in the answer (502).
+                if e.status_code == 503:
+                    d.not_overtaken("ProgramRun")
+                raise
             if report["failed"]:
                 raise HTTPException(409, {
                     "message": (f"{loaded} was NOT started: "
@@ -824,17 +1030,17 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
                 })
 
         release = _run_gates(loaded.rsplit("/", 1)[-1])
-        seen = run_on_controller(d, strict=False)
-        audit("execution.run", program=loaded,
-              validated=None if report is None else report["complete"],
-              checked=None if report is None else report["checked"],
-              unchecked=None if report is None else report["unchecked"],
-              seen_running=seen, **release, **_passed(notice))
+        seen, lost = _start(
+            d, loaded, notice, release,
+            validated=None if report is None else report["complete"],
+            checked=None if report is None else report["checked"],
+            unchecked=None if report is None else report["unchecked"])
         return {"running": seen, "seen_running": seen, "program": loaded,
                 **({} if seen else {"note": (
                     "the controller accepted the start, but the program was "
                     "not seen running. It may have finished at once; if the "
                     "arm did not move, check the pendant.")}),
+                **lost,
                 **release,
                 "validation": report if report is not None
                 else {"skipped": True, "note": req.validation_note}}
