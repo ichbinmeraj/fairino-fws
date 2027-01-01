@@ -16,6 +16,7 @@ import { TEACH_PANELS } from './teach.js';
 import { TEMPLATE_PANELS } from './templates.js';
 import { SETUP_PANELS } from './setup.js';
 import { EE_PANELS } from './endeffectors.js';
+import { pushCard } from './push.js';
 import { sanderCard } from './sander.js';
 import { globalSpeedControl } from './globalspeed.js';
 import { initCallouts } from './callouts.js';
@@ -1727,6 +1728,7 @@ async function boot() {
   const speedSays = heldLog();
   globalSpeedControl($('master-speed'), api, speedSays.log, toast);
   sanderCard($('sander-card'), api, log, toast);
+  pushCard($('push-card'), api, log, toast);
   buildSparks();
   reflectEnable();
   reflectMode();
