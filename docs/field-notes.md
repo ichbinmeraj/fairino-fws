@@ -58,6 +58,23 @@ same arm and day: a stop dialled right after such a read had run into the
 5-second timeout was served in 0.68 seconds, as fast as a stop with nothing
 in the way (0.59 and 0.77 seconds).
 
+A call can also take about 0.2 seconds, whatever it asks. On an FR20 on 3.9.8
+(28 Dec 2026, gateway 0.1.0a25) one read through the gateway took 0.21 to
+0.28 seconds, routes that make two calls took about 0.4 and routes that make
+three about 0.6, and a path check of 94 targets took about 22 seconds. The
+routes took the same with 0.1.0a28. The time went with the number of calls
+and not with what was asked, so it is not the controller's work on the
+questions. From 0.1.0a15 to 0.1.0a28 the gateway's connection left out a
+socket option that Python's own HTTP client sets, `TCP_NODELAY`. A request is
+written in two parts, the header and the body, and without the option the
+operating system keeps the body until the controller has acknowledged the
+header. Against a test server that acknowledges after 40 ms, a call took
+44 ms that way and 1 ms with the option, which the gateway sets again.
+Whether that is what cost the 0.2 seconds on the arm is not shown: no call
+has been timed there with the option set. If you talk to the port with a
+client of your own, write the header and the body of a request together, or
+set `TCP_NODELAY`.
+
 Three things follow:
 
 - Keep slow reads off the command port while a program runs. From 3.9.5 the

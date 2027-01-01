@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Fixed
+- A request to the controller is not held back for an acknowledgement.
+  `http.client` writes a request in two parts, the header and then the
+  body, and a socket without `TCP_NODELAY` keeps the second until the peer
+  has acknowledged the first. The standard library sets the option when it
+  connects. The driver's connection has connected by itself since 0.1.0a15,
+  for the short connect timeout, and left the option out. Against a test
+  server that acknowledges after 40 ms, a call took 44 ms that way; it takes
+  1 ms now, as it does through Python's own transport. A stop's commands
+  are sent the same way, so they waited too. On an FR20 on robot software
+  3.9.8 (28 Dec 2026, gateway 0.1.0a25) every call through the gateway took
+  about 0.2 s, whatever it asked: one read 0.21 to 0.28 s, routes that make
+  two calls about 0.4 s, routes that make three about 0.6 s, and a path
+  check of 94 targets about 22 s. Whether the option takes that time away
+  there is not known: no call has been timed on an arm with it set. The
+  simulator acknowledges at once, so no test showed the wait; its docstring
+  says so now, and the new tests have a server that acknowledges late. What
+  the gateway sends is the same, byte for byte. Only the moment at which
+  the body of a request leaves has changed.
+
 ## [0.1.0a29] — 2026-12-30
 
 A program that owns the push of its sanding jobs can offer it to the console.

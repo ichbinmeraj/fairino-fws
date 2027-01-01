@@ -40,6 +40,17 @@ field (SIMULATOR_QNX), which a controller fills with its QNX release; the
 gateway reads that to say that agreeing with its own simulator proves
 nothing about a real arm.
 
+On Linux it acknowledges what it is sent at once, as a socket there does
+at the start of a connection. A controller may hold its acknowledgement
+back for a while, and a client that writes a request in two parts and waits
+for the first to be acknowledged then loses that time in every call. Against
+this fake it loses none, so no test here showed it. On an FR20 on 3.9.8
+every call took about 0.2 s through a gateway whose socket waited so
+(28 Dec 2026); whether that wait is where the time went is not shown. What
+this fake does on another operating system was not measured.
+tests/test_a_request_is_not_held_for_an_acknowledgement.py has a server
+that acknowledges late.
+
 The Lua calls it knows are those measured on the upload check of v3.8.5.1:
 the probe of 282 names (fws/protocol/lua_firmware.py), each at the one
 argument count the probe gave it, and over that sixteen kept by hand
