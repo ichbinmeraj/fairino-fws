@@ -32,6 +32,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import json
+import logging
 import os
 import re
 import socket
@@ -44,6 +45,7 @@ from typing import Any
 
 from . import frames
 from .finite import Withheld
+from .status_loss import FeedLoss
 from .trust import (
     AGREED,
     MATCHES_TO_CONFIRM,
@@ -51,10 +53,15 @@ from .trust import (
     kept_count,
 )
 
+log = logging.getLogger(__name__)
+
 PORT = 20005
 HEAD = b"\x5a\x5a"
 TAIL = b"\xa5\xa5"
 MAX_PKG = 4096
+#: How long the reader waits before it tries again, after an attempt that
+#: failed and after a connection that ended before it had lasted this long.
+RETRY_S = 2.0
 
 T_OUTPUT_CONFIG = 0x01
 T_START = 0x02
@@ -499,7 +506,23 @@ class CndeTrust:
 
 class CndeTelemetry:
     """Background CNDE reader with the same snapshot interface as
-    fws.telemetry.Telemetry, so the gateway can use either."""
+    fws.telemetry.Telemetry, so the gateway can use either.
+
+    When a connection that carried frames ends, the reader says so: a line
+    in the log with the reason, `last_loss` in the snapshot, and a second
+    line when frames come again, with how long the stream stood still
+    (fws/status_loss.py).
+
+    After a connection that had lasted RETRY_S, the next attempt is made at
+    once. The reader used to wait RETRY_S first, and on an FR20 that made a
+    second of silence into 3.09 s without status (robot software 3.9.8,
+    28 Dec 2026, docs/cnde.md). CNDE takes several clients, so there is no
+    place to wait for. The attempt made at once is given up when the next
+    one is due, and that one comes when it always came, RETRY_S after the
+    loss: the attempt at once takes the place of a wait, and status is
+    never away for longer than it was before. A connection that ends young
+    is waited for as before, so a feed that keeps ending is not asked for
+    in a loop."""
 
     source = "cnde"
 
@@ -523,13 +546,16 @@ class CndeTelemetry:
             "not_finite": [], "not_finite_frames": 0,
             "program_state": None, "raw_program_state": None, "ts": None,
             "fields": None,
-            "refused_fields": [], "type_notes": [], "error": None}
+            "refused_fields": [], "type_notes": [], "error": None,
+            "last_loss": None}
         self._raw: collections.deque[tuple[float, bytes]] = collections.deque(
             maxlen=64)
         self._arrivals: collections.deque[float] = collections.deque(maxlen=50)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._sock: socket.socket | None = None
+        #: What became of the connection before. The reader's thread only.
+        self._losses = FeedLoss("CNDE", log)
         #: Set once a configuration has been accepted at least once. Until
         #: then a failure may mean "this controller has no CNDE".
         self.ever_configured = False
@@ -600,10 +626,13 @@ class CndeTelemetry:
 
     # -- protocol ----------------------------------------------------------
     def _await_message(self, sock: socket.socket, split: Splitter,
-                       timeout_s: float, first: list) -> tuple[int, str]:
+                       timeout_s: float, first: list,
+                       give_up_at: float | None = None) -> tuple[int, str]:
         """Wait for the controller's message reply. Data frames that arrive
-        first are kept in `first` for the reader."""
+        first are kept in `first` for the reader. Not past `give_up_at`."""
         deadline = time.monotonic() + timeout_s
+        if give_up_at is not None:
+            deadline = min(deadline, give_up_at)
         while time.monotonic() < deadline:
             sock.settimeout(max(0.05, deadline - time.monotonic()))
             try:
@@ -619,11 +648,13 @@ class CndeTelemetry:
                     first.append(data)
         raise TimeoutError("no reply from the controller")
 
-    def configure(self, sock: socket.socket, split: Splitter
+    def configure(self, sock: socket.socket, split: Splitter,
+                  give_up_at: float | None = None
                   ) -> tuple[Decoder, list[bytes]]:
         """Send the output config, dropping fields the controller refuses
         (newer names on an older release), then start. Returns the decoder
-        for the accepted fields and any data frames already received."""
+        for the accepted fields and any data frames already received. With
+        `give_up_at` (time.monotonic()) no reply is waited for past it."""
         fields = self.wanted
         refused: list[str] = []
         early: list[bytes] = []
@@ -632,12 +663,14 @@ class CndeTelemetry:
             sock.sendall(pack(T_OUTPUT_CONFIG,
                               config_payload(self.period_ms, fields), count))
             count += 1
-            kind, text = self._await_message(sock, split, 3.0, early)
+            kind, text = self._await_message(sock, split, 3.0, early,
+                                             give_up_at)
             if kind == MSG_SUCCESS:
                 fields, notes = reconcile(fields, text)
                 decoder = Decoder(fields)
                 sock.sendall(pack(T_START, b"", count))
-                kind, text = self._await_message(sock, split, 3.0, early)
+                kind, text = self._await_message(sock, split, 3.0, early,
+                                                 give_up_at)
                 if kind != MSG_SUCCESS:
                     raise CndeRefused(kind, text)
                 self._set(fields=[f.cnde for f in fields],
@@ -662,26 +695,41 @@ class CndeTelemetry:
 
     # -- reader ------------------------------------------------------------
     def _run(self) -> None:
+        #: While an attempt is made at once: when the next one is due,
+        #: which is when the reader would have made its first before.
+        due: float | None = None
         while not self._stop.is_set():
             sock = None
+            #: When this connection's configuration was accepted.
+            up_at: float | None = None
             try:
                 self.attempts += 1
+                timeout = self.connect_timeout_s
+                if due is not None:
+                    timeout = max(0.05, min(timeout, due - time.monotonic()))
                 sock = socket.create_connection(
-                    (self.ip, self.port), timeout=self.connect_timeout_s)
+                    (self.ip, self.port), timeout=timeout)
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 self._sock = sock
                 split = Splitter()
-                decoder, early = self.configure(sock, split)
+                decoder, early = self.configure(sock, split, due)
                 self.ever_configured = True
-                self.links += 1
-                self._set(connected=True, error=None)
+                with self._lock:
+                    self.links += 1
+                    self._state.update(connected=True, error=None)
+                up_at = time.monotonic()
+                self._losses.up(self.links)
                 for data in early:
                     self._on_data(decoder, data)
                 # Ten periods of silence is a dead feed.
                 quiet_s = max(1.0, 10 * self.period_ms / 1000.0)
                 sock.settimeout(quiet_s)
                 while not self._stop.is_set():
-                    chunk = sock.recv(MAX_PKG)
+                    try:
+                        chunk = sock.recv(MAX_PKG)
+                    except TimeoutError:
+                        raise ConnectionError(
+                            f"no data for {quiet_s:g} s") from None
                     if not chunk:
                         raise ConnectionError(
                             "controller closed the CNDE connection")
@@ -696,14 +744,29 @@ class CndeTelemetry:
                 if isinstance(e, ConnectionRefusedError):
                     self.refused += 1
                 self._set(connected=False, error=f"{type(e).__name__}: {e}")
+                if up_at is not None and not self._stop.is_set():
+                    loss = self._losses.ended(str(e) or type(e).__name__)
+                    if loss is not None:
+                        self._set(last_loss=loss)
             finally:
                 self._sock = None
                 if sock is not None:
                     with contextlib.suppress(OSError):
                         sock.close()
-            # Until a configuration has been accepted once, retry_s; then
-            # the usual back-off.
-            if self._stop.wait(2.0 if self.ever_configured else self.retry_s):
+            now = time.monotonic()
+            if up_at is not None and now - up_at >= RETRY_S:
+                # A connection that had lasted: the next attempt at once.
+                wait, due = 0.0, now + RETRY_S
+            elif due is not None:
+                # The attempt made at once is over without a connection
+                # that lasted: the next one when it always came.
+                wait, due = max(0.0, due - now), None
+            elif self.ever_configured:
+                wait = RETRY_S
+            else:
+                # Until a configuration has been accepted once.
+                wait = self.retry_s
+            if self._stop.wait(wait):
                 return
 
     def _on_data(self, decoder: Decoder, data: bytes) -> None:
@@ -745,7 +808,10 @@ class CndeTelemetry:
             or levels.get("joint_torque") == frames.DOCUMENTED))
         dynamics = {k: held.take(name, vals.get(k))
                     for k, name in _DYNAMICS_NAMED}
+        back = self._losses.frame()
         with self._lock:
+            if back is not None:
+                self._state["last_loss"] = back
             self._arrivals.append(now)
             span = now - self._arrivals[0]
             self._state.update(

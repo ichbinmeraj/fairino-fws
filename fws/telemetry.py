@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import logging
 import socket
 import struct
 import threading
@@ -30,7 +31,10 @@ from typing import Any
 from . import frames
 from .finite import Withheld
 from .frames import FRAME_OVERHEAD, HEADER, MAX_FRAME_LEN, MIN_FRAME_LEN
+from .status_loss import FeedLoss
 from .trust import FieldTrust
+
+log = logging.getLogger(__name__)
 
 FRAME_LEN = 433          # v3.8.5.1; kept for the fake controller and tests
 _L433 = frames.LAYOUTS[FRAME_LEN]
@@ -56,6 +60,9 @@ TORQUE_SCALE = 1000.0
 # A snapshot older than this is not the present. Frames arrive every 0.1 s by
 # default, so this allows a few to go missing before values count as unknown.
 FRESH_S = 0.5
+# A stream with no data for this long is taken as ended. Also how long a
+# connect may take.
+QUIET_S = 5.0
 RAW_KEEP = 64            # raw frames kept for GET /telemetry/raw
 # The counter's step is taken from this many consecutive frames, once this
 # share of them agree.
@@ -77,7 +84,14 @@ _STATUS = ("error_code", "robot_mode", "tool_num", "prog_total_line",
 
 class Telemetry:
     """Background reader; receive-only: it never sends on the socket. It does
-    not half-close it either, which 3.9.8 answers by closing the stream."""
+    not half-close it either, which 3.9.8 answers by closing the stream.
+
+    When a connection that carried frames ends, the reader says so: a line
+    in the log with the reason, `last_loss` in the snapshot, and a second
+    line when frames come again, with how long the stream stood still
+    (fws/status_loss.py). Its wait before the next connection is as it
+    was: the port serves one client, and whether a controller takes a new
+    one at once was not measured."""
 
     source = "8083"
 
@@ -95,7 +109,9 @@ class Telemetry:
             "joints": None, "tcp": None, "joint_torque": None, "ft": None,
             "ft_unconfirmed": None, "joint_torque_unconfirmed": None,
             "not_finite": [], "not_finite_frames": 0,
-            "program_state": None, "ts": None}
+            "program_state": None, "ts": None, "last_loss": None}
+        #: What became of the connection before. The reader's thread only.
+        self._losses = FeedLoss("8083", log)
         self._raw: collections.deque[tuple[float, bytes]] = collections.deque(
             maxlen=RAW_KEEP)
         # The frame counter's steps, to learn its stride; and when the last
@@ -199,11 +215,12 @@ class Telemetry:
     def _run(self) -> None:
         buf = b""
         sock = None
+        quiet_s = QUIET_S
         while not self._stop.is_set():
             try:
                 if sock is None:
                     sock = socket.socket()
-                    sock.settimeout(5)
+                    sock.settimeout(quiet_s)
                     sock.connect((self.ip, self.port))
                     # Receive-only by never sending: this module has no send
                     # on this socket (tests/test_telemetry_stream.py checks).
@@ -215,8 +232,13 @@ class Telemetry:
                     # the gap across a reconnect is not a count of lost frames.
                     self.links += 1
                     self._set(connected=True, error=None, counter=None)
+                    self._losses.up(self.links)
 
-                chunk = sock.recv(4096)
+                try:
+                    chunk = sock.recv(4096)
+                except TimeoutError:
+                    raise ConnectionError(
+                        f"no data for {quiet_s:g} s") from None
                 if not chunk:
                     raise ConnectionError("controller closed the stream")
                 buf += chunk
@@ -240,6 +262,10 @@ class Telemetry:
 
             except Exception as e:
                 self._set(connected=False, error=f"{type(e).__name__}: {e}")
+                if not self._stop.is_set():
+                    loss = self._losses.ended(str(e) or type(e).__name__)
+                    if loss is not None:
+                        self._set(last_loss=loss)
                 if sock:
                     with contextlib.suppress(Exception):
                         sock.close()
@@ -323,7 +349,10 @@ class Telemetry:
 
         counter = frame[2]
         now = time.time()
+        back = self._losses.frame()
         with self._lock:
+            if back is not None:
+                self._state["last_loss"] = back
             prev = self._state.get("counter")
             if prev is not None and self._state.get("frame_len") == n:
                 self._steps.append((counter - prev) % 256)

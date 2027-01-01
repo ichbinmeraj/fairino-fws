@@ -21,7 +21,7 @@ note" is the note the section "Safety review" below asks for.
 pip install -e ".[dev]"
 pytest -q -n 4                  # runs entirely against the simulator, no robot
 ruff check fws fws_console tools tests      # must be clean
-mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py fws/finite.py
+mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fws/frames.py fws/trust.py fws/access.py fws/finite.py fws/status_loss.py
 ```
 
 CI runs the tests on Python 3.11, 3.12 and 3.13, and ruff and mypy on 3.12.

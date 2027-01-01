@@ -21,6 +21,40 @@
   says so now, and the new tests have a server that acknowledges late. What
   the gateway sends is the same, byte for byte. Only the moment at which
   the body of a request leaves has changed.
+- The gateway says when its status connection ends, and a CNDE feed is
+  back sooner. On an FR20 on robot software 3.9.8 the status stream stood
+  still for 3.09 s right after a program start, in 2 of 15 starts on
+  28 Dec 2026 (gateway 0.1.0a25 and 0.1.0a28), and the log had no line of
+  it. The CNDE reader takes a feed that is silent for a second as ended,
+  and it then waited two seconds before it connected again. With the time
+  a new connection takes, that fits the 3.09 s.
+  - When a connection that carried frames ends and nobody asked for that,
+    both readers, of CNDE and of the 8083 frame, write a warning with the
+    reason, and a second one when frames come again, with how long the
+    stream stood still. `GET /api/v1/system/health` keeps the last such
+    loss as `status_connection_last_loss`
+    ([docs](docs/events-and-observability.md#when-the-status-connection-ends)).
+    A connection that carried no frame is no loss.
+  - After a CNDE connection that had lasted two seconds, the next attempt
+    is made at once. If the controller has not accepted it two seconds
+    after the loss, it is given up and the next attempt is made then,
+    which is when the first one was made before. So the gateway asks no
+    later than it did. On the simulator, in five runs each, a feed that
+    went silent was back after 1.04 to 1.05 s where it took 3.04 to
+    3.05 s, and one that the controller closed after 0.05 s where it took
+    2.05 s.
+  - The reader of the 8083 frame keeps its wait of two seconds: that port
+    serves one client.
+
+  After a new status connection the speed is "not known" as before:
+  nothing in the stream says that the controller did not restart.
+  `stream_error`, in health and in the robot's status, reads
+  `ConnectionError: no data for 1 s` for a CNDE feed that went silent,
+  where it read `TimeoutError: timed out`, and the same for the 8083
+  frame with 5 s. Whether the feed of that FR20 was silent or closed,
+  why, and whether that controller takes a new connection at once are not
+  known: the log will say the first the next time, and the attempt at
+  once has run on the simulator only.
 
 ## [0.1.0a29] — 2026-12-30
 

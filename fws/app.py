@@ -1837,6 +1837,12 @@ def health():
         # one. A controller that restarts cannot keep its connection, so a
         # number that has gone up is a stream that was made again.
         "status_connection": _status_connection(),
+        # What became of the status connection before: the last one that
+        # carried frames and ended without being asked to. Its number, why
+        # it ended, how long it had lasted, and how long the stream stood
+        # still until frames came again (None while none has come). None
+        # while no connection was lost since the gateway started.
+        "status_connection_last_loss": t.get("last_loss"),
         "telemetry_source_decision": t.get("source_decision"),
         # With robot.telemetry_source auto: why CNDE is not the source
         # while the 8083 frame stands in, and that it is asked again.

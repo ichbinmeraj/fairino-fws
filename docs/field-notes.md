@@ -184,6 +184,16 @@ The FR20 went from 3.8.1.1 to 3.9.8 through 3.8.2.1 in December 2026.
   that was set through the gateway on 3.9.8, in automatic mode with no
   program running, and nowhere else. It never takes either value as the
   speed.
+- The CNDE status stream can stand still right after a program start. On
+  an FR20 on 3.9.8 it did for 3.09 s, in 2 of 15 starts on one day (28 Dec
+  2026). The gateway of that day took a feed as ended after a second
+  without data and waited two more before it connected again, which fits
+  the 3.09 s, and it logged nothing, so whether the controller's feed was
+  silent or closed is not known. From 0.1.0a30 the gateway says which, and
+  for how long the stream stood still
+  ([When the status connection ends](events-and-observability.md#when-the-status-connection-ends)).
+  A client that stops a program when it gets no fresh status for two
+  seconds stops it then.
 - A wrong payload weakens collision detection and force control. From the 3.9
   SDKs a payload is numbered and tied to a tool.
 - In hand-guide mode, a joint reaching its soft limit raised fault 3/6, and
