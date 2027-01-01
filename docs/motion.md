@@ -380,6 +380,30 @@ same check automatically unless you pass `skip_validation: true` with a
 `validation_note` (recorded in the audit log); a failed target blocks the
 run with 409 and the list of failures.
 
+**A check that could not be made is not a report.** The check asks the
+controller for its soft limits once, for inverse kinematics of every move
+that goes to its pose, and for forward kinematics of every joint move. When
+one of those questions gets no answer, the check ends there: `validate`
+answers 503 with what became of the question, and nothing is counted as
+failed or left unchecked. `run` answers 503 as well and says that the
+program was not started; it gives no advice to skip the check, because the
+check found nothing. When the program's text cannot be read back for the
+check, both answer 502. If a stop has run since the start was asked for,
+`run` answers as every command does that a stop overtook: 409 with
+`detail.code` `overtaken_by_stop`. Ask again if the check or the start is
+still wanted: the gateway does not ask the controller a second time by
+itself.
+
+Up to 0.1.0a28 a kinematics question that got no answer was taken for an
+answer. A move to a pose was reported as `unreachable: no
+inverse-kinematics solution`, which refused the start with 409 and the
+advice to resend with `skip_validation`. A joint move was listed as
+unchecked, which refuses no start. Seen on an FR20 on robot software 3.9.8
+(28 Dec 2026): 2 of 94 targets of a program were failed at a start, one
+after the controller had answered the question with `HTTP 408 Request
+Timeout`, the other after the gateway had ended the read itself for a
+stop. The same program passed all 94 twice about ten minutes later.
+
 !!! note "`unchecked` is the part nobody verified"
     Validation can only check literal targets. Point names, computed poses and
     arcs cannot be solved statically — they land in `unchecked`, not `failed`.

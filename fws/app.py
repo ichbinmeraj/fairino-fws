@@ -96,6 +96,8 @@ from .profile_api import build as build_profile_api
 from .programs_api import build as build_programs_api
 from .prompt_api import TemplateBuilder
 from .prompt_api import build as build_prompt_api
+from .push_setting import PushSetting
+from .push_setting_api import build as build_push_setting_api
 from .recorder import FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .records import RecordStore
@@ -479,12 +481,61 @@ def _note_slow_call(link: RobotDriver, method: str, held_s: float) -> None:
                     held_s=round(held_s, 3))
 
 
+#: How many answers with an HTTP error get a line in the journal, for one
+#: driver. A device that answers every call so is no controller, and what
+#: it sends must not fill the journal. Each one is counted and published
+#: all the same.
+HTTP_ERRORS_SAID = 50
+
+
+def _note_http_error(link: RobotDriver, note: dict[str, typing.Any],
+                     nth: int) -> None:
+    """The controller's own server answered a call with an HTTP status
+    that is not 200 (RobotDriver._http_error_of). What the answer held goes
+    to the journal and to the event stream, for whoever asks later why it
+    came: the status alone has not said.
+
+    The journal's line is one line whatever the answer held. Its reason,
+    headers and body are text from outside, so they are written as JSON,
+    in which a line feed or a control character is an escape.
+
+    Only for the driver the process holds, as in _note_slow_call."""
+    if link is not driver:
+        return
+    said = {k: note[k] for k in ("method", "status", "reason", "after_s",
+                                 "headers", "body", "body_bytes")}
+    with contextlib.suppress(Exception):
+        bus.publish("driver.http_error", **said)
+    with contextlib.suppress(Exception):
+        if nth <= HTTP_ERRORS_SAID:
+            print("[robot] the controller answered a call with an HTTP "
+                  f"error: {json.dumps(said)}", flush=True)
+        if nth == HTTP_ERRORS_SAID:
+            print(f"[robot] that was HTTP error answer number {nth} since "
+                  "this gateway started. Further ones are counted and not "
+                  "written here: GET /api/v1/system/health has the count, "
+                  "and each is the event driver.http_error.", flush=True)
+
+
+def _http_errors_told() -> dict[str, typing.Any]:
+    """What GET /system/health says of them: how many, how many with each
+    status, and of the last one the call, the status and when. Not what
+    the answer held: health is read without a key, and that is whatever a
+    device at the controller's address sent."""
+    kept = driver.http_errors
+    last = kept["last"]
+    return {"count": kept["count"], "by_status": dict(kept["by_status"]),
+            "last": last and {k: last[k] for k in (
+                "method", "status", "reason", "after_s", "at")}}
+
+
 def _make_telemetry() -> typing.Any:
     """The status reader, with its evidence store, wired to the driver so
     commands the gateway sends become evidence about the frame."""
     trust = FieldTrust(settings.server.data_dir / "telemetry_trust.json")
     link = driver
     link.on_slow = lambda method, held_s: _note_slow_call(link, method, held_s)
+    link.on_http_error = lambda note, nth: _note_http_error(link, note, nth)
     r = settings.robot
 
     def frame_reader() -> Telemetry:
@@ -830,6 +881,8 @@ control = ControlLock(on_lapse=_on_lease_lapse,
 # In memory only: a run of the gateway knows of no notice from the run
 # before it.
 start_notices = StartNotices()
+#: The push of the sanding jobs, where another program owns it.
+push_setting = PushSetting()
 
 
 def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
@@ -839,7 +892,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
     global poses, recorder, records, snapshots, sanding, cell
-    global path_store, global_speed, start_notices
+    global path_store, global_speed, start_notices, push_setting
     global modbus_pool, signals, signal_io, gripper, force_state
     global fault_evidence, torque_asked
     if new_settings is not None:
@@ -875,6 +928,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
                                    lambda: driver.firmware)
         # Nor does it know of a notice that was left with an earlier one.
         start_notices = StartNotices()
+        push_setting = PushSetting()
         keys = KeyStore(settings.auth.api_keys_file)
         capabilities = Capabilities(driver)
         LIMIT_MARGIN = settings.limits.limit_margin_deg
@@ -1860,6 +1914,10 @@ def health():
         # every other call wait, the stop path included.
         "slow_controller_calls": dict(driver.slow_calls,
                                       threshold_s=SLOW_CALL_S),
+        # Calls the controller's own server answered with an HTTP status
+        # that is not 200. What each answer held is in the journal and in
+        # the event driver.http_error.
+        "controller_http_errors": _http_errors_told(),
         # How often the gateway itself reads the position over RPC to check
         # the status frame (0 = never). Not readable elsewhere without the
         # config file.
@@ -2846,6 +2904,8 @@ app.include_router(build_sanding_api(
     get_signals=lambda: signal_io,
 ))
 register_open_path(SANDING_UI_PATH)
+app.include_router(build_push_setting_api(
+    lambda: push_setting, lambda: control, _audit))
 # Generic invoker and controller file manager. fws/invoke.py owns the gating
 # matrix; TYPED_ROUTE_OWNED keeps bounded commands reachable only via the typed
 # routes.

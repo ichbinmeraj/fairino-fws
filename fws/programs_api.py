@@ -391,8 +391,29 @@ RUN_GATES: list[Any] = []
 # Set by build(): `check_path(name)` checks a program's literal targets in
 # the text read back from the controller, `check_source(text)` in a text that
 # has not been sent yet. Other routers use them so that every path check in
-# the gateway applies the same limits.
+# the gateway applies the same limits. Both take `not_done`, what is not
+# done when the check cannot be made, and raise NotChecked then.
 HOOKS: dict[str, Any] = {}
+
+
+class NotChecked(HTTPException):
+    """A path check that could not be made: the program's text was not
+    read back from the controller (502), or a question of the check to the
+    controller got no answer (503). Neither is a finding about the
+    program, so there is no report: nothing failed, nothing is left
+    unchecked, and nothing goes on record.
+
+    It is an HTTPException, so a route that does nothing about it answers
+    with it. Its text begins with what was not done for it, in the words
+    of whoever asked for the check."""
+
+
+def _no_answer(not_done: str, e: Exception) -> NotChecked:
+    """The answer to a check that ended at a question nobody answered."""
+    return NotChecked(503, (
+        f"{not_done}: a question of the path check to the controller got "
+        f"no answer ({str(e).rstrip('.')}). That is not a finding about "
+        f"the program. Ask again if it is still wanted."))
 
 
 def _run_gates(name: str) -> dict[str, Any]:
@@ -789,21 +810,35 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
               actor=_who(x_fws_control_token))
         return {"cleared": name, "was": was.as_dict() if was else None}
 
-    def _check_path(name: str) -> dict[str, Any]:
+    def _check_path(name: str, *,
+                    not_done: str | None = None) -> dict[str, Any]:
         """Check every literal motion target in a program, in the text the
-        controller gives back for it: that copy is what is loaded and run."""
+        controller gives back for it: that copy is what is loaded and run.
+
+        `not_done` is what is not done when the check cannot be made, in
+        the words of whoever asks for it: a start says that its program
+        was not started. NotChecked begins with it."""
         try:
             src = download_lua(get_driver(), name).decode("utf-8", "replace")
         except (TransferError, RobotError) as e:
-            raise HTTPException(502, (
-                f"cannot validate {name}: its source could not be read "
-                f"back from the controller ({e})")) from e
-        return _check_source(src)
+            raise NotChecked(502, (
+                f"{not_done or f'cannot validate {name}'}: its source could "
+                f"not be read back from the controller ({e})")) from e
+        return _check_source(src,
+                             not_done=not_done or f"{name} was not checked")
 
-    def _check_source(src: str) -> dict[str, Any]:
+    def _check_source(src: str, *,
+                      not_done: str = "the program was not checked"
+                      ) -> dict[str, Any]:
         """Check every literal motion target in a program's text. Sends no
         motion and writes nothing: GetInverseKin and GetForwardKin are
-        calculations on the controller."""
+        calculations on the controller.
+
+        A question of the check that got no answer ends it (NotChecked,
+        503): the soft limits, or the kinematics of one target. The check
+        used to go on past a lost kinematics question and report the
+        target as one that cannot be reached, or as a joint move it could
+        not compare, which holds no start."""
         d = get_driver()
 
         def ik(pose):
@@ -812,15 +847,19 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         current = None
         with contextlib.suppress(RobotError):
             current = d._call("GetActualTCPPose", 1)[1:]
-        return validate_path(
-            src, inverse_kin=ik, forward_kin=d.forward_kin,
-            joint_limits=d.joint_limits, current_pose=current,
-            limit_margin_deg=get_settings().limits.limit_margin_deg,
-            # pathcheck has always supported the floor; nothing passed it, so
-            # a configured z_floor_mm silently protected nothing.
-            z_floor=get_settings().limits.z_floor_mm,
-            zone_check=(get_zone_guard().program_checker()
-                        if get_zone_guard is not None else None))
+        try:
+            return validate_path(
+                src, inverse_kin=ik, forward_kin=d.forward_kin,
+                joint_limits=d.joint_limits, current_pose=current,
+                limit_margin_deg=get_settings().limits.limit_margin_deg,
+                # pathcheck has always supported the floor; nothing passed
+                # it, so a configured z_floor_mm silently protected nothing.
+                z_floor=get_settings().limits.z_floor_mm,
+                zone_check=(get_zone_guard().program_checker()
+                            if get_zone_guard is not None else None),
+                not_answered=(TransportError,))
+        except TransportError as e:
+            raise _no_answer(not_done, e) from e
 
     HOOKS["check_path"] = _check_path
     HOOKS["check_source"] = _check_source
@@ -836,6 +875,12 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         `unchecked` before trusting `safe_to_run`: point names, computed
         poses and a joint move whose joints and pose are two places cannot
         be passed.
+
+        A check that could not be made gives no report. 503: a question of
+        the check to the controller got no answer, its soft limits or the
+        kinematics of one target. 502: the program's text could not be read
+        back. Neither is a finding about the program: nothing failed and
+        nothing is unchecked. Ask again.
         """
         name = _safe_name(name)
         report = _check_path(name)
@@ -894,6 +939,17 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
         A Lua program commands motion directly on the controller: the gateway's
         jog bounds, step limits and IK pre-flight do not apply.
 
+        Its literal targets are checked first, as POST
+        /programs/{name}/validate checks them, unless `skip_validation` is
+        set. A target that fails refuses the start: 409, with the failures.
+        A check that could not be made refuses it as well, and is no
+        finding about the program: 503 when a question of the check to the
+        controller got no answer, 502 when the program's text could not be
+        read back. Both say that the program was not started. Where a stop
+        has run since the start was asked for, the answer is the one of a
+        command that a stop overtook: 409, `detail.code`
+        `overtaken_by_stop`.
+
         `running` and `seen_running` say whether the program was seen
         running right after the start. When the controller does not answer
         the start itself, or its answer cannot be read, the start is not
@@ -948,7 +1004,20 @@ def build(get_driver, get_settings, get_caps, get_control, audit,
             audit("execution.validation_skipped", program=loaded,
                   reason=req.validation_note or "(none given)")
         else:
-            report = _check_path(loaded.rsplit("/", 1)[-1])
+            try:
+                report = _check_path(loaded.rsplit("/", 1)[-1],
+                                     not_done=f"{loaded} was NOT started")
+            except NotChecked as e:
+                # A stop takes the link from a read that is on the wire,
+                # and that read can be a question of this check (503). The
+                # start is then one that a stop overtook, and is answered
+                # as one: it would not have gone out after the stop,
+                # whatever the check came to. The program's text is
+                # fetched with a command, which is refused by itself after
+                # a stop and keeps its own name in the answer (502).
+                if e.status_code == 503:
+                    d.not_overtaken("ProgramRun")
+                raise
             if report["failed"]:
                 raise HTTPException(409, {
                     "message": (f"{loaded} was NOT started: "
