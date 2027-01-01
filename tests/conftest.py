@@ -88,8 +88,15 @@ def _no_state_left_by_the_last_test():
     A third would: a notice left on the start of a program
     (fws/start_notice.py), which refuses the next test's start with 409.
 
-    Start every test with nobody in control, an empty, unfailed trail and
-    no notice on any program.
+    And a fourth: the link to a sander on the network, which a gateway
+    closes when it shuts down. A test that never runs the gateway's start
+    and shutdown leaves the link open, and the thread that reads its feed
+    goes on trying the address of a box that is gone. Whatever answers
+    there later, the box of another test for one, would be written into
+    that test's log and onto its event bus as a feed that is back.
+
+    Start every test with nobody in control, an empty, unfailed trail, no
+    notice on any program and no link to a sander.
     """
     import sys
 
@@ -104,6 +111,7 @@ def _no_state_left_by_the_last_test():
             app_mod.audit.sink_last_error = None
             with app_mod.start_notices._lock:
                 app_mod.start_notices._items.clear()
+            app_mod.sanding_routes.close_link()
 
     clear()
     yield

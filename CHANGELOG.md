@@ -3,6 +3,44 @@
 ## [Unreleased]
 
 ### Added
+- **A sander's feed that is lost says so.** The live values of a sander on
+  the network come over one connection to its box. When the network ended
+  it, or the box sent nothing on it for five seconds, `live.feed` in
+  `GET /sanding/sander` read `feed lost: ...` and the gateway connected
+  again by itself. That was all: the log had no line of it and the event
+  stream no event. On a cell with an OnRobot Sander a feed read "lost" on
+  the day after, and nothing said since when.
+
+  Now the log has one line when the feed is lost, with for how long
+  messages had come, how many, and the reason, and one more when messages
+  come again, with how long the feed stood still. The tries to come back
+  write nothing. `live` counts the losses (`feed_losses`) and keeps the
+  last one (`feed_last_loss`: its number, when, the reason, `lasted_s`,
+  `messages` and `stood_still_s`), and the event stream has
+  `sander.feed_lost` and `sander.feed_back`. A feed that has not come up
+  since the gateway made its link, as with a box that is off when the
+  gateway starts, is no loss: the log says it once, and once more when the
+  feed comes. Of a feed that comes and goes, six losses within an hour are
+  written and published, each with its end. The state counts the rest, and
+  one line and the event `sander.feed_unsteady` say that they are left
+  out, once an hour at most: the gateway keeps every event on disk.
+
+  A gateway that shuts down now closes its link to the box. Until now the
+  link, and the thread that reads its feed, outlived the run that made
+  them. That matters to a process that runs more than one gateway, a test
+  suite for example: the box of one run going away would have been written
+  into the log, and onto the event stream, of the next.
+
+  Two things in what `live.feed` says changed on the way. A network error
+  that has no text reads as its kind, `feed lost: TimeoutError`; it read
+  `feed lost: ` with nothing behind it. And the reason is one line of at
+  most 280 characters, as that of a `feed error` already was.
+
+  Not covered: a connection that stays and carries no message of the
+  sander is no loss, and `live.feed` reads `connected` then. Whether the
+  values are current is what `live.fresh` and `live.age_s` say. Nothing is
+  sent to a sander or to a controller for any of this. Run on the
+  simulator only, with the stand-in for the box.
 - **What an HTTP error answer of the controller held is kept.** The
   controller's own server has answered calls with `HTTP 408 Request
   Timeout` on an FR20 on robot software 3.9.8: a program load and the read
