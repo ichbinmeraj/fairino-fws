@@ -10,6 +10,18 @@ from fws import app as app_mod
 from fws import config as config_mod
 from fws.recorder import FlightRecorder
 
+#: What a measured rate has to beat to be more than the default of 10 Hz,
+#: and what the default has to stay under.
+#:
+#: A rate is measured over half a second or a second, so a moment in which
+#: the machine stands still is in it whole. The floors were 30 for the cap
+#: of 40 and 22 for 30 Hz, which left room for 0.14 s of that. A shared
+#: runner took more: 29.92 for the cap (GitHub, Python 3.12, 1 Jan 2027).
+#: What these tests are for is that a rate that was asked for is not the
+#: default; the exact pause for each is held without a clock, in
+#: test_the_pause_between_two_frames_is_always_a_time.
+MORE_THAN_THE_DEFAULT = 13
+
 
 def _settings(fake, tmp_path, **extra):
     return config_mod.load(**{
@@ -37,10 +49,12 @@ def test_the_state_stream_pushes_at_the_rate_asked_up_to_the_cap(
     app_mod.create_app(_settings(fake, tmp_path,
                                  **{"server.state_stream_max_hz": 40}))
     with TestClient(app_mod.app) as c:
-        assert _rate(c, "", 10) < 13            # 10 Hz unless asked
-        assert _rate(c, "?hz=30", 30) > 22
+        # 10 Hz unless asked
+        assert _rate(c, "", 10) < MORE_THAN_THE_DEFAULT
+        assert _rate(c, "?hz=30", 30) > MORE_THAN_THE_DEFAULT
         assert _rate(c, "?hz=500", 40) < 48     # capped at 40
-        assert _rate(c, "?hz=abc", 10) < 13     # nonsense means the default
+        # nonsense means the default
+        assert _rate(c, "?hz=abc", 10) < MORE_THAN_THE_DEFAULT
 
 
 @pytest.mark.parametrize("asked", ["nan", "NaN", "-nan", "+NaN"])
@@ -55,7 +69,7 @@ def test_a_rate_that_is_not_a_number_is_the_default(fake, tmp_path, asked):
     app_mod.create_app(_settings(fake, tmp_path,
                                  **{"server.state_stream_max_hz": 40}))
     with TestClient(app_mod.app) as c:
-        assert _rate(c, f"?hz={asked}", 10) < 13
+        assert _rate(c, f"?hz={asked}", 10) < MORE_THAN_THE_DEFAULT
 
 
 @pytest.mark.parametrize("asked, hz", [
@@ -72,7 +86,9 @@ def test_the_pause_between_two_frames_is_always_a_time(asked, hz):
 
 
 @pytest.mark.parametrize("asked, floor, top", [
-    ("inf", 30, 48), ("Infinity", 30, 48), ("1e999", 30, 48),   # the cap
+    ("inf", MORE_THAN_THE_DEFAULT, 48),                         # the cap
+    ("Infinity", MORE_THAN_THE_DEFAULT, 48),
+    ("1e999", MORE_THAN_THE_DEFAULT, 48),
     ("-inf", 0.5, 1.6), ("-1e999", 0.5, 1.6), ("0", 0.5, 1.6),  # the floor
 ])
 def test_a_rate_beyond_every_number_is_clamped_like_any_other(

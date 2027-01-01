@@ -33,6 +33,56 @@
   the status. What a controller sends there is not on record, so a body in
   a test is made up. Run on the simulator only.
 
+### Changed
+- A program start whose answer was lost says whether the program runs. On
+  an FR20 on robot software 3.9.8 (28 Dec 2026, seen once) the controller's
+  own server answered a `ProgramRun`, sent a few seconds after a load that
+  it had answered, with `HTTP 408 Request Timeout`. The gateway answered
+  `502` with "ProgramRun: ProgramRun: the answer could not be read (HTTP
+  408 Request Timeout). It is not known whether the controller carried it
+  out." The program did not run, and the same start was taken about ten
+  minutes later. Whoever had asked for the start was left to find out
+  whether the arm moves.
+
+  Now the gateway looks for the program as it does after a start that was
+  answered, for the same 1.5 s. Seen running or paused, the program runs,
+  whatever became of the answer: the start is answered `200` as any start
+  is, with `start_answered: false` and a `note` that says so. Not seen
+  running, the answer is `503`: "...In the 1.5 s after it the program was
+  not seen running: the controller reports it as stopped. Whether the
+  controller starts it later is not known. The start was not sent again.
+  Read GET /api/v1/execution before another start." Where the program's
+  state cannot be read either, it says that, and to treat the arm as
+  moving until `GET /api/v1/execution` says what the program is doing. The
+  start is not sent a second time: a command is sent once. This holds for
+  `POST /execution/run` and `POST /programs/{name}/select`, and for the
+  start that a replay makes and that a go-to makes for a move of a degree
+  or more.
+
+  **For a client, on an update.** A start that was not answered, or whose
+  answer could not be read, answers `503` where it answered `502`, also
+  for a client that takes `seen_running: false` for an answer: a start
+  that was answered and not seen running may have finished at once, and
+  one that was not answered may not have been taken at all. A start that
+  was not sent (no connection, the driver busy, the controller taken for
+  unreachable) answers `503` as well. So does a start that nobody looks
+  for afterwards (switching force control off, a go-to of less than a
+  degree), which keeps "It is not known whether the controller carried it
+  out." A start the controller refuses is `502` as before. The call's
+  name stands once in each of these messages; it stood twice. The answer
+  to a start has two more keys, `start_answered` and `note`, and only
+  where the start's own answer was lost and the program was seen running.
+  Every start of `run` and `select` that fails leaves a line
+  `execution.run_failed` in the audit log, with the status and the words
+  it was answered with, and the line `execution.run` carries `answer_lost`
+  where the start's own answer was lost. One read follows where none did:
+  after a start that went out and was not answered, `GetProgramState`, as
+  after every start that was answered, for 1.5 s, each with at most 2 s
+  for its turn on the link and 2 s for the answer. A stop ends one that is
+  on the wire. The console shows the `503` as any refusal, and does not
+  show the `note` yet. All of this was run on the simulator only; what was
+  seen on an arm is the one start above.
+
 ### Fixed
 - A request to the controller is not held back for an acknowledgement.
   `http.client` writes a request in two parts, the header and then the

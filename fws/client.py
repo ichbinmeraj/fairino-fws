@@ -443,7 +443,11 @@ class FwsClient:
         this program. Pass the `id` of that notice as `start_notice_seen`
         only for a person who has read it and wants the start all the
         same. A notice that took its place in the meantime raises
-        `StartNotice` again, with that one."""
+        `StartNotice` again, with that one.
+
+        The answer has `start_answered: False` and a `note` when the
+        controller did not answer the start itself and the program was
+        seen running all the same."""
         self._check_lease()
         self.post(f"/api/v1/programs/{urllib.parse.quote(name)}/load")
         body: dict[str, Any] = {"confirm": True}
