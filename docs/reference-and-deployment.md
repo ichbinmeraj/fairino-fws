@@ -618,45 +618,52 @@ INFO:     127.0.0.1:39308 - "POST /api/v1/control HTTP/1.1" 201 Created
 
 | `access_log` | A line for |
 |---|---|
-| `changes`, unless you set another | a request that can change something, which is every method but GET, HEAD and OPTIONS; and a request that was refused or failed, which is every answer from 400 up. The keep-alive of a control lease (`POST /api/v1/control/heartbeat`) gets none while it goes well |
-| `all` | every request. Every version before this setting wrote that |
+| `all`, unless you set another | every request. Every version before this setting wrote that |
+| `changes` | a request that can change something, which is every method but GET, HEAD and OPTIONS; and a request that was refused or failed, which is every answer from 400 up. The keep-alive of a control lease (`POST /api/v1/control/heartbeat`) gets none while it goes well |
 | `off` | no request |
 
 The lines of a start and the gateway's own lines are written whichever it
 is. So is the web server's line for a WebSocket that opens. A request that
-failed therefore has two lines, as before: the server's, with the status and
-the address it came from, and the gateway's, with the reason. A key in a
-query string is struck out of a line (`key=REDACTED`), as before.
+failed therefore has two lines: the server's, with the status and the
+address it came from, and the gateway's, with the reason. A key in a query
+string is struck out of a line (`key=REDACTED`).
 
-A read that went well gets no line because programs and pages read the
-gateway all the time, and such a line says that nothing happened. One
+**Why set `changes`.** Programs and pages read the gateway all the time,
+and the line of a read that went well says that nothing happened. One
 console page left open on Operate while it held control caused 36 request
 lines in 30 seconds on the simulator, all of them reads and keep-alives that
-went well: about 100,000 lines a day. A journal has a size, and these lines
-fill it. On an FR20 cell the journal reached back less than ten hours when
-it was read on 1 Jan 2027, by the site's notes because of the request lines.
-Whether the gateway had written anything the evening before, when a device's
-feed was lost, could not be read there any more.
+went well: about 100,000 lines a day. With `changes` the same page caused
+none. A journal has a size, and these lines fill it. On an FR20 cell the
+journal reached back less than ten hours when it was read on 1 Jan 2027, by
+the site's notes because of the request lines. Whether the gateway had
+written anything the evening before, when a device's feed was lost, could
+not be read there any more.
+
+```toml
+[server]
+access_log = "changes"
+```
+
+or `FWS_SERVER__ACCESS_LOG=changes`.
+
+**Before you set it**, make sure that no program of yours reads request
+lines out of the journal: a monitor that counts them, or a client that
+looks there for other clients. At that cell one does. Before it starts a
+program it looks through the last half minute of request lines, to see
+whether a console page is open or another client is reading. With `changes`
+it would find no read and take that for quiet. That is why `all` stays what
+a gateway does unless told: a default that changed under such a program
+would have switched its check off without a word. A site that has to show
+who read what keeps `all` too, and gives its journal the room for it. A
+read that was refused for its key is written in every setting but `off`.
 
 A log without reads can be taken for a gateway that nobody asked. So
 `fws --check`, the lines of a start and `GET /api/v1/system/health`, under
 `config.access_log`, say which requests get a line:
 
 ```text
-  access_log       changes -- a read or a lease keep-alive that went well writes no line; every other request writes one
+  access_log       all -- every request writes a line (access_log = "changes" leaves out the reads that went well)
 ```
-
-To see every request for a while, for example to find out whether a client
-reaches the gateway at all, set `all` and restart:
-
-```toml
-[server]
-access_log = "all"
-```
-
-or `FWS_SERVER__ACCESS_LOG=all`. A site that has to show who read what
-keeps `all` for good, and gives its journal the room for it. A read that
-was refused for its key is written in every setting but `off`.
 
 The log is text for a person. Who commanded what is in the
 [audit trail](events-and-observability.md#get-apiv1events-the-audit-trail),

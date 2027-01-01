@@ -152,9 +152,10 @@ class TestTheCommand:
         and the rest as it was: an installer compares the lines of
         `fws --check` before and after an update.
 
-        `access_log` came in after `mqtt` when the log stopped having a
-        line for every request (tests/test_what_the_request_log_keeps.py).
-        Every other line is where it was."""
+        `access_log` came in after `mqtt` when a site could choose which
+        requests get a line in the log
+        (tests/test_what_the_request_log_keeps.py). Every other line is
+        where it was."""
         assert cli.main(["--check"]) == 0
         lines = capsys.readouterr().out.splitlines()
         keys = [line.split()[0] for line in lines[1:]]

@@ -8,8 +8,13 @@ gateway's computer reached back less than ten hours when it was read on
 gateway had written anything the evening before, when a device's feed was
 lost, could not be read there any more.
 
-So a request that is routine and went well gets no line unless the site asks
-for every one: `server.access_log`.
+So a site can leave out the line of a request that is routine and went
+well: `server.access_log = "changes"`. It is a setting a site turns on, and
+not what a gateway does unless told. The lines are read by programs too: at
+that cell a client looks through the last half minute of them before it
+starts a program, to see whether a console page is open or another client
+is reading. With no line for a read it would find nothing and take that for
+quiet. So nothing changes under a site that did not ask for it.
 """
 from __future__ import annotations
 
@@ -96,8 +101,11 @@ class TestWhichRequestsGetALine:
 
 
 class TestTheSetting:
-    def test_a_gateway_keeps_the_changes_unless_told(self):
-        assert config_mod.load().server.access_log == "changes"
+    def test_a_gateway_writes_every_request_unless_told(self):
+        """As every version before this setting did. A program that reads
+        the lines finds them after an update as it did before."""
+        assert config_mod.load().server.access_log == "all"
+        assert request_log.MODES[0] == "all"
 
     @pytest.mark.parametrize("word", request_log.MODES)
     def test_it_takes_each_of_the_three_words(self, word):
@@ -139,10 +147,13 @@ class TestWhereItIsShown:
         for mode, said in request_log.SAYS.items():
             assert said.lower().startswith(mode), said
         assert "read" in request_log.SAYS["changes"]
+        # Where every request is written, the line names the other word:
+        # a site finds the setting where it looks at its own log.
+        assert '"changes"' in request_log.SAYS["all"]
 
     def test_check_shows_it(self, capsys):
         assert cli.main(["--check"]) == 0
-        assert _shown(capsys.readouterr().out) == request_log.SAYS["changes"]
+        assert _shown(capsys.readouterr().out) == request_log.SAYS["all"]
 
     def test_check_shows_what_the_file_asks_for(self, tmp_path, capsys):
         path = tmp_path / "fws.toml"
@@ -151,9 +162,9 @@ class TestWhereItIsShown:
         assert _shown(capsys.readouterr().out) == request_log.SAYS["off"]
 
     def test_health_shows_it(self):
-        with harness.gateway(**{"server.access_log": "all"}) as g:
+        with harness.gateway(**{"server.access_log": "changes"}) as g:
             config = g.get("/api/v1/system/health").json()["config"]
-        assert config["access_log"] == request_log.SAYS["all"]
+        assert config["access_log"] == request_log.SAYS["changes"]
 
 
 class _Held(io.StringIO):
@@ -170,9 +181,9 @@ class _Held(io.StringIO):
 class TestTheStart:
     def test_its_lines_are_out_before_the_server_takes_over(self, monkeypatch):
         """The lines of a start stand in a buffer until something flushes
-        it. The server did, with its first request line, a moment later.
-        With no line for a read nothing does for as long as nothing
-        changes, so the start flushes its own lines."""
+        it. The server does, with its first request line. Where a read has
+        no line nothing does for as long as nothing changes, so the start
+        flushes its own lines."""
         import uvicorn
         stream = _Held()
         seen = {}
@@ -180,7 +191,7 @@ class TestTheStart:
         monkeypatch.setattr(
             uvicorn, "run", lambda *a, **kw: seen.update(out=stream.out))
         assert cli.main(["--simulator"]) == 0
-        assert _shown(seen["out"]) == request_log.SAYS["changes"]
+        assert _shown(seen["out"]) == request_log.SAYS["all"]
         assert "  try " in seen["out"], "the last line of a simulator start"
 
 
@@ -205,9 +216,10 @@ class TestTheGatewaysOwnLines:
     def test_each_goes_out_by_itself(self):
         """Where the output is a pipe, a line printed without a flush
         stands in a buffer until something else is written and flushed.
-        A request line was, within the second. Now hours can pass before
-        one is, and a line that says what happened would come out after
-        them, or not at all if the process is killed first.
+        A request line is, within the second. Without a line for a read,
+        hours can pass, and a line that says what happened would come out after
+        them, or not at all if the process is killed first. That holds
+        where a site has set `changes` or `off`.
 
         The command's own lines are the exception: it flushes once before
         the server takes over (TestTheStart), and every other one of its
@@ -385,10 +397,15 @@ class TestForAsLongAsAGatewayRuns:
         request_log.leave(one)
         assert log.lines(QUIET[0]) == [], "the other run is still up"
 
+    def test_a_gateway_with_no_word_of_its_own_writes_every_line(self, log):
+        with harness.gateway():
+            assert len(log.lines(QUIET[0])) == 1
+        assert log.filters() == []
+
     def test_a_gateway_holds_it_for_its_own_run(self, log):
         """The gateway itself, in this process: its word is in force while
         it is up, and taken back when it ends."""
-        with harness.gateway():
+        with harness.gateway(**{"server.access_log": "changes"}):
             assert log.lines(QUIET[0]) == []
             assert len(log.lines(CHANGES[0])) == 1
             assert len(log.filters()) == 1
@@ -454,18 +471,20 @@ def _said_up_to_now(url) -> str:
 
 @pytest.fixture(scope="module")
 def gateway(tmp_path_factory, start_gateway):
-    """A gateway as a person starts it, with no setting of its own."""
-    with start_gateway(SIMULATOR, tmp_path_factory.mktemp("gateway")) as url:
+    """A gateway whose file asks for the changes only."""
+    folder = tmp_path_factory.mktemp("gateway-changes")
+    settings = folder / "changes.toml"
+    settings.write_text('[server]\naccess_log = "changes"\n', "utf-8")
+    with start_gateway([*SIMULATOR, "--config", str(settings)],
+                       folder) as url:
         yield url
 
 
 @pytest.fixture(scope="module")
-def gateway_that_writes_all(tmp_path_factory, start_gateway):
-    folder = tmp_path_factory.mktemp("gateway-all")
-    settings = folder / "all.toml"
-    settings.write_text('[server]\naccess_log = "all"\n', "utf-8")
-    with start_gateway([*SIMULATOR, "--config", str(settings)],
-                       folder) as url:
+def gateway_as_started(tmp_path_factory, start_gateway):
+    """A gateway as a person starts it, with no setting of its own."""
+    with start_gateway(SIMULATOR,
+                       tmp_path_factory.mktemp("gateway-as-started")) as url:
         yield url
 
 
@@ -474,9 +493,9 @@ class TestAGatewayAsItRuns:
     to the records that server really builds."""
 
     def test_its_start_says_which_requests_get_a_line(
-            self, gateway, gateway_that_writes_all):
+            self, gateway, gateway_as_started):
         assert _shown(_said_up_to_now(gateway)) == request_log.SAYS["changes"]
-        assert (_shown(_said_up_to_now(gateway_that_writes_all))
+        assert (_shown(_said_up_to_now(gateway_as_started))
                 == request_log.SAYS["all"])
 
     def test_a_read_that_went_well_writes_no_line(self, gateway):
@@ -528,8 +547,20 @@ class TestAGatewayAsItRuns:
         assert ('"WebSocket /ws/events" [accepted]'
                 in _said_up_to_now(gateway))
 
-    def test_with_all_a_read_that_went_well_writes_one(
-            self, gateway_that_writes_all):
-        url = gateway_that_writes_all
+    def test_as_started_a_read_that_went_well_writes_one(
+            self, gateway_as_started):
+        """What a program that reads these lines relies on: a gateway
+        nobody told otherwise writes the line of every request, a read's
+        and a keep-alive's too."""
+        url = gateway_as_started
         assert _ask(f"{url}/api/v1/state")[0] == 200
-        assert '"GET /api/v1/state HTTP/1.1" 200' in _said_up_to_now(url)
+        status, lease = _ask(f"{url}/api/v1/control", "POST",
+                             {"client_id": "a test", "domains": ["program"]})
+        assert status == 201
+        assert _ask(f"{url}/api/v1/control/heartbeat", "POST",
+                    token=lease["token"])[0] == 200
+        assert _ask(f"{url}/api/v1/control", "DELETE",
+                    token=lease["token"])[0] == 204
+        said = _said_up_to_now(url)
+        assert '"GET /api/v1/state HTTP/1.1" 200' in said
+        assert '"POST /api/v1/control/heartbeat HTTP/1.1" 200' in said

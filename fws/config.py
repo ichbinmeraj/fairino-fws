@@ -176,15 +176,16 @@ class ServerSettings(_Section):
                     "60 s at this rate; at 100 Hz an explicit recording "
                     "writes about 2 MB a minute.",
     )
-    access_log: Literal["changes", "all", "off"] = Field(
-        default="changes",
+    access_log: Literal["all", "changes", "off"] = Field(
+        default="all",
         description="Which requests get a line in the gateway's log "
-                    "(fws/request_log.py). changes: a request that can "
-                    "change something, and one that was refused or failed. "
-                    "all: every request. off: none. A cell's own programs "
+                    "(fws/request_log.py). all: every request. changes: a "
+                    "request that can change something, and one that was "
+                    "refused or failed. off: none. A cell's own programs "
                     "read the gateway many times a second; with a line for "
                     "each, a small journal holds a few hours, and what the "
-                    "gateway wrote itself goes with them.",
+                    "gateway wrote itself goes with them. Set changes only "
+                    "where no program reads request lines out of the log.",
     )
 
     @property

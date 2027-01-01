@@ -10,14 +10,23 @@ when a device's feed was lost, could not be read there any more.
 
 `server.access_log` says which requests get a line:
 
-- `changes`, unless the site sets another: a request that can change
-  something (every method but GET, HEAD and OPTIONS), and a request that
-  was refused or failed (answered 400 or above). Left out of the first is
-  the lease's keep-alive while it goes well: a client that holds control
-  sends one every few seconds, and the end of a lease is in the log by
-  itself, as the release or as the watchdog's line.
-- `all`: every request, as before there was this setting.
+- `all`, unless the site sets another: every request, as before there was
+  this setting.
+- `changes`: a request that can change something (every method but GET,
+  HEAD and OPTIONS), and a request that was refused or failed (answered 400
+  or above). Left out of the first is the lease's keep-alive while it goes
+  well: a client that holds control sends one every few seconds, and the
+  end of a lease is in the log by itself, as the release or as the
+  watchdog's line.
 - `off`: none.
+
+`all` stays what a gateway does unless told, because the lines are read by
+programs too. At that cell a client looks through the last half minute of
+them before it starts a program, to see whether a console page is open or
+another client is reading. With no line for a read it would find nothing
+and take that for quiet. A default that changed under it would have
+switched that check off without a word. So a site sets `changes` in its own
+file, once it knows that nothing of its own reads these lines.
 
 What the gateway writes itself (why a request was refused or failed, a
 status connection that ended, the watchdog's stop) is not one of these lines
@@ -37,15 +46,16 @@ import logging
 import threading
 
 #: The words `server.access_log` takes; the first is the default.
-MODES = ("changes", "all", "off")
+MODES = ("all", "changes", "off")
 
 #: What each word keeps, as every place that shows the settings says it:
 #: the lines at a start, `fws --check` and `GET /api/v1/system/health`. A
 #: log with no line for a read can be taken for a gateway nobody asked.
 SAYS = {
+    "all": 'all -- every request writes a line (access_log = "changes" '
+           'leaves out the reads that went well)',
     "changes": "changes -- a read or a lease keep-alive that went well "
                "writes no line; every other request writes one",
-    "all": "all -- every request writes a line",
     "off": "OFF -- no request writes a line",
 }
 

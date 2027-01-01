@@ -366,9 +366,9 @@ def _serve(args, overrides: dict, configure_app, started: list) -> int:
         configure_app(application, settings)
 
     # The lines above stand in a buffer when the output is a pipe, as it is
-    # under systemd. The server's first request line used to flush it a
-    # moment later; with no line for a read that went well (server.access_log)
-    # nothing does until something changes. So they go out here.
+    # under systemd, until something flushes it. The server's first request
+    # line does. Where a site has set server.access_log to changes or off,
+    # that line may not come for hours. So they go out here.
     sys.stdout.flush()
     uvicorn.run(application,
                 host=settings.server.bind_host,

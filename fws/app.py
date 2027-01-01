@@ -285,9 +285,10 @@ async def _lifespan(_: FastAPI):
                      name=api_description.AT_START).start()
     lag_task = asyncio.create_task(_watch_event_loop())
     # Which requests get a line in the log, from here to the end of this
-    # run: a read that went well gets none, unless the site asks for every
-    # request (fws/request_log.py). The last thing of the start, so that a
-    # start that fails leaves no filter on the process's logger.
+    # run: every one, unless the site has set server.access_log to leave
+    # out the reads that went well, or all of them (fws/request_log.py).
+    # The last thing of the start, so that a start that fails leaves no
+    # filter on the process's logger.
     kept = request_log.install(settings.server.access_log)
     try:
         yield
