@@ -19,7 +19,7 @@ and as a plain data file for projects that do not run the gateway:
 [`docs/data/fairino-arms.json`](https://raw.githubusercontent.com/ichbinmeraj/fairino-fws/master/docs/data/fairino-arms.json).
 
 The commands on this page need fairino-fws 0.1.0a16 or newer:
-`pip install --pre fairino-fws`.
+`pip install fairino-fws`.
 
 ## The models
 
@@ -424,7 +424,7 @@ apart on two links: see
 ## A URDF without a robot
 
 ```bash
-pip install --pre fairino-fws
+pip install fairino-fws
 fws --urdf fr10 > fr10.urdf            # with stand-in cylinders, to look at
 fws --urdf fr10 --visuals none         # pure kinematics, to compute with
 ```

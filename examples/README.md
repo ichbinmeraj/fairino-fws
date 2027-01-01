@@ -4,7 +4,7 @@ Runnable programs that show the whole flow, not fragments. Every one runs
 against the simulator — no robot, no config, no credentials:
 
 ```bash
-pip install --pre fairino-fws
+pip install fairino-fws
 python examples/01_read_state.py
 ```
 

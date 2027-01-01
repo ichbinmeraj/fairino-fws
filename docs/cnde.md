@@ -59,7 +59,7 @@ makes a new connection and asks for the same fields.
 - After a connection that had lasted two seconds, the new one is asked for
   at once. CNDE takes several clients, so there is no place to wait for.
 - If that brings no feed, the next attempt is made two seconds after the
-  loss, which is when the first one was made before 0.1.0a30. An attempt
+  loss, which is when the first one was made up to 0.1.0. An attempt
   at once that is still waiting for the controller then is given up for
   it. So the attempt at once takes the place of a wait, and FWS asks no
   later than it did.

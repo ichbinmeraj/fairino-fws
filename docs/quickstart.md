@@ -7,15 +7,17 @@ Zero to your first jog, against the built-in simulator — no robot, no controll
 FWS needs Python 3.11+ (3.11 is the Raspberry Pi OS Bookworm system Python and the documented deployment target).
 
 ```bash
-pip install --pre fairino-fws
+pip install fairino-fws
 ```
 
-!!! note "Why `--pre`"
-    FWS is early alpha: every published release is a pre-release, and `--pre` tells `pip` to take one. `pip` also does that by itself while a project has no final release (checked with pip 26.2), so a bare `pip install fairino-fws` installs the newest alpha too. While pre-1.0 you may prefer to pin an exact alpha so an install is reproducible:
+!!! note "Pin the release you tested"
+    0.1.0 is the first release without the alpha label, so `pip` takes it without `--pre`. On a cell, pin the exact release you tested there, so that an install is reproducible and an upgrade is a decision:
 
     ```bash
-    pip install fairino-fws==0.1.0a29
+    pip install fairino-fws==0.1.0
     ```
+
+    [Versioning & contract](versioning.md) says what a later release may change, and which two parts are experimental.
 
 The package ships the gateway, the `fws` command, the Python client, and an in-process simulator. It has no client-side dependency to reimplement — see below.
 
@@ -61,7 +63,7 @@ The values above are illustrative — the exact numbers depend on the simulator'
 
 ## Drive it from Python
 
-`pip install --pre fairino-fws` ships `fws.client.FwsClient`, so you do not reimplement the control-lease handshake — acquire, heartbeat on a timer, notice a failed renewal, release. It is dependency-free (`urllib`, not `requests`) because a cell controller should not inherit a dependency tree.
+`pip install fairino-fws` ships `fws.client.FwsClient`, so you do not reimplement the control-lease handshake — acquire, heartbeat on a timer, notice a failed renewal, release. It is dependency-free (`urllib`, not `requests`) because a cell controller should not inherit a dependency tree.
 
 With `fws --simulator` still running in the other terminal, run this against it:
 

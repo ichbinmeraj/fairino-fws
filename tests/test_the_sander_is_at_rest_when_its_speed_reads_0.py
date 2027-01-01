@@ -23,7 +23,7 @@ pages show a pad that still turns as one.
 `at_rest` is what the sander's own feed reads. It keeps nobody from the
 pad and is no safety function.
 
-A gateway before 0.1.0a30 gives no `at_rest`. The card's module is a plain
+A gateway up to 0.1.0 gives no `at_rest`. The card's module is a plain
 file, so a page can carry it and talk to such a gateway. The card then
 works `at_rest` out from the feed's two values, by the gateway's rule.
 
@@ -599,7 +599,7 @@ def _the_page_looks_again(tmp_path, sander) -> list:
 # --------------------------------------------------------------------------
 
 def _without_at_rest(answer):
-    """The gateway's answer as one before 0.1.0a30 gives it: the same values
+    """The gateway's answer as one up to 0.1.0 gives it: the same values
     and no `at_rest`, in the answer, in its `live` and in its `state`."""
     out = copy.deepcopy(answer)
     out.pop("at_rest", None)
@@ -610,7 +610,7 @@ def _without_at_rest(answer):
 
 
 class TestAGatewayThatSaysNoAtRest:
-    """A gateway before 0.1.0a30 answers with `stopped` and `current_rpm`
+    """A gateway up to 0.1.0 answers with `stopped` and `current_rpm`
     and no `at_rest`. The card read `at_rest` alone. So on a page that
     carries this card and talks to such a gateway, every sander that was
     switched off read "off, speed not read", and Stop said that the speed

@@ -1,6 +1,6 @@
 # The Python client
 
-`pip install --pre fairino-fws` ships a client, `fws.client.FwsClient`. You do not have to reimplement the control-lease handshake, the heartbeat timer, or the 423/428 bookkeeping — that logic lived in three copies across this project (the examples, the test harness, the console) before it was pulled into one place worth keeping.
+`pip install fairino-fws` ships a client, `fws.client.FwsClient`. You do not have to reimplement the control-lease handshake, the heartbeat timer, or the 423/428 bookkeeping — that logic lived in three copies across this project (the examples, the test harness, the console) before it was pulled into one place worth keeping.
 
 ```python
 from fws.client import FwsClient
@@ -324,10 +324,10 @@ The client is a convenience for Python callers, not a requirement. The wire prot
 - Served live at `/openapi.json`, with interactive docs at `/docs`.
 - A canonical copy is committed to the repository, and CI fails if the running app drifts from it — so a generated client stays honest.
 
-The REST surface under `/api/v1` is what is under contract. FWS is pre-1.0: additive changes (new routes, new optional fields) arrive in any release, and breaking changes are allowed but never silent — they are recorded in the changelog and flagged by CI. Pin an exact alpha while pre-1.0:
+The REST surface under `/api/v1` is what is under contract. FWS is pre-1.0: additive changes (new routes, new optional fields) arrive in any release, and breaking changes are never silent — they are recorded in the changelog and flagged by CI, and outside the two experimental parts they wait for the next minor release. Pin the release you tested against:
 
 ```
-fairino-fws==0.1.0a29
+fairino-fws==0.1.0
 ```
 
-See `VERSIONING.md` for exactly which changes count as breaking.
+See `VERSIONING.md` for exactly which changes count as breaking, and which parts are experimental.
