@@ -23,12 +23,17 @@ pages show a pad that still turns as one.
 `at_rest` is what the sander's own feed reads. It keeps nobody from the
 pad and is no safety function.
 
+A gateway before 0.1.0a30 gives no `at_rest`. The card's module is a plain
+file, so a page can carry it and talk to such a gateway. The card then
+works `at_rest` out from the feed's two values, by the gateway's rule.
+
 Everything here runs against the simulator and the stand-in for the
 sander's box (fws.testing.FakeSanderBox), whose run-down is a choice: the
 speed falls in a straight line. No sander was switched for it.
 """
 from __future__ import annotations
 
+import copy
 import json
 import pathlib
 import re
@@ -587,6 +592,144 @@ def _the_page_looks_again(tmp_path, sander) -> list:
     return json.loads(subprocess.run(
         [_node(), str(tmp_path / "again.mjs")], check=True,
         capture_output=True, text=True).stdout)
+
+
+# --------------------------------------------------------------------------
+# The card, fed by a gateway that does not say `at_rest`.
+# --------------------------------------------------------------------------
+
+def _without_at_rest(answer):
+    """The gateway's answer as one before 0.1.0a30 gives it: the same values
+    and no `at_rest`, in the answer, in its `live` and in its `state`."""
+    out = copy.deepcopy(answer)
+    out.pop("at_rest", None)
+    for part in ("live", "state"):
+        if isinstance(out.get(part), dict):
+            out[part].pop("at_rest", None)
+    return out
+
+
+class TestAGatewayThatSaysNoAtRest:
+    """A gateway before 0.1.0a30 answers with `stopped` and `current_rpm`
+    and no `at_rest`. The card read `at_rest` alone. So on a page that
+    carries this card and talks to such a gateway, every sander that was
+    switched off read "off, speed not read", and Stop said that the speed
+    was not read, with the speed in the answer.
+
+    The card now works `at_rest` out from those two values where the
+    gateway does not give it, by the gateway's own rule. A gateway that
+    gives it, null included, is taken at its word."""
+
+    def test_a_pad_that_still_turns_is_shown_as_one(self, turning, tmp_path):
+        c, _ = turning
+        s = _without_at_rest(_sander(c))
+        assert "at_rest" not in s["live"] and "at_rest" not in s["state"]
+        shown = _the_card_shows(_dir(tmp_path, "a"), s)
+        assert (shown["cls"], shown["text"]) == (
+            "tag warn",
+            f"OFF, STILL TURNING {_rpm(s['live']['current_rpm'])}")
+
+    def test_a_sander_at_rest_reads_stopped(self, fake, tmp_path, box):
+        c = _gateway(fake, _dir(tmp_path, "data"), safe_outputs=())
+        _a_sander_on_the_network(c, box.port)
+        s = _without_at_rest(_sander(c))
+        assert s["live"]["stopped"] is True and s["live"]["current_rpm"] == 0
+        shown = _the_card_shows(_dir(tmp_path, "a"), s)
+        assert (shown["cls"], shown["text"]) == ("tag ok", "stopped")
+
+    def test_a_sander_that_runs_reads_as_it_did(self, fake, tmp_path, box):
+        c = _gateway(fake, _dir(tmp_path, "data"), safe_outputs=())
+        h = _a_sander_on_the_network(c, box.port)
+        _switch_on(c, h, speed_rpm=4000)
+        shown = _the_card_shows(
+            _dir(tmp_path, "a"), _without_at_rest(_sander(c)))
+        assert (shown["cls"], shown["text"]) == (
+            "tag warn", "RUNNING 4,000 rpm")
+
+    def test_stopped_without_a_speed_is_still_not_known(
+            self, turning, tmp_path):
+        c, _ = turning
+        s = _without_at_rest(_sander(c))
+        s["live"]["current_rpm"] = None
+        shown = _the_card_shows(_dir(tmp_path, "a"), s)
+        assert (shown["cls"], shown["text"]) == (
+            "tag", "off, speed not read")
+
+    def test_stop_says_that_the_pad_still_turns(self, turning, tmp_path):
+        c, off = turning
+        off = _without_at_rest(off)
+        assert "at_rest" not in off and "at_rest" not in off["live"]
+        speed = _rpm(off["live"]["current_rpm"])
+        said = _after_stop_is_pressed(
+            tmp_path, off, _without_at_rest(_sander(c)))
+        assert said["toasts"] == [[
+            f"Sander is switched off. Its pad still turns at {speed}: "
+            "wait until the card reads stopped.", "warn"]]
+        assert said["logs"] == [[
+            f"sander switched off, still turning at {speed}", "warn"]]
+
+    def test_stop_says_stopped_for_a_pad_that_stands(
+            self, fake, tmp_path, box):
+        c = _gateway(fake, _dir(tmp_path, "data"), safe_outputs=())
+        h = _a_sander_on_the_network(c, box.port)
+        _switch_on(c, h, speed_rpm=4000)
+        off, _ = _off(c)
+        assert off["live"]["current_rpm"] == 0
+        said = _after_stop_is_pressed(
+            tmp_path, _without_at_rest(off), _without_at_rest(_sander(c)))
+        assert said["toasts"] == [["Sander is stopped.", "ok"]]
+        assert said["logs"] == [["sander stopped", "ok"]]
+
+    @pytest.mark.parametrize("live, rest", [
+        ({"fresh": True, "stopped": True, "current_rpm": 0}, True),
+        ({"fresh": True, "stopped": True, "current_rpm": 3689}, False),
+        ({"fresh": True, "stopped": True, "current_rpm": -5}, False),
+        ({"fresh": True, "stopped": False, "current_rpm": 0}, False),
+        ({"fresh": True, "stopped": True, "current_rpm": None}, None),
+        ({"fresh": True, "stopped": True}, None),
+        ({"fresh": True, "stopped": True, "current_rpm": "0"}, None),
+        ({"fresh": True, "stopped": True, "current_rpm": True}, None),
+        ({"fresh": False, "stopped": True, "current_rpm": 0}, None),
+        (None, None),
+    ], ids=["0 rpm", "3689 rpm", "any speed but 0", "started, still 0 rpm",
+            "no speed", "no speed at all", "a speed as text",
+            "a truth value", "no fresh feed", "no link"])
+    def test_it_is_worked_out_by_the_gateways_rule(
+            self, tmp_path, live, rest):
+        """The rule of `fws.onrobot.at_rest` and of `status()`, which the
+        tests of the link above hold."""
+        assert _said(tmp_path, f"atRest({json.dumps(live)})") is rest
+
+    @pytest.mark.parametrize("word, speed", [
+        (None, 0), (False, 0), (True, 3689),
+    ], ids=["null at 0 rpm", "false at 0 rpm", "true at 3689 rpm"])
+    def test_a_gateway_that_says_it_is_taken_at_its_word(
+            self, tmp_path, word, speed):
+        live = {"fresh": True, "stopped": True, "current_rpm": speed,
+                "at_rest": word}
+        assert _said(tmp_path, f"atRest({json.dumps(live)})") is word
+
+    @pytest.mark.parametrize("live, turns", [
+        ({"fresh": True, "stopped": False, "current_rpm": 4000}, True),
+        ({"fresh": True, "stopped": True, "current_rpm": 3689}, True),
+        ({"fresh": True, "stopped": True, "current_rpm": 0}, False),
+        ({"fresh": True, "stopped": True, "current_rpm": None}, False),
+        ({"fresh": False, "stopped": True, "current_rpm": 3689}, False),
+    ], ids=["running", "switched off and turning", "at rest", "no speed",
+            "no feed"])
+    def test_the_card_asks_each_second_while_that_pad_turns(
+            self, tmp_path, live, turns):
+        assert _said(tmp_path, f"stillTurns({json.dumps(live)})") is turns
+
+    def test_the_card_reads_at_rest_in_one_place(self):
+        """The tag, the words after Stop and the timer all go by the one
+        function, so none of them can read the field by itself again."""
+        source = (WEB / "js" / "sander.js").read_text()
+        body = source.split("export function atRest(live)", 1)[1]
+        body, rest = body.split("\n}\n", 1)
+        assert "live.at_rest" in body
+        assert ".at_rest" not in re.sub(r"/\*.*?\*/|//[^\n]*", "", rest,
+                                        flags=re.S)
 
 
 # --------------------------------------------------------------------------

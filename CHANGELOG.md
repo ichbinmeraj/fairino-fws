@@ -191,6 +191,10 @@
     set to 4,000 rpm." where it said "Sander is running at 4,000 rpm.":
     the answer to an "on" on that cell read 0 rpm and ramping, and 3996 to
     4001 rpm eleven seconds later (28 Dec 2026).
+    Where a gateway gives no `at_rest`, as every release before this one,
+    the card works it out from `stopped` and `current_rpm` by the same
+    rule: the console's modules are plain files, and a page that carries
+    the card and talks to such a gateway then reads the same.
   - The stand-in for the box (`fws.testing.FakeSanderBox`) says stopped
     from the stop on and lets its speed fall for `run_down_s`, as the real
     feed did. It said stopped only at 0 rpm, which is why no test saw this.

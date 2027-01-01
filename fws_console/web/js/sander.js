@@ -93,9 +93,31 @@ export function speedChoices(range) {
   return [...out].sort((a, b) => a - b);
 }
 
+/** Whether the pad stands, as far as the sander's feed says: the gateway's
+ * `at_rest`, which is true where a fresh feed says stopped and reads
+ * 0 rpm, false where it reads a speed, and null where that cannot be told.
+ *
+ * A gateway before 0.1.0a30 gives no `at_rest`. This module is a plain
+ * file, so a page can carry it and talk to such a gateway, and a browser
+ * can keep a page open across a step back to one. Its answer still has the
+ * two values that `at_rest` is made of, `stopped` and `current_rpm`. The
+ * card then works it out by the gateway's own rule, so that a sander
+ * which stands does not read "off, speed not read" there.
+ *
+ * A gateway that gives `at_rest`, null included, is taken at its word. */
+export function atRest(live) {
+  if (!live || typeof live !== 'object') return null;
+  if (live.at_rest !== undefined) {
+    return typeof live.at_rest === 'boolean' ? live.at_rest : null;
+  }
+  if (!live.fresh) return null;
+  if (!live.stopped) return false;
+  const n = live.current_rpm;
+  return typeof n === 'number' && Number.isFinite(n) ? n === 0 : null;
+}
+
 /** The tag of a sander on the network whose feed is fresh and reports no
- * fault. "stopped" is shown only for a pad that stands: the gateway's
- * `at_rest`, which is true where the feed says stopped and reads 0 rpm.
+ * fault. "stopped" is shown only for a pad that stands (atRest above).
  * The box says stopped as soon as it has taken the stop, while the pad
  * still turns (1939 and 3689 rpm in two answers on one cell). So that flag
  * alone is shown as a sander that is switched off and still turns, or
@@ -105,8 +127,9 @@ export function feedTag(live) {
     return { cls: 'tag warn', text: `${live.ramping ? 'RAMPING' : 'RUNNING'} ${
       rpm(live.current_rpm ?? 0)}` };
   }
-  if (live.at_rest === true) return { cls: 'tag ok', text: 'stopped' };
-  if (live.at_rest === false) {
+  const rest = atRest(live);
+  if (rest === true) return { cls: 'tag ok', text: 'stopped' };
+  if (rest === false) {
     return { cls: 'tag warn',
       text: `OFF, STILL TURNING ${rpm(live.current_rpm ?? 0)}` };
   }
@@ -116,7 +139,7 @@ export function feedTag(live) {
 /** Whether the card asks the gateway each second: while the sander runs,
  * and after an "off" for as long as its pad still turns. */
 export function stillTurns(live) {
-  return !!(live && live.fresh && (!live.stopped || live.at_rest === false));
+  return !!(live && live.fresh && (!live.stopped || atRest(live) === false));
 }
 
 /** What the card says after an "off", from the gateway's answer: a toast,
@@ -132,10 +155,11 @@ export function offSaid(r) {
       toast: 'Stop was sent, but the sander has not confirmed it. Check the sander.' };
   }
   const live = r && r.live;
-  if (live && live.at_rest === true) {
+  const rest = live ? atRest(live) : null;
+  if (rest === true) {
     return { kind: 'ok', log: 'sander stopped', toast: 'Sander is stopped.' };
   }
-  if (live && live.at_rest === false) {
+  if (rest === false) {
     const speed = rpm(live.current_rpm ?? 0);
     return { kind: 'warn',
       log: `sander switched off, still turning at ${speed}`,
