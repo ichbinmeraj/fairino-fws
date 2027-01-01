@@ -157,6 +157,7 @@ Every message carries `kind`, `seq`, `ts`, and fields specific to the kind:
 | `telemetry.down` / `telemetry.up` | the 8083 link drops / returns | — |
 | `gateway.stall` | the gateway's event loop did not run for 0.25 s or longer, so no request was handled in that time, a stop included ([below](#when-the-gateway-itself-pauses)) | `late_s` |
 | `driver.slow_call` | one call to the controller held the shared request link for more than 0.5 s | `method`, `held_s` |
+| `driver.http_error` | the controller's own server answered a call with an HTTP status that is not 200 ([below](#when-the-controller-answers-with-an-http-error)) | `method`, `status`, `reason`, `after_s`, `headers`, `body`, `body_bytes` |
 | `recording.dumped` | the flight recorder wrote a fault dump | `file`, `main`, `sub` |
 | `keepalive` | ~1 s of quiet | — |
 
@@ -268,6 +269,52 @@ has now:
   so the pair names one connection at that instant too.
 
 The metrics carry the same pair as `fws_telemetry_connection_number`.
+
+### When the controller answers with an HTTP error
+
+The controller's own server can answer a call with an HTTP status that is
+not 200. An FR20 on robot software 3.9.8 has answered calls with
+`HTTP 408 Request Timeout`, and why is not known
+([Field notes](field-notes.md#loading-and-running-programs)). The caller is
+told that the answer could not be read, and for a command that it is not
+known whether the controller carried it out. Up to 0.1.0a28 that status
+line was all the gateway kept of such an answer. It now keeps what the
+answer held, and the journal has one line for each:
+
+```text
+[robot] the controller answered a call with an HTTP error: {"method": "GetInverseKin", "status": 408, "reason": "Request Timeout", "after_s": 0.013, "headers": {"Server": "BaseHTTP/0.6 Python/3.13.18", "Date": "Mon, 28 Dec 2026 13:35:23 GMT", "Content-Length": "60"}, "body": "<HTML><BODY><H1>Error 408</H1>\r\n<P>made up</P></BODY></HTML>", "body_bytes": 60}
+```
+
+That line is from the simulator, with a body a test made up. What a
+controller sends with such a status is not on record: no answer of one has
+been kept yet.
+
+What follows the colon is JSON, so the line is one line whatever the
+answer held. After 50 of them the gateway writes no more, says so once, and
+goes on counting. The event `driver.http_error` carries the same fields,
+and `GET /api/v1/system/health` counts the answers and names the last:
+
+```json
+"controller_http_errors": {
+  "count": 1,
+  "by_status": {"408": 1},
+  "last": {"method": "GetInverseKin", "status": 408,
+           "reason": "Request Timeout", "after_s": 0.013,
+           "at": 1798464923.99}
+}
+```
+
+- `after_s` runs from the moment the call had the link to the moment its
+  answer had been read, the connect included.
+- `headers` are the first 24 of the answer, each cut at 200 characters, and
+  so is `reason`.
+- `body` is the first 400 bytes of what came behind the headers, as text,
+  and `body_bytes` says how many bytes were read. A body is read only where
+  the answer says how long it is (`Content-Length`), which is what was read
+  before. The gateway reads nothing more for this, so a call takes as long
+  as it took, a stop's included.
+- Health is read without a key, so it does not say what the answer held.
+  That is in the journal and in the event.
 
 ---
 
