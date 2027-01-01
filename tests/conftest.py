@@ -87,9 +87,11 @@ def _no_state_left_by_the_last_test():
 
     A third would: a notice left on the start of a program
     (fws/start_notice.py), which refuses the next test's start with 409.
+    And a fourth: the requests of the last test, which the next one would
+    read as its own in GET /system/clients (fws/clients_seen.py).
 
-    Start every test with nobody in control, an empty, unfailed trail and
-    no notice on any program.
+    Start every test with nobody in control, an empty, unfailed trail, no
+    notice on any program and nobody seen asking.
     """
     import sys
 
@@ -104,6 +106,7 @@ def _no_state_left_by_the_last_test():
             app_mod.audit.sink_last_error = None
             with app_mod.start_notices._lock:
                 app_mod.start_notices._items.clear()
+            app_mod.seen_clients.begin()
 
     clear()
     yield

@@ -3,6 +3,59 @@
 ## [Unreleased]
 
 ### Added
+- **The gateway says who asked it what.** One gateway has several clients,
+  and a client that is about to start something may have to know that
+  nobody else is asking. The only record of that was the web server's log:
+  a line for each request, with an address and a path, for as far back as
+  the computer's journal reaches. `GET /system/clients?window_s=60` answers
+  it: for the last `window_s` seconds (300 at most; more is refused with
+  422 and not cut), each client with the routes it asked, how often, how
+  long ago and with what status, and everything the gateway is serving at
+  this moment, a stream that was opened hours ago included. A request is
+  in that list until its answer is complete, so a client that has its
+  answer and asks again at once does not find its last request there.
+
+  A client is known by its address, by the label of its API key and by a
+  name it gives itself: the header `X-FWS-Client`, or from a browser, which
+  can set no header on a WebSocket, the subprotocol `fws.client.<name>`.
+  The name is a label and no right. Nothing is allowed or refused for it, a
+  client without one is listed as unnamed, and one that is not 1 to 64 of
+  `A-Z a-z 0-9 . _ -` is not taken and counted. The console names itself
+  `fws-console`, the MCP server `fws-mcp` and the ROS 2 bridge
+  `fairino_fws_bridge`; the Python client takes `name=` and has
+  `clients()`.
+
+  Of a request the gateway keeps its route as the API description writes
+  it (`/programs/{name}`, never the path that was asked), of its query the
+  names the route declares, with a value only where it is `true` or
+  `false`, and the status it was answered. No body, no other header and no
+  other value. A request that was refused for its key, or by a read-only
+  gateway, is counted without a route, because it is refused before one is
+  looked for.
+
+  An answer says how far back it reaches. `complete` is false after a
+  start until the gateway has run for as long as the window, when more
+  than 20 000 requests arrived in the 300 s that are kept, and when a
+  request could not be noted. "Nobody asked" is only read from a complete
+  answer.
+
+  Every request passes the layer that notes it, a stop too, and is counted
+  there like any other. It waits for nothing in it but a lock, which an
+  answer holds for one copy of the notes. Measured on a build machine, not
+  on a cell's computer: about 0.02 ms added to a request, and the lock
+  held for 0.07 ms at the median and 0.2 ms at the longest of 30 answers
+  over 20 000 notes. An arrival lets at most 64 old notes go, so that no
+  request does that work for a quiet hour before it. An error in the
+  noting is counted and the request is answered as it would have been,
+  and the time at which a request is asked is still read before anything
+  else.
+
+  The address is the one the web server reports. For a request from the
+  gateway's own computer that carries `X-Forwarded-For` that is the address
+  the header says (uvicorn's default), so a program there can be listed
+  under any address, as it can under any name. Ran on the simulator, and
+  the console's part in a real browser. It has not run at a cell.
+  See [who is asking](docs/events-and-observability.md#get-apiv1systemclients-who-is-asking).
 - **What an HTTP error answer of the controller held is kept.** The
   controller's own server has answered calls with `HTTP 408 Request
   Timeout` on an FR20 on robot software 3.9.8: a program load and the read

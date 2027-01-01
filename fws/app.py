@@ -31,7 +31,15 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import Field, FiniteFloat
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import api_description, frames, logsafe, lua_api, stopping, torque_check
+from . import (
+    api_description,
+    clients_seen,
+    frames,
+    logsafe,
+    lua_api,
+    stopping,
+    torque_check,
+)
 from . import capabilities as caps_mod
 from . import cnde as cnde_mod
 from . import config as config_mod
@@ -228,6 +236,9 @@ async def _lifespan(_: FastAPI):
     # does, told nothing. This comes before the publisher and the loops
     # below, which read the record.
     _errors.update(main=0, sub=0, ok=False, msg=None, at=None)
+    # Nor who asked the run before it: an answer then says that it reaches
+    # back no further than this start.
+    seen_clients.begin()
     heartbeat_mod.configure(settings)
     ticker = None
     if settings.heartbeat.enabled:
@@ -593,6 +604,8 @@ capabilities = Capabilities(driver)
 audit = AuditLog()
 bus = EventBus()
 edges = EdgeDetector(bus)
+#: Who asked the gateway what, for GET /system/clients (fws/clients_seen.py).
+seen_clients = clients_seen.ClientsSeen()
 #: The program heartbeat's writer, while the app runs (fws/heartbeat.py).
 _heartbeat: dict[str, typing.Any] = {"ticker": None}
 #: The limit on fetching the controller log for faults: one fetch in this
@@ -1950,6 +1963,56 @@ def version():
     return {"hardware": v.hardware, "software": v.software, "qnx": v.qnx}
 
 
+@app.get("/api/v1/system/clients")
+def clients(
+    request: Request,
+    window_s: float = Query(
+        60.0, gt=0, le=clients_seen.KEPT_S,
+        description=(
+            "How many seconds back to count, at most "
+            f"{clients_seen.KEPT_S:g}: that is as long as requests are "
+            "kept. A longer window is refused and not cut short.")),
+):
+    """Who asked the gateway what, and what is open now.
+
+    For a client that has to know that nobody else is asking before it
+    starts something. It asks the controller nothing.
+
+    `clients` has one entry for each address, name and key label that
+    asked in the window or has something open:
+
+    - `name` is what the client called itself in the header
+      `X-FWS-Client`, or on a WebSocket from a browser in the subprotocol
+      `fws.client.<name>`: 1 to 64 of A-Z a-z 0-9 . _ -, beginning with a
+      letter or a digit. null is a client that gave none; `unnamed` counts
+      those. A name is a label: nothing is allowed or refused for it.
+    - `key` is the label of the API key it sent, which the gateway checked
+      itself. null without one.
+    - `asked`: for each method and route, how often (`count`), how long ago
+      the last time (`last_age_s`) and the status of the latest of them
+      that was answered (`last_status`). `path` is the route as this
+      description writes it, never the path that was asked: `/console/*`
+      stands for every file under a mount. It is null for a path that has
+      no route, and for a request that was refused for its key (401) or by
+      a read-only gateway (403), which happens before a route is looked
+      for. `query` holds the query parameters the route declares, with a
+      value only where it was `true` or `false`; every other value reads
+      null and a name the route does not declare is left out.
+    - `open`: what is being served now, whenever it began, the oldest
+      first: every WebSocket (`method` reads `WEBSOCKET`) and every
+      request that is not answered yet, an event stream included. `this`
+      marks the request that asked for this answer.
+
+    `reaches_back_s` is how far back the answer really reaches, and
+    `complete` whether that is the whole window. It is not after a start
+    of the gateway, and not where a request could not be kept
+    (`not_counted`, or more requests than the gateway keeps). Read "nobody
+    asked" only from a complete answer.
+    """
+    return seen_clients.told(
+        window_s, request.scope.get(clients_seen.IN_SCOPE))
+
+
 @app.get("/api/v1/state")
 def state():
     t = telemetry.snapshot()
@@ -2029,6 +2092,12 @@ async def _read_only_middleware(request: Request, call_next):
     return await call_next(request)
 
 
+# Who asked, for GET /system/clients. Around the two above, so that a request
+# they refuse is counted, and plain ASGI, so that a stream is: the two above
+# are not called for one.
+app.add_middleware(clients_seen.Layer, seen=seen_clients)
+
+
 class _WhenAsked:
     """Notes when each request arrived, for whatever it sends to the
     controller afterwards (driver.asked_now): a command is not sent when a
@@ -2037,8 +2106,9 @@ class _WhenAsked:
 
     Not for the WebSockets, which send the controller no command.
 
-    Plain ASGI and the outermost of the three, so the time is read before
-    the request has waited for anything in here.
+    Plain ASGI and the outermost of the four, so the time is read before
+    the request has waited for anything in here. The note of who asked
+    takes a lock, and stands behind this.
     """
 
     def __init__(self, inner: typing.Any) -> None:
@@ -2053,7 +2123,7 @@ class _WhenAsked:
             await self.inner(scope, receive, send)
 
 
-# Added last, therefore around the two above.
+# Added last, therefore around the three above.
 app.add_middleware(_WhenAsked)
 
 
@@ -2704,6 +2774,20 @@ def _ws_key(ws: WebSocket) -> tuple[str | None, str | None]:
     return key, subprotocol
 
 
+def _ws_admitted(ws: WebSocket, key: str | None) -> bool:
+    """Whether a stream may be opened with `key`: always where no keys are
+    set, and otherwise with a key the gateway knows.
+
+    The label of that key is left in the stream's state, where the layer
+    that checks the key of a request leaves it, for the note of who asked.
+    """
+    label = keys.identify(key)
+    if keys.configured and label is None:
+        return False
+    ws.state.api_key_label = label
+    return True
+
+
 #: What /ws/state pushes unless asked: the 8083 push rate.
 STATE_STREAM_DEFAULT_HZ = 10.0
 
@@ -2734,7 +2818,7 @@ async def ws_state(ws: WebSocket):
     # HTTP auth middleware does not run for WebSocket scopes, so enforce the key
     # here.
     key, subprotocol = _ws_key(ws)
-    if keys.configured and keys.identify(key) is None:
+    if not _ws_admitted(ws, key):
         await ws.close(code=1008)   # policy violation
         return
     await ws.accept(subprotocol=subprotocol)
@@ -2785,7 +2869,7 @@ async def ws_events(ws: WebSocket):
     /ws/state is a 10 Hz sample of what IS; this is a push of what CHANGED.
     """
     key, subprotocol = _ws_key(ws)
-    if keys.configured and keys.identify(key) is None:
+    if not _ws_admitted(ws, key):
         await ws.close(code=1008)
         return
     topics = ws.query_params.get("topics")
