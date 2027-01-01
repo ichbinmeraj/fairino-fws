@@ -177,7 +177,8 @@ section of 0.1.0 says what ran through it there.
     reason, and a second one when frames come again, with how long the
     stream stood still. `GET /api/v1/system/health` keeps the last such
     loss as `status_connection_last_loss`
-    ([docs](docs/events-and-observability.md#when-the-status-connection-ends)).
+    ([docs](docs/events-and-observability.md#when-the-status-connection-ends)),
+    and every frame of `/ws/state` carries it as `last_loss`.
     A connection that carried no frame is no loss.
   - After a CNDE connection that had lasted two seconds, the next attempt
     is made at once. If the controller has not accepted it two seconds
@@ -351,10 +352,10 @@ changes. What a client can see differently:
   `ConnectionError: no data for 1 s` for a CNDE feed that went silent,
   where it read `TimeoutError: timed out`.
 - **More in answers, and nothing less**: `controller_http_errors` and
-  `status_connection_last_loss` in `GET /api/v1/system/health`, the event
-  `driver.http_error`, `at_rest` in the sander's state and in the answer
-  to its "off", and `feed error: ...` as a value of the sander's
-  `live.feed`.
+  `status_connection_last_loss` in `GET /api/v1/system/health`,
+  `last_loss` in a frame of `/ws/state`, the event `driver.http_error`,
+  `at_rest` in the sander's state and in the answer to its "off", and
+  `feed error: ...` as a value of the sander's `live.feed`.
 - **In the experimental sanding part**, `GET /api/v1/sanding/sander` and
   a start of the sander were answered `500` after a message of the box's
   feed whose fault flags are no number. They are answered now, and the
