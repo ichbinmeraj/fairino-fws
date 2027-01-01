@@ -24,6 +24,10 @@ default and publish only.
 The audit trail and the fault edges are also kept across restarts, as an alarm
 history and a command history: see [History & backups](history-and-backups.md).
 
+The gateway's log is not one of these: it is text for a person, in the
+journal of the gateway's computer. What stands in it, and which requests get
+a line there, is under [The log](reference-and-deployment.md#the-log).
+
 !!! danger "None of this is a safety function"
     FWS is not a safety device. No stream, event, dump, or metric is an
     emergency stop, and nothing here is safety-rated. The only emergency stop is

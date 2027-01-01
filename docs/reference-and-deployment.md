@@ -582,6 +582,89 @@ shows what it prints.
     gateway that can stop a program someone else started is not read-only. In
     that mode the physical E-stop is your only stop.
 
+### The log
+
+The gateway writes to its standard output and error. Under the shipped unit
+both go to the journal:
+
+```bash
+journalctl -u fws -f            # follow it
+journalctl -u fws -b            # since this boot
+journalctl -u fws | head -n 3   # its oldest lines: how far back it reaches
+```
+
+Three kinds of line stand in it.
+
+**The lines of a start** are the settings in force, the same lines
+`fws --check` prints.
+
+**The gateway's own lines** say what happened, as it happens: a status
+connection that ended, why a request was refused or failed, a controller
+that answered with an HTTP error, the watchdog's stop, what a shutdown did.
+Two from the simulator, with its controller taken away:
+
+```text
+8083 status connection 1 ended after 75.4 s and 752 frames: controller closed the stream
+GET /api/v1/errors -> 503: GetRobotErrorCode: transport error: [Errno 111] Connection refused
+```
+
+**The web server's line for a request**:
+
+```text
+INFO:     127.0.0.1:39308 - "POST /api/v1/control HTTP/1.1" 201 Created
+```
+
+`server.access_log` says which requests get such a line:
+
+| `access_log` | A line for |
+|---|---|
+| `changes`, unless you set another | a request that can change something, which is every method but GET, HEAD and OPTIONS; and a request that was refused or failed, which is every answer from 400 up. The keep-alive of a control lease (`POST /api/v1/control/heartbeat`) gets none while it goes well |
+| `all` | every request. Every version before this setting wrote that |
+| `off` | no request |
+
+The lines of a start and the gateway's own lines are written whichever it
+is. So is the web server's line for a WebSocket that opens. A request that
+failed therefore has two lines, as before: the server's, with the status and
+the address it came from, and the gateway's, with the reason. A key in a
+query string is struck out of a line (`key=REDACTED`), as before.
+
+A read that went well gets no line because programs and pages read the
+gateway all the time, and such a line says that nothing happened. One
+console page left open on Operate while it held control caused 36 request
+lines in 30 seconds on the simulator, all of them reads and keep-alives that
+went well: about 100,000 lines a day. A journal has a size, and these lines
+fill it. On an FR20 cell the journal reached back less than ten hours when
+it was read on 1 Jan 2027, by the site's notes because of the request lines.
+What the gateway had written the evening before, when a device's feed was
+lost, could not be read there any more.
+
+A log without reads can be taken for a gateway that nobody asked. So
+`fws --check`, the lines of a start and `GET /api/v1/system/health`, under
+`config.access_log`, say which requests get a line:
+
+```text
+  access_log       changes -- a read or a lease keep-alive that went well writes no line; every other request writes one
+```
+
+To see every request for a while, for example to find out whether a client
+reaches the gateway at all, set `all` and restart:
+
+```toml
+[server]
+access_log = "all"
+```
+
+or `FWS_SERVER__ACCESS_LOG=all`. A site that has to show who read what
+keeps `all` for good, and gives its journal the room for it. A read that
+was refused for its key is written in every setting but `off`.
+
+The log is text for a person. Who commanded what is in the
+[audit trail](events-and-observability.md#get-apiv1events-the-audit-trail),
+which a program can read and which can be kept in a file; it records no
+reads either. How much the journal keeps is the journal's own setting and
+not the gateway's: `journalctl --disk-usage` shows what it holds, and
+`SystemMaxUse=` in `journald.conf` is its limit.
+
 ### Authentication
 
 Authentication is by API key, and it is only meaningful once FWS binds beyond

@@ -26,6 +26,7 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from . import request_log
 from .finite_model import FiniteModel
 
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
@@ -174,6 +175,16 @@ class ServerSettings(_Section):
                     "rate (125). The rolling buffer holds "
                     "60 s at this rate; at 100 Hz an explicit recording "
                     "writes about 2 MB a minute.",
+    )
+    access_log: Literal["changes", "all", "off"] = Field(
+        default="changes",
+        description="Which requests get a line in the gateway's log "
+                    "(fws/request_log.py). changes: a request that can "
+                    "change something, and one that was refused or failed. "
+                    "all: every request. off: none. A cell's own programs "
+                    "read the gateway many times a second; with a line for "
+                    "each, a small journal holds a few hours, and what the "
+                    "gateway wrote itself goes with them.",
     )
 
     @property
@@ -1087,6 +1098,10 @@ class Settings(BaseSettings):
             "mqtt": (f"publishing to {self.mqtt.host} as "
                      f"{self.mqtt.topic_prefix}/{self.mqtt.robot_id}/ "
                      f"(publish only)" if self.mqtt.enabled else False),
+            # Which requests get a line in the log. With no line for a read
+            # that went well, a log can look as if nobody asked the gateway;
+            # the lines at a start stand in that same log.
+            "access_log": request_log.SAYS[self.server.access_log],
             # Off, the two payload reads are held back during a program
             # (driver.NOT_WHILE_A_PROGRAM_RUNS). On is for a measurement, and
             # every place that shows the configuration says so.

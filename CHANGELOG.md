@@ -46,6 +46,44 @@
   on it.
 
 ### Changed
+- **The log has a line for what changed and for what failed, and no longer
+  one for every request.** The web server wrote a line for every request it
+  answered. Programs and pages read the gateway all the time: one console
+  page left open on Operate while it held control caused 36 request lines
+  in 30 seconds on the simulator, all of them reads and lease keep-alives
+  that went well, which is about 100,000 lines a day. A journal has a
+  size, and these lines fill it. On an FR20 cell the journal reached back
+  less than ten hours when it was read on 1 Jan 2027, by the site's notes
+  because of the request lines. What the gateway had written the evening
+  before, when a device's feed was lost, could not be read there any more.
+
+  `server.access_log` says which requests get a line. `changes`, which is
+  the default: a request that can change something (every method but GET,
+  HEAD and OPTIONS) and a request that was refused or failed (every answer
+  from 400 up). The keep-alive of a control lease gets none while it goes
+  well. `all`: every request, as before. `off`: none. The lines of a
+  start, the gateway's own lines (a status connection that ended, why a
+  request was refused or failed, the watchdog's stop) and the server's
+  line for a WebSocket that opens are written whichever it is. With
+  `changes` the same page caused no request line in those 30 seconds, with
+  the simulator's controller there and with it taken away, and none in a
+  walk through all 21 pages. The same walk with the controller away caused
+  four: the reads that were answered `503`.
+  ([The log](docs/reference-and-deployment.md#the-log))
+
+  **On an update.** A tool that reads requests out of the journal finds
+  only the ones above; `access_log = "all"` under `[server]`, or
+  `FWS_SERVER__ACCESS_LOG=all`, writes every request again. `fws --check`
+  and the lines of a start have one more line, `access_log`, after `mqtt`,
+  so that a log without reads is not taken for a gateway nobody asked.
+  `fws --print-config` has one more setting under `server`, and
+  `GET /api/v1/system/health` has `config.access_log`. The lines of a
+  start go out before the server takes over: where the output is a pipe
+  they stood in a buffer until something flushed it, and a request line
+  did that a moment later. No route, answer or status changes. The request
+  line of a stop is written under `changes` and `all`, and its record in
+  the audit trail does not depend on this setting. Run on the simulator
+  only.
 - A program start whose answer was lost says whether the program runs. On
   an FR20 on robot software 3.9.8 (28 Dec 2026, seen once) the controller's
   own server answered a `ProgramRun`, sent a few seconds after a load that
