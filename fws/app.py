@@ -96,6 +96,8 @@ from .profile_api import build as build_profile_api
 from .programs_api import build as build_programs_api
 from .prompt_api import TemplateBuilder
 from .prompt_api import build as build_prompt_api
+from .push_setting import PushSetting
+from .push_setting_api import build as build_push_setting_api
 from .recorder import FlightRecorder
 from .recorder_api import build as build_recorder_api
 from .records import RecordStore
@@ -879,6 +881,8 @@ control = ControlLock(on_lapse=_on_lease_lapse,
 # In memory only: a run of the gateway knows of no notice from the run
 # before it.
 start_notices = StartNotices()
+#: The push of the sanding jobs, where another program owns it.
+push_setting = PushSetting()
 
 
 def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
@@ -888,7 +892,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
     """
     global settings, driver, telemetry, keys, capabilities, LIMIT_MARGIN
     global poses, recorder, records, snapshots, sanding, cell
-    global path_store, global_speed, start_notices
+    global path_store, global_speed, start_notices, push_setting
     global modbus_pool, signals, signal_io, gripper, force_state
     global fault_evidence, torque_asked
     if new_settings is not None:
@@ -924,6 +928,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
                                    lambda: driver.firmware)
         # Nor does it know of a notice that was left with an earlier one.
         start_notices = StartNotices()
+        push_setting = PushSetting()
         keys = KeyStore(settings.auth.api_keys_file)
         capabilities = Capabilities(driver)
         LIMIT_MARGIN = settings.limits.limit_margin_deg
@@ -2899,6 +2904,8 @@ app.include_router(build_sanding_api(
     get_signals=lambda: signal_io,
 ))
 register_open_path(SANDING_UI_PATH)
+app.include_router(build_push_setting_api(
+    lambda: push_setting, lambda: control, _audit))
 # Generic invoker and controller file manager. fws/invoke.py owns the gating
 # matrix; TYPED_ROUTE_OWNED keeps bounded commands reachable only via the typed
 # routes.

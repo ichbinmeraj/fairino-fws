@@ -693,6 +693,15 @@ class _Connection(http.client.HTTPConnection):
                 continue
             # Connected: reads get the full call timeout again.
             self.sock.settimeout(self.timeout)
+            # What the standard library's connect() does, which this one
+            # stands in for. http.client writes the header of a request and
+            # then its body, and without this the kernel keeps the body
+            # until the controller has acknowledged the header (Nagle's
+            # algorithm). A controller that holds its acknowledgement back
+            # then makes every call that much longer, a stop's too. Where
+            # the option cannot be set, the call is made all the same.
+            with contextlib.suppress(OSError):
+                self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             if attempt > 1 and self.stalls is not None:
                 self.stalls.note("recovered", attempt,
                                  time.monotonic() - started)

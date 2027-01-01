@@ -61,6 +61,22 @@ configuration are not the program's. So:
 A linear move goes to its pose, and MoveCart is given nothing else. Those
 are solved backwards from where the arm is now, as they always were. The
 joints a MoveL line carries are not read.
+
+A QUESTION THAT GOT NO ANSWER IS NOT A FINDING. The check asks its caller
+for inverse and forward kinematics, and the caller asks a controller. A
+question that was lost on the way says nothing about the target: taken for
+"no solution" it failed a pose nobody had solved, and taken for "could not
+be compared" it left a joint move unchecked, which holds no start, with its
+joints not held to the floor. The caller names the errors that mean "no
+answer" (`not_answered`), and one of those ends the check: it is raised as
+it came, and there is no report. What the controller answers is a finding,
+its refusal to solve a pose included.
+
+SEEN on an FR20 on robot software 3.9.8 (28 Dec 2026): 2 of 94 targets of
+a program were failed at a start. To one question the controller had
+answered "HTTP 408 Request Timeout"; the other was a read the gateway had
+ended itself, for a stop. The same program passed all 94 twice about ten
+minutes later.
 """
 from __future__ import annotations
 
@@ -299,7 +315,8 @@ def _limit_problems(joints: list[float], limits, margin: float) -> list[str]:
     return out
 
 
-def _apart(forward_kin, joints: list[float], pose: list[float]
+def _apart(forward_kin, joints: list[float], pose: list[float],
+           not_answered: tuple[type[BaseException], ...] = ()
            ) -> tuple[str | None, list[float] | None,
                       tuple[float, float] | None]:
     """Whether a joint move's joints are at the pose in its line.
@@ -310,6 +327,9 @@ def _apart(forward_kin, joints: list[float], pose: list[float]
     SAME_PLACE_DEG of the pose. The other two are None when the two could
     not be compared. The angles are compared as one turn: -180 and 180 are
     one direction.
+
+    An error of forward kinematics that is one of `not_answered` is raised
+    as it came (see validate).
     """
     cannot = "its joints could not be compared with its pose: "
     if forward_kin is None:
@@ -319,6 +339,8 @@ def _apart(forward_kin, joints: list[float], pose: list[float]
         return cannot + "a number of its pose is not finite", None, None
     try:
         answer = forward_kin(list(joints))
+    except not_answered:
+        raise
     except Exception as e:
         return cannot + f"forward kinematics failed ({e})", None, None
     if (not isinstance(answer, list | tuple) or len(answer) < 6
@@ -354,14 +376,24 @@ def _distance(apart: tuple[float, float] | None) -> dict[str, Any]:
 def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
              limit_margin_deg: float = 2.0, z_floor: float | None = None,
              max_checks: int = 200, zone_check=None,
-             forward_kin=None) -> dict[str, Any]:
+             forward_kin=None,
+             not_answered: tuple[type[BaseException], ...] = ()
+             ) -> dict[str, Any]:
     """Check every resolvable target; sends no motion. inverse_kin,
     forward_kin and joint_limits are injected to keep this module
     driver-free and testable.
 
     `forward_kin(joints) -> [x, y, z, rx, ry, rz]` is what a joint move's
     joints are compared with its pose by (see the module's text). Without
-    it no joint move is passed."""
+    it no joint move is passed.
+
+    `not_answered` names the errors of inverse_kin and forward_kin that
+    mean the question got no answer. One of those ends the check and is
+    raised as it came: nothing was found out about the target, so there is
+    no report to give. Every other error of the two is an answer and a
+    finding, as before. With none named, every error is one. An error of
+    joint_limits is raised whatever it is: without the limits nothing can
+    be checked."""
     targets, unresolved, not_run = _read(src)
     limits = joint_limits()
 
@@ -415,7 +447,8 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         own = there = doubt = None
         if joint_move and t.given is not None:
             own = [round(v, 4) for v in t.given]
-            doubt, there, measured = _apart(forward_kin, t.given, t.pose)
+            doubt, there, measured = _apart(forward_kin, t.given, t.pose,
+                                            not_answered)
             if doubt:
                 t.apart = measured
             elif measured is not None:
@@ -431,6 +464,8 @@ def validate(src: str, *, inverse_kin, joint_limits, current_pose=None,
         if own is None or doubt:
             try:
                 solved = [round(v, 4) for v in inverse_kin(t.pose)]
+            except not_answered:
+                raise
             except Exception as e:
                 at_pose.append(
                     f"unreachable: no inverse-kinematics solution ({e})")

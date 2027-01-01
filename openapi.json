@@ -1970,6 +1970,200 @@
         "title": "ProvenForceProgram",
         "type": "object"
       },
+      "PushAnswer": {
+        "description": "What the owner did with a change.",
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "taken": {
+            "title": "Taken",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "taken"
+        ],
+        "title": "PushAnswer",
+        "type": "object"
+      },
+      "PushChange": {
+        "properties": {
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "the new push in N, by the id of the part",
+            "maxProperties": 12,
+            "minProperties": 1,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "PushChange",
+        "type": "object"
+      },
+      "PushOffer": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "to the change that was fetched last"
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why nothing can be changed now, for example a run",
+            "title": "Locked"
+          },
+          "owner": {
+            "description": "who keeps the values, for a person",
+            "title": "Owner",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PushPart"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          },
+          "ttl_s": {
+            "default": 10.0,
+            "description": "seconds until the offer lapses",
+            "exclusiveMinimum": 0.0,
+            "maximum": 14400.0,
+            "title": "Ttl S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "owner",
+          "parts"
+        ],
+        "title": "PushOffer",
+        "type": "object"
+      },
+      "PushPart": {
+        "description": "The push of one part of the job, in N.",
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "number"
+          },
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "the name a person reads",
+            "title": "Label",
+            "type": "string"
+          },
+          "last_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "and the largest",
+            "title": "Last Max"
+          },
+          "last_median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what that run measured: the median",
+            "title": "Last Median"
+          },
+          "last_set": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the last measured run was set to",
+            "title": "Last Set"
+          },
+          "max": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 500.0,
+            "title": "Max",
+            "type": "number"
+          },
+          "min": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 500.0,
+            "title": "Min",
+            "type": "number"
+          },
+          "step": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 500.0,
+            "title": "Step",
+            "type": "number"
+          },
+          "value": {
+            "description": "what the next run uses",
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "min",
+          "max",
+          "step",
+          "default",
+          "value"
+        ],
+        "title": "PushPart",
+        "type": "object"
+      },
       "RebootRequest": {
         "properties": {
           "confirm": {
@@ -7665,7 +7859,7 @@
     },
     "/api/v1/execution/run": {
       "post": {
-        "description": "Start the loaded program.\n\nA Lua program commands motion directly on the controller: the gateway's\njog bounds, step limits and IK pre-flight do not apply.",
+        "description": "Start the loaded program.\n\nA Lua program commands motion directly on the controller: the gateway's\njog bounds, step limits and IK pre-flight do not apply.\n\nIts literal targets are checked first, as POST\n/programs/{name}/validate checks them, unless `skip_validation` is\nset. A target that fails refuses the start: 409, with the failures.\nA check that could not be made refuses it as well, and is no\nfinding about the program: 503 when a question of the check to the\ncontroller got no answer, 502 when the program's text could not be\nread back. Both say that the program was not started. Where a stop\nhas run since the start was asked for, the answer is the one of a\ncommand that a stop overtook: 409, `detail.code`\n`overtaken_by_stop`.",
         "operationId": "run_api_v1_execution_run_post",
         "parameters": [
           {
@@ -12425,7 +12619,7 @@
     },
     "/api/v1/programs/{name}/validate": {
       "post": {
-        "description": "Check a program's motion targets without running it.\n\nEach literal motion target is checked with the controller's own\nkinematics against its soft limits and the zones: a linear move\nsolved backwards from its pose, a joint move (MoveJ) on the joints\nit gives, which have to be at the pose in the same line. Read\n`unchecked` before trusting `safe_to_run`: point names, computed\nposes and a joint move whose joints and pose are two places cannot\nbe passed.",
+        "description": "Check a program's motion targets without running it.\n\nEach literal motion target is checked with the controller's own\nkinematics against its soft limits and the zones: a linear move\nsolved backwards from its pose, a joint move (MoveJ) on the joints\nit gives, which have to be at the pose in the same line. Read\n`unchecked` before trusting `safe_to_run`: point names, computed\nposes and a joint move whose joints and pose are two places cannot\nbe passed.\n\nA check that could not be made gives no report. 503: a question of\nthe check to the controller got no answer, its soft limits or the\nkinematics of one target. 502: the program's text could not be read\nback. Neither is a finding about the program: nothing failed and\nnothing is unchecked. Ask again.",
         "operationId": "validate_program_api_v1_programs__name__validate_post",
         "parameters": [
           {
@@ -14348,6 +14542,130 @@
           }
         },
         "summary": "Program",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/push-setting": {
+      "get": {
+        "description": "The push setting another program offers, or `offer: null`.\n\n`change` is one that still waits for that program, `answer` what\nbecame of the latest one. Asks the controller nothing.",
+        "operationId": "read_push_setting_api_v1_sanding_push_setting_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Push Setting Api V1 Sanding Push Setting Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Push Setting",
+        "tags": [
+          "sanding"
+        ]
+      },
+      "put": {
+        "description": "For the program that owns the values: offer them, and fetch a change.\n\nSend it again before `ttl_s` is up, or the offer lapses. `change` in\nthe answer is what a person asked for, or null: check it, take it or\nrefuse it, and offer again with `answer` and the values as they are\nthen. It comes again until it is answered, and lapses after 15 s.\nNeeds no control, because it changes nothing in the cell. Sends\nnothing to the controller.",
+        "operationId": "offer_push_setting_api_v1_sanding_push_setting_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushOffer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Offer Push Setting Api V1 Sanding Push Setting Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offer Push Setting",
+        "tags": [
+          "sanding"
+        ]
+      }
+    },
+    "/api/v1/sanding/push-setting/change": {
+      "post": {
+        "description": "Ask the program that owns the values to change them.\n\nThe change is held for that program and is not in force yet: read\nthe route until `answer.id` is the `id` given here. Refused with 409\nwhile no program offers a setting, while it is locked and while\nanother change waits, and with 422 for a value outside the limits.\nSends nothing to the controller.",
+        "operationId": "change_push_setting_api_v1_sanding_push_setting_change_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-fws-control-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fws-Control-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Push Setting",
         "tags": [
           "sanding"
         ]
