@@ -283,6 +283,18 @@ With a link set, `sander_output` and `speed_control` are not used:
   `warning_guess` names what it would mean if the box used its fault flags
   for warnings, which nobody has established: it is a guess, and the
   console shows it as one. A warning alone does not refuse a start.
+- `live.feed` says how the gateway's connection to the box's feed stands:
+  `connected`, `not connected yet`, `feed lost: ...` with the network's
+  own reason (the box does not answer, refuses the connection or closed
+  it), or `feed error: ...` for what is not the network's, which the
+  gateway's log has too. After a lost feed and after an error that ended
+  it, the gateway takes the feed up again by itself, 0.5 to 5 seconds
+  apart, for as long as it runs. A message whose fault flags
+  (`error_flags`) are no number is a `feed error` as well: it is not
+  taken, and the values of the message before it stay, with their age.
+  `live.fresh` is false from two seconds after the last message that was
+  taken, and a start is refused from then on, with what `live.feed` says
+  as the reason.
 - Every gateway stop, including the open stop route and the lease watchdog,
   tells the box to stop the sander at the same moment it drives the safe
   outputs. The result carries `SanderStop`: "ok" when the box took the

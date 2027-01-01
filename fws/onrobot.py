@@ -29,12 +29,15 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import json
+import logging
 import math
 import threading
 import time
 import urllib.error
 import urllib.request
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 SANDER_DEVICE_TYPE = 16
 #: Limits the web client enforces before it sends a start. What the box does
@@ -126,7 +129,8 @@ def parse_frame(text: str) -> tuple[str, Any]:
     if text.startswith("42"):
         try:
             data = json.loads(text[2:])
-        except ValueError:
+        except (ValueError, RecursionError):
+            # No JSON, or nested deeper than the reader goes: no event.
             return "other", None
         if isinstance(data, list) and data and isinstance(data[0], str):
             return "event", data
@@ -137,11 +141,30 @@ def pick_sander(message: Any, device_id: int) -> dict[str, Any] | None:
     """The sander's object out of one feed message, or None."""
     if not isinstance(message, dict):
         return None
-    for dev in message.get("devices") or []:
+    devices = message.get("devices")
+    if not isinstance(devices, list):
+        return None
+    for dev in devices:
         if (isinstance(dev, dict) and dev.get("deviceId") == device_id
                 and dev.get("deviceType") == SANDER_DEVICE_TYPE
                 and isinstance(dev.get("variable"), dict)):
             return dev
+    return None
+
+
+def unreadable(dev: dict[str, Any]) -> str | None:
+    """Why a sander's object of the feed cannot be read, or None where it
+    can.
+
+    The fault flags are the one value status() works on as a number, and
+    a start is refused on them. Flags that are no number are not guessed
+    at: read as 0 they would hide a fault. Such a message is not taken,
+    what was heard before it stays and ages, and the feed says why."""
+    flags = dev["variable"].get("error_flags")
+    try:
+        int(flags or 0)
+    except (TypeError, ValueError, OverflowError):
+        return f"error_flags is no number: {repr(flags)[:80]}"
     return None
 
 
@@ -163,6 +186,11 @@ class OnRobotSander:
         self._last: dict[str, Any] | None = None
         self._last_at: float | None = None
         self._feed_error: str | None = "not connected yet"
+        # What is wrong with the feed and not the network's, as the log has
+        # it, until a message is taken again. And how many such lines were
+        # written.
+        self._feed_error_logged: str | None = None
+        self._feed_errors_logged = 0
         self._closed = threading.Event()
         # Never through a proxy: the box is on the cell's own cable.
         self._opener = urllib.request.build_opener(
@@ -224,8 +252,10 @@ class OnRobotSander:
         v = dev["variable"]
         age = time.monotonic() - at
         fresh = age <= max_age_s
-        flags = int(v.get("error_flags") or 0)
-        const = dev.get("constants") or {}
+        flags = int(v.get("error_flags") or 0)       # see unreadable()
+        const = dev.get("constants")
+        if not isinstance(const, dict):
+            const = {}               # serial and firmware: not known
         return {
             "fresh": fresh,
             "age_s": round(age, 2),
@@ -297,11 +327,21 @@ class OnRobotSander:
         with self._lock:
             self._last, self._last_at = dev, time.monotonic()
             self._feed_error = None
+            self._feed_error_logged = None
 
     def feed_message(self, message: Any) -> bool:
-        """Take one feed message (also the seam the tests use)."""
+        """Take one feed message (also the seam the tests use). False
+        where it holds no sander, and where it holds one that cannot be
+        read: then the feed says why, and what was heard before stays."""
         dev = pick_sander(message, self.device_id)
         if dev is None:
+            return False
+        why = unreadable(dev)
+        if why is not None:
+            self._feed_fault(
+                f"a message of the sander cannot be read, {why}",
+                "a message of the sander's status feed cannot be read and "
+                "is not taken")
             return False
         self._note(dev)
         return True
@@ -334,8 +374,50 @@ class OnRobotSander:
             except (WebSocketException, OSError, TimeoutError) as e:
                 with self._lock:
                     self._feed_error = f"feed lost: {e or type(e).__name__}"
+            except Exception as e:
+                # Not the network's: this module's own error, or something
+                # from the box that it cannot take. It must not end the
+                # thread. Nothing would start the feed again before the
+                # gateway is restarted, and the state would keep what it
+                # said last. So it is said, and the feed is taken up again
+                # like one that was lost.
+                self._own_error(e)
             self._closed.wait(delay)
             delay = min(delay * 2, 5.0)
+
+    #: How many lines about its feed one link writes to the log. The state
+    #: says every error, and every message that was not taken.
+    FEED_ERRORS_LOGGED = 20
+
+    def _own_error(self, e: Exception) -> None:
+        self._feed_fault(
+            f"{type(e).__name__}: {e}",
+            "the sander's status feed ended with an error that is not the "
+            "network's, and is taken up again")
+
+    def _feed_fault(self, what: str, for_the_log: str) -> None:
+        """Say in `feed` what is wrong that is not the network's, and
+        write it to the log once."""
+        # One line of a bounded length: what is said here can come from
+        # what a box sent, and it goes into an answer and into the log.
+        text = " ".join(what.split())
+        if len(text) > 280:
+            text = text[:277] + "..."
+        with self._lock:
+            self._feed_error = f"feed error: {text}"
+            # Once for as long as it stays the same and no message is
+            # taken in between.
+            new = text != self._feed_error_logged
+            if new:
+                self._feed_error_logged = text
+                self._feed_errors_logged += 1
+            nth = self._feed_errors_logged
+        if new and nth <= self.FEED_ERRORS_LOGGED:
+            log.warning(
+                "%s: %s%s", for_the_log, text,
+                " (no more of these are written here; GET "
+                "/api/v1/sanding/sander says each one in live.feed)"
+                if nth == self.FEED_ERRORS_LOGGED else "")
 
     def close(self) -> None:
         self._closed.set()
