@@ -83,7 +83,7 @@ class TestASanderOnAnOutput:
         h = _a_sander_on_an_output(c)
         _switch_on(c, h)
         assert _sander(c)["state"] == {
-            "value": "on",
+            "value": "on", "at_rest": None,
             "source": "commanded by the gateway, not read back"}
         assert _off(c)["result"].startswith("error")
         assert fake.state.do[OUTPUT] == 1            # it runs
@@ -106,7 +106,7 @@ class TestASanderOnAnOutput:
         s = _sander(c)
         assert s["last_command"]["commanded"] == "off"
         assert s["state"] == {
-            "value": "off",
+            "value": "off", "at_rest": None,
             "source": "commanded by the gateway, not read back"}
 
     def test_nor_is_an_off_that_fails_after_one_that_went_through(

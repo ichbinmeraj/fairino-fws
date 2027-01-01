@@ -247,7 +247,7 @@ class TestAStopThatLeavesTheOutputAt1:
         assert (last["commanded"], last["by"]) == ("on", BY_A_STOP)
         assert before <= last["at"] <= after
         assert s["state"] == {
-            "value": "on",
+            "value": "on", "at_rest": None,
             "source": "commanded by the gateway, not read back"}
 
     @pytest.mark.parametrize("then_off", [False, True],

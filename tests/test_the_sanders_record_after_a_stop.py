@@ -223,7 +223,8 @@ class TestWhatSwitchesNothingOff:
         assert s["last_command"]["commanded"] == "on"
         assert s["last_command"]["by"] != "a gateway stop"
         assert s["state"] == {
-            "value": "on", "source": "commanded by the gateway, not read back"}
+            "value": "on", "at_rest": None,
+            "source": "commanded by the gateway, not read back"}
 
     def test_a_sander_on_the_network_too(self, fake, tmp_path):
         box = FakeSanderBox(feed_interval_s=0.03)

@@ -58,10 +58,11 @@ SANDER_START = "SanderStart"
 #: carried out because of an "off" (POST /sander/off). The status is 409.
 OVERTAKEN_BY_OFF = "overtaken_by_off"
 #: How long an "off" waits for the feed of a sander on the network to say
-#: that its motor stands, counted from the moment its commands were done.
-#: The speed of an OnRobot Sander at 4000 rpm read 0 within about a second
-#: of its stop (one recording, 25 Dec 2026). A sander that the feed does
-#: not report standing by then is answered `confirmed: false`.
+#: "stopped", counted from the moment its commands were done. That is the
+#: box's word that it took the stop, and no pad that stands. It came 0.07
+#: to 0.12 s after the request in five "off"s on a cell with an OnRobot
+#: Sander (28 and 31 Dec 2026). A sander whose feed does not say it by
+#: then is answered `confirmed: false`.
 SANDER_OFF_CONFIRM_S = 3.0
 UI_PATH = "/ui/sanding"
 _UI_FILE = pathlib.Path(__file__).parent / "ui" / "sanding.html"
@@ -1120,6 +1121,17 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         network `state` comes from the feed (`live`), and a feed that does
         not answer is "unknown", never "off".
 
+        `state.value` "off" is the box's word that the sander is switched
+        off, and no pad that stands: after a stop the feed says "stopped"
+        while its speed still falls. `state.at_rest` says whether the pad
+        stands. It is true only while the feed is fresh, says stopped and
+        reads 0 rpm, false while the feed says that the sander runs or
+        reads a speed, and null where that cannot be told: a feed that
+        does not answer, a message without a speed, and every sander on
+        an output. It is what the sander's own feed reads, as old as
+        `live.age_s` says, and no safety function: it keeps nobody from
+        the pad.
+
         A stop switches the sander off without passing through the
         sander's routes: POST /api/v1/motion/stop, POST
         /api/v1/safety/stop, a lease for motion or for programs that
@@ -1237,13 +1249,19 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         return out
 
     def _summary(live: dict[str, Any] | None) -> dict[str, Any]:
-        """One answer to "is the sander running?": on, off or unknown, and
-        where that comes from. A lost link is unknown, never off."""
+        """One answer to "is the sander switched on?": on, off or unknown,
+        and where that comes from. A lost link is unknown, never off.
+
+        "off" is no pad that stands: a box says "stopped" while the speed
+        still falls. `at_rest` says that, and only a fresh feed that says
+        stopped and reads 0 rpm makes it true. It is None wherever that
+        cannot be told, which is every sander on an output."""
         if live is not None:
             if live.get("fresh"):
                 return {"value": "off" if live.get("stopped", True) else "on",
+                        "at_rest": live.get("at_rest"),
                         "source": "read from the sander's status feed"}
-            return {"value": "unknown",
+            return {"value": "unknown", "at_rest": None,
                     "source": ("the sander's status feed is not answering "
                                f"({live.get('feed') or 'link lost'}); a lost "
                                "link is never read as off. Check the sander "
@@ -1251,12 +1269,12 @@ def build(get_driver, get_telemetry, get_settings, get_store,
                     "last_command": sander.get("commanded")}
         cmd = sander.get("commanded")
         if cmd is None:
-            return {"value": "unknown",
+            return {"value": "unknown", "at_rest": None,
                     "source": "no sander command is on record"}
         restart = ("; recorded before the gateway's last restart"
                    if sander.get("restored_after_restart") else "")
         if cmd in ("on", "off"):
-            return {"value": cmd,
+            return {"value": cmd, "at_rest": None,
                     "source": "commanded by the gateway, not read back"
                               + restart}
         # Only the word "off" is an "off". The gateway knows that an "off
@@ -1266,7 +1284,7 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         why = ('the last "off" was not carried out' if cmd == "off (failed)"
                else f"the last command on record is {str(cmd)!r}, which "
                     "this gateway does not know")
-        return {"value": "unknown",
+        return {"value": "unknown", "at_rest": None,
                 "source": (f"{why}, so the sander may be running, and its "
                            "output cannot be read back. Check the sander by "
                            "eye and switch it off again" + restart),
@@ -1567,11 +1585,24 @@ def build(get_driver, get_telemetry, get_settings, get_store,
         switched before this waits for the sander's feed to confirm.
 
         `confirmed` is true when a message of the sander's feed that came
-        after those commands were done says that its motor stands. The
-        answer comes then, or after three seconds with `confirmed: false`.
+        after those commands were done says "stopped". That is the box's
+        word that it took the stop. The answer comes then, or after three
+        seconds with `confirmed: false`. It does not wait for the pad: on
+        a cell with an OnRobot Sander two such answers came 0.07 s after
+        the request while the speed still read 1939 and 3689 rpm, and
+        0 rpm was read half a second after the stop.
+
+        `at_rest` says whether the pad stood when this answered: true
+        only where the feed was fresh, said stopped and read 0 rpm, false
+        where it read a speed, and null where that cannot be told. Where
+        the pad has to stand, ask GET /api/v1/sanding/sander until
+        `state.at_rest` is true. It is what the sander's own feed reads
+        and no safety function: it keeps nobody from the pad.
+
         `live` is the last the feed said, either way. In it `target_rpm`
         is the speed last set, which a stop leaves as it is. A sander on
-        an output only cannot be read back: `confirmed` is false for it.
+        an output only cannot be read back: `confirmed` is false for it,
+        and `at_rest` is null.
         """
         def now() -> dict:
             hw = _store().hardware()
@@ -1617,10 +1648,16 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             if link is not None:
                 live, confirmed = link.wait_stopped(
                     told, SANDER_OFF_CONFIRM_S)
+            # Whether the pad stood when this answered, and what its speed
+            # read: "confirmed" is the box's word that it took the stop.
+            rest = live.get("at_rest") if live is not None else None
             audit("sanding.sander.off", actor=_actor(request), result=result,
                   output=hw.sander_output.index if has_output else None,
-                  link=link.host if link else None, confirmed=confirmed)
-            out = {"commanded": "off", "result": result, "confirmed": confirmed}
+                  link=link.host if link else None, confirmed=confirmed,
+                  at_rest=rest,
+                  current_rpm=live.get("current_rpm") if live else None)
+            out = {"commanded": "off", "result": result,
+                   "confirmed": confirmed, "at_rest": rest}
             if live is not None:
                 out["live"] = live
             return out

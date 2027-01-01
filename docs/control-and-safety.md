@@ -485,8 +485,8 @@ before it waits for the sander's feed. Before, the output waited for that
 feed, for up to three seconds.
 
 That wait ended only when its three seconds were up. The "off" waited for
-the feed to say that the motor stands and that its target speed is 0, and
-the feed's `target_rpm` is the speed last set. With an OnRobot Sander
+the feed to say "stopped" with a target speed of 0, and the feed's
+`target_rpm` is the speed last set. With an OnRobot Sander
 (firmware 2.0.2) set to 4000 rpm it read 4000 while the sander ran, at the
 stop and minutes after it, in five recordings of the feed (18 and 19 Dec
 2026). On a cell with gateway 0.1.0a24, three "off"s, each at the end of
@@ -498,11 +498,15 @@ stop at once each time. Only the answer was late: a program that sends an
 "off" and waits for its answer lost three seconds on each.
 
 Now the "off" answers when a message of the feed that came after its
-commands says that the motor stands: 0.2 s on the simulator, with a box
-that keeps its set speed as that one did. What the feed said before the
-commands is not taken as confirmation, so `confirmed: true` means the
-sander was seen standing after it had been told to stop. Not measured on a
-cell yet.
+commands says "stopped": 0.2 s on the simulator, with a box that keeps its
+set speed as that one did, and 0.07 to 0.12 s in five "off"s on a cell
+with an OnRobot Sander (28 Dec 2026 with gateway 0.1.0a28, 31 Dec 2026
+with gateway 0.1.0a29). What the feed said before the commands is not
+taken as confirmation, so `confirmed: true` means that the box said
+"stopped" after it had been told to stop. That is its word that it took
+the stop, and no pad that stands: two of those five answers read 1939 and
+3689 rpm. `at_rest` in the answer says whether the pad stood
+([Switched off is not at rest](sanding.md#switched-off-is-not-at-rest)).
 
 What this does not cover: an output that runs a sander can also be set as
 a plain output (`PUT /io/digital/outputs/{n}`), and by a program on the
