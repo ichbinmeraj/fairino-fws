@@ -76,6 +76,16 @@ def test_a_release_described_before_the_change_log_listed_it(monkeypatch):
     assert watch.changelog_findings(watch.text_of(PAGE)) == []
 
 
+def test_the_to_do_names_both_tables_that_are_built_from_the_sdk():
+    """fws/protocol/wire_elements.py is read from the same SDK tags as the
+    call table, and no test can tell that it is stale."""
+    for found in (watch.changelog_findings(watch.text_of(PAGE)),
+                  watch.download_findings("v4.1.0")):
+        body = found[0][2]
+        assert "`tools/gen_firmware_wire.py`" in body
+        assert "`tools/gen_wire_elements.py`" in body
+
+
 def test_download_list():
     text = watch.text_of("<a>v4.0.2</a> <a>v4.1.0</a> <a>v3.9.8 (latest)</a>")
     assert [(v, src) for v, src, _ in watch.download_findings(text)] == [

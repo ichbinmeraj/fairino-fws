@@ -146,7 +146,8 @@ def _todo(version: str) -> str:
     return (
         "To do:\n"
         "- [ ] Regenerate `fws/protocol/firmware_wire.py` "
-        "(`tools/gen_firmware_wire.py`) and run the tests\n"
+        "(`tools/gen_firmware_wire.py`) and `fws/protocol/wire_elements.py` "
+        "(`tools/gen_wire_elements.py`), and run the tests\n"
         f"- [ ] Add {version} to `fws/support_matrix.py` with what it changes "
         "for FWS (the test suite fails until you do)\n"
         "- [ ] Check the change log entry for status-frame, Lua, fault-table "
