@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+## [0.1.1] — 2027-01-01
+
+0.1.0 and fixes for what was seen on an arm with it and with the alphas
+before it. The section of 0.1.0 names four of them under "Known" as merged
+and not yet run on an arm: a request to the controller is not held back
+for an acknowledgement, a question of the path check that got no answer
+is no finding, the gateway says when its status connection ends, and a
+start whose answer was lost says whether the program runs. Beside them:
+what an HTTP error answer of the controller held is kept, a sander is
+called stopped only when its speed reads 0, the feed of a sander on the
+network goes on after an error that is not the network's, and a field
+note on the program line.
+
+By the table in [VERSIONING.md](VERSIONING.md) nothing in this release
+is a breaking change to the API, and no setting is new, renamed or gone.
+A fix can still change what a failure answers. "Upgrading" below lists
+what does.
+
+### Run on an arm
+
+None of the changes in this section had run on an arm when it was
+written. Each entry says what it was run on, which is the simulator, and
+what was seen on an arm before it. The code of 0.1.0 has been the gateway
+of one cell, an FR20 on robot software 3.9.8, since 31 Dec 2026, and the
+section of 0.1.0 says what ran through it there.
+
 ### Added
 - **What an HTTP error answer of the controller held is kept.** The
   controller's own server has answered calls with `HTTP 408 Request
@@ -266,6 +292,81 @@
 - The hint of `fws-mcp` for a missing MCP SDK no longer says `pip install
   --pre`. 0.1.0 is a final release, and `--pre` would take the next alpha
   or release candidate in its place.
+
+### Known
+
+What was seen on an arm and is still so with this release. Each of these
+was seen on one arm, an FR20 on robot software 3.9.8.
+
+- **The controller's own server answers some calls with `HTTP 408 Request
+  Timeout`.** Six such answers are on record, of 23 to 28 Dec 2026, each
+  within seconds of a program upload or load, or during the check of a
+  program that had just been loaded. Why is not known. This release keeps
+  what the next one holds, says of a start whether the program runs, and
+  ends a path check at a question that got no answer. It does not make
+  such an answer go away, and it asks nothing a second time.
+- **Whether a call to the controller still takes about 0.2 s is not
+  known.** What this release removes is a cause that was found in the
+  gateway. No call has been timed on an arm without it.
+- **A lease can lapse while the check inside a start runs.** The check
+  takes as long as its questions take: about 22 s for the 94 targets of
+  one program on 28 Dec 2026, with 0.1.0a25. The lease of the client that
+  had asked for the start lapsed meanwhile, and the gateway sent its stop,
+  as it does when a lease lapses. The gateway renews no lease by itself.
+  Such a start is answered `409` with `overtaken_by_stop` now. A client
+  keeps its lease alive while it waits for the answer to a start (`POST
+  /api/v1/control/heartbeat`; the Python client does it by itself).
+- **Why the status stream stood still after a start is not known.** It
+  did for 3.09 s in 2 of 15 starts on 28 Dec 2026. This release says such
+  a loss in the log and in health, and connects again at once. Whether
+  that controller takes a new connection at once is not known. After a
+  new status connection the speed reads "not known", as before, and has
+  to be set again.
+- **A program line of 0 is not the end of a program.** The line in the
+  status stream read 0 in the middle of running and paused programs. The
+  field note above has the count. Go by the program state.
+- **In the experimental sanding part, an "off" does not wait for the
+  pad.** It is answered when the box says that it took the stop, and
+  `at_rest` says whether the pad stood then. How long a pad turns that is
+  pressed on work was not measured.
+- **Robot software 4.0.3 is not in the call table**, which ends at 4.0.2.
+  FAIRINO's Python SDK 2.3.3 for it adds fourteen calls for a polishing
+  device ([#211](https://github.com/ichbinmeraj/fairino-fws/issues/211)).
+  Nothing in this release was run against a controller on 4.0.
+
+### Upgrading
+
+From 0.1.0, and from 0.1.0a29, whose code is the same: no setting
+changes. What a client can see differently:
+
+- **A start that the controller did not answer** answers `503` where it
+  answered `502`, or `200` with `start_answered` false and a `note` where
+  the program was seen running. A start that the controller refuses is
+  `502` as before. "Changed" above has every case.
+- **A path check that got no answer to a question** ends with `503`. It
+  reported the target as unreachable, which refused a start with `409`,
+  or left the line unchecked. `POST /api/v1/programs/{name}/validate`, a
+  start, a release check and a go-to answer so.
+- **`stream_error`**, in health and in the robot's status, reads
+  `ConnectionError: no data for 1 s` for a CNDE feed that went silent,
+  where it read `TimeoutError: timed out`.
+- **More in answers, and nothing less**: `controller_http_errors` and
+  `status_connection_last_loss` in `GET /api/v1/system/health`, the event
+  `driver.http_error`, `at_rest` in the sander's state and in the answer
+  to its "off", and `feed error: ...` as a value of the sander's
+  `live.feed`.
+- **In the experimental sanding part**, `GET /api/v1/sanding/sander` and
+  a start of the sander were answered `500` after a message of the box's
+  feed whose fault flags are no number. They are answered now, and the
+  start is refused `503` with the reason.
+
+What the gateway sends to the controller differs in three places. A
+request leaves without waiting for an acknowledgement, with the same
+bytes as before. After a start that went out and was not answered, the
+gateway reads `GetProgramState` for 1.5 s, as it does after every start
+that was answered. And after a CNDE connection that had lasted two
+seconds has ended, it connects again at once. What it sends to a
+sander's box is the same.
 
 ## [0.1.0] — 2027-01-01
 
