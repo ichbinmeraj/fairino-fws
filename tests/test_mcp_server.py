@@ -108,6 +108,17 @@ def test_server_registers_tools_with_honest_annotations():
     assert {"fws://rules", "fws://openapi"} <= uris
 
 
+def test_the_server_says_who_it_is(gw):
+    """The gateway lists who asked it what (GET /api/v1/system/clients).
+    What an assistant reads through this server is listed there under the
+    server's own name, and not as a client without one."""
+    json.loads(m.fws_robot_state())
+    told = gw.get("/api/v1/system/clients").json()
+    [mcp] = [c for c in told["clients"] if c["name"] == "fws-mcp"]
+    assert "/api/v1/robot/state" in {a["path"] for a in mcp["asked"]}
+    assert m.CLIENT_NAME == "fws-mcp"
+
+
 def test_robot_state_says_what_the_arm_is_doing():
     # "What is the arm doing?" needs the program and motion state with how
     # far each is trusted, not only joint angles.

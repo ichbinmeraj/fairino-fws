@@ -48,6 +48,7 @@ class TestMatrix:
         ("v3.8.5.1", sm.VERIFIED, False),
         ("V3.9.8", sm.TARGET, True),
         ("3.9.4", sm.DOCUMENTED, True),
+        ("V4.0.3", sm.DOCUMENTED, True),
         ("3.8.7", sm.DOCUMENTED, False),
         ("9.0.0", sm.UNLISTED, True),
     ])
@@ -183,6 +184,23 @@ class TestRoute:
         assert p["support"]["status"] == sm.VERIFIED
         assert p["support"]["upgrade_target"] == sm.UPGRADE_TARGET
 
+    def test_a_403_controller(self):
+        """Known from Fairino's SDK: documented, with its own entry, and
+        nothing older offered to it as newer."""
+        with FakeController.for_release(
+                "V4.0.3", transfer_port_delay_s=0.05) as controller:
+            time.sleep(0.15)
+            with _client(controller) as c:
+                r = c.get("/api/v1/system/support").json()
+                u = c.get("/api/v1/system/updates").json()
+        me = r["this_controller"]
+        assert me["status"] == sm.DOCUMENTED
+        assert me["release"]["version"] == "4.0.3"
+        assert [n["version"] for n in me["newer_releases"]] == [
+            v for v in sm.MATRIX if sm._key(v) > (4, 0, 3)]
+        assert u["support"] == sm.DOCUMENTED
+        assert u["newest_known"] == list(sm.MATRIX)[-1]
+
     def test_it_is_read_only(self, fake):
         with _client(fake) as c:
             before = len(fake.calls)
@@ -205,7 +223,7 @@ def test_the_published_table_matches_the_matrix():
          "--check"], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     page = (root / "docs" / "firmware-support.md").read_text()
-    for release in ("3.7.6", "3.8.5", "3.9.8", "4.0.2"):
+    for release in ("3.7.6", "3.8.5", "3.9.8", "4.0.2", "4.0.3"):
         assert f"| {release} |" in page
     # The Lua argument counts are generated into the same page.
     assert "| 3.9.8 | `MoveL` | 30 |" in page
