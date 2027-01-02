@@ -761,7 +761,7 @@ How a field becomes `confirmed`:
   contradict a reading that is right. After a turn that settled nothing the
   controller is asked again only once the arm stands somewhere else.
 
-  The vendor's Python SDK for robot software 3.7.6 to 4.0.2 does not send
+  The vendor's Python SDK for robot software 3.7.6 to 4.0.3 does not send
   `GetJointTorques`; in the newest, the function of that name reads the
   status data. The controller answered the call on robot software 3.8.1.1,
   3.8.5.1 and 3.9.8, on site. A controller that answers with a fault is not
