@@ -88,8 +88,13 @@ def _no_state_left_by_the_last_test():
     A third would: a notice left on the start of a program
     (fws/start_notice.py), which refuses the next test's start with 409.
 
-    Start every test with nobody in control, an empty, unfailed trail and
-    no notice on any program.
+    And a fourth: a stop of the watchdog that did not go through and that
+    the gateway runs again (fws/stop_again.py). Its next run would come
+    seconds later, in another test, as a stop that test's controller never
+    asked for and as rows in that test's trail.
+
+    Start every test with nobody in control, an empty, unfailed trail, no
+    notice on any program and no stop owed.
     """
     import sys
 
@@ -104,6 +109,14 @@ def _no_state_left_by_the_last_test():
             app_mod.audit.sink_last_error = None
             with app_mod.start_notices._lock:
                 app_mod.start_notices._items.clear()
+            # As between two runs of the gateway: nothing owed, and
+            # nothing run again until an app starts.
+            again = app_mod.stop_again
+            with again._lock:
+                for owed in again._owed:
+                    owed.ended = True
+                again._owed.clear()
+                again._closing.set()
 
     clear()
     yield

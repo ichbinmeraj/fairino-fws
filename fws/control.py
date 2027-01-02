@@ -68,6 +68,9 @@ class ControlLock:
     _last_reap_error: str | None = None
     _lapse_errors: int = 0
     _last_lapse_error: str | None = None
+    # The lease on motion or program that was given last, also once it is
+    # given back or has run out: in_charge() reads it.
+    _last_given: Lease | None = None
 
     # ------------------------------------------------------------- lifecycle
     def start(self, interval_s: float = 1.0) -> None:
@@ -179,6 +182,41 @@ class ControlLock:
             lease = self._leases.get(domain)
             return lease if lease and lease.expires_at > time.time() else None
 
+    def in_charge(self, since: float,
+                  apart_from: Lease | None = None) -> str | None:
+        """The client that answers for what moves: the one that holds
+        `motion` or `program`, or else the last one that was given either
+        at or after `since`, also when it has given it back. None when
+        there is neither.
+
+        For the watchdog's stop when it is tried again (fws/stop_again.py).
+        A further try must not go into the work of a client that came after
+        the one it is for. Holding control now is not all of that: a client
+        that took control, started a program and gave control back has left
+        that program running on purpose (release() stops nothing), and a
+        try a few seconds later would stop it.
+
+        `apart_from` is the lease the stop is for. Its own grant is no
+        client that came after it, whatever the clock says of a lease that
+        was broken in the moment it was given. What it still holds counts:
+        a lease broken on one domain holds its other one, and its client
+        is there.
+
+        A lease that has run out and that the watchdog has not come to yet
+        counts as held: its own stop is still to come.
+        """
+        with self._lock:
+            for domain in ("motion", "program"):
+                held = self._leases.get(domain)
+                if held is not None:
+                    return held.client_id
+            last = self._last_given
+            if (last is not None and last.acquired_at >= since
+                    and (apart_from is None
+                         or last.token != apart_from.token)):
+                return last.client_id
+        return None
+
     def check(self, domain: str, token: str | None) -> tuple[bool, str]:
         """(allowed, reason). Absence of a holder means the domain is free."""
         lease = self.held_by(domain)
@@ -273,6 +311,8 @@ class ControlLock:
                       expires_at=now + ttl_s)
         for d in domains:
             self._leases[d] = lease
+        if {"motion", "program"} & set(domains):
+            self._last_given = lease
         return lease
 
     def renew(self, token: str, ttl_s: float = DEFAULT_TTL_S) -> Lease | None:

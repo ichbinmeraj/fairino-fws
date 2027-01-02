@@ -120,7 +120,13 @@ from .snapshots_api import program_state, take_snapshot
 from .start_notice import StartNotices
 from .status import motion_refusal, robot_status
 from .status_api import build as build_status_api
-from .stopping import confirm_outputs, on_a_stop_thread, safe_stop
+from .stop_again import StopAgain, could_not_say, went_through
+from .stopping import (
+    confirm_outputs,
+    halves_left,
+    on_a_stop_thread,
+    safe_stop,
+)
 from .system_api import build as build_system_api
 from .teach_api import build as build_teach_api
 from .telemetry import Telemetry
@@ -214,6 +220,9 @@ async def _lifespan(_: FastAPI):
     reader.start()
     evidence = fault_evidence
     control.start()
+    # From here a stop of the watchdog that does not go through is run
+    # again, and this run owes none from the run before it.
+    stop_again.begin()
     # Probe capabilities once at startup; non-fatal, so an unreachable robot
     # still serves /health and /capabilities.
     # One stop flag per run of the app. Without it these loops outlived the
@@ -837,8 +846,10 @@ def _leave_handguide_on_stop(stop_driver) -> str | None:
 stopping.AFTER_STOP[:] = [("LeaveHandGuide", _leave_handguide_on_stop)]
 
 
-def _on_lease_lapse(reason: str, lease) -> None:
-    """Disconnect watchdog: a lapsed lease makes safe what it was driving.
+def _watchdog_stop(lease, before=None) -> dict[str, typing.Any]:
+    """One run of the watchdog's stop for what `lease` was driving, and what
+    the status frames show of the safe outputs after it: what the record
+    says of that run. Never raises, as neither of its two parts does.
 
     Runs the shared stop routine (fws/stopping.py), so the safe outputs go off
     first. Before, the watchdog stopped motion and the program but left the
@@ -847,36 +858,131 @@ def _on_lease_lapse(reason: str, lease) -> None:
     A running program is stopped through the interpreter (ProgramStop) BEFORE
     the motion cascade: a StopMotion cut into a program's move leaves the
     interpreter half-stopped, and on v3.8.5.1 an upload into that state
-    wedged the controller until a reboot (measured 2026-08-19).
+    wedged the controller until a reboot (measured 2026-08-19). So no run
+    sends a stop of motion without the program's stop before it.
+
+    The watchdog runs it when a lease lapses, and again for a run that did
+    not go through (fws/stop_again.py). `before` is then the report of the
+    run before, and this run sends again what that one left: the program's
+    stop or the stops of motion where one of those failed
+    (stopping.halves_left), and the safe outputs and the tools in any case.
+    What went through is not sent again: the gateway does not see what a
+    person started at the pendant since, and a stop that is owed because a
+    tool did not answer must not end that. A run that raised says nothing
+    of what it left, and the run after it is all of the routine: not
+    knowing what is left is a reason to stop, not to leave.
+
+    The report has `left` on top of what the record says: the halves this
+    run did not get through, for the run after it.
     """
+    held = set(lease.domains)
+    program = "program" in held or "motion" in held
+    motion = "motion" in held
+    left = before.get("left") if before is not None else None
+    if left is not None:
+        motion = motion and left[1]
+        program = program and (left[0] or motion)
+    out = safe_stop(driver, settings.safety.safe_outputs, abortables,
+                    program=program, motion=motion, signals=signal_io)
+    readback = confirm_outputs(telemetry, settings.safety.safe_outputs,
+                               time.time())
+    return {"results": out["results"], "ok": out["ok"],
+            "failed": out["failed"], "link": out.get("link"),
+            "outputs_confirmed": readback["confirmed"],
+            "outputs": readback["outputs"],
+            "left": halves_left(out)}
+
+
+def _on_lease_lapse(reason: str, lease) -> None:
+    """Disconnect watchdog: a lapsed lease makes safe what it was driving
+    (see _watchdog_stop). A lease on the settings alone was driving
+    nothing."""
     held = set(lease.domains)
     if not (held & {"motion", "program"}):
         return
     issued_at = time.time()
-    out = safe_stop(driver, settings.safety.safe_outputs, abortables,
-                    program="program" in held or "motion" in held,
-                    motion="motion" in held, signals=signal_io)
-    readback = confirm_outputs(telemetry, settings.safety.safe_outputs,
-                               time.time())
-    # The most important line the audit trail can hold: the gateway stopped
-    # the arm on its own, because a client went away mid-move. It used to
-    # exist ONLY as a print, so an incident review found the arm stopped and
-    # nothing saying who or why.
-    audit.record("watchdog.stop", actor=lease.client_id, reason=reason,
-                 domains=sorted(lease.domains),
-                 held_s=round(issued_at - lease.acquired_at, 1),
-                 renewals=lease.renewals,
-                 results=out["results"],
-                 ok=out["ok"], failed=out["failed"],
-                 link=out.get("link"),
-                 outputs_confirmed=readback["confirmed"],
-                 outputs=readback["outputs"])
-    print(f"[watchdog] {lease.client_id} lapsed ({reason}); "
-          f"stop issued: {out['results']}", flush=True)
+    raised = None
+    try:
+        report = _watchdog_stop(lease)
+    except Exception as e:
+        # Neither part of that run raises. If one does all the same,
+        # nothing is known of the run: it did not go through. It is in the
+        # trail as that and is run again, and the watchdog hears of the
+        # error at the end of this, as it did when that was all.
+        raised = e
+        report = could_not_say(e)
+    # A run that did not go through is run again. Its record says when, or
+    # that it will not be (None), and is written before the first of those
+    # runs can be in the trail. One that went through says nothing of it.
+    again = ({} if went_through(report)
+             else {"again_in_s": stop_again.first_wait()})
+    said = {key: value for key, value in report.items() if key != "left"}
+    try:
+        # The most important line the audit trail can hold: the gateway
+        # stopped the arm on its own, because a client went away mid-move.
+        # It used to exist ONLY as a print, so an incident review found the
+        # arm stopped and nothing saying who or why.
+        audit.record("watchdog.stop", actor=lease.client_id, reason=reason,
+                     domains=sorted(lease.domains),
+                     held_s=round(issued_at - lease.acquired_at, 1),
+                     renewals=lease.renewals, **said, **again)
+        print(f"[watchdog] {lease.client_id} lapsed ({reason}); "
+              f"stop issued: {report['results'] or report['failed']}",
+              flush=True)
+    finally:
+        # Whatever became of the record and the line: a stop that did not
+        # go through is owed another run.
+        stop_again.owe(lease, report, issued_at)
+    if raised is not None:
+        raise raised
+
+
+def _answers_for_the_cell(lease, at: float) -> str | None:
+    """The client that answers for the cell since the watchdog's stop for
+    `lease`, which began at `at` (ControlLock.in_charge), or None.
+
+    A lease that ran out did so before its stop began, and a request for
+    control that found it first was given control right after the stop it
+    ran: the earlier of the two moments is before every client that came
+    after that lease.
+    """
+    return control.in_charge(min(at, lease.expires_at), apart_from=lease)
+
+
+def _record_of_a_further_stop(action: str, **fields: typing.Any) -> None:
+    """Where a further run of the watchdog's stop is said, and where it
+    ended: the audit trail, and a line of output as the watchdog's own run
+    has one."""
+    audit.record(action, **fields)
+    if action == "watchdog.stop.again":
+        print(f"[watchdog] the stop for {fields.get('actor')} was run again "
+              f"(run {fields.get('attempt')}): "
+              f"{fields.get('results') or fields.get('failed')}", flush=True)
+    else:
+        print(f"[watchdog] the stop for {fields.get('actor')} is over "
+              f"({fields.get('why')}) after {fields.get('attempts')} run(s)",
+              flush=True)
+
+
+def _watchdog_stop_waits() -> tuple[float, ...]:
+    """The waits before each further run of the watchdog's stop
+    ([safety] watchdog_stop_again_s), and none where a write needs no
+    lease. A client can start a program there while it holds nothing, so
+    the gateway cannot tell that somebody answers for the cell again, and
+    a further run could go into that client's work."""
+    if full_access() or not settings.safety.require_lease_for_writes:
+        return ()
+    return tuple(settings.safety.watchdog_stop_again_s)
 
 
 control = ControlLock(on_lapse=_on_lease_lapse,
                       require_lease=settings.safety.require_lease_for_writes)
+# The watchdog's stop, run again when it did not go through
+# (fws/stop_again.py). One for the process, as `control` is. It runs
+# nothing again before a run of the app begins (_lifespan).
+stop_again = StopAgain(run=_watchdog_stop, holder=_answers_for_the_cell,
+                       record=_record_of_a_further_stop,
+                       after_s=_watchdog_stop_waits())
 # What clients have left on the start of a program (fws/start_notice.py).
 # In memory only: a run of the gateway knows of no notice from the run
 # before it.
@@ -933,6 +1039,7 @@ def create_app(new_settings: config_mod.Settings | None = None) -> FastAPI:
         capabilities = Capabilities(driver)
         LIMIT_MARGIN = settings.limits.limit_margin_deg
         control.require_lease = settings.safety.require_lease_for_writes
+        stop_again.after_s = _watchdog_stop_waits()
         # The durable sink was supported by AuditLog and wired by nobody, so
         # every trail died with the process.
         audit.path = settings.audit_file()
@@ -1195,6 +1302,15 @@ def _stop_on_shutdown() -> None:
     except Exception as e:     # shutdown must finish whatever happens here
         print(f"[shutdown] the watchdog's last look failed: "
               f"{type(e).__name__}: {e}", flush=True)
+    # A stop of the watchdog that did not go through, and that was to be
+    # run again: once more now, which is the last run there can be. The
+    # further runs go with the gateway too. Not for a stop that a client
+    # answers for again: the stop below is for a client that is there.
+    try:
+        stop_again.last_try()
+    except Exception as e:     # shutdown must finish whatever happens here
+        print(f"[shutdown] the last run of the watchdog's stop failed: "
+              f"{type(e).__name__}: {e}", flush=True)
     if not settings.safety.stop_on_shutdown:
         return
     held = {d for d in control.holders() if d in ("motion", "program")}
@@ -1210,6 +1326,16 @@ def _stop_on_shutdown() -> None:
               f"{out['results']}", flush=True)
     except Exception as e:     # shutdown must finish whatever happens here
         print(f"[shutdown] stop failed: {type(e).__name__}: {e}", flush=True)
+
+
+def _left_undone(stop: dict[str, typing.Any]) -> str:
+    """What a run of the watchdog's stop left undone, for a sentence: the
+    steps that failed, and a safe output that a frame from after the run
+    shows away from its safe value."""
+    said = [str(name) for name in stop.get("failed") or []]
+    if stop.get("outputs_confirmed") is False:
+        said.append("a safe output is not at its safe value")
+    return ", ".join(said) or "the run did not say what it left"
 
 
 CROSS_CHECK_JOINT_TOL_DEG = 0.5
@@ -1745,6 +1871,27 @@ def health():
             f"reap_errors={wd['reap_errors']}, "
             f"lapse_callback_errors={wd['lapse_callback_errors']}). A lease "
             f"holder that disconnects may NOT trigger a stop.")
+    # A stop that the watchdog ran for a client that went away, and that
+    # did not go through: while it is run again, and after the gateway
+    # gave up on it, until a client holds control again and answers for
+    # what it finds.
+    ws = stop_again.state()
+    for owed in ws["owed"]:
+        warnings.append(
+            f"the watchdog's stop for {owed['client_id']} did not go "
+            f"through ({_left_undone(owed)}) in {owed['attempts']} run(s), "
+            f"and the gateway tries it again. What that client left "
+            f"running may still run")
+    gave_up = ws["last_not_through"]
+    if gave_up and control.in_charge(gave_up["at"]) is None:
+        warnings.append(
+            f"the watchdog's stop for {gave_up['client_id']} did not go "
+            f"through ({_left_undone(gave_up)}) in {gave_up['attempts']} "
+            f"run(s), and the gateway runs it no more "
+            f"({gave_up['why']}). Nobody has held motion or program "
+            f"control since: what that client left running may still "
+            f"run. Check the robot; use the pendant or the E-stop if it "
+            f"still moves")
 
     if signals.load_error:
         warnings.append(
@@ -1917,6 +2064,9 @@ def health():
         "counter_step": t.get("counter_step"),
         "frame_hz": t.get("frame_hz"),
         "control_watchdog": wd,
+        # The watchdog's stops that did not go through: the ones that are
+        # being run again now, and what became of the others.
+        "watchdog_stops": ws,
         "controller_watchdog": cw,
         # Times the event loop did not run for threshold_s or longer: while
         # it is blocked no request is handled, a stop included. A stall
@@ -2836,6 +2986,7 @@ def metrics():
             telemetry_snapshot=telemetry.snapshot(),
             errors=_errors,
             watchdog=control.watchdog(),
+            watchdog_stops=stop_again.state(),
             audit_health=audit.health(),
             bus_health=bus.health(),
             recorder_health=recorder.health(),

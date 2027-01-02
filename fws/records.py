@@ -66,8 +66,11 @@ CREATE INDEX IF NOT EXISTS alarms_code ON alarms(main, sub, raised_at);
 """
 
 # Commands that can move the arm or change what moves it. These rows carry
-# the pose at the moment the command was accepted.
+# the pose at the moment the command was accepted. "watchdog.stop." is the
+# watchdog's stop when it is run again, and the row that says how that
+# ended (fws/stop_again.py).
 MOTION_KINDS = ("motion.", "execution.", "safety.stop", "watchdog.stop",
+                "watchdog.stop.",
                 "robot.enable", "robot.mode", "robot.speed", "gripper.")
 
 # How far back "what was commanded just before the fault" looks.

@@ -569,6 +569,30 @@ def _steps(driver, safe_outputs, abortables, *, program: bool, motion: bool,
     return out
 
 
+#: The steps of safe_stop's motion half, by their names in `results`. The
+#: steps that other parts of the gateway add to it (AFTER_STOP) are of
+#: that half too.
+MOTION_STEPS = ("ImmStopJOG", "StopMotion", "runners")
+
+
+def halves_left(report: dict[str, Any]) -> tuple[bool, bool]:
+    """Which halves of safe_stop a run did not get through, by the `failed`
+    of its report: (program, motion), in the words safe_stop takes them in.
+
+    For the lease watchdog, the one caller that runs the routine again by
+    itself when a run did not go through (fws/stop_again.py,
+    app._watchdog_stop). A half that went through is not sent again: the
+    gateway does not see what was started at the pendant since, and a
+    stop that was owed for a tool that did not answer must not end that.
+
+    A safe output or a tool that failed is of neither half. Those are
+    driven in every run, whichever halves it has.
+    """
+    failed = set(report.get("failed") or ())
+    motion = {*MOTION_STEPS, *(name for name, _ in AFTER_STOP)}
+    return "ProgramStop" in failed, bool(failed & motion)
+
+
 def confirm_outputs(telemetry, safe_outputs, sent_at: float, *,
                     timeout_s: float = 0.8) -> dict[str, Any]:
     """Read the safe outputs back from status frames that arrived AFTER the

@@ -46,6 +46,90 @@
   on it.
 
 ### Changed
+- **The watchdog's stop is run again when it did not go through.** The
+  lease watchdog stops what a client was driving when that client goes
+  away. Its stop routine ran once. A step of it can fail: the controller
+  refuses a call, answers it with an HTTP error or not in time, a tool on
+  its own network is not reached. A client that asks for a stop reads the
+  answer and can ask again. After the watchdog's stop nobody did, because
+  the client it was for is gone: what that client had left running ran on,
+  the only trace was `ok: false` in one `watchdog.stop` entry, and health
+  said nothing.
+
+  Now the gateway runs the routine again for such a stop: after 1, 2, 4, 8
+  and 15 seconds, each counted from the end of the run before
+  (`[safety] watchdog_stop_again_s`), so six runs in about half a minute. A
+  run has gone through when every step was taken and no status frame from
+  after it shows a safe output away from its safe value. The runs end when
+  one goes through, when a client answers for the cell again, or when the
+  waits are used up. On a clean shutdown each stop that is still owed is
+  run once more, at once.
+
+  **A further run sends again what the run before it left**, and not what
+  went through. The gateway does not see what a person starts at the
+  pendant, and half a minute is long enough to start something there. So a
+  stop that is run again because a safe output or a tool on its own network
+  failed sends the outputs and the tools' stops again, and neither the
+  program's stop nor a stop of motion: those went through. Where the
+  program's stop failed, it is sent again without the stops of motion.
+  Where a stop of motion failed, the whole routine is run: a stop of motion
+  is never sent without the program's stop before it, because it leaves a
+  program half-stopped when it cuts into a move, so a program that runs by
+  then is stopped first. The safe outputs and the tools' stops are in every
+  run. A run that ended in an error of the gateway itself, which no part of
+  the routine is written to do, says nothing of its steps: it is in the
+  audit trail as a run that did not go through, the watchdog counts the
+  error as before, and the run after it is the whole routine. Before, such
+  a run left no entry in the trail.
+
+  **No run goes into the work of a client that came after.** Before each
+  run the gateway looks at the leases. A client that holds `motion` or
+  `program`, or that was given one of them since the stop, ends the runs,
+  also when it has given control back: a release stops nothing, so a
+  program it started is left running on purpose. That client is there, and
+  what it finds running is its to stop. A run that has begun is not called
+  back; a command sent while it is under way is refused with `409`
+  (`overtaken_by_stop`), as during every stop.
+
+  **For a client, on an update.** After a `watchdog.stop` entry with
+  `ok: false` or `outputs_confirmed: false`, more stops can follow by
+  themselves for about half a minute, while nobody holds `motion` or
+  `program`. That entry has a new key, `again_in_s`. Each further run is an
+  entry `watchdog.stop.again`, with the fields of `watchdog.stop` and
+  `attempt`, `after_s` and `again_in_s`, and one entry
+  `watchdog.stop.ended` says how it ended (`why`: `went_through`,
+  `held_again` with `holder`, `gave_up`, `shutdown` or `not_tried`). A
+  reader that filters the audit trail by the prefix `watchdog.stop` gets
+  all three. The console shows a card for `watchdog.stop` alone, as before.
+  `GET /api/v1/system/health` has a new key, `watchdog_stops`, and warns
+  while a stop is run again, and after the gateway has given up until a
+  client holds `motion` or `program` again. The metrics page has
+  `fws_watchdog_stops_owed`, `fws_watchdog_stop_tries_total` and
+  `fws_watchdog_stops_not_through_total`. `watchdog_stop_again_s = []` runs
+  the stop once, as before; a stop that did not go through then still gets
+  its `watchdog.stop.ended` entry (`not_tried`) and the warning in health.
+  Where a write needs no lease (`require_lease_for_writes = false`, or full
+  access) nothing is run again either: the gateway cannot tell there
+  whether a client answers for the cell again.
+
+  On the simulator, with the gateway as a process of its own and a
+  controller that refused the program's stop twice: before, the program of
+  a client that had gone away still ran 40 s later. Now it was stopped by
+  the third run, 3.6 s after the lease ran out, and the same with a
+  controller that answered the stop twice with `HTTP 408 Request Timeout`.
+  A controller that refused every stop got six runs in 30 s, and health
+  then warned until another client took control. A client that took
+  control 2.5 s after the first run ended the runs, also when it gave
+  control back at once. With a controller that refused one write to a safe
+  output and took the rest, the next run wrote that output and sent nothing
+  else, and a program that the simulated controller was told to run in
+  between, as one started at the pendant would, ran on. With one that
+  refused a stop of motion once, the next run sent the program's stop
+  before the stops of motion. No stop of a robot was seen to fail this
+  way, and none of this has run on an arm. It is not a safety function: a
+  controller that does not take a stop six times is stopped with the
+  pendant or the E-stop
+  ([Control and safety](docs/control-and-safety.md#when-the-watchdogs-stop-does-not-go-through)).
 - A program start whose answer was lost says whether the program runs. On
   an FR20 on robot software 3.9.8 (28 Dec 2026, seen once) the controller's
   own server answered a `ProgramRun`, sent a few seconds after a load that
@@ -134,6 +218,11 @@
   robot. See
   [A request for control and a lease that ran out](docs/control-and-safety.md#a-request-for-control-and-a-lease-that-ran-out)
   and [When the gateway itself goes away](docs/control-and-safety.md#when-the-gateway-itself-goes-away).
+- **The simulator's note on `fail_once()` said that a refused call is in
+  `calls`.** It is not: the call is refused before the method is looked at,
+  and has been since the refusal was moved in front of every method. The
+  note says so now, and `FakeController.refused` lists each refused call by
+  its name.
 - A request to the controller is not held back for an acknowledgement.
   `http.client` writes a request in two parts, the header and then the
   body, and a socket without `TCP_NODELAY` keeps the second until the peer

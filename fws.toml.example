@@ -101,6 +101,12 @@ warn_insecure_robot_ports = true
 # lease held.
 # stop_on_shutdown = true
 #
+# The stop that the watchdog runs for a client that went away is run again
+# when it did not go through: after each of these waits in seconds, until it
+# goes through or a client holds motion or program control again. [] runs
+# it once. Nothing is run again where a write needs no lease.
+# watchdog_stop_again_s = [1, 2, 4, 8, 15]
+#
 # Seconds between comparisons of the status frame with the RPC answers.
 # cross_check_s = 10.0
 

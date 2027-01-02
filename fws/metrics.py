@@ -45,15 +45,17 @@ def render(*, telemetry_snapshot: dict[str, Any], errors: dict[str, Any],
            status_link: tuple[str, int] | None = None,
            loop_stalls: dict[str, Any] | None = None,
            slow_calls: dict[str, Any] | None = None,
-           connect_stalls: dict[str, Any] | None = None) -> str:
+           connect_stalls: dict[str, Any] | None = None,
+           watchdog_stops: dict[str, Any] | None = None) -> str:
     """The whole exposition, as text.
 
     Every argument is a plain value the caller already has, so this module
     imports nothing from the rest of the gateway and can be tested alone.
     `status_link` is the reader's `link()`: the source and the number of the
     status connection the gateway has now, or None without one. The three
-    stall counts are the dicts /system/health shows. A caller that leaves
-    one out gets no series for it: a count nobody kept is not a zero.
+    stall counts are the dicts /system/health shows, and so is
+    `watchdog_stops`. A caller that leaves one out gets no series for it:
+    a count nobody kept is not a zero.
     """
     out: list[str] = []
     add = out.append
@@ -168,6 +170,27 @@ def render(*, telemetry_snapshot: dict[str, Any], errors: dict[str, Any],
     add(_line("fws_control_watchdog_errors_total",
               (watchdog.get("reap_errors") or 0)
               + (watchdog.get("lapse_callback_errors") or 0)))
+
+    # The watchdog's stop, run again when it did not go through
+    # (fws/stop_again.py). A stop that is owed now is worth a look, and
+    # one the gateway gave up on is worth paging someone about: what the
+    # client that went away left running may still run.
+    if watchdog_stops is not None:
+        add("# HELP fws_watchdog_stops_owed Stops of the lease watchdog "
+            "that did not go through and are being run again now.\n")
+        add("# TYPE fws_watchdog_stops_owed gauge\n")
+        add(_line("fws_watchdog_stops_owed",
+                  len(watchdog_stops.get("owed") or [])))
+        add("# HELP fws_watchdog_stop_tries_total Further runs of a stop "
+            "of the lease watchdog that had not gone through.\n")
+        add("# TYPE fws_watchdog_stop_tries_total counter\n")
+        add(_line("fws_watchdog_stop_tries_total",
+                  watchdog_stops.get("tries") or 0))
+        add("# HELP fws_watchdog_stops_not_through_total Stops of the "
+            "lease watchdog that the gateway gave up on.\n")
+        add("# TYPE fws_watchdog_stops_not_through_total counter\n")
+        add(_line("fws_watchdog_stops_not_through_total",
+                  watchdog_stops.get("not_through") or 0))
 
     add("# HELP fws_control_lock_held 1 when a domain is leased.\n")
     add("# TYPE fws_control_lock_held gauge\n")
