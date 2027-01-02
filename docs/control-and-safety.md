@@ -222,6 +222,17 @@ The stop fires outside the lock's internal mutex, so a stop that blocks on the
 RPC channel cannot stall another client trying to take over. If one lapse
 callback fails, the watchdog still runs for every other lapsed lease.
 
+The stop routine runs once for a lapse. Its `watchdog.stop` record says what
+became of it, as the answer to a stop request does: `ok` and `failed` name
+the steps that the controller or a device did not take, and
+`outputs_confirmed` is the [readback](#output-readback) of the safe outputs.
+The record is pushed as the event `audit.watchdog.stop`
+([Events](events-and-observability.md)), so whatever watches the gateway can
+act on a stop that did not go through. Where `ok` is false, nothing has
+stopped what the client drove as far as the gateway knows, and nobody holds
+control of it. The [console](console.md#after-a-stop) shows that as a red
+card that stays.
+
 ### Watchdog health
 
 `GET /api/v1/system/health` (open, no key required) reports `control_watchdog`:

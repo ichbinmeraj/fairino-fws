@@ -19,6 +19,7 @@ import { notCoveredHtml, safetyHtml } from './safety.js';
 import {
   noticeOf, runLoaded, showNotice, startedLine,
 } from './startnotice.js';
+import { afterProgramStop, programStopNotThrough } from './stopsaid.js';
 import { block, confirmGateway, dialog, skeleton } from './ui.js';
 import { forPeople } from './words.js';
 
@@ -527,8 +528,21 @@ async function programs(root, api, log, toast) {
   root.querySelector('#ex-pause').onclick = exec('pause', '/api/v1/execution/pause');
   root.querySelector('#ex-resume').onclick = exec('resume', '/api/v1/execution/resume');
   // Stopping is never gated: #ex-stop carries no data-cmd, because the
-  // gateway's program stop needs no control.
-  root.querySelector('#ex-stop').onclick = exec('stop', '/api/v1/execution/stop');
+  // gateway's program stop needs no control. Its answer is read, not
+  // assumed: the route answers 200 whatever became of its two calls, and a
+  // stop that the controller did not take, or that got no answer, is a
+  // card that stays (stopsaid.js has the words).
+  root.querySelector('#ex-stop').onclick = async () => {
+    let said;
+    try {
+      said = afterProgramStop(await api.post('/api/v1/execution/stop', {}));
+    } catch (e) {
+      said = programStopNotThrough(e.message);
+    }
+    if (said.toast && toast) toast(said.msg, said.kind, said.sticky);
+    log(said.msg, said.kind);
+    afterExec();
+  };
 
   refresh();
   programs.refresh = refresh;

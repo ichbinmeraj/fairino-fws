@@ -331,6 +331,59 @@
   `error.ended` ('gone' or 'late'). A page that sets no `onDoubt` is told
   as before and gets the retries. Run on the simulator only.
 
+- **The console says when a stop did not do all of its work.** When the
+  control of a client that held motion or a program runs out, the gateway
+  runs its stop by itself and tells every open console, and the page's red
+  card read "Watchdog STOPPED the arm" whatever that stop had done. Seen on
+  the simulator with a controller that refused `ProgramStop`, `ImmStopJOG`
+  and `StopMotion`: the gateway's record said `ok` false and named the
+  three, the program ran on with nobody in control, and the card said that
+  the arm was stopped. With the arm at rest the same event was the notice
+  for a closed tab, "the arm was already still", gone after six seconds.
+  The card now reads what the event says of the stop. Where part of it
+  failed, it is a red card that stays in every case, it names what failed
+  and what the page had read of the arm, and it does not say that the arm
+  was stopped: "Control held by a-script ran out. The gateway ran its stop,
+  but part of it failed (ProgramStop, ImmStopJOG, StopMotion). The arm was
+  moving or a program was running. Check the robot; use the pendant or the
+  E-stop if it still moves." The activity list has the same.
+
+  Both that card and the page's own Stop now read the readback of the safe
+  outputs too (`outputs_confirmed`). An output that reads away from its
+  safe value after a stop is named with what it reads, on a red card that
+  stays: "an output is not at its safe value after it (spray gun reads 1,
+  safe value 0)". Until this the page's own Stop, with such an output and
+  the arm at rest, wrote "standstill confirmed by telemetry" into the
+  activity list and showed no card. An output that could not be read back
+  is neither safe nor unsafe, and nothing is said of it.
+
+  The two buttons that stop a program, on Programs and on Develop, read
+  their answer as well. `POST /execution/stop` answers 200 whatever became
+  of its `ProgramStop` and `StopMotion`, with each in `results`, and both
+  buttons wrote "stop" for any answer. Seen on the simulator with a
+  controller that refused both calls: "stop" in the activity list, no
+  card, and the program ran on. A call that failed is now a red card that
+  stays: "Program stop was sent, but part of it failed (ProgramStop,
+  StopMotion). Check the robot; use the pendant or the E-stop if it still
+  moves." A program stop that got no answer from the gateway is one too;
+  it was a notice that passes on Programs, and on Develop a line in the
+  output list and nothing else.
+
+  What the gateway does has not changed: it runs that stop once for a
+  control that ran out, and its records, its event and its answers said
+  all of this before. A stop that went through reads as it did. The words
+  are in a module of their own, `stopsaid.js`, which the tests run without
+  a page ([the console](docs/console.md#after-a-stop)). Run on the
+  simulator only; none of these faults was seen on an arm.
+- **The Stop on the console's Develop page needs no control.** The button
+  beside Run in the workbench asks for `POST /execution/stop`, which needs
+  no control, as the Stop on Programs does. It was marked as a command of
+  the page all the same, so it was greyed out on a page that was not in
+  control and while another command of the page was on its way. Seen on
+  the simulator: with another client's program running, a press on a page
+  that only watched sent nothing. The Stop at the top right was there all
+  the while. The mark is gone, and a test holds both buttons to it.
+
 ## [0.1.1] — 2027-01-02
 
 0.1.0 and fixes for what was seen on an arm with it and with the alphas

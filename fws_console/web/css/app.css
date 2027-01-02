@@ -1219,6 +1219,7 @@ kbd {
 
 .wb-outlog { max-height: 110px; overflow-y: auto; }
 .wb-outlog .ok { color: var(--ok); }
+.wb-outlog .warn { color: var(--warn); }
 .wb-outlog .err { color: var(--danger); }
 
 /* Teach panel: the six-field offset editors */

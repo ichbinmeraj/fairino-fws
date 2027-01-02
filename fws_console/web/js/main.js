@@ -30,6 +30,7 @@ import {
 import { invalidateChartTheme, SharedScale, Spark } from './charts.js';
 import { fixed, robotSeen, torqueBeside, torqueShown } from './readings.js';
 import { noticeEventLine } from './startnotice.js';
+import { afterOwnStop, afterWatchdogStop } from './stopsaid.js';
 import {
   closePalette, dialog, esc, nameFields, openPalette, paletteOpen, registerPalette,
   shortcutsSheet,
@@ -867,30 +868,17 @@ $('btn-stop').onclick = () => doStop('STOP');
  *
  * The gateway's stop needs no control lease and no key, so this never waits
  * for one and never goes through the single-flight gate. The answer is read,
- * not assumed: a stop that partly failed, or that fresh telemetry has not
- * confirmed, is said out loud. This is a functional stop, not a safety
+ * not assumed: a stop that partly failed, that left an output away from its
+ * safe value, or that fresh telemetry has not confirmed, is said out loud
+ * (stopsaid.js has the words). This is a functional stop, not a safety
  * function.
  */
 async function doStop(label) {
   try {
     const r = (await api.stop()) || {};
-    const failed = Array.isArray(r.failed) ? r.failed : [];
-    if (r.ok === false || failed.length) {
-      const msg = `${label} was sent, but part of it failed`
-        + `${failed.length ? ` (${failed.join(', ')})` : ''}. `
-        + 'Check the robot; use the pendant or the E-stop if it still moves.';
-      toast(msg, 'err', true);
-      log(msg, 'err');
-    } else if (r.confirmed !== true) {
-      const msg = `${label} was sent. Fresh telemetry has not confirmed `
-        + 'standstill, so check the robot.'
-        + (jointsUnknown ? ' The joint positions are withheld (the robot sent '
-          + 'values that are not numbers), so the gateway cannot tell.' : '');
-      toast(msg, 'warn');
-      log(msg, 'warn');
-    } else {
-      log(`${label}: standstill confirmed by telemetry`, 'ok');
-    }
+    const said = afterOwnStop(label, r, { jointsUnknown });
+    if (said.toast) toast(said.msg, said.kind, said.sticky);
+    log(said.msg, said.kind);
     if (r.warning) log(`stop: ${r.warning}`, 'warn');
   } catch (e) {
     const msg = `${label} did not get through: ${e.message}. `
@@ -2057,22 +2045,16 @@ function onGatewayEvent(e) {
     // stops, the gateway repeats an old frame or the robot link is down,
     // and a joint position that was not a number moves nothing either. Then
     // the page says that it cannot tell, on the card that stays.
+    //
+    // The event says what the stop did (ok, failed, outputs_confirmed). A
+    // stop that fell short is the card that stays whatever the page read,
+    // and it is not called a stop of the arm: the words are in stopsaid.js.
     const seen = streamState === 'live' && !jointsUnknown;
     const still = seen && Date.now() - lastMoveAt > 3000 && !programBusy();
-    if (still) {
-      toast(`Control held by ${e.actor || 'a client'} ran out. The gateway `
-            + 'ran its stop routine; the arm was already still.', 'warn');
-    } else if (!seen) {
-      toast(`Control held by ${e.actor || 'a client'} ran out and the `
-            + 'gateway ran its stop routine. This console had no live data '
-            + 'from the robot, so it cannot tell whether the arm was moving. '
-            + 'Check the arm.', 'err', true);
-    } else {
-      toast(`Watchdog STOPPED the arm — ${e.actor || 'a client'} `
-            + `stopped renewing its lease`, 'err', true);
-    }
-    log(`watchdog stop (${e.actor || 'unknown'}: ${e.reason || 'lapsed'})`,
-        'err');
+    const said = afterWatchdogStop(
+      e, still ? 'still' : seen ? 'moving' : 'unseen');
+    toast(said.msg, said.kind, said.sticky);
+    log(said.line, 'err');
     return;
   }
   if (kind === 'audit.control.refused') {
