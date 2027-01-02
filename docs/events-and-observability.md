@@ -413,11 +413,21 @@ prefix (`motion`, `watchdog`, `recording`, …). Each event carries a monotonic
 `seq`, a `ts`, the `action`, an `actor`, and the command's own detail fields.
 
 The record of a stop (`motion.stop`, `safety.stop`, `watchdog.stop`,
-`shutdown.stop`) has `link`: how long the stop's calls waited for the one
+`watchdog.stop.again`, `shutdown.stop`) has `link`: how long the stop's
+calls waited for the one
 connection to the controller, behind which call, and whether that call was
 a read the gateway ended for it
 ([the stop path](control-and-safety.md#its-place-in-the-queue)). In
 `zones.stop` it is inside `results`.
+
+A stop of the lease watchdog that did not go through is run again
+([the disconnect watchdog](control-and-safety.md#when-the-watchdogs-stop-does-not-go-through)).
+Its `watchdog.stop` entry then carries `again_in_s`. Each further run is a
+`watchdog.stop.again` entry, with the fields of `watchdog.stop` and
+`attempt`, `after_s` and `again_in_s`, and one `watchdog.stop.ended` entry
+says how it ended (`why`, `attempts`). `action=watchdog.stop` lists all
+three. `GET /api/v1/system/health` has the same as numbers, in
+`watchdog_stops`.
 
 A record is plain data, the same here, in the file and on the event bus. What
 JSON carries is kept as it is, with `NaN` and the infinities as `null`. A
@@ -428,7 +438,8 @@ written or listed because of what it holds.
     When API keys are configured, `actor` is the audit label of the key that
     sent the request (the second word on the key's line in the key file), for
     every route. Records that know a lease holder name the lease's
-    `client_id` instead: `watchdog.stop`, the lease actions, and a raw
+    `client_id` instead: `watchdog.stop` and its further runs, the lease
+    actions, and a raw
     `POST /invoke/{name}`. `"anonymous"` means the request carried no valid
     key. That is always the case when no keys are configured, and it can
     happen for a stop, which is never refused for a missing key. A label says
@@ -608,6 +619,9 @@ without translation.
 | `fws_joint_torque_reported` | gauge | joint torque as the controller reports it, confirmed or not, labelled the same. It has no unit: plot it, do not alert on it as N·m |
 | `fws_control_watchdog_healthy` | gauge | 1 when the lease reaper runs |
 | `fws_control_watchdog_errors_total` | counter | reap and lapse-callback failures |
+| `fws_watchdog_stops_owed` | gauge | stops of the lease watchdog that did not go through and are being run again now |
+| `fws_watchdog_stop_tries_total` | counter | further runs of such a stop |
+| `fws_watchdog_stops_not_through_total` | counter | such stops the gateway gave up on |
 | `fws_control_lock_held` | gauge | 1 when a domain is leased, labelled `domain="motion\|config\|program"` |
 | `fws_event_loop_stalls_total` | counter | times the event loop did not run for 0.25 s or longer; no request is handled meanwhile, a stop included |
 | `fws_event_loop_stall_worst_seconds` | gauge | the longest such stall since the gateway started |
@@ -633,6 +647,12 @@ Some of these are worth alerting on:
     `fws_telemetry_bad_checksum_total` against `fws_telemetry_frames_total`: a
     rising bad-checksum count with a flat frame count is a wire problem. Either
     number alone means little; the two together are what make each meaningful.
+
+    `fws_watchdog_stops_not_through_total` going up means that the
+    watchdog's stop for a client that went away did not go through in any
+    of its runs: what that client left running may still run, with nobody
+    in control. `watchdog_stops` in `GET /api/v1/system/health` names the
+    client and what the last run left undone.
 
 !!! note "What makes a stop wait"
     `fws_event_loop_stalls_total`, `fws_controller_slow_calls_total` and

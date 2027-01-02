@@ -27,6 +27,7 @@ from pydantic_settings import (
 )
 
 from .finite_model import FiniteModel
+from .stop_again import DEFAULT_AFTER_S
 
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
@@ -312,6 +313,21 @@ class SafetySettings(_Section):
                     "motion or program lease, run the stop routine first. "
                     "A gateway that is going away cannot keep its promise "
                     "to stop the cell if that client disappears.",
+    )
+    watchdog_stop_again_s: tuple[
+        typing.Annotated[float, Field(ge=0.2, le=60.0)], ...] = Field(
+        default=DEFAULT_AFTER_S, max_length=10,
+        description="The stop that the lease watchdog runs for a client "
+                    "that went away is run again when it did not go "
+                    "through: after each of these waits in seconds, until "
+                    "a run goes through or a client holds motion or "
+                    "program control again. A wait is 0.2 to 60 s and "
+                    "there are ten at most. Empty: the stop is run once, "
+                    "as it was up to 0.1.1. Where a write needs no lease "
+                    "(require_lease_for_writes = false, or full access) "
+                    "nothing is run again, whatever is set here: the "
+                    "gateway cannot tell there whether a client answers "
+                    "for the cell again.",
     )
     cross_check_s: float = Field(
         default=10.0, ge=0, le=3600,

@@ -226,12 +226,131 @@ Two things are as they were:
   has just started. The `watchdog.stop` entry names the client it was issued
   for.
 
+### When the watchdog's stop does not go through
+
+The stop routine runs its steps once, and a step can fail: the controller
+refuses a call, answers it with an HTTP error or not in time, a tool on its
+own network is not reached. A client that asks for a stop reads the answer
+and can ask again. After the watchdog's stop nobody does, because the client
+it was for is gone.
+
+So the gateway runs that stop again. A run has gone through when every step
+was taken (`ok`) and no status frame from after it shows a safe output away
+from its safe value (`outputs_confirmed` is not `false`). After a run that
+has not, the routine is run again: after 1, 2, 4, 8 and 15 seconds, each
+counted from the end of the run before (`[safety] watchdog_stop_again_s`),
+so six runs in about half a minute. The runs end with the first of these:
+
+| `why` | What happened |
+|---|---|
+| `went_through` | a run did all of its work |
+| `held_again` | a client answers for the cell again: it holds `motion` or `program`, or was given one of them since the stop, also when it has given it back. `holder` names it |
+| `gave_up` | the waits are used up |
+| `shutdown` | the gateway went away, after one last run |
+| `not_tried` | nothing is run again on this gateway (below) |
+
+**A further run sends again what the run before it left**, and not what
+went through:
+
+| What the run before did not get through | What the next run sends |
+|---|---|
+| the program's stop (`ProgramStop` in `failed`) and no stop of motion | the safe outputs, the stop for each tool on its own network, and the program's stop |
+| a stop of motion: `ImmStopJOG`, `StopMotion`, `runners`, or a step that another part of the gateway adds to a stop of motion | the whole routine for what the lease held |
+| a safe output or a tool, and nothing else | the safe outputs and the stop for each tool on its own network. No program's stop and no stop of motion |
+| not known, because the run ended in an error of the gateway itself | the whole routine for what the lease held |
+
+The gateway does not see what a person starts at the pendant, and half a
+minute is long enough to start something there. A stop that is run again
+because a tool on its own network did not answer does not end that person's
+program: the program's stop and the stops of motion went through, and they
+are not sent again. A step whose call failed may have been carried out all
+the same, so it is sent again, and it leaves the cell as it would after
+arriving once. Two things a further run does whatever was left:
+
+- A stop of motion is never sent without the program's stop before it, as
+  in the watchdog's own run: cut into a program's move, a stop of motion
+  leaves that program half-stopped. Where a stop of motion is what is left,
+  a program that runs by then is stopped first, also one that was started
+  at the pendant in the meantime.
+- The safe outputs are written and the tools are told to stop in every run,
+  as in every stop. An output that was switched on at the pendant in that
+  half minute is switched off again.
+
+The audit trail has all of it. The `watchdog.stop` entry of a run that did
+not go through carries `again_in_s`: the seconds until the next run, or
+`null` when there will be none. Each further run writes `watchdog.stop.again`,
+with the fields of `watchdog.stop` and `attempt` (2 for the first of them),
+`after_s` (seconds since the watchdog's own run began) and `again_in_s`. Its
+`results` have the steps that this run took, so they show what it sent. One
+`watchdog.stop.ended` entry says how it ended: `why`, `attempts`, and what
+the last run left undone. A run that ended in an error of the gateway
+itself is in the trail as one that did not go through: `ok: false`, the
+error in `failed`, and empty `results`. The watchdog counts that error as
+it did before (`lapse_callback_errors`, below).
+
+**No run goes into the work of a client that came after.** Before each run
+the gateway looks at the leases, and a client that took control in the
+meantime ends the runs: it is there, and what it finds running is its to
+stop. That holds for a client that has given control back as well. A release
+stops nothing, so a program that such a client started is left running on
+purpose, and a stop a few seconds later would end it. A lease on `config`
+alone ends nothing. A run that has begun is not called back: a command that
+a client sends while it is under way is refused with `409`
+(`overtaken_by_stop`), as during [every stop](#what-a-stop-overtakes).
+
+`GET /api/v1/system/health` reports `watchdog_stops`: the waits (`after_s`),
+the stops that are being run again now (`owed`), and, since the gateway
+started, the further runs (`tries`), the stops that went through in one of
+them (`went_through_later`), the ones that ended with a client in control
+(`handed_over`) and the ones the gateway gave up on (`not_through`, with
+`last_not_through`). Health warns while a stop is owed. After the gateway
+has given up it warns until a client holds `motion` or `program` again:
+until then, what the client that went away left running may still run, with
+nobody in control.
+
+!!! warning "Six runs are not a safety function"
+    A controller that does not take a stop six times in half a minute is
+    stopped with the pendant or the E-stop. The further runs make it likely
+    that a stop which failed for a moment arrives. They do not make it
+    certain.
+
+Where it does not apply, or differs:
+
+- `watchdog_stop_again_s = []` runs the stop once, as it was up to 0.1.1. A
+  wait is 0.2 to 60 s, and there are ten at most.
+- Where a write needs no lease (`require_lease_for_writes = false`, or full
+  access) nothing is run again, whatever that setting says. A client can
+  start a program there while it holds nothing, so the gateway cannot tell
+  that somebody answers for the cell again, and a further run could go into
+  that client's work.
+- A lease broken by an administrator (`DELETE /api/v1/control/{domain}`) is
+  treated as one that ran out, and its stop is run again in the same way. A
+  lease that was broken on one of its domains still holds the other: its
+  client answers for the cell, and nothing is run again.
+- On a clean shutdown each stop that is owed is run once more, at once, and
+  not after that: the further runs go with the gateway. A run that is under
+  way then is that last run, and the shutdown waits up to 30 s for it.
+
+Up to 0.1.1 the routine ran once. On the simulator, with a controller that
+refused the program's stop twice, the program of a client that had gone away
+still ran 40 s later; the audit trail had one `watchdog.stop` with
+`ok: false`, and health said nothing. With the further runs the same program
+was stopped by the third run, 3.6 s after the lease ran out, and the same
+with a controller that answered the stop twice with `HTTP 408 Request
+Timeout`. With a controller that refused one write to a safe output and took
+the rest, the next run wrote that output and sent nothing else, and a
+program that the simulated controller was told to run in between, as one
+started at the pendant would, ran on. No stop of a robot was seen to fail
+this way. An FR20 on 3.9.8 answered other calls so
+([Field notes](field-notes.md#loading-and-running-programs)).
+
 ### Watchdog health
 
 `GET /api/v1/system/health` (open, no key required) reports `control_watchdog`:
 whether the reaper is running, how long since its last pass, and cumulative
 reap and lapse-callback error counts. Health raises a warning when it is
-unhealthy.
+unhealthy. What became of the stops it ran is in `watchdog_stops`
+([above](#when-the-watchdogs-stop-does-not-go-through)).
 
 !!! warning "A dead reaper is not the same as a quiet one"
     If the reaper thread is not running, leases still **expire** for the
@@ -741,6 +860,13 @@ start sent twice is a second command.
 - **A stop is sent a second time, once:** `ProgramStop`, `ImmStopJOG`,
   `StopMotion`, the safe outputs, and the stop steps for hand-guiding and
   path recording. Each leaves the cell as it would after arriving once.
+- **The watchdog's stop is run again.** It is the one thing the gateway
+  sends again by itself after an answer that said no: the stop that the
+  lease watchdog runs for a client that went away, when that stop did not
+  go through (`[safety] watchdog_stop_again_s`,
+  [the disconnect watchdog](#when-the-watchdogs-stop-does-not-go-through)).
+  It is a stop, and nobody is left to ask for it again. Nothing that starts
+  or moves something is ever sent again.
 
 What a read is goes by the command registry for the calls it lists:
 `IsInDragTeach` is a read there, and `GetTPDStartPose` is classed as a
@@ -954,6 +1080,7 @@ the values down with the cell's records.
 | The client goes quiet | the lease watchdog (above) |
 | The gateway restarts or shuts down cleanly with a motion or program lease held | the stop routine, run during shutdown (`[safety] stop_on_shutdown`) |
 | The gateway restarts or shuts down cleanly in the second after a lease ran out | the lease watchdog, which looks one last time during shutdown |
+| The gateway restarts or shuts down cleanly while a stop of the watchdog that did not go through is being run again | one last run of that stop, during shutdown |
 | The gateway crashes, its computer loses power, or the cable is pulled | only the controller: its stop on lost communication |
 
 A lease that ran out in the second before a clean shutdown is not held any

@@ -622,6 +622,8 @@ class FakeController:
         # Per-method one-shot failure injection; see fail_once().
         self._fail_next: dict[str, int] = {}
         self._fail_with: dict[str, tuple[int, str]] = {}
+        #: The name of each call that fail_once() refused, in their order.
+        self.refused: list[str] = []
         # Methods that wait before they answer; see answer_late().
         self._late: dict[str, tuple[float, bool]] = {}
         #: How many requests are waiting that way now.
@@ -862,8 +864,12 @@ class FakeController:
         happens, and the test then passes for the wrong reason. Raise it when
         the method is one somebody else also calls.
 
-        The call is still recorded before it fails, so ordering assertions
-        still see it.
+        Such a call is not in `calls`: it is refused before the method is
+        looked at, and `calls` holds what a method noted of itself. `refused`
+        lists each one by its name. (This said until January 2027 that the
+        call is recorded before it fails. It was, while the refusal was
+        made where calls are noted. Since it moved in front of every
+        method, so that it reaches the ones that note nothing, it is not.)
         """
         with self._lock:
             self._fail_next[method] = self._fail_next.get(method, 0) + int(times)
@@ -1083,6 +1089,7 @@ class FakeController:
                 if pending:
                     with self._lock:
                         self._fail_next[method] = pending - 1
+                        self.refused.append(method)
                     raise Fault(*self._fail_with.get(
                         method, (-1, f"{method} refused")))
                 return func(*args, **kwargs)
