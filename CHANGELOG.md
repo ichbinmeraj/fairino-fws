@@ -96,6 +96,38 @@
   seen on an arm is the one start above.
 
 ### Fixed
+- **The console says when a stop did not do all of its work.** When the
+  control of a client that held motion or a program runs out, the gateway
+  runs its stop by itself and tells every open console, and the page's red
+  card read "Watchdog STOPPED the arm" whatever that stop had done. Seen on
+  the simulator with a controller that refused `ProgramStop`, `ImmStopJOG`
+  and `StopMotion`: the gateway's record said `ok` false and named the
+  three, the program ran on with nobody in control, and the card said that
+  the arm was stopped. With the arm at rest the same event was the notice
+  for a closed tab, "the arm was already still", gone after six seconds.
+  The card now reads what the event says of the stop. Where part of it
+  failed, it is a red card that stays in every case, it names what failed
+  and what the page had read of the arm, and it does not say that the arm
+  was stopped: "Control held by a-script ran out. The gateway ran its stop,
+  but part of it failed (ProgramStop, ImmStopJOG, StopMotion). The arm was
+  moving or a program was running. Check the robot; use the pendant or the
+  E-stop if it still moves." The activity list has the same.
+
+  Both that card and the page's own Stop now read the readback of the safe
+  outputs too (`outputs_confirmed`). An output that reads away from its
+  safe value after a stop is named with what it reads, on a red card that
+  stays: "an output is not at its safe value after it (spray gun reads 1,
+  safe value 0)". Until this the page's own Stop, with such an output and
+  the arm at rest, wrote "standstill confirmed by telemetry" into the
+  activity list and showed no card. An output that could not be read back
+  is neither safe nor unsafe, and nothing is said of it.
+
+  What the gateway does has not changed: it runs that stop once for a
+  control that ran out, and its record and its event said all of this
+  before. A stop that went through reads as it did. The words are in a
+  module of their own, `stopsaid.js`, which the tests run without a page
+  ([the console](docs/console.md#after-a-stop)). Run on the simulator only;
+  neither fault was seen on an arm.
 - A request to the controller is not held back for an acknowledgement.
   `http.client` writes a request in two parts, the header and then the
   body, and a socket without `TCP_NODELAY` keeps the second until the peer

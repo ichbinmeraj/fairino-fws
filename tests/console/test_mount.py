@@ -642,11 +642,17 @@ class TestStopsAreNeverGated:
         assert "doStop(" in esc and "lease.held" not in esc
 
     def test_the_stop_answer_is_read_not_assumed(self):
+        """What the page says of the answer is made in stopsaid.js, which
+        test_what_the_console_says_after_a_stop.py runs. doStop hands it
+        the answer and shows what comes back."""
         main = (self.js / "main.js").read_text()
         i = main.index("async function doStop(")
-        body = main[i:i + 1600]
-        assert "r.failed" in body and "r.confirmed !== true" in body
-        assert "E-stop" in body
+        body = main[i:main.index("\n}\n", i)]
+        assert "afterOwnStop(label, r," in body and "E-stop" in body
+        said = (self.js / "stopsaid.js").read_text()
+        assert "r.failed" in said and "r.confirmed !== true" in said
+        assert "r.outputs_confirmed === false" in said
+        assert "E-stop" in said
 
     def test_the_program_stop_is_not_gated_by_control(self):
         import re

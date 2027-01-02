@@ -151,6 +151,61 @@ The console reaches every operation the gateway exposes.
 The API page is generated, not hand-written: an endpoint added to the
 gateway appears in the console without a change to the page.
 
+## After a stop
+
+The Stop button is on every page and needs no control and no key. The
+gateway answers a stop with what became of each of its steps, and the page
+reads that answer. It does not take "sent" for "stopped".
+
+| The gateway reports | The page shows |
+|---|---|
+| a step that failed (`ok` false, the names in `failed`) | a red card that stays until it is clicked: "STOP was sent, but part of it failed (StopMotion). Check the robot; use the pendant or the E-stop if it still moves." |
+| a safe output that reads away from its safe value after the stop (`outputs_confirmed` false) | the same card, with the output and what it reads: "an output is not at its safe value after it (spray gun reads 1, safe value 0)" |
+| neither, and fresh telemetry did not confirm standstill | an amber notice that says so |
+| neither, and standstill was seen | one line in the activity list |
+
+An output away from its safe value is said whatever the arm does.
+"Standstill confirmed" is true of the arm and says nothing of a tool that is
+still on. An output that could not be read back is `null` in the answer,
+which is neither safe nor unsafe, and the page says nothing of it
+([Output readback](control-and-safety.md#output-readback)).
+
+The gateway runs the same stop by itself when the control of a client that
+held motion or a program runs out
+([the disconnect watchdog](control-and-safety.md#the-disconnect-watchdog)),
+and tells every open console. What the card says goes by what that stop did
+and by what the page was reading of the arm at that moment:
+
+- **The stop went through, and the arm was at rest with no program
+  running.** A notice that goes away: "the arm was already still". A closed
+  browser tab is the usual cause.
+- **The stop went through, and the arm was moving or a program was
+  running.** A red card that stays, "Watchdog STOPPED the arm", with the
+  name of the client whose control ran out.
+- **The stop went through, and the page had no live data from the robot.**
+  A red card that stays and says that the page cannot tell whether the arm
+  was moving.
+- **Part of the stop failed, or an output still reads away from its safe
+  value.** A red card that stays in all three cases. It names what failed,
+  says what the page had read of the arm, and does not say that the arm was
+  stopped: "Control held by a-script ran out. The gateway ran its stop, but
+  part of it failed (ProgramStop, ImmStopJOG, StopMotion). The arm was
+  moving or a program was running. Check the robot; use the pendant or the
+  E-stop if it still moves." The activity list has the same.
+
+The gateway runs that stop once for a control that ran out. A card that says
+part of it failed means that, as far as the gateway knows, nothing has
+stopped what the client drove, and nobody is in control of it.
+
+Until this, the card for the gateway's own stop did not read what the stop
+had done. With a controller that refused `ProgramStop`, `ImmStopJOG` and
+`StopMotion`, on the simulator, the gateway's record named the three, the
+program ran on with nobody in control, and the card read "Watchdog STOPPED
+the arm". And the page's own Stop read `ok` and `failed` and not the
+readback of the outputs: with an output that still read "on" and the arm at
+rest, it wrote "standstill confirmed by telemetry" into the activity list
+and showed no card. Neither was seen on an arm.
+
 ## The 3D view draws the real arm, and checks itself
 
 Eleven FR arms are drawn with their own bodies: FR3, FR3-WMS, FR3-WML, FR3-C,
