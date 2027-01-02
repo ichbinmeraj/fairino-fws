@@ -46,9 +46,11 @@ class ControlLock:
     """Leases over named domains, with a lapse callback (the disconnect watchdog).
 
     on_lapse fires when a lease expires without renewal, called outside the
-    internal lock so a stop cannot block a concurrent acquire. The callback is
-    guarded per lease, the reap loop cannot die, and watchdog() publishes
-    liveness so "no lapses fired" and "nothing is watching" do not look alike.
+    internal lock so a stop does not hold up the other clients. It fires
+    once for a lease, from the watchdog's thread or from a request for
+    control that finds the lease first (acquire). The callback is guarded
+    per lease, the reap loop cannot die, and watchdog() publishes liveness
+    so "no lapses fired" and "nothing is watching" do not look alike.
     """
 
     on_lapse: object = None            # callable(reason: str, lease: Lease)
@@ -91,21 +93,45 @@ class ControlLock:
     def reap(self) -> list[Lease]:
         """Expire lapsed leases and fire the watchdog for each."""
         now = time.time()
-        lapsed: list[Lease] = []
-        seen: list[int] = []
         with self._lock:
-            for domain, lease in list(self._leases.items()):
-                if lease.expires_at <= now:
-                    del self._leases[domain]
-                    # Deduplicate by identity: one Lease covers several
-                    # domains, and firing the watchdog once per domain would
-                    # issue several stops for a single lapse.
-                    if id(lease) not in seen:
-                        seen.append(id(lease))
-                        lapsed.append(lease)
-        # Outside the lock on purpose: on_lapse issues a stop, which can block
-        # on the RPC channel. Holding the lock through that would stall every
-        # other client, including one trying to take over.
+            lapsed = self._take_lapsed(now)
+        self._fire_lapse(lapsed)
+        self._last_reap = now
+        return lapsed
+
+    def _take_lapsed(self, now: float,
+                     domains: list[str] | None = None) -> list[Lease]:
+        """Remove the leases that have run out and return them, each once.
+        With `domains`, only the ones that sit on one of those domains.
+
+        The caller holds the lock. Whoever takes a lease out here owes it
+        the watchdog (`_fire_lapse`): nobody else will find it again.
+        """
+        on = (list(self._leases.values()) if domains is None
+              else [self._leases[d] for d in domains if d in self._leases])
+        # Deduplicate by identity: one Lease covers several domains, and
+        # firing the watchdog once per domain would issue several stops for
+        # a single lapse. Lease is a mutable dataclass and therefore
+        # unhashable, so a set() will not do.
+        lapsed: list[Lease] = []
+        for lease in on:
+            if lease.expires_at <= now and not any(
+                    lease is taken for taken in lapsed):
+                lapsed.append(lease)
+        # As a whole: a lease leaves every domain it sits on, also the ones
+        # that were not asked about.
+        for domain, lease in list(self._leases.items()):
+            if any(lease is taken for taken in lapsed):
+                del self._leases[domain]
+        return lapsed
+
+    def _fire_lapse(self, lapsed: list[Lease]) -> None:
+        """The watchdog, for leases that `_take_lapsed` took out.
+
+        Outside the lock on purpose: on_lapse issues a stop, which can block
+        on the RPC channel. Holding the lock through that would stall every
+        other client.
+        """
         for lease in lapsed:
             if callable(self.on_lapse):
                 try:
@@ -115,8 +141,6 @@ class ControlLock:
                     # deny the watchdog to every other lapsed lease behind it.
                     self._lapse_errors += 1
                     self._last_lapse_error = f"{type(e).__name__}: {e}"
-        self._last_reap = now
-        return lapsed
 
     def watchdog(self) -> dict:
         """Whether the watchdog thread is alive and whether it has been failing."""
@@ -204,29 +228,51 @@ class ControlLock:
             raise ValueError("at least one domain is required")
         ttl_s = max(MIN_TTL_S, min(MAX_TTL_S, ttl_s))
 
-        now = time.time()
-        with self._lock:
-            for d in domains:
-                held = self._leases.get(d)
-                if (held and held.expires_at > now
-                        and held.client_id != client_id):
-                    raise Conflict(d, held)
-            # The same client re-acquiring while its own lease is still live
-            # (it restarted, or lost the token) replaces that lease outright:
-            # the old token stops working and the new one takes over. No
-            # other client could hold these domains, so no stop is involved.
-            # Before this, a crashed client locked itself out for a full TTL.
-            for d in domains:
-                held = self._leases.get(d)
-                if held and held.client_id == client_id:
-                    for dd in held.domains:
-                        if self._leases.get(dd) is held:
-                            del self._leases[dd]
-            lease = Lease(token=secrets.token_urlsafe(32), client_id=client_id,
-                          domains=tuple(domains), acquired_at=now,
-                          expires_at=now + ttl_s)
-            for d in domains:
-                self._leases[d] = lease
+        while True:
+            now = time.time()
+            with self._lock:
+                # A lease on one of these domains that has run out is owed
+                # its stop, also when the watchdog has not come to it yet:
+                # it looks about once a second. The new lease used to be
+                # written over such a lease here, and the watchdog then
+                # found nothing that had run out. The program of a client
+                # that had gone away ran on, under the name of the next one
+                # and with no stop in the record.
+                lapsed = self._take_lapsed(now, domains)
+                if not lapsed:
+                    return self._grant(client_id, domains, now, ttl_s)
+            # So the stop comes first, and the request waits for it: what
+            # the new holder sends goes out after it and not into it. Then
+            # everything is looked at again, because the lock was not held
+            # in between. Another client may have the domain by now, or
+            # another lease may have run out.
+            self._fire_lapse(lapsed)
+
+    def _grant(self, client_id: str, domains: list[str], now: float,
+               ttl_s: float) -> Lease:
+        """Give `client_id` a lease on `domains`, or raise Conflict. The
+        caller holds the lock, and has taken out what had run out."""
+        for d in domains:
+            held = self._leases.get(d)
+            if (held and held.expires_at > now
+                    and held.client_id != client_id):
+                raise Conflict(d, held)
+        # The same client re-acquiring while its own lease is still live
+        # (it restarted, or lost the token) replaces that lease outright:
+        # the old token stops working and the new one takes over. No
+        # other client could hold these domains, so no stop is involved.
+        # Before this, a crashed client locked itself out for a full TTL.
+        for d in domains:
+            held = self._leases.get(d)
+            if held and held.client_id == client_id:
+                for dd in held.domains:
+                    if self._leases.get(dd) is held:
+                        del self._leases[dd]
+        lease = Lease(token=secrets.token_urlsafe(32), client_id=client_id,
+                      domains=tuple(domains), acquired_at=now,
+                      expires_at=now + ttl_s)
+        for d in domains:
+            self._leases[d] = lease
         return lease
 
     def renew(self, token: str, ttl_s: float = DEFAULT_TTL_S) -> Lease | None:

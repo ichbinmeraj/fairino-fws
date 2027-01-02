@@ -384,6 +384,45 @@
   that only watched sent nothing. The Stop at the top right was there all
   the while. The mark is gone, and a test holds both buttons to it.
 
+- **A lease that ran out gets its stop, also when another client takes
+  its place first.** The watchdog looks about once a second. A
+  `POST /api/v1/control` that came after a lease had run out and before
+  that look wrote the new lease over the old one, and the watchdog then
+  found nothing that had run out: no stop was issued, the program of the
+  client that had gone away ran on under the next client's name, the safe
+  outputs stayed as they were, and the audit trail had no `watchdog.stop`.
+  The request now runs that stop first and is granted after it. The stop
+  is in the audit trail before the new holder's `control.acquire`, the
+  request takes as long as the stop routine does, and the time of the new
+  lease starts after it. A client that comes back under its own
+  `client_id` after its lease ran out gets the stop as well; coming back
+  while the lease is live replaces it without one, as before. A request
+  for other domains does not wait for a stop that is not in its way.
+
+  The same at a clean shutdown. A lease that ran out in the second before
+  it is not held any more, so the shutdown's own stop did not see it, and
+  it got its stop only if the watchdog happened to look before the gateway
+  was gone. The watchdog now looks one last time during shutdown, whatever
+  `[safety] stop_on_shutdown` says.
+
+  Three things are as they were. A heartbeat that is late, but arrives
+  before the watchdog or a request for control has looked, still renews
+  the lease, and a release then is a release. Once the watchdog has taken
+  a lease out, a request for its domains is granted at once while that
+  stop is still on its way, so the stop can reach what the new holder has
+  just started. And a stop of the watchdog that is on its way when the
+  gateway exits is not waited for.
+
+  Simulator only. With a client that asked for control ten times a second,
+  the program of the client that had gone away still ran three seconds
+  later in 19 of 19 tries before this change, and was stopped before the
+  next client had control in 15 of 15 after it. A gateway that was told to
+  end 0.02 s after a client's lease had run out issued no stop in 8 of 8
+  tries before, and the watchdog's stop in 8 of 8 after. Not seen on a
+  robot. See
+  [A request for control and a lease that ran out](docs/control-and-safety.md#a-request-for-control-and-a-lease-that-ran-out)
+  and [When the gateway itself goes away](docs/control-and-safety.md#when-the-gateway-itself-goes-away).
+
 ## [0.1.1] — 2027-01-02
 
 0.1.0 and fixes for what was seen on an arm with it and with the alphas

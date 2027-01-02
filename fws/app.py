@@ -1201,6 +1201,9 @@ def _stop_on_shutdown() -> None:
     crash, a power cut or a pulled cable: for those, the controller's own
     watchdog is the only thing still running (GET
     /api/v1/safety/controller-watchdog).
+
+    A client that went away in the last second is the lease watchdog's, and
+    it looks one last time here.
     """
     # A compliant arm with no gateway watching it is left holding position,
     # whatever the stop_on_shutdown setting says about programs.
@@ -1210,6 +1213,16 @@ def _stop_on_shutdown() -> None:
     except Exception as e:
         print(f"[shutdown] hand-guide exit failed: {type(e).__name__}: {e}",
               flush=True)
+    # The watchdog looks one last time. A lease that ran out in the last
+    # second is not held any more, so the stop below does not see it, and
+    # with the gateway the watchdog goes too: nothing would be left to give
+    # that lease its stop. Whatever stop_on_shutdown says, which is about a
+    # client that is still there.
+    try:
+        control.reap()
+    except Exception as e:     # shutdown must finish whatever happens here
+        print(f"[shutdown] the watchdog's last look failed: "
+              f"{type(e).__name__}: {e}", flush=True)
     if not settings.safety.stop_on_shutdown:
         return
     held = {d for d in control.holders() if d in ("motion", "program")}
