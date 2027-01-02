@@ -96,6 +96,63 @@
   seen on an arm is the one start above.
 
 ### Fixed
+- **A renewal of the console page's control that fails is tried again.** A
+  page in control holds a lease of thirty seconds and renews it every ten,
+  "so two consecutive failures still leave a whole interval of headroom",
+  as its code said. It never used that room. The first renewal that
+  failed, for whatever reason, ended the renewing: the page dropped its
+  token, and its card read "Control LOST" and "the gateway watchdog stops
+  motion", then within three seconds "Observing, no control held" over a
+  lease that still stood. When that lease ran out, the gateway ran its
+  stop. On the simulator, in Chromium, with the gateway there all along, a
+  program that was running when one renewal did not arrive was stopped by
+  the watchdog 30.7 s after control was taken (`watchdog.stop`, "lease
+  expired without renewal", no renewal on record). Not seen on an arm. The
+  console has done so since its first version of 12 Aug 2026.
+
+  Now a renewal that fails is tried again two seconds later, and again,
+  for as long as the lease stands: until the time the gateway last gave it
+  (`expires_in_s`), counted from the moment that request was sent. The
+  page is in control all the while and its controls work. The card reads
+  "renewal failed · trying again" with the seconds the lease still stands,
+  the activity list has the first failure, and a second in a row raises a
+  card over the page. In the same look on the simulator the renewal that
+  did not arrive at 10.2 s was sent again at 12.2 s, and the program was
+  still running when the look ended 50 s after control was taken, with no
+  stop on record. A renewal waits for its answer no longer than a period
+  and no longer than the lease has left, where it had the 15 s of any
+  request, and one is on its way at a time.
+
+  Control is lost when the gateway says that it has no such lease (404),
+  or when the lease's time is over and no renewal succeeded. The page says
+  which, and of the arm only what it knows. Where none succeeded it does
+  not know that the gateway is running, and a gateway that is down stops
+  nothing. Nor does it know that the lease has run out: a renewal whose
+  answer was lost on the way back has renewed it at the gateway. The card
+  said "the gateway watchdog stops motion" for every loss. A page that was
+  not running (hidden tab, locked screen, sleeping computer) is told so as
+  before, now where its renewal went out seconds late and after the
+  lease's time. By the time since the last good answer alone, every lease
+  that ran out while renewals were tried again read as a page that slept.
+
+  A page that is not in control while the gateway still has a lease under
+  its name says so on its card: "Control running out", with the seconds
+  until the gateway runs its stop, by the gateway's own word. That is so
+  after a page was loaded again and its question got no answer, after the
+  answers to its renewals were lost, and where what it sent to give
+  control back did not arrive. The card read "Observing, no control held"
+  over each of these, and the lease ran out under it. The page takes
+  nothing by itself: Take control puts a new lease in the place of that
+  one, which stops nothing
+  ([docs](docs/console.md#a-renewal-that-fails)).
+
+  Nothing changes at the gateway: what a lapse does, what a break does and
+  what a lease is required for are as they were. For a page that is built
+  from the console's modules: `Lease` in `api.js` keeps `onChange` with
+  its three words and has `onDoubt(error)` for a renewal that is tried
+  again (`error.tries`, `error.until`), `until`, and on a loss
+  `error.ended` ('gone' or 'late'). A page that sets no `onDoubt` is told
+  as before and gets the retries. Run on the simulator only.
 - **A console page that is loaded again keeps its control.** A page in
   control holds a lease and renews it every ten seconds. A lease that
   nobody renews lapses after thirty, and the gateway then runs its stop:

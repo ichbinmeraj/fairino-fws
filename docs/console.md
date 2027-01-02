@@ -136,6 +136,47 @@ was, and was still running 41 s later with the console as it is. The copy
 of a tab was a page that the first page opened itself, which Chromium gives
 the same copy of what the tab keeps.
 
+#### A renewal that fails
+
+One renewal that fails ends nothing. The lease stands for as long as the
+gateway last said, counted from the moment that renewal was sent, so the
+page tries again two seconds later, and again, for as long as the lease
+stands. The page is in control all the while, and its controls work. The
+card stays "In control" and reads "renewal failed · trying again" with the
+seconds the lease still stands, the ring changes colour, and the activity
+list has the first failure. A second failure in a row raises a card over
+the page. Once a renewal gets through, the card reads as before and the
+activity list says "control is renewed again".
+
+Control is lost in two ways, and the page says which. The gateway answers
+that it no longer has the lease: it ran out or was ended, or the gateway
+was restarted. Or no renewal succeeded for as long as the lease was last
+said to stand. Then the page does not know what became of the arm, and
+says so. A gateway that is running runs its stop when control runs out. A
+gateway that is down stops nothing. And a renewal whose answer was lost on
+the way back has renewed the lease at the gateway, so it has not run out
+yet. Either way the page takes no control by itself, and Take control is a
+person's press.
+
+A page that is not in control while the gateway still has a lease under
+its name says so on its card: "Control running out", with the seconds
+until the gateway runs its stop, by the gateway's own word. That is the
+case after a page was loaded again and its question got no answer, after
+the answers to its renewals were lost, and where what the page sent to
+give control back did not arrive. Nobody renews such a lease. Take control
+puts a new lease in the place of it, which stops nothing
+([a client that comes back](control-and-safety.md#a-client-that-comes-back)).
+
+This ran on the simulator, in Chromium, and not at a cell, with the
+gateway there all along and only the page's renewals kept from it. With
+the console as it was, the first renewal that failed ended the renewing,
+and a program that was running was stopped by the watchdog when the lease
+ran out, 30.7 s after control was taken. With the console as it is, a
+renewal that did not arrive at 10.2 s was sent again at 12.2 s, and the
+program was still running when the look ended 50 s after control was
+taken. Where no renewal arrived, the page tried eleven times in those
+thirty seconds, and the gateway ran its stop when the lease ran out.
+
 ### Programs
 
 | Page | What it binds to |
