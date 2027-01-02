@@ -221,6 +221,58 @@
   `back()` on `pageshow`, as `main.js` does. Without `keep` nothing is
   kept, and such a page is as it was. Run on the simulator only.
 
+- **A renewal of a lease that fails is tried again, and a lease that was
+  lost is not given back.** The Python client renews its lease at a third of
+  the lease's time, "so two consecutive failed renewals still leave
+  headroom", and never used that room. The first renewal that failed, for
+  whatever reason, ended the thread that renews. Nothing was tried again,
+  the lease ran out, and the gateway stopped what the client drove, over
+  one answer that did not come. On the simulator, with a lease of 6 s whose
+  renewal at 2 s failed once while the gateway was there all along, the
+  program was stopped when the lease ran out. Now a renewal that fails is
+  tried again after a fifteenth of the lease's time, and no sooner than
+  half a second, for as long as the lease stands: until the time the
+  gateway last gave it (`expires_in_s`), counted from the moment that
+  request was sent. A renewal waits for its answer no longer than a period
+  and no longer than the lease has left. It waited as long as the client
+  waits for any answer, 15 s unless set, which outlasts a short lease. Only
+  `404`, the gateway's word that it has no such lease, ends a lease before
+  its time is over.
+
+  And the error said what was not so. After the failed renewal the next
+  command raised `LeaseLost`, "the gateway's watchdog stops motion". An
+  exception leaves the `with fws.control()` block, as it does in the example
+  in the docs, and the block released the lease on its way out wherever the
+  gateway could be reached. A release is a goodbye, and the gateway stops
+  nothing after one: on the simulator the program ran on with nobody in
+  control and no stop on record. Now a lease that the client has given up as
+  lost is not released, on the way out of the block or by `close()`. It runs
+  out, and the gateway stops what the block drove. `LeaseLost` says which of
+  the two ended the lease, what the gateway does about it, what the client
+  cannot tell (after a `404` from a gateway that was restarted: whether
+  anything was stopped), and that the command was not sent. It said "do not
+  assume this command arrived" of a command that had not been sent.
+
+  **For a script, on an update.** `LeaseLost` comes later than it did, or
+  not at all: after a renewal that failed, commands are sent for as long
+  as the lease stands. After `LeaseLost` the gateway may still have the
+  lease until it runs out. Asking for control again under the same
+  `client_id` takes its place at once, and nothing is stopped then: the
+  script is in control again. Under another name the answer is `423`
+  until the lease has run out.
+
+  It has been so since the client was written. It was found by reading
+  the code and is not known to have happened at a cell. What is left:
+  where the renewals arrive and only their answers are lost, the client
+  gives the lease up when its time is over while the gateway still has it,
+  and the gateway stops the program up to one more lease time later. And
+  an error of any other kind that leaves the block still releases the
+  lease, as leaving the block always has, so a program that the block
+  started runs on.
+  [Control and safety](docs/control-and-safety.md#when-a-renewal-fails)
+  says what a client in any language does when a renewal fails. Run on
+  the simulator only.
+
 ## [0.1.1] — 2027-01-02
 
 0.1.0 and fixes for what was seen on an arm with it and with the alphas
@@ -391,57 +443,6 @@ network's. The code of 0.1.0 had been the gateway of that cell since
   seen on an arm is the one start above.
 
 ### Fixed
-- **A renewal of a lease that fails is tried again, and a lease that was
-  lost is not given back.** The Python client renews its lease at a third of
-  the lease's time, "so two consecutive failed renewals still leave
-  headroom", and never used that room. The first renewal that failed, for
-  whatever reason, ended the thread that renews. Nothing was tried again,
-  the lease ran out, and the gateway stopped what the client drove, over
-  one answer that did not come. On the simulator, with a lease of 6 s whose
-  renewal at 2 s failed once while the gateway was there all along, the
-  program was stopped when the lease ran out. Now a renewal that fails is
-  tried again after a fifteenth of the lease's time, and no sooner than
-  half a second, for as long as the lease stands: until the time the
-  gateway last gave it (`expires_in_s`), counted from the moment that
-  request was sent. A renewal waits for its answer no longer than a period
-  and no longer than the lease has left. It waited as long as the client
-  waits for any answer, 15 s unless set, which outlasts a short lease. Only
-  `404`, the gateway's word that it has no such lease, ends a lease before
-  its time is over.
-
-  And the error said what was not so. After the failed renewal the next
-  command raised `LeaseLost`, "the gateway's watchdog stops motion". An
-  exception leaves the `with fws.control()` block, as it does in the example
-  in the docs, and the block released the lease on its way out wherever the
-  gateway could be reached. A release is a goodbye, and the gateway stops
-  nothing after one: on the simulator the program ran on with nobody in
-  control and no stop on record. Now a lease that the client has given up as
-  lost is not released, on the way out of the block or by `close()`. It runs
-  out, and the gateway stops what the block drove. `LeaseLost` says which of
-  the two ended the lease, what the gateway does about it, what the client
-  cannot tell (after a `404` from a gateway that was restarted: whether
-  anything was stopped), and that the command was not sent. It said "do not
-  assume this command arrived" of a command that had not been sent.
-
-  **For a script, on an update.** `LeaseLost` comes later than it did, or
-  not at all: after a renewal that failed, commands are sent for as long
-  as the lease stands. After `LeaseLost` the gateway may still have the
-  lease until it runs out. Asking for control again under the same
-  `client_id` takes its place at once, and nothing is stopped then: the
-  script is in control again. Under another name the answer is `423`
-  until the lease has run out.
-
-  It has been so since the client was written. It was found by reading
-  the code and is not known to have happened at a cell. What is left:
-  where the renewals arrive and only their answers are lost, the client
-  gives the lease up when its time is over while the gateway still has it,
-  and the gateway stops the program up to one more lease time later. And
-  an error of any other kind that leaves the block still releases the
-  lease, as leaving the block always has, so a program that the block
-  started runs on.
-  [Control and safety](docs/control-and-safety.md#when-a-renewal-fails)
-  says what a client in any language does when a renewal fails. Run on
-  the simulator only.
 - A request to the controller is not held back for an acknowledgement.
   `http.client` writes a request in two parts, the header and then the
   body, and a socket without `TCP_NODELAY` keeps the second until the peer
