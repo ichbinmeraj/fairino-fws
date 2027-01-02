@@ -96,6 +96,49 @@
   seen on an arm is the one start above.
 
 ### Fixed
+- **A console page that is loaded again keeps its control.** A page in
+  control holds a lease and renews it every ten seconds. A lease that
+  nobody renews lapses after thirty, and the gateway then runs its stop:
+  the lease is the dead-man of what the page drives. A page that was
+  loaded again knew nothing of the lease it had held, because the token
+  lived in the page's memory and every load made itself a new name. Its
+  card read "Held by another client" with the name the page had just had,
+  Take control was refused, and the old page's lease ran out. On the
+  simulator, in Chromium, a program that was running when the page in
+  control was loaded again was stopped by the watchdog about 31 s later
+  (`watchdog.stop`, "lease expired without renewal"). Not seen on an arm.
+
+  The tab keeps the lease now, where a browser keeps things for one tab
+  over a reload (`sessionStorage`): its name, and the token while the page
+  is in control. A page that goes says so there, and the page that comes
+  next in the tab asks the gateway once whether that lease still stands,
+  with the heartbeat the page before it would have sent next. Where it
+  stands, the page is in control again with no press, under the same name
+  and with the same lease, and its activity list says so. In the same look
+  on the simulator the program was still running 41 s after the reload,
+  and the gateway had control on record as taken once. Where the gateway
+  no longer has the lease, the page says so and takes no control by
+  itself: Take control is a person's press. Where the question got no
+  answer, the page says what follows from that, and Take control then puts
+  a new lease in the place of the old one, which stops nothing. The
+  gateway has always let a client that asks again under its own name do
+  that, and the docs say so now
+  ([a client that comes back](docs/control-and-safety.md#a-client-that-comes-back)).
+
+  What a lapse does has not changed, and nothing gives control back when a
+  page goes away: a tab that is closed, or a page that does not come back,
+  renews nothing, and the gateway stops what it drove as before. A second
+  tab has a name and a store of its own and is not in control. Neither is
+  a copy of a tab, which a browser gives a copy of what the first tab
+  keeps: without the word that its page went, nothing is taken up, and the
+  copy makes itself a name. The same holds for a tab whose page died
+  without a word ([docs](docs/console.md#a-page-that-is-loaded-again)).
+
+  For a page that is built from the console's modules: `Lease` in `api.js`
+  takes `keep`, a tab's store (`tabStore()`), and has `resume()`,
+  `leaving()` and `back()`. The page calls `leaving()` on `pagehide` and
+  `back()` on `pageshow`, as `main.js` does. Without `keep` nothing is
+  kept, and such a page is as it was. Run on the simulator only.
 - A request to the controller is not held back for an acknowledgement.
   `http.client` writes a request in two parts, the header and then the
   body, and a socket without `TCP_NODELAY` keeps the second until the peer
