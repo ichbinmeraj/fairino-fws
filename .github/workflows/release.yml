@@ -1,7 +1,20 @@
 name: Release
 
-# Publishes to PyPI when a version tag (v1.2.3) is pushed, using PyPI
-# Trusted Publishing (OIDC) — no API token is stored anywhere.
+# Publishes to PyPI with PyPI Trusted Publishing (OIDC): no API token is
+# stored anywhere. Two ways start it, and both publish the same build.
+#
+#   1. A version tag (v1.2.3) is pushed. The tag is the release.
+#   2. It is started by hand (Actions -> Release -> Run workflow, or the
+#      API) with a version and the commit on master that holds it. The two
+#      texts are checked against the repository before anything is built
+#      (tools/check_release.py). Then that commit is built and published,
+#      and the tag and the GitHub release are made last, at that commit,
+#      with the notes master has in .github/release-notes/<version>.md.
+#      "Dry run" is on unless it is switched off: the run checks and
+#      builds, publishes nothing and makes no tag.
+#
+# What is published to PyPI stays there, so the second way publishes first
+# and tags after: a tag says that the version is out.
 #
 # One-time setup on PyPI (https://pypi.org/manage/account/publishing/):
 #   Project name:      fairino-fws
@@ -14,29 +27,84 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, as pyproject.toml has it (0.1.0a29)"
+        required: true
+        type: string
+      commit:
+        description: "Full id of the commit on master that holds that version"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run: check and build, publish nothing, make no tag"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+
+# One release at a time, and none is cut short: a run that has uploaded to
+# PyPI still has its tag to make.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   build:
     name: Build wheel + sdist
     runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # What is built. By hand: the commit that was named. By a tag:
+          # the tag. All of the history, so that the check can see whether
+          # the commit is on master and which tags there are.
+          ref: ${{ inputs.commit || github.ref }}
+          fetch-depth: 0
+          path: src
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          # The check itself, from the branch this run was started on: a
+          # commit from before the check was written can be released too,
+          # and the commit that is looked at does not bring its own judge.
+          path: self
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: "Started by hand: the version and the commit, held against the repository"
+        id: check
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          python -I self/tools/check_release.py --repo src \
+            --version "$VERSION" --commit "$COMMIT" \
+            --notes "$RUNNER_TEMP/notes.md" --output "$GITHUB_OUTPUT"
       - run: python -m pip install --upgrade build
-      - run: python -m build
+      - run: python -m build src
+      - name: What was built
+        run: sha256sum src/dist/*
       - uses: actions/upload-artifact@v4
         with:
           name: dist
-          path: dist/
+          path: src/dist/
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes.md
 
   publish:
     name: Publish to PyPI
     needs: build
+    if: github.event_name == 'push' || inputs.dry_run == false
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -47,3 +115,29 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  tag:
+    name: Tag and GitHub release
+    needs: [build, publish]
+    if: github.event_name == 'workflow_dispatch' && inputs.dry_run == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # makes the tag and the release
+    steps:
+      # No checkout: nothing from the repository runs with this token.
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes
+          path: notes/
+      - name: The tag and the release, at the commit that was built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          kind=()
+          if [ "$PRERELEASE" = "true" ]; then kind=(--prerelease); fi
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$COMMIT" --title "fairino-fws $VERSION" \
+            --notes-file notes/notes.md "${kind[@]}"
