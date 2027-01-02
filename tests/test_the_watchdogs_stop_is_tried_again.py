@@ -383,6 +383,68 @@ class TestAtAShutdown:
         assert (state["tries"], state["not_through"],
                 state["last_not_through"]) == (0, 0, None)
 
+    def test_and_is_owed_nothing_of_the_run_before(self):
+        """Also with no shutdown in between, as when the app is made anew
+        in one process: a stop of the run before is not this run's."""
+        made, due = self._waiting(fails=0)
+        made.again.begin()
+        assert made.again.state()["owed"] == []
+        due.set()
+        time.sleep(0.1)
+        assert made.cell.runs == []
+        assert made.record == []
+
+    def test_the_shutdown_makes_the_last_runs_itself_one_after_the_other(
+            self):
+        """The thread of a stop wakes when the gateway goes away, and
+        leaves its stop to the shutdown: no run of its own begins then."""
+        runs = []
+        first_under_way, let_go = threading.Event(), threading.Event()
+
+        def run(lease, before):
+            runs.append((lease.client_id, threading.current_thread().name))
+            if len(runs) == 1:
+                first_under_way.set()
+                let_go.wait(10)
+            return {"ok": True, "failed": []}
+
+        again = StopAgain(run=run, holder=lambda lease, at: None,
+                          record=lambda action, **fields: None,
+                          after_s=(30.0,))
+        again.begin()
+        again.owe(a_lease("one"), NOT_THROUGH, time.time())
+        again.owe(a_lease("two"), NOT_THROUGH, time.time())
+        shut = threading.Thread(target=again.last_try, name="the-shutdown")
+        shut.start()
+        assert first_under_way.wait(5)
+        time.sleep(0.1)                 # both threads have woken by now
+        assert len(runs) == 1
+        let_go.set()
+        shut.join(5)
+        assert runs == [("one", "the-shutdown"), ("two", "the-shutdown")]
+
+    def test_a_stop_that_the_shutdown_ended_is_not_ended_a_second_time(self):
+        """By a try that was under way then, and that finds a client
+        there when it comes back."""
+        made = Made(fails=0)
+        asked, let_go = threading.Event(), threading.Event()
+
+        def holder(lease, at):
+            asked.set()
+            let_go.wait(10)
+            return "next"
+
+        made.again._holder = holder
+        made.again.owe(a_lease(), NOT_THROUGH, time.time())
+        assert asked.wait(5)
+        made.again.last_try(wait_s=0.1)
+        let_go.set()
+        time.sleep(0.1)
+        (ended,) = made.said("watchdog.stop.ended")
+        assert ended["why"] == "shutdown"
+        state = made.again.state()
+        assert (state["not_through"], state["handed_over"]) == (1, 0)
+
 
 class TestWhatItSaysOfItself:
     def test_while_a_stop_is_owed(self):
@@ -483,6 +545,61 @@ class TestItDoesNotEndOnAnError:
         assert made.cell.runs == ["gone"]
         assert made.said("watchdog.stop.ended")[0]["why"] == "went_through"
         assert made.again.state()["errors"] == 1
+
+    def test_a_run_that_reports_nothing_is_a_try_that_failed(self):
+        made = Made(after_s=(1.0, 2.0))
+        reports = [None, {"ok": True, "failed": []}]
+        made.again._run = lambda lease, before: reports.pop(0)
+        made.owe()
+        first, second = made.said("watchdog.stop.again")
+        assert first["ok"] is False
+        assert first["failed"] == [
+            "error: TypeError: the run reported NoneType"]
+        assert second["ok"] is True
+        assert made.said("watchdog.stop.ended")[0]["why"] == "went_through"
+        assert made.again.state()["errors"] == 1
+
+    def test_an_error_in_a_stops_own_thread_is_said_and_ends_that_stop(self):
+        made = Made(fails=99)
+
+        def wait(seconds):
+            raise RuntimeError("the clock is gone")
+
+        made.again._wait = wait
+        made.owe()
+        assert made.cell.runs == []
+        (ended,) = made.said("watchdog.stop.ended")
+        assert (ended["why"], ended["attempts"]) == ("gave_up", 1)
+        state = made.again.state()
+        assert (state["not_through"], state["errors"]) == (1, 1)
+        assert state["last_error"] == "RuntimeError: the clock is gone"
+
+    def test_an_error_in_one_last_try_does_not_stop_the_shutdown(self):
+        """The stop after it gets its last run, and the shutdown goes
+        on."""
+        made = Made(fails=99, after_s=(30.0,))
+        due = threading.Event()
+        made.again._wait = lambda seconds: due.wait(10) and False
+        made.again.owe(a_lease("one"), NOT_THROUGH, time.time())
+        made.again.owe(a_lease("two"), NOT_THROUGH, time.time())
+        assert until(lambda: len(made.again.state()["owed"]) == 2)
+        real = made.again._a_try
+
+        def a_try(item, *, last):
+            if item.lease.client_id == "one":
+                raise RuntimeError("nobody foresaw this")
+            return real(item, last=last)
+
+        made.again._a_try = a_try
+        made.again.last_try()
+        due.set()
+        whys = {e["actor"]: e["why"]
+                for e in made.said("watchdog.stop.ended")}
+        assert whys == {"one": "shutdown", "two": "shutdown"}
+        assert made.cell.runs == ["two"]
+        state = made.again.state()
+        assert state["owed"] == []
+        assert state["last_error"] == "RuntimeError: nobody foresaw this"
 
 
 # --------------------------------------------------------------------------
@@ -784,6 +901,17 @@ class TestThroughTheGateway:
         assert "fws_watchdog_stops_not_through_total 1" in text
         assert "fws_watchdog_stops_owed 0" in text
 
+    def test_the_metrics_say_while_a_stop_is_owed(self, fake):
+        with TestClient(a_gateway(fake, **AS_SHIPPED, **{
+                "safety.watchdog_stop_again_s": [5.0]})) as client:
+            app_mod.control._leases.clear()
+            app_mod.control.close()
+            app_mod.control._thread.join(5)
+            goes_away(client, fake, refused=1)
+            app_mod.control.reap()
+            text = client.get("/api/v1/metrics").text
+            assert "fws_watchdog_stops_owed 1" in text
+
 
 class TestAClientThatCameAfter:
     """No try goes into the work of a client that took control after the
@@ -832,6 +960,27 @@ class TestAClientThatCameAfter:
         (end,) = ended()
         assert (end["why"], end["holder"], end["attempts"]) == (
             "held_again", "next", 1)
+        time.sleep(0.5)
+        assert program_stops(fake) == 1
+
+    def test_one_that_came_before_the_watchdog_looked(self, gateway, fake):
+        """The lease held motion alone and had run out. Before the
+        watchdog came to it, another client was given the program and gave
+        it back. That client came after the lease, whenever the stop for
+        the lease began."""
+        goes_away(gateway, fake, refused=99, domains=("motion",))
+        r = gateway.post("/api/v1/control", json={
+            "client_id": "between", "domains": ["program"]})
+        assert r.status_code == 201, r.text
+        r = gateway.delete("/api/v1/control", headers={
+            "X-FWS-Control-Token": r.json()["token"]})
+        assert r.status_code == 204, r.text
+        assert said("watchdog.stop") == []      # the lease is still there
+        app_mod.control.reap()
+        assert until(ended)
+        (end,) = ended()
+        assert (end["why"], end["holder"], end["attempts"]) == (
+            "held_again", "between", 1)
         time.sleep(0.5)
         assert program_stops(fake) == 1
 
@@ -1016,6 +1165,27 @@ class TestAFirstRunThatRaised:
         assert until(ended)
 
 
+class TestARecordThatCannotBeWritten:
+    """The audit trail is a file, and a disk can be full."""
+
+    def test_the_stop_is_owed_its_further_runs_all_the_same(
+            self, gateway, fake, monkeypatch):
+        real = app_mod.audit.record
+
+        def record(action, **fields):
+            if action == "watchdog.stop":
+                raise OSError("disk full")
+            return real(action, **fields)
+
+        monkeypatch.setattr(app_mod.audit, "record", record)
+        goes_away(gateway, fake, refused=1)
+        app_mod.control.reap()
+        assert until(ended)
+        assert ended()[0]["why"] == "went_through"
+        assert program_stops(fake) == 2
+        assert fake.state.program_state == 1
+
+
 class TestALeaseBrokenByAnAdministrator:
     def test_its_stop_is_tried_again_too(self, gateway, fake):
         goes_away(gateway, fake, refused=1, domains=("program",),
@@ -1081,6 +1251,24 @@ class TestTheGatewayGoesAway:
             goes_away(client, fake, refused=1)
         assert program_stops(fake) == 2
         assert ended()[0]["why"] == "went_through"
+
+    def test_an_error_in_that_last_run_does_not_stop_the_shutdown(
+            self, fake, monkeypatch):
+        """What comes after it is the stop for a client that is still
+        there."""
+        with TestClient(a_gateway(fake, **AS_SHIPPED)) as client:
+            fake.state.program_state = 2
+            r = client.post("/api/v1/control", json={
+                "client_id": "there", "domains": ["motion", "program"]})
+            assert r.status_code == 201, r.text
+
+            def last_try(*args, **kwargs):
+                raise RuntimeError("nobody foresaw this")
+
+            monkeypatch.setattr(app_mod.stop_again, "last_try", last_try)
+            fake.calls.clear()
+        assert "ProgramStop" in [call[0] for call in fake.calls]
+        assert fake.state.program_state == 1
 
 
 class TestTheSetting:
