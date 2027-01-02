@@ -86,7 +86,6 @@ let programState = 0;               // wire value: 1 stopped, 2 running, 3 pause
 let lastMoveAt = 0;                 // when the joints last moved, ms
 let lastJoints = null;
 let leaseAcquiredAt = 0;            // ms, so a fresh lease is never "idle"
-let leaseExpiresAt = 0;             // epoch seconds, for the local countdown
 let leaseTtl = 30;
 
 /* ---------------------------------------------------------------- theme */
@@ -320,56 +319,149 @@ const ARC_LEN = 2 * Math.PI * 19;
 $('lease-arc').style.strokeDasharray = String(ARC_LEN);
 $('lease-arc').style.strokeDashoffset = String(ARC_LEN);
 
-// Local 1 Hz countdown between heartbeats, so the ring visibly drains
-// instead of jumping every renewal.
-setInterval(() => {
-  if (!lease.held) return;
-  const left = Math.max(0, leaseExpiresAt - Date.now() / 1000);
+/* How many renewals in a row have failed and are tried again
+ * (Lease.onDoubt), or 0. The page is in control all the while. */
+let renewalsFailed = 0;
+
+/** The card of a page that is in control: how long its control stands, as
+ * a ring that drains and in seconds. That time is the lease's own
+ * (Lease.until): counted on this page's clock from when the renewal the
+ * gateway last answered was sent. A gateway on a cell without a network
+ * has a wall clock of its own, and its expires_at is on that one. */
+function showHeld() {
+  const left = Math.max(0, (lease.until - Date.now()) / 1000);
   const frac = Math.min(1, left / leaseTtl);
   $('lease-arc').style.strokeDashoffset = String(ARC_LEN * (1 - frac));
-  $('lease-sub').textContent = `renews automatically · ${left.toFixed(0)}s`;
-}, 1000);
+  const secs = left.toFixed(0);
+  if (!renewalsFailed) {
+    $('lease-sub').textContent = `renews automatically · ${secs}s`;
+    return;
+  }
+  const what = renewalsFailed === 1
+    ? 'renewal failed' : `${renewalsFailed} renewals failed`;
+  $('lease-sub').textContent = `${what} · trying again · ${secs} s left`;
+}
+
+// Local 1 Hz countdown between heartbeats, so the ring visibly drains
+// instead of jumping every renewal.
+setInterval(() => { if (lease.held) showHeld(); }, 1000);
+
+/** Why a renewal failed, in a few words. The error of a request that got
+ * no answer speaks of a call that may still run at the controller, which
+ * a renewal is not. */
+function whyNotRenewed(e) {
+  return e && e.status
+    ? `the gateway answered ${e.status}` : 'no answer from the gateway';
+}
+
+/* One renewal that fails ends nothing. The lease stands for as long as the
+ * gateway last said, and the page tries again (Lease._beat). The page is
+ * still in control and its controls work, so the card stays "In control"
+ * and says for how long that control still stands. The activity list has
+ * the first failure. A second in a row is a card over the page: whoever
+ * drives from here has that long to look at the connection before control
+ * runs out and the gateway runs its stop.
+ *
+ * Until this the first renewal that failed was "Control LOST", and the
+ * page renewed nothing from then on. */
+lease.onDoubt = (e) => {
+  renewalsFailed = e.tries;
+  const left = Math.max(0, Math.round((e.until - Date.now()) / 1000));
+  $('lease-ring').classList.add('doubt');
+  setStatus('sc-lease', 'warn', 'retrying');
+  showHeld();
+  if (e.tries === 1) {
+    log(`control was not renewed (${whyNotRenewed(e)}): trying again, it `
+        + `stands for ${left} s more by the gateway's last word`, 'warn');
+  } else if (e.tries === 2) {
+    const msg = "2 renewals of this page's control failed in a row. They "
+      + `are tried again. Unless one succeeds within ${left} s, this page `
+      + 'is no longer in control, and the gateway runs its stop when '
+      + 'control runs out. Check the connection to the gateway.';
+    toast(msg, 'warn');
+    log(msg, 'warn');
+  }
+};
+
+/* What the page says when its control is lost: why, as far as it can be
+ * told, and of the arm only what the page knows. The gateway runs its stop
+ * when a lease runs out. A page whose renewals did not succeed does not
+ * know that the gateway is running, and one that is down stops nothing.
+ * Nor does it know that the lease has run out: a renewal whose answer was
+ * lost on the way back has renewed it at the gateway. So the words say
+ * neither. Until this the card read "the gateway watchdog stops motion"
+ * for every loss. */
+function lostWords(info) {
+  const secs = Math.round(info.silentFor || 0);
+  const late = info.ended === 'late';
+  // A page that was hidden or behind a locked screen sends no heartbeats;
+  // the operator sees a stopped arm on return and needs to know it was
+  // this, not a fault.
+  if (info.pageSlept) {
+    const slept = `This page was not running for ${secs} s (hidden tab, `
+      + 'locked screen or sleeping computer), so its control ';
+    const keep = 'Keep this page in front while you are in control, then '
+      + 'take control again.';
+    return [late
+      ? `${slept}has run out, and the gateway does not answer now. A `
+        + `gateway that was running ran its stop then. Check the arm. ${keep}`
+      : `${slept}ran out and the gateway ran its stop. ${keep}`,
+    'page was asleep — take control again'];
+  }
+  if (late) {
+    return [`No renewal of this page's control succeeded for ${secs} s, as `
+      + 'long as it was last said to stand, so this page is no longer in '
+      + 'control. A gateway that is running runs its stop when control '
+      + 'runs out; this page cannot tell whether it has. Check the arm, '
+      + 'then take control again to continue.',
+    'it could not be renewed'];
+  }
+  return ["The gateway no longer has this page's control: it ran out or "
+    + 'was ended, or the gateway was restarted. Where it ran out, the '
+    + 'gateway ran its stop. Check the arm, then take control again to '
+    + 'continue.',
+  'the gateway no longer has it'];
+}
 
 lease.onChange = (state, info) => {
   const ring = $('lease-ring');
   if (state === 'held') {
-    if (info) {
-      // Anchor on the local clock: gateways on air-gapped cells have skewed
-      // wall clocks, and expires_at is the gateway's epoch, not ours.
-      leaseTtl = Math.max(5, info.expires_in_s || 30);
-      leaseExpiresAt = Date.now() / 1000 + leaseTtl;
+    if (info) leaseTtl = Math.max(5, info.expires_in_s || 30);
+    if (renewalsFailed) {
+      const n = renewalsFailed;
+      log('control is renewed again, after '
+          + `${n === 1 ? '1 renewal' : `${n} renewals`} that failed`, 'ok');
     }
-    ring.classList.remove('lost');
+    renewalsFailed = 0;
+    // What the card knew of who holds control is from before this page
+    // did, and is not what it reads when the page gives control back.
+    otherHolder = null;
+    ownLeft = null;
+    $('btn-lease').title = '';
+    ring.classList.remove('lost', 'doubt');
     if (!leaseAcquiredAt) leaseAcquiredAt = Date.now();
     $('lease-title').textContent = 'In control';
-    $('lease-sub').textContent = 'renews automatically';
     setStatus('sc-lease', 'ok', 'held');
+    showHeld();
   } else if (state === 'lost') {
+    renewalsFailed = 0;
     leaseAcquiredAt = 0;
     dropIdleCard();
+    ring.classList.remove('doubt');
     ring.classList.add('lost');
     $('lease-arc').style.strokeDashoffset = String(ARC_LEN);
     $('lease-title').textContent = 'Control LOST';
     setStatus('sc-lease', 'bad', 'LOST');
-    // Say why, when it can be told. A page that was hidden or behind a
-    // locked screen sends no heartbeats; the operator sees a stopped arm on
-    // return and needs to know it was this, not a fault.
-    const msg = info && info.pageSlept
-      ? `This page was not running for ${Math.round(info.silentFor)} s `
-        + '(hidden tab, locked screen or sleeping computer), so control '
-        + 'ran out and the gateway stopped the arm. Keep this page in '
-        + 'front while you are in control, then take control again.'
-      : 'Control lease lost — the gateway watchdog stops motion. '
-        + 'Take control again to continue.';
-    $('lease-sub').textContent = info && info.pageSlept
-      ? 'page was asleep — take control again'
-      : 'the gateway watchdog stops motion';
+    // Say why, when it can be told (info.pageSlept, info.ended).
+    const [msg, short] = lostWords(info || {});
+    $('lease-sub').textContent = short;
     toast(msg, 'err', true);
     log(msg, 'err');
   } else {
+    renewalsFailed = 0;
     leaseAcquiredAt = 0;
     dropIdleCard();
-    ring.classList.remove('lost');
+    ring.classList.remove('lost', 'doubt');
     $('lease-arc').style.strokeDashoffset = String(ARC_LEN);
     reflectHolder();
   }
@@ -382,10 +474,33 @@ lease.onChange = (state, info) => {
  * console-x1y2z3)". */
 let otherHolder = null;     // { client_id, expires_in_s, at } or null
 
+/* A lease under this page's own name that the page does not hold. The page
+ * was loaded again and its question got no answer (resumeControl), the
+ * answers to its renewals were lost on the way back, or what it sent to
+ * give control back did not arrive. Nobody renews that lease: it runs out,
+ * and the gateway then runs its stop, under a card that read "Observing,
+ * no control held". So the card says that it runs out and when, by the
+ * gateway's own word. The page takes nothing by itself: a press on Take
+ * control puts a new lease in the place of that one, which stops nothing. */
+let ownLeft = null;         // { expires_in_s, at } or null
+
 function reflectHolder() {
   if (lease.held) return;
   const btn = $('btn-lease');
-  if (otherHolder) {
+  // Less than a second is nothing that a press could keep: a lease that
+  // is just running out is not on the card.
+  const mine = ownLeft ? Math.max(0, Math.round(ownLeft.expires_in_s
+    - (Date.now() - ownLeft.at) / 1000)) : 0;
+  if (mine > 0) {
+    $('lease-title').textContent = 'Control running out';
+    $('lease-sub').textContent = `the gateway runs its stop in ${mine} s · `
+      + 'take control to keep it';
+    setStatus('sc-lease', 'warn', 'ending');
+    if (btn.lastChild.textContent !== 'Take control') btn.lastChild.textContent = 'Take control';
+    btn.title = "The gateway still has control under this page's name, and "
+      + 'nobody renews it. Take control puts new control in its place, '
+      + 'which stops nothing.';
+  } else if (otherHolder) {
     const left = Math.max(0, Math.round(otherHolder.expires_in_s
       - (Date.now() - otherHolder.at) / 1000));
     $('lease-title').textContent = 'Held by another client';
@@ -405,18 +520,27 @@ function reflectHolder() {
 }
 
 async function loadHolder() {
-  if (lease.held) { otherHolder = null; return; }
+  if (lease.held) { otherHolder = null; ownLeft = null; return; }
   try {
     const c = await api.get('/api/v1/control');
+    // Control that was taken while the question was on its way has the
+    // last word: the answer is from before it.
+    if (lease.held) { otherHolder = null; ownLeft = null; return; }
     const h = c && c.holders ? Object.values(c.holders).find(Boolean) : null;
-    otherHolder = h && h.client_id !== lease.clientId
-      ? { client_id: h.client_id, expires_in_s: h.expires_in_s ?? 0, at: Date.now() }
-      : null;
-  } catch { otherHolder = null; }
+    const own = Boolean(h) && h.client_id === lease.clientId;
+    const seen = h ? { expires_in_s: h.expires_in_s ?? 0, at: Date.now() } : null;
+    otherHolder = h && !own ? { client_id: h.client_id, ...seen } : null;
+    ownLeft = own ? seen : null;
+  } catch {
+    // A question that got no answer says nothing of this page's own
+    // lease: what the gateway last said of it stands, and the card has it
+    // until its time is over (reflectHolder).
+    otherHolder = null;
+  }
   reflectHolder();
 }
 setInterval(() => { if (!lease.held) loadHolder(); }, 3000);
-setInterval(() => { if (!lease.held && otherHolder) reflectHolder(); }, 1000);
+setInterval(() => { if (!lease.held && (otherHolder || ownLeft)) reflectHolder(); }, 1000);
 
 $('btn-lease').onclick = async () => {
   if (lease.held) {
@@ -468,6 +592,9 @@ async function resumeControl() {
     const msg = how === 'lapsed' ? CONTROL_GONE : controlNotAsked(lease.ttl);
     toast(msg, 'warn', true);
     log(msg, 'warn');
+    // Whether that lease still stands is the card's to say, as soon as
+    // the gateway answers (ownLeft).
+    if (how === 'unknown') loadHolder();
   }
 }
 

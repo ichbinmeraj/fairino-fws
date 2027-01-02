@@ -5,8 +5,9 @@
 //   1. The control lease expires. FWS holds a 30 s lease and its watchdog
 //      STOPS THE ROBOT when one lapses (fws/app.py, [watchdog]). A console
 //      that forgets to renew does not merely lose permission -- it halts
-//      motion mid-move. Lease.start() renews at a third of the TTL so two
-//      consecutive failures still leave a whole interval of headroom.
+//      motion mid-move. Lease renews at a third of the TTL, so that two
+//      renewals in a row can fail and the next still comes in time, and
+//      one that fails is tried again for as long as the lease stands.
 //
 //   2. Errors carry meaning. 423 means someone else holds the lock and the
 //      body names them; 422 is a rejected argument with the bound that was
@@ -238,11 +239,34 @@ export function tabStore() {
 }
 
 /**
+ * Until when a lease stands, by this page's clock, in ms. Counted from
+ * before the request was sent: the gateway granted or renewed the lease
+ * after that, so the lease stands at least this long. The answer says for
+ * how long (`expires_in_s`: the time asked for, held to the gateway's
+ * bounds). One that does not say is taken for the time asked for.
+ */
+function standsUntil(sent, lease, ttl) {
+  const s = lease && lease.expires_in_s;
+  const secs = typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : ttl;
+  return sent + secs * 1000;
+}
+
+/**
  * A held control lease, kept alive.
  *
  * onChange(state) fires with 'held' | 'lost' | 'released' so the UI can grey
- * out every commanding control the moment the lease is in doubt -- before the
+ * out every commanding control the moment the lease is gone -- before the
  * user presses something that will fail.
+ *
+ * A renewal that fails ends nothing by itself. The lease stands until the
+ * time the gateway last gave it, so the renewal is tried again, sooner
+ * than the next one was due, and onDoubt(error) says so each time:
+ * `error.tries` failed in a row, and the lease stands until `error.until`.
+ * The page is still in control then. The lease is lost when the gateway
+ * says that it has no such lease (404: `ended` is 'gone'), or when its
+ * time is over and no renewal got through ('late'). Until this, the first
+ * renewal that failed ended the renewing: one request that did not arrive
+ * was "Control LOST", and the gateway ran its stop when the lease ran out.
  *
  * A page that is loaded again is still the same person at the same tab, and
  * the lease is the dead-man of what that page drives. With `keep` (a tab's
@@ -289,9 +313,14 @@ export class Lease {
     this.timer = null;
     this.held = false;
     this.onChange = () => {};
+    this.onDoubt = () => {};
     this.lastError = null;
     this.gen = 0;      // bumped on acquire/release so stale heartbeats no-op
     this.lastOk = 0;   // when the gateway last confirmed the lease, ms
+    this.until = 0;    // until when the lease stands, by this page's clock, ms
+    this.tries = 0;    // renewals that failed in a row
+    this._sent = -1;   // the generation whose renewal is on its way
+    this._due = 0;     // when the next renewal is due, ms
     // A page that was hidden, frozen or behind a locked screen runs no
     // timers. When it comes back, ask the gateway at once whether the lease
     // survived, so the operator is not shown "In control" for up to
@@ -345,6 +374,13 @@ export class Lease {
   /** The page is back as it was: the browser had kept it whole (pageshow). */
   back() { this._keep(this._token); }
 
+  /** A renewal every third of the lease's time, in ms: two in a row can
+   * fail and the next still comes before the lease has run out. */
+  get period() { return (this.ttl * 1000) / 3; }
+
+  /** How soon a renewal that failed is tried again, in ms. */
+  get again() { return Math.max(500, Math.min(this.period, (this.ttl * 1000) / 15)); }
+
   /** Seconds since the gateway last confirmed the lease. */
   get silentFor() {
     return this.lastOk ? (Date.now() - this.lastOk) / 1000 : 0;
@@ -355,15 +391,14 @@ export class Lease {
     // A page that asks for control has no token until it is granted one:
     // the token of a question that is still open (resume) is not its own.
     if (!this.held) this.api.token = null;
+    const sent = Date.now();
     const lease = await this.api.post('/api/v1/control', {
       client_id: this.clientId, domains: this.domains, ttl_s: this.ttl,
     });
     this.api.token = lease.token;
     this.held = true;
-    this.lastOk = Date.now();
-    this.lastError = null;
+    this._stands(sent, lease);
     this._keep(lease.token);
-    this._schedule();
     this.onChange('held', lease);
     return lease;
   }
@@ -392,6 +427,7 @@ export class Lease {
     if (!token || this.held) return 'none';
     const gen = this.gen;
     this.api.token = token;
+    const sent = Date.now();
     let lease = null;
     let status = null;
     try {
@@ -404,9 +440,7 @@ export class Lease {
     if (gen !== this.gen) return 'overtaken';
     if (lease && lease.client_id === this.clientId) {
       this.held = true;
-      this.lastOk = Date.now();
-      this.lastError = null;
-      this._schedule();
+      this._stands(sent, lease);
       this.onChange('held', lease);
       return 'held';
     }
@@ -415,47 +449,95 @@ export class Lease {
     return status === 404 ? 'lapsed' : 'unknown';
   }
 
-  _schedule() {
-    clearInterval(this.timer);
-    // A third of the TTL: two failures in a row and we still have ~10 s to
-    // recover before the watchdog stops the arm.
-    this.timer = setInterval(() => this._beat(), (this.ttl * 1000) / 3);
+  /**
+   * The gateway said that the lease stands, in answer to what was sent at
+   * `sent`: it stands from then for as long as the answer says, and the
+   * next renewal is a period after that one was sent.
+   */
+  _stands(sent, lease) {
+    this.lastOk = Date.now();
+    this.until = standsUntil(sent, lease, this.ttl);
+    this.tries = 0;
+    this.lastError = null;
+    this._schedule(Math.max(0, sent + this.period - Date.now()));
+  }
+
+  _schedule(ms) {
+    clearTimeout(this.timer);
+    this._due = Date.now() + ms;
+    this.timer = setTimeout(() => this._beat(), ms);
   }
 
   async _beat() {
     const gen = this.gen;
+    // One renewal at a time. The timer asks, and a page that comes back
+    // into view asks at once: a second request beside one that still
+    // waits says nothing more, and its failure could come in after the
+    // other's success.
+    if (!this.held || this._sent === gen) return;
+    this._sent = gen;
+    const sent = Date.now();
+    // How much later than it was due this renewal goes out. A page that
+    // is hidden, frozen or behind a locked screen runs its timers late or
+    // not at all.
+    const overdue = sent - this._due;
+    let lease = null;
+    let e = null;
     try {
-      const lease = await this.api.post(
+      lease = await this.api.post(
         `/api/v1/control/heartbeat?ttl_s=${this.ttl}`, {},
+        // No longer than a period, and no longer than the lease has left.
+        // With the 15 s a request has by itself, the next renewal was due
+        // while this one still waited.
+        { timeout: Math.max(500, Math.min(this.period, this.until - sent)) },
       );
-      // A release/acquire may have happened while this was in flight; a
-      // stale success must not flip the UI back to "held".
-      if (gen !== this.gen) return;
-      this.lastOk = Date.now();
+    } catch (err) {
+      e = err;
+    }
+    if (this._sent === gen) this._sent = -1;
+    // A release/acquire may have happened while this was in flight: a
+    // stale success must not flip the UI back to "held", and a stale
+    // failure is a deliberate release, not a loss.
+    if (gen !== this.gen || !this.held) return;
+    if (!e) {
+      this._stands(sent, lease);
       this.onChange('held', lease);
-    } catch (e) {
-      if (gen !== this.gen) return;   // deliberate release, not a loss
-      if (!this.held) return;         // a second beat after the loss
-      // How long the page went without a confirmed heartbeat. Longer than
-      // the lease means the page itself was not running (hidden tab, locked
-      // screen, sleeping laptop): the heartbeats were never sent.
-      e.silentFor = this.silentFor;
-      e.pageSlept = e.silentFor > this.ttl;
-      // 404 means the lease already lapsed; anything else may be transient,
-      // but we cannot tell the difference from here and the consequence of
-      // guessing wrong is an arm that keeps moving with nobody renewing.
+      return;
+    }
+    const now = Date.now();
+    // How long the page went without a confirmed heartbeat, and whether
+    // the page itself was not running (hidden tab, locked screen, sleeping
+    // laptop): this renewal went out seconds after it was due, when the
+    // lease's time was over. The time without a confirmed heartbeat alone
+    // does not say so: a page that ran all along and got no answer is
+    // without one for the lease's whole time as well.
+    e.silentFor = this.silentFor;
+    e.pageSlept = overdue > 2000 && sent >= this.until;
+    this.tries += 1;
+    e.tries = this.tries;
+    this.lastError = e;
+    // One renewal that fails ends nothing: the lease stands for as long as
+    // the gateway last said, and the next try may get through. Only the
+    // gateway's word that it has no such lease (404) ends it before that
+    // time is over. Any other failure says nothing about the lease.
+    const gone = e.status === 404;
+    if (gone || now >= this.until) {
+      e.ended = gone ? 'gone' : 'late';
       this.held = false;
-      this.lastError = e;
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.api.token = null;
       this._keep(null);
       this.onChange('lost', e);
+      return;
     }
+    e.until = this.until;
+    this._schedule(Math.max(50, Math.min(this.again, this.until - now)));
+    this.onDoubt(e);
   }
 
   async release() {
     this.gen++;
-    clearInterval(this.timer);
+    clearTimeout(this.timer);
     const had = this.held;
     this.held = false;
     try {

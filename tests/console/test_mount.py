@@ -160,7 +160,7 @@ class TestDeveloperPanels:
         came back to 'Control LOST' with no reason."""
         api = (WEB / "js" / "api.js").read_text()
         assert "visibilitychange" in api, "checks the lease on waking"
-        assert "e.pageSlept = e.silentFor > this.ttl" in api
+        assert "e.pageSlept = overdue > 2000 && sent >= this.until" in api
         main = (WEB / "js" / "main.js").read_text()
         assert "info.pageSlept" in main
         assert "take control again" in main.lower()
