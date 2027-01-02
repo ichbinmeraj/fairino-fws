@@ -23,9 +23,22 @@ Two properties of the box shape everything built on this:
   process or its host dies while the sander runs, the sander keeps running.
   A network stop is an operational stop, never a safety function; cutting
   the tool's power belongs to the cell's safety circuit.
+
+When the feed goes, the link says so. The feed is lost when the network's
+part of it fails after messages of the sander had come: its connection
+ends, or no frame comes on it for `SILENT_S`. The log then has one line
+with the reason, and one more when messages come again, with how long the
+feed stood still. Both are events as well (`sander.feed_lost`,
+`sander.feed_back`), and `status()` counts the losses and keeps the last
+one. The tries to come back write nothing. A feed that has not come up
+since the link was made is no loss: the log says it once, and once more
+when it comes. All of these are warnings: the gateway's server sets up its
+own loggers only, so of this package's lines the ones below a warning are
+not shown.
 """
 from __future__ import annotations
 
+import collections
 import contextlib
 import ipaddress
 import json
@@ -168,24 +181,70 @@ def unreadable(dev: dict[str, Any]) -> str | None:
     return None
 
 
+def one_line(text: str) -> str:
+    """One line of a bounded length. What is said about the feed can come
+    from what a box sent, and it goes into an answer, into the log and
+    into an event."""
+    text = " ".join(text.split())
+    return text if len(text) <= 280 else text[:277] + "..."
+
+
 class OnRobotSander:
     """One Sander behind one Compute Box.
 
     Commands are short blocking HTTP calls with their own timeout. The feed
     runs on a daemon thread that reconnects by itself; `status()` only ever
     returns what it last heard, with its age.
+
+    `on_event(kind, **fields)` is told of a loss of the feed and of its
+    end: the gateway gives its event bus. What it raises is dropped.
     """
 
+    #: How long the feed waits for the next frame before it takes the box
+    #: for gone and connects again.
+    SILENT_S = 5.0
+    #: How many losses of its feed one link writes to the log, and tells
+    #: its listener, within an hour. A feed that comes and goes every
+    #: second would otherwise fill the log, and the gateway keeps every
+    #: event on disk. The state counts every loss.
+    LOSSES_SAID_AN_HOUR = 6
+
     def __init__(self, host: str, port: int = 80, device_id: int = 0, *,
-                 timeout_s: float = 1.0, feed: bool = True):
+                 timeout_s: float = 1.0, feed: bool = True, on_event=None):
         self.host = check_host(host)
         self.port = int(port)
         self.device_id = int(device_id)
         self.timeout_s = timeout_s
+        self._on_event = on_event
         self._lock = threading.Lock()
         self._last: dict[str, Any] | None = None
         self._last_at: float | None = None
         self._feed_error: str | None = "not connected yet"
+        # The clock the losses are measured by. A test sets it.
+        self._now = time.monotonic
+        # Whether the feed carries: the last thing that happened to it was
+        # a message of the sander, and the network has not failed since.
+        self._carrying = False
+        # When messages began to come (the first one since the feed came,
+        # or came back), how many have come since, and when the last did.
+        self._came_at: float | None = None
+        self._came = 0
+        self._heard_at: float | None = None
+        self._losses = 0
+        self._last_loss: dict[str, Any] | None = None
+        # The loss that no message has ended yet: when the last message
+        # before it came (None while there is no such loss), and whether
+        # the log has its line.
+        self._open_since: float | None = None
+        self._open_said = False
+        # When the losses were that the log has a line of within the last
+        # hour, and when it last said that further ones are left out.
+        self._written_at: collections.deque[float] = collections.deque()
+        self._left_out_at: float | None = None
+        # A feed that has not come up since the link was made: whether the
+        # log has said so, and when (None again once it came).
+        self._not_up_said = False
+        self._not_up_at: float | None = None
         # What is wrong with the feed and not the network's, as the log has
         # it, until a message is taken again. And how many such lines were
         # written.
@@ -237,7 +296,16 @@ class OnRobotSander:
         `at_rest` is the one value here that is about now and not a field
         of the feed: true only while the feed is fresh, says stopped and
         reads 0 rpm (at_rest above), and None, not known, where the feed
-        is not fresh."""
+        is not fresh.
+
+        `feed_losses` is how often this link lost its feed, and
+        `feed_last_loss` the last time: `number`, `at` (when the gateway
+        noticed it, seconds since 1970), `reason`, for how long messages
+        had come before it and how many (`lasted_s`, `messages`), and
+        `stood_still_s`, from the last message before it to the first one
+        after, or None while none has come. Both begin again with a new
+        link: when the gateway starts, and when its hardware profile names
+        another box or another device on it."""
         return self._status_and_when(max_age_s)[0]
 
     def _status_and_when(self, max_age_s: float = 2.0
@@ -246,9 +314,12 @@ class OnRobotSander:
         None when nothing was ever heard."""
         with self._lock:
             dev, at, err = self._last, self._last_at, self._feed_error
+            losses = {"feed_losses": self._losses,
+                      "feed_last_loss": (dict(self._last_loss)
+                                         if self._last_loss else None)}
         if dev is None or at is None:
             return ({"fresh": False, "age_s": None, "feed": err or "no data",
-                     "at_rest": None}, None)
+                     "at_rest": None, **losses}, None)
         v = dev["variable"]
         age = time.monotonic() - at
         fresh = age <= max_age_s
@@ -277,6 +348,7 @@ class OnRobotSander:
             "button_pressed": bool(v.get("button_pressed")),
             "serial": const.get("serialNumber"),
             "firmware": const.get("firmwareVersion"),
+            **losses,
         }, at
 
     def wait_for(self, predicate, timeout_s: float) -> dict[str, Any]:
@@ -324,10 +396,115 @@ class OnRobotSander:
 
     # ---------------------------------------------------------------- feed
     def _note(self, dev: dict[str, Any]) -> None:
+        now = self._now()
+        line: tuple | None = None
+        event: tuple | None = None
         with self._lock:
             self._last, self._last_at = dev, time.monotonic()
             self._feed_error = None
             self._feed_error_logged = None
+            if not self._carrying:
+                # The first message since the feed came, or came back.
+                self._carrying = True
+                self._came_at, self._came = now, 0
+                since, self._open_since = self._open_since, None
+                if since is not None and self._last_loss is not None:
+                    still = round(now - since, 3)
+                    loss = self._last_loss = {**self._last_loss,
+                                              "stood_still_s": still}
+                    if self._open_said:
+                        line = ("the sander's status feed is back: it "
+                                "stood still for %.2f s", still)
+                        event = ("sander.feed_back", {
+                            "number": loss["number"],
+                            "stood_still_s": still})
+                elif self._not_up_at is not None:
+                    line = ("the sander's status feed is up: its first "
+                            "message came %.1f s after the first try "
+                            "failed", now - self._not_up_at)
+                    self._not_up_at = None
+            self._came += 1
+            self._heard_at = now
+        self._tell(line, event)
+
+    def _lost(self, e: BaseException) -> None:
+        """The network's part of the feed failed: its connection ended, no
+        frame came on it for SILENT_S, or a try to connect did not get
+        one. The state says so in `feed`, every time.
+
+        It is a loss when messages of the sander had come and the network
+        had not failed since: the loss is counted and kept, written to the
+        log and told as an event. After that the tries to come back write
+        nothing, until a message ends the loss (_note).
+
+        An error of this module's own (_own_error) is not one: it has its
+        line, which says that the feed is taken up again. When the network
+        then has no feed, that is the loss, and it is said here.
+
+        Of a feed that comes and goes, LOSSES_SAID_AN_HOUR losses within an
+        hour are written and told, each with its end. The state counts the
+        others, and a line and an event say that they are left out, once
+        an hour at most."""
+        reason = one_line(str(e) or type(e).__name__)
+        now = self._now()
+        line: tuple | None = None
+        event: tuple | None = None
+        with self._lock:
+            self._feed_error = f"feed lost: {reason}"
+            if self._carrying and self._heard_at is not None \
+                    and self._came_at is not None:
+                self._carrying = False
+                self._losses += 1
+                loss = self._last_loss = {
+                    "number": self._losses, "at": round(time.time(), 3),
+                    "reason": reason,
+                    "lasted_s": round(self._heard_at - self._came_at, 1),
+                    "messages": self._came, "stood_still_s": None}
+                self._open_since = self._heard_at
+                written = self._written_at
+                while written and now - written[0] >= 3600.0:
+                    written.popleft()
+                self._open_said = len(written) < self.LOSSES_SAID_AN_HOUR
+                if self._open_said:
+                    written.append(now)
+                    line = ("the sander's status feed is lost after %.1f s "
+                            "and %d message%s: %s (it is tried again by "
+                            "itself)", loss["lasted_s"], loss["messages"],
+                            "" if loss["messages"] == 1 else "s", reason)
+                    event = ("sander.feed_lost", {
+                        k: loss[k] for k in ("number", "reason", "lasted_s",
+                                             "messages")})
+                elif self._left_out_at is None \
+                        or now - self._left_out_at >= 3600.0:
+                    self._left_out_at = now
+                    line = ("the sander's status feed was lost again, and "
+                            "%d losses were written here within an hour: "
+                            "further ones are counted and not written "
+                            "until an hour has had fewer. GET "
+                            "/api/v1/sanding/sander has the count and the "
+                            "last one in live.feed_losses and "
+                            "live.feed_last_loss", self.LOSSES_SAID_AN_HOUR)
+                    event = ("sander.feed_unsteady", {
+                        "number": loss["number"], "reason": reason,
+                        "published_an_hour": self.LOSSES_SAID_AN_HOUR})
+            elif self._heard_at is None and not self._not_up_said:
+                self._not_up_said = True
+                self._not_up_at = now
+                line = ("the sander's status feed has not come up: %s (it "
+                        "is tried again by itself, and GET "
+                        "/api/v1/sanding/sander says how it stands in "
+                        "live.feed)", reason)
+        self._tell(line, event)
+
+    def _tell(self, line: tuple | None, event: tuple | None) -> None:
+        """Write a line about the feed and tell the listener. Never with
+        the lock held: a log handler and a listener can take their time.
+        And whatever the listener raises, the feed goes on."""
+        if line is not None:
+            log.warning(*line)
+        if event is not None and self._on_event is not None:
+            with contextlib.suppress(Exception):
+                self._on_event(event[0], **event[1])
 
     def feed_message(self, message: Any) -> bool:
         """Take one feed message (also the seam the tests use). False
@@ -363,7 +540,8 @@ class OnRobotSander:
                              proxy=None, max_size=2**20) as ws:
                     delay = 0.5
                     while not self._closed.is_set():
-                        kind, data = parse_frame(str(ws.recv(timeout=5)))
+                        kind, data = parse_frame(
+                            str(ws.recv(timeout=self.SILENT_S)))
                         if kind == "open":
                             ws.send("40")
                         elif kind == "ping":
@@ -372,8 +550,11 @@ class OnRobotSander:
                                 and len(data) > 1:
                             self.feed_message(data[1])
             except (WebSocketException, OSError, TimeoutError) as e:
-                with self._lock:
-                    self._feed_error = f"feed lost: {e or type(e).__name__}"
+                if self._closed.is_set():
+                    # Asked for. Nobody reads a link that is closed, and
+                    # it has lost nothing.
+                    break
+                self._lost(e)
             except Exception as e:
                 # Not the network's: this module's own error, or something
                 # from the box that it cannot take. It must not end the
@@ -398,11 +579,7 @@ class OnRobotSander:
     def _feed_fault(self, what: str, for_the_log: str) -> None:
         """Say in `feed` what is wrong that is not the network's, and
         write it to the log once."""
-        # One line of a bounded length: what is said here can come from
-        # what a box sent, and it goes into an answer and into the log.
-        text = " ".join(what.split())
-        if len(text) > 280:
-            text = text[:277] + "..."
+        text = one_line(what)
         with self._lock:
             self._feed_error = f"feed error: {text}"
             # Once for as long as it stays the same and no message is

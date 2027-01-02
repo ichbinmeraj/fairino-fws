@@ -91,8 +91,15 @@ def _no_state_left_by_the_last_test():
     And a fourth: the requests of the last test, which the next one would
     read as its own in GET /system/clients (fws/clients_seen.py).
 
+    And a fifth: the link to a sander on the network, which a gateway
+    closes when it shuts down. A test that never runs the gateway's start
+    and shutdown leaves the link open, and the thread that reads its feed
+    goes on trying the address of a box that is gone. Whatever answers
+    there later, the box of another test for one, would be written into
+    that test's log and onto its event bus as a feed that is back.
+
     Start every test with nobody in control, an empty, unfailed trail, no
-    notice on any program and nobody seen asking.
+    notice on any program, nobody seen asking and no link to a sander.
     """
     import sys
 
@@ -108,6 +115,7 @@ def _no_state_left_by_the_last_test():
             with app_mod.start_notices._lock:
                 app_mod.start_notices._items.clear()
             app_mod.seen_clients.begin()
+            app_mod.sanding_routes.close_link()
 
     clear()
     yield

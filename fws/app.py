@@ -303,6 +303,11 @@ async def _lifespan(_: FastAPI):
             ticker.stop()
         _heartbeat["ticker"] = None
         _stop_on_shutdown()
+        # After the stop, which switches a sander on the network off
+        # through this link. The link ends with the run: the feed of a
+        # gateway that has shut down is not lost, and its box's going
+        # away is nothing to write down (fws/sanding_api.py).
+        sanding_routes.close_link()
         # After the stop, so its record is among the last things said, and
         # never ahead of it: the wait for the broker is bounded.
         if publisher is not None:
@@ -2998,11 +3003,13 @@ app.include_router(build_powerup_api(lambda: driver))
 # Sanding: hardware profile, recipes, coverage, disc life and the sander's
 # own output. The page is static and holds no key, so it loads without one;
 # every number on it comes from the API above.
-app.include_router(build_sanding_api(
+sanding_routes = build_sanding_api(
     lambda: driver, lambda: telemetry, lambda: settings, lambda: sanding,
     lambda: control, _audit, get_poses=lambda: poses,
     get_signals=lambda: signal_io,
-))
+    publish=lambda kind, **kw: bus.publish(kind, **kw),
+)
+app.include_router(sanding_routes)
 register_open_path(SANDING_UI_PATH)
 app.include_router(build_push_setting_api(
     lambda: push_setting, lambda: control, _audit))

@@ -164,6 +164,9 @@ Every message carries `kind`, `seq`, `ts`, and fields specific to the kind:
 | `gateway.stall` | the gateway's event loop did not run for 0.25 s or longer, so no request was handled in that time, a stop included ([below](#when-the-gateway-itself-pauses)) | `late_s` |
 | `driver.slow_call` | one call to the controller held the shared request link for more than 0.5 s | `method`, `held_s` |
 | `driver.http_error` | the controller's own server answered a call with an HTTP status that is not 200 ([below](#when-the-controller-answers-with-an-http-error)) | `method`, `status`, `reason`, `after_s`, `headers`, `body`, `body_bytes` |
+| `sander.feed_lost` | the status feed of a sander on the network is lost after it had carried messages ([Sanding](sanding.md#when-the-feed-is-lost)) | `number`, `reason`, `lasted_s`, `messages` |
+| `sander.feed_back` | messages of that feed come again | `number`, `stood_still_s` |
+| `sander.feed_unsteady` | that feed was lost again after six losses within an hour: further losses and returns are not published until an hour has had fewer, and `GET /api/v1/sanding/sander` counts them | `number`, `reason`, `published_an_hour` |
 | `recording.dumped` | the flight recorder wrote a fault dump | `file`, `main`, `sub` |
 | `keepalive` | ~1 s of quiet | — |
 
