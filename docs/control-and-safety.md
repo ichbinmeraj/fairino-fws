@@ -114,6 +114,10 @@ Failure modes:
   body carries the current holder's `client_id` and expiry.
 - **`422`** — an unknown domain name, or an empty domain list.
 
+A domain whose lease has run out is free. If the watchdog has not come to
+that lease yet, the request runs its stop first and is answered after it:
+see [A request for control and a lease that ran out](#a-request-for-control-and-a-lease-that-ran-out).
+
 Then command under the token, release when done:
 
 ```bash
@@ -177,8 +181,50 @@ first, so a dashboard that dies mid-spray no longer leaves the gun on.
     `config` only: nothing is stopped.
 
 The stop fires outside the lock's internal mutex, so a stop that blocks on the
-RPC channel cannot stall another client trying to take over. If one lapse
+RPC channel does not hold up the other clients: their heartbeats, their
+releases and their requests for control go on. The one request that waits for
+a stop is the one that found the lapsed lease itself (below). If one lapse
 callback fails, the watchdog still runs for every other lapsed lease.
+
+### A request for control and a lease that ran out
+
+The reaper looks about once a second, so for up to a second a lease can be
+past its time and still be in the table. A `POST /api/v1/control` for one of
+its domains in that moment does what the reaper would have done: it takes the
+lease out, runs the stop routine for it if it held `motion` or `program`,
+records the `watchdog.stop`, and only then gives the new lease. So:
+
+- the stop is issued once, by whoever comes first, the reaper or the request;
+- it is in the audit trail before the new holder's `control.acquire`, and
+  what the new holder sends goes out after the stop and not into it;
+- the request takes as long as the stop routine takes, and the time of the
+  new lease starts after it;
+- a client that comes back under the same `client_id` after its lease ran out
+  is treated the same way: that lease lapsed, so what it drove is stopped.
+  Coming back while the lease is still live replaces it without a stop, as
+  before.
+
+A request for other domains does not wait: a lease that ran out on `motion`
+is left to the reaper by a request for `config`.
+
+Up to 0.1.1 the new lease was written over the one that had run out, and the
+reaper then found nothing to stop for. The program of the client that had
+gone away ran on under the next client's name, the safe outputs stayed as
+they were, and the audit trail had no stop in it. On the simulator, a client
+that asked for control ten times a second had it within 0.1 s of the other
+lease's end in each of 19 tries, and the program still ran three seconds
+later. It was not seen on a robot.
+
+Two things are as they were:
+
+- A heartbeat that arrives after the lease's time, and before the reaper or
+  a request for control has looked at it, still renews the lease: its holder
+  is there. A release in that moment is a release, with no stop.
+- Once the reaper has taken a lease out, its domains are free while its stop
+  is still on its way. A request in that moment is given control at once, and
+  the stop for the client that went away can then reach what the new holder
+  has just started. The `watchdog.stop` entry names the client it was issued
+  for.
 
 ### Watchdog health
 
@@ -907,7 +953,17 @@ the values down with the cell's records.
 |---|---|
 | The client goes quiet | the lease watchdog (above) |
 | The gateway restarts or shuts down cleanly with a motion or program lease held | the stop routine, run during shutdown (`[safety] stop_on_shutdown`) |
+| The gateway restarts or shuts down cleanly in the second after a lease ran out | the lease watchdog, which looks one last time during shutdown |
 | The gateway crashes, its computer loses power, or the cable is pulled | only the controller: its stop on lost communication |
+
+A lease that ran out in the second before a clean shutdown is not held any
+more, so the shutdown's own stop does not see it. Up to 0.1.1 it got its stop
+only if the watchdog happened to look before the gateway was gone: on the
+simulator, a gateway that was told to end 0.02 s after a client's lease had
+run out issued no stop in 8 of 8 tries. The watchdog's last look does not
+depend on `stop_on_shutdown`, which is about a client that is still there. A
+stop of the watchdog that is still on its way when the gateway exits is not
+waited for.
 
 `GET /api/v1/safety/controller-watchdog` reads the controller's setting for
 the gateway's 8083 connection; `PUT` switches it (config lease, a reason, and
