@@ -12,12 +12,12 @@ Fairino changes call shapes, the status frame and Lua between releases, and
 much of the controller's command set is not in the manuals. FWS maps those
 differences so your code does not have to:
 
-- **A firmware support matrix** for robot software 3.7.6 to 4.0.2, with what
+- **A firmware support matrix** for robot software 3.7.6 to 4.0.3, with what
   each release changes ([firmware support](https://github.com/ichbinmeraj/fairino-fws/blob/master/docs/firmware-support.md)).
 - **594 controller commands** catalogued with their wire shapes, browsable
   over the API.
 - **Measured on real arms**: an FR5 on 3.8.5.1 and an FR20 on 3.8.1.1 and
-  3.9.8. More than 5,000 tests run with no robot; the ones that need a
+  3.9.8. More than 7,500 tests run with no robot; the ones that need a
   controller get a simulator that reproduces what those controllers really do.
 - **Every FR arm as data**: link lengths, masses and inertia for twelve
   models with their sources, a URDF for each without a robot, and a startup
@@ -246,9 +246,10 @@ with FwsClient("http://localhost:8000") as fws:
 
 It is dependency-free (urllib), its refusals are typed (`NeedsLease`,
 `HeldByAnother`, `NeedsConfirm`), and the lease heartbeat is handled for you —
-if it ever fails, the next command raises rather than letting you drive a
-robot the watchdog is about to stop. From any other language, the OpenAPI
-spec at `/openapi.json` generates an equivalent.
+a renewal that fails is tried again, and if the lease is lost all the same,
+the next command raises rather than letting you drive a robot the watchdog
+is stopping. From any other language, the OpenAPI spec at `/openapi.json`
+generates an equivalent.
 
 ## Testing your code against FWS
 
@@ -290,12 +291,13 @@ first if you do.
 
 ## Stability
 
-0.1.0 is the first release without the alpha label. Its code is the code of
-0.1.0a29, which has been the gateway of one cell, with an FR20 on robot
-software 3.9.8, since 31 Dec 2026. The
-[changelog](https://github.com/ichbinmeraj/fairino-fws/blob/master/CHANGELOG.md) says what ran through it there, what is known to be
-wrong in it and what was not tested. On other arms and on other robot
-software releases this release's code has not been run.
+0.1.0 was the first release without the alpha label. Its code became the
+gateway of one cell, with an FR20 on robot software 3.9.8, on 31 Dec
+2026. 0.1.1 is 0.1.0 and fixes for what was seen on that arm. The
+[changelog](https://github.com/ichbinmeraj/fairino-fws/blob/master/CHANGELOG.md) says of each release what ran on an arm, what is
+known to be wrong in it and what was not tested, and of each fix what it
+was run on. On other arms and on other robot software releases the code of
+these releases has not been run.
 
 Two parts are experimental: sanding (`/api/v1/sanding`) and end effectors
 (`/api/v1/cell/end-effectors`, `/api/v1/gripper`). Less of them has run on
@@ -308,7 +310,7 @@ additive (any release) and which are breaking (the next minor release, with
 the changelog and CI classification).
 The WebSocket streams, which OpenAPI cannot describe, are documented in
 [`WEBSOCKETS.md`](https://github.com/ichbinmeraj/fairino-fws/blob/master/WEBSOCKETS.md). On a cell, pin the release you tested:
-`fairino-fws==0.1.0`.
+`fairino-fws==0.1.1`.
 
 ## Development
 

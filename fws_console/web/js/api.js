@@ -16,6 +16,19 @@
 
 import { forPeople } from './words.js';
 
+/**
+ * What this page calls itself to the gateway: in the header X-FWS-Client on
+ * every request, and in the subprotocol fws.client.<name> on its two
+ * streams, where a browser has no header to set (stream.js, which has the
+ * name once more and imports nothing).
+ *
+ * The gateway lists who asked it what, each client under its name
+ * (GET /api/v1/system/clients). A program of a cell that has to know
+ * whether a console page is open finds this one there for as long as it is
+ * open. It is a label: the gateway allows and refuses nothing for it.
+ */
+export const CLIENT_NAME = 'fws-console';
+
 export class ApiError extends Error {
   constructor(status, body, path) {
     super(forPeople(ApiError.describe(status, body, path)));
@@ -72,10 +85,16 @@ export class Api {
     return u.origin;
   }
 
-  async request(method, path, body, { signal, timeout = 15000 } = {}) {
-    const headers = {};
-    if (body !== undefined) headers['content-type'] = 'application/json';
+  /** What goes with every request: this page's name, and its key. */
+  headers() {
+    const headers = { 'X-FWS-Client': CLIENT_NAME };
     if (this.apiKey) headers['X-API-Key'] = this.apiKey;
+    return headers;
+  }
+
+  async request(method, path, body, { signal, timeout = 15000 } = {}) {
+    const headers = this.headers();
+    if (body !== undefined) headers['content-type'] = 'application/json';
     if (this.token) headers['X-FWS-Control-Token'] = this.token;
     // When this console last asked the robot to do something. The idle
     // release reads it; heartbeats are bookkeeping, not work.
@@ -162,9 +181,7 @@ export class Api {
   forceControl() { return this.get('/api/v1/force/control'); }
   /** A binary download (an archive) with this console's key. */
   async getBlob(path) {
-    const headers = {};
-    if (this.apiKey) headers['X-API-Key'] = this.apiKey;
-    const res = await fetch(this.base + path, { headers });
+    const res = await fetch(this.base + path, { headers: this.headers() });
     if (!res.ok) throw new ApiError(res.status, { detail: await res.text() }, path);
     return res.blob();
   }

@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import typing
 
 import pytest
 
@@ -87,9 +88,18 @@ def _no_state_left_by_the_last_test():
 
     A third would: a notice left on the start of a program
     (fws/start_notice.py), which refuses the next test's start with 409.
+    And a fourth: the requests of the last test, which the next one would
+    read as its own in GET /system/clients (fws/clients_seen.py).
 
-    Start every test with nobody in control, an empty, unfailed trail and
-    no notice on any program.
+    And a fifth: the link to a sander on the network, which a gateway
+    closes when it shuts down. A test that never runs the gateway's start
+    and shutdown leaves the link open, and the thread that reads its feed
+    goes on trying the address of a box that is gone. Whatever answers
+    there later, the box of another test for one, would be written into
+    that test's log and onto its event bus as a feed that is back.
+
+    Start every test with nobody in control, an empty, unfailed trail, no
+    notice on any program, nobody seen asking and no link to a sander.
     """
     import sys
 
@@ -104,6 +114,8 @@ def _no_state_left_by_the_last_test():
             app_mod.audit.sink_last_error = None
             with app_mod.start_notices._lock:
                 app_mod.start_notices._items.clear()
+            app_mod.seen_clients.begin()
+            app_mod.sanding_routes.close_link()
 
     clear()
     yield
@@ -341,6 +353,15 @@ def _ended_by_itself(proc, log: pathlib.Path) -> str:
             + _tail(log.read_text("utf-8", errors="replace")))
 
 
+class _Address(str):
+    """Where a started gateway answers, as text: `f"{url}/api/v1/state"`.
+
+    `said()` is everything its process has written so far, for a test of
+    what a gateway writes to its log."""
+
+    said: typing.Callable[[], str]
+
+
 @contextlib.contextmanager
 def _started(command, folder):
     with tempfile.TemporaryDirectory(prefix="fws-test-gateway-") as kept:
@@ -354,8 +375,11 @@ def _started(command, folder):
             try:
                 up, said = _came_up(proc, log, port)
                 if up:
+                    url = _Address(f"http://127.0.0.1:{port}")
+                    url.said = lambda log=log: log.read_text(
+                        "utf-8", errors="replace")
                     try:
-                        yield f"http://127.0.0.1:{port}"
+                        yield url
                     except Exception as inside:
                         # A failure in there is the test's own, unless the
                         # gateway is gone: then that is what to read first.
@@ -390,7 +414,8 @@ def start_gateway():
 
     `with start_gateway(command, folder) as url:` runs `command --port N` in
     `folder` until the block ends, and yields the address once that process
-    says it is running on it. A port another program took first is not
+    says it is running on it. `url.said()` is what the process has written
+    up to then. A port another program took first is not
     handed out: the gateway is started again on another one. A gateway
     that does not come up, or ends while the block runs, fails the test
     with what it said.

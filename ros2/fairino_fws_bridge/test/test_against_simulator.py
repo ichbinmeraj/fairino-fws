@@ -80,6 +80,22 @@ def test_joints_and_pose_follow_the_simulated_arm(running):
         [v / 1000.0 for v in rest["tcp"][:3]], abs=1e-6)
 
 
+def test_the_bridge_says_who_it_is(running):
+    """FWS lists who asked it what (GET /api/v1/system/clients). The
+    bridge's stream and its two reads carry the node's name, so a site
+    finds the bridge there, and not a client without a name."""
+    gw, _core, _got = running
+    stream.fetch_urdf(gw.url)
+    stream.fetch_errors(gw.url)
+    told = gw.get("/api/v1/system/clients").json()
+    assert stream.CLIENT_NAME == "fairino_fws_bridge"
+    [bridge] = [c for c in told["clients"]
+                if c["name"] == stream.CLIENT_NAME]
+    assert {a["path"] for a in bridge["asked"]} >= {
+        "/ws/state", "/api/v1/model/urdf", "/api/v1/errors"}
+    assert "/ws/state" in {o["path"] for o in bridge["open"]}
+
+
 def test_each_frame_is_published_once(running):
     _gw, core, got = running
     time.sleep(1.0)

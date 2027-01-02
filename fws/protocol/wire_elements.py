@@ -91,5 +91,5 @@ ELEMENTS: dict[str, tuple[str, ...]] = {
 
 # (command, argument, what the releases coerce it to)
 DISAGREE: tuple[tuple[str, str, str], ...] = (
-    ("FieldBusSlaveWriteAO", "status", "[int] in 3.8.5 to 3.9.6; [float] in 3.9.7 to 4.0.2"),
+    ("FieldBusSlaveWriteAO", "status", "[int] in 3.8.5 to 3.9.6; [float] in 3.9.7 to 4.0.3"),
 )

@@ -84,6 +84,28 @@ your motion; treat the next command as unsafe until you re-acquire.
     reaps the lease and stops it. Choose the shortest TTL your network latency
     tolerates and heartbeat well inside it.
 
+### When a renewal fails
+
+A renewal can fail while the lease is still there: a packet is lost, an
+answer comes late, a proxy answers `503` while the gateway starts. The lease
+stands until the time the gateway last gave it, whatever became of one
+renewal: `expires_in_s`, in the answer to the acquire and to every
+heartbeat. So a client that holds a lease:
+
+- tries a failed renewal again, soon, for as long as the lease stands.
+  Renewing at a third of the TTL leaves room for two failures in a row.
+- takes only `404` for the gateway's word that the lease is gone. Any other
+  failure says nothing about the lease.
+- counts the lease's time from the moment it sent the request that was
+  answered, not from the moment the answer came.
+- does not release a lease that it has given up as lost. A release is a
+  goodbye, and the gateway stops nothing after one
+  ([below](#explicit-release-does-not-fire-the-watchdog)). A lease that is
+  left alone runs out, and the gateway stops what it was driving.
+
+`fws.client.FwsClient` does all four
+([Python client](python-client.md#why-the-heartbeat-matters)).
+
 ### Acquire
 
 ```bash
@@ -781,7 +803,7 @@ How a field becomes `confirmed`:
   contradict a reading that is right. After a turn that settled nothing the
   controller is asked again only once the arm stands somewhere else.
 
-  The vendor's Python SDK for robot software 3.7.6 to 4.0.2 does not send
+  The vendor's Python SDK for robot software 3.7.6 to 4.0.3 does not send
   `GetJointTorques`; in the newest, the function of that name reads the
   status data. The controller answered the call on robot software 3.8.1.1,
   3.8.5.1 and 3.9.8, on site. A controller that answers with a fault is not
