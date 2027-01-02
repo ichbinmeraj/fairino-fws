@@ -144,7 +144,10 @@ mypy fws/protocol fws/driver.py fws/telemetry.py fws/files.py fws/firmware.py fw
   its state is read, and goes on: `ControlLock._reap_loop`,
   `OnRobotSander._run_feed`. One that ends on an error takes its duty with
   it, and the state keeps what it said last. The sander's feed did, on a
-  message of a shape it did not know.
+  message of a shape it did not know. And it ends with the run of the
+  gateway that started it (`_lifespan`): the app is one for the whole
+  process, and a feed that stayed would write what its device does next
+  into the log, and onto the event bus, of the run after it.
 - What a device or a box sends is read where it comes in. A value the
   gateway works on (a flag that a start is refused on, a number it
   compares) is not guessed at when it cannot be read, and never read as

@@ -11,10 +11,10 @@ pip install fairino-fws
 ```
 
 !!! note "Pin the release you tested"
-    0.1.0 is the first release without the alpha label, so `pip` takes it without `--pre`. On a cell, pin the exact release you tested there, so that an install is reproducible and an upgrade is a decision:
+    From 0.1.0 on a release carries no alpha label, so `pip` takes the newest one without `--pre`. On a cell, pin the exact release you tested there, so that an install is reproducible and an upgrade is a decision:
 
     ```bash
-    pip install fairino-fws==0.1.0
+    pip install fairino-fws==0.1.1
     ```
 
     [Versioning & contract](versioning.md) says what a later release may change, and which two parts are experimental.

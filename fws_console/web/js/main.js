@@ -1,6 +1,6 @@
 // Console shell: theme, navigation, status, control lease, jogging, charts.
 
-import { Api, ApiError, Lease } from './api.js';
+import { Api, ApiError, Lease, tabStore } from './api.js';
 import { forPeople } from './words.js';
 import { Events, Stream } from './stream.js';
 import { View3D } from './view3d.js';
@@ -36,7 +36,9 @@ import {
 } from './ui.js';
 
 const api = new Api('');            // same origin: the gateway serves this page
-const lease = new Lease(api);
+// The tab keeps the lease, so that a page that is loaded again is still
+// the one in control (resumeControl below).
+const lease = new Lease(api, { keep: tabStore() });
 const stream = new Stream(api.wsOrigin, () => api.apiKey);
 const events = new Events(api.wsOrigin, () => api.apiKey);
 const $ = (id) => document.getElementById(id);
@@ -436,6 +438,52 @@ $('btn-lease').onclick = async () => {
     toast(msg, 'warn');
   }
 };
+
+/* A page that was loaded again while it was in control. The lease is the
+ * dead-man of what the page drives, and a reload did not renew it: the new
+ * page knew of no control, and up to 30 s later the old page's lease ran
+ * out and the gateway stopped the arm. Now the tab keeps the lease, and the
+ * page asks the gateway once whether it still stands (Lease.resume).
+ *
+ * It takes no control that the page before it did not have. Where that
+ * lease is gone, the gateway ran its stop when it ran out, and Take
+ * control is a person's press. */
+const CONTROL_GONE = 'This page was in control before it was loaded again, '
+  + 'and the gateway no longer has that control: it ran out or was ended, '
+  + 'or the gateway was restarted. Where it ran out, the gateway has '
+  + 'stopped the arm. Take control again to continue.';
+
+function controlNotAsked(ttl) {
+  return 'This page was in control before it was loaded again, and the '
+    + 'gateway did not say whether it still is. If that control still '
+    + `stands, it runs out within ${ttl} s and the gateway then stops the `
+    + 'arm. Take control again to keep it.';
+}
+
+async function resumeControl() {
+  const how = await lease.resume();
+  if (how === 'held') {
+    log('still in control: this page was loaded again and kept it', 'ok');
+  } else if (how === 'lapsed' || how === 'unknown') {
+    const msg = how === 'lapsed' ? CONTROL_GONE : controlNotAsked(lease.ttl);
+    toast(msg, 'warn', true);
+    log(msg, 'warn');
+  }
+}
+
+/* What the tab keeps is not only read by the page that comes next in it: a
+ * browser gives a tab that is duplicated a copy of it, and it stays when a
+ * page dies without a word. A copy that took it up was in control under
+ * this page's name, and when one of the two gave control back the other
+ * read "Control LOST" over an arm that nothing had stopped. So the page
+ * says there when it goes, and only the page after that word takes its
+ * lease up (Lease.leaving).
+ *
+ * A page that is shown is there, so it takes the word back: a browser can
+ * keep a page whole while its tab shows another, and bring it back as it
+ * was. pageshow also ends every load, where this changes nothing. */
+window.addEventListener('pagehide', () => lease.leaving());
+window.addEventListener('pageshow', () => lease.back());
 
 /* ---------------------------------------------------------------- status */
 
@@ -1718,6 +1766,9 @@ function buildTabs() {
 /* ---------------------------------------------------------------- boot */
 
 async function boot() {
+  // First, and not waited for: the lease of the page before this one has
+  // been running out since that page went.
+  resumeControl();
   buildTabs();
   setApiKey(api.apiKey);
   buildStatusStrip();

@@ -56,6 +56,12 @@ class TestHowWellAFirmwareIsKnown:
         assert V("3.9.4.2").level == fw.DOCUMENTED
         assert V("3.9.4.2").release == "3.9.4"
 
+    def test_403_is_a_published_release(self):
+        # Fairino's SDK for robot software 4.0.3 is of 24 Dec 2026.
+        assert V("V4.0.3").level == fw.DOCUMENTED
+        assert V("V4.0.3").release == "4.0.3"
+        assert V("4.0.3.1").release == "4.0.3"
+
     def test_outside_and_between(self):
         assert V("4.1.0").level == fw.NEWER
         assert V("3.6.0").level == fw.OLDER
@@ -73,6 +79,17 @@ class TestWhatAFirmwareExpects:
         assert fw.expect("MoveL", V("3.8.4")).shapes == ("13",)
         assert "[33]" in fw.expect("MoveL", FR5).shapes
         assert "[33]" in fw.expect("MoveL", V("4.0.2")).shapes
+
+    @pytest.mark.parametrize("method", [
+        "MoveL", "MoveJ", "MoveC", "ServoJ", "ServoCart", "SetLoadCoord",
+        "FT_Control", "WeaveSetPara"])
+    def test_a_403_controller_is_sent_what_a_402_one_takes(self, method):
+        """The SDK for 4.0.3 changes no call that existed before it. The
+        shapes are read from that release: not guessed, as they would be
+        for a firmware the table does not have."""
+        e = fw.expect(method, V("V4.0.3"))
+        assert e.basis == fw.BY_RELEASE and e.release == "4.0.3"
+        assert e.shapes == fw.expect(method, V("4.0.2")).shapes
 
     def test_tool_lookup_by_number_arrived_in_3_8_6(self):
         # Seen on site: neither robot answers GetToolCoordWithID.
@@ -196,6 +213,18 @@ class TestTheGeneratedTable:
             assert all(r in names for r, _ in steps), method
             for (_, a), (_, b) in itertools.pairwise(steps):
                 assert a != b, f"{method}: a step that changes nothing"
+
+    def test_403_adds_calls_and_changes_none(self):
+        """What fws/support_matrix.py says of robot software 4.0.3, held
+        against the table: its SDK differs from the one for 4.0.2 only in
+        calls that are new, and the gateway sends none of them."""
+        touched = {method: steps for method, steps in HISTORY.items()
+                   if any(release == "4.0.3" for release, _ in steps)}
+        assert len(touched) == 14
+        changed = sorted(m for m, steps in touched.items() if len(steps) > 1)
+        assert changed == [], "shape changed in 4.0.3"
+        assert all("Polish" in method for method in touched)
+        assert not set(touched) & set(GATEWAY_SENDS)
 
     def test_only_names_and_shapes_are_recorded(self):
         text = pathlib.Path(
@@ -383,6 +412,14 @@ class TestTheFirmwareReport:
         assert d["refused_here"] == []
         movel = next(r for r in d["calls"] if r["method"] == "MoveL")
         assert movel["verdict"] == "fits" and "[33]" in movel["expected"]
+
+    def test_a_403_controller_refuses_nothing_the_gateway_sends(self):
+        with FakeController.for_release("V4.0.3") as fake, \
+                _client(fake) as c:
+            d = c.get(self.URL, params={"refresh": "true"}).json()
+        assert d["level"] == "documented" and d["release"] == "4.0.3"
+        assert d["refused_here"] == []
+        assert d["table"]["newest"] == RELEASES[-1][0]
 
     def test_unlisted_firmware_names_what_it_will_not_send(self):
         with FakeController(software_version="V4.3.0") as fake, \

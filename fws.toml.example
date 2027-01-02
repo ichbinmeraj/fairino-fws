@@ -39,6 +39,17 @@ bind_host = "127.0.0.1"
 port = 8000
 data_dir = "."
 
+# Which requests get a line in the log (journalctl -u fws).
+#   all      every request. This is what a gateway does unless told.
+#   changes  a request that can change something, and one that was refused
+#            or failed. Not a read or a lease keep-alive that went well.
+#   off      none
+# Programs and pages read the gateway all the time. With a line for each, a
+# small journal holds a few hours, and what the gateway wrote itself goes
+# with them; "changes" keeps the journal for what happened. Set it only
+# where no program of yours reads request lines out of the journal.
+# access_log = "changes"
+
 [limits]
 # FWS's own caps, on top of the controller's soft limits and max_dis bound.
 jog_max_deg = 15.0

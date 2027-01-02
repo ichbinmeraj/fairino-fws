@@ -170,6 +170,26 @@ Both mean "you may not write this domain," but they ask for different fixes:
 `423` is the "someone else holds it" answer. An `acquire` that collides with
 an existing holder also returns `423`.
 
+### A client that comes back
+
+A lease is known by its token, and a client that still has the token has
+the lease. A client that was restarted goes on with a heartbeat: `200` says
+that the lease stands, and `404` that the gateway no longer has it. Where
+it ran out, the watchdog has run its stop. The console does this for a page
+that is loaded again ([the console](console.md#a-page-that-is-loaded-again)).
+
+A client that lost its token asks for control again under the same
+`client_id`. While its old lease still stands, the new one takes its place:
+the old token stops working, and nothing is stopped. Under another name it
+is refused with `423` until the old lease has lapsed, and that lapse runs
+the stop.
+
+A `client_id` is a name and no secret. `GET /api/v1/control` shows every
+holder's name, and whoever asks under a holder's name takes that lease
+over. The lease keeps clients from commanding against each other by
+mistake. Who may command at all is what the API key decides
+([Authentication](#authentication)).
+
 ### Explicit release does not fire the watchdog
 
 `DELETE /api/v1/control` (release) removes the lease **without** issuing a
@@ -783,7 +803,7 @@ How a field becomes `confirmed`:
   contradict a reading that is right. After a turn that settled nothing the
   controller is asked again only once the arm stands somewhere else.
 
-  The vendor's Python SDK for robot software 3.7.6 to 4.0.2 does not send
+  The vendor's Python SDK for robot software 3.7.6 to 4.0.3 does not send
   `GetJointTorques`; in the newest, the function of that name reads the
   status data. The controller answered the call on robot software 3.8.1.1,
   3.8.5.1 and 3.9.8, on site. A controller that answers with a fault is not

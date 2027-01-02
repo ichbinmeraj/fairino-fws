@@ -3,6 +3,301 @@
 ## [Unreleased]
 
 ### Added
+
+- **Robot software 4.0.3 is in the firmware table.** Fairino's SDKs for
+  robot software 4.0.3 are of 24 Dec 2026 (Python 2.3.3 and C++ 2.4.3),
+  and the release watch opened an issue for the release. The call table is
+  regenerated from the tags of the Python SDK: every earlier release comes
+  out as it was, and 4.0.3 adds fourteen calls for a polishing head and
+  changes the shape of none. The gateway sends none of the fourteen.
+
+  A controller that reports 4.0.3 was `unlisted` until now. A call that
+  can move the arm and whose shape has changed between releases before,
+  `MoveL` for one, was refused there unless
+  `robot.trust_unlisted_firmware` was set. The release is `documented`
+  now, and such a call is sent in the shape Fairino's SDK for 4.0.3 sends
+  it, which is the shape of 4.0.2. `GET /system/updates` gives
+  `newest_known` as 4.0.3, and the upgrade target stays 3.9.8: no arm
+  here has run 4.0.3.
+
+  What is known of 4.0.3 comes from the two SDKs and nothing else.
+  Fairino's change log ended at 4.0.2 when it was read on 1 Jan 2027, so
+  the release has no date in the table, and what the controller itself
+  changes is not known. In both SDKs the status data is that of 4.0.2: the
+  CNDE fields and their types, the status structure and the error codes.
+  Eight of the fourteen calls carry the names of Lua functions that the
+  manual lists under "Grinding equipment" and that compiled on an FR5 on
+  3.8.5.1. Whether a controller before 4.0.3 answers them over XML-RPC is
+  not known ([firmware support](docs/firmware-support.md)).
+
+  The release watch reports the change log's entry for such a release
+  once it is there. It passed over every release the table already had,
+  so an entry written from the SDK alone would never have been held
+  against the change log. A release the table describes without a date is
+  now reported when the change log lists it, with the entry and what is
+  left to do.
+
+  The same read of the change log gave the dates of 3.7.6, 3.7.8 and
+  3.8.0, which the table did not have, and `GET /system/support` gives
+  `reviewed` as 2027-01-01.
+
+- **A setting for which requests get a line in the log:
+  `server.access_log`.** The web server writes a line for every request
+  it answers. Programs and pages read the gateway all the time: one
+  console page left open on Operate while it held control caused 36
+  request lines in 30 seconds on the simulator, all of them reads and
+  lease keep-alives that went well, which is about 100,000 lines a day. A
+  journal has a size, and these lines fill it. On an FR20 cell the journal
+  reached back less than ten hours when it was read on 1 Jan 2027, by the
+  site's notes because of the request lines. Whether the gateway had
+  written anything the evening before, when a device's feed was lost,
+  could not be read there any more.
+
+  `all`, which is what a gateway does unless told: every request, as
+  before. `changes`: a request that can change something (every method
+  but GET, HEAD and OPTIONS) and a request that was refused or failed
+  (every answer from 400 up); the keep-alive of a control lease gets none
+  while it goes well. `off`: none. The lines of a start, the gateway's
+  own lines (a status connection that ended, why a request was refused or
+  failed, the watchdog's stop) and the server's line for a WebSocket that
+  opens are written whichever it is. With `changes` the same page caused
+  no request line in those 30 seconds, with the simulator's controller
+  there and with it taken away, and none in a walk through all 21 pages.
+  The same walk with the controller away caused four: the reads that were
+  answered `503`.
+  ([The log](docs/reference-and-deployment.md#the-log))
+
+  `all` stays the default because the lines are read by programs too. At
+  that cell a program of the site's own reads them, to see whether
+  anything else is asking the gateway. With no line for a read it would
+  find nothing and take that for quiet. A site sets `changes` once it
+  knows that no program of its own reads these lines.
+
+  **On an update** nothing changes in what is written. `fws --check` and
+  the lines of a start have one more line, `access_log`, after `mqtt`.
+  `fws --print-config` has one more setting under `server`, and
+  `GET /api/v1/system/health` has `config.access_log`. The lines of a
+  start go out before the server takes over: where the output is a pipe
+  they stood in a buffer until a request line flushed it, and with
+  `changes` or `off` that line may not come. No route, answer or status
+  changes. Run on the simulator only.
+
+- **The gateway says who asked it what.** One gateway has several clients,
+  and a client that is about to start something may have to know that
+  nobody else is asking. The only record of that was the web server's log:
+  a line for each request, with an address and a path, for as far back as
+  the computer's journal reaches. `GET /system/clients?window_s=60` answers
+  it: for the last `window_s` seconds (300 at most; more is refused with
+  422 and not cut), each client with the routes it asked, how often, how
+  long ago and with what status, and everything the gateway is serving at
+  this moment, a stream that was opened hours ago included. A request is
+  in that list until its answer is complete, so a client that has its
+  answer and asks again at once does not find its last request there.
+
+  A client is known by its address, by the label of its API key and by a
+  name it gives itself: the header `X-FWS-Client`, or from a browser, which
+  can set no header on a WebSocket, the subprotocol `fws.client.<name>`.
+  The name is a label and no right. Nothing is allowed or refused for it, a
+  client without one is listed as unnamed, and one that is not 1 to 64 of
+  `A-Z a-z 0-9 . _ -` is not taken and counted. The console names itself
+  `fws-console`, the MCP server `fws-mcp` and the ROS 2 bridge
+  `fairino_fws_bridge`; the Python client takes `name=` and has
+  `clients()`.
+
+  Of a request the gateway keeps its route as the API description writes
+  it (`/programs/{name}`, never the path that was asked), of its query the
+  names the route declares, with a value only where it is `true` or
+  `false`, and the status it was answered. No body, no other header and no
+  other value. A request that was refused for its key, or by a read-only
+  gateway, is counted without a route, because it is refused before one is
+  looked for.
+
+  An answer says how far back it reaches. `complete` is false after a
+  start until the gateway has run for as long as the window, when more
+  than 20 000 requests arrived in the 300 s that are kept, and when a
+  request could not be noted. "Nobody asked" is only read from a complete
+  answer.
+
+  Every request passes the layer that notes it, a stop too, and is counted
+  there like any other. It waits for nothing in it but a lock, which an
+  answer holds for one copy of the notes. Measured on a build machine, not
+  on a cell's computer: about 0.02 ms added to a request, and the lock
+  held for 0.07 ms at the median and 0.2 ms at the longest of 30 answers
+  over 20 000 notes. An arrival lets at most 64 old notes go, so that no
+  request does that work for a quiet hour before it. An error in the
+  noting is counted and the request is answered as it would have been,
+  and the time at which a request is asked is still read before anything
+  else.
+
+  The address is the one the web server reports. For a request from the
+  gateway's own computer that carries `X-Forwarded-For` that is the address
+  the header says (uvicorn's default), so a program there can be listed
+  under any address, as it can under any name. Ran on the simulator, and
+  the console's part in a real browser. It has not run at a cell.
+  See [who is asking](docs/events-and-observability.md#get-apiv1systemclients-who-is-asking).
+
+- **A sander's feed that is lost says so.** The live values of a sander on
+  the network come over one connection to its box. When the network ended
+  it, or the box sent nothing on it for five seconds, `live.feed` in
+  `GET /sanding/sander` read `feed lost: ...` and the gateway connected
+  again by itself. That was all: the log had no line of it and the event
+  stream no event. On a cell with an OnRobot Sander a feed read "lost" on
+  the day after, and nothing said since when.
+
+  Now the log has one line when the feed is lost, with for how long
+  messages had come, how many, and the reason, and one more when messages
+  come again, with how long the feed stood still. The tries to come back
+  write nothing. `live` counts the losses (`feed_losses`) and keeps the
+  last one (`feed_last_loss`: its number, when, the reason, `lasted_s`,
+  `messages` and `stood_still_s`), and the event stream has
+  `sander.feed_lost` and `sander.feed_back`. A feed that has not come up
+  since the gateway made its link, as with a box that is off when the
+  gateway starts, is no loss: the log says it once, and once more when the
+  feed comes. Of a feed that comes and goes, six losses within an hour are
+  written and published, each with its end. The state counts the rest, and
+  one line and the event `sander.feed_unsteady` say that they are left
+  out, once an hour at most: the gateway keeps every event on disk.
+
+  A gateway that shuts down now closes its link to the box. Until now the
+  link, and the thread that reads its feed, outlived the run that made
+  them. That matters to a process that runs more than one gateway, a test
+  suite for example: the box of one run going away would have been written
+  into the log, and onto the event stream, of the next.
+
+  Two things in what `live.feed` says changed on the way. A network error
+  that has no text reads as its kind, `feed lost: TimeoutError`; it read
+  `feed lost: ` with nothing behind it. And the reason is one line of at
+  most 280 characters, as that of a `feed error` already was.
+
+  Not covered: a connection that stays and carries no message of the
+  sander is no loss, and `live.feed` reads `connected` then. Whether the
+  values are current is what `live.fresh` and `live.age_s` say. Nothing is
+  sent to a sander or to a controller for any of this. Run on the
+  simulator only, with the stand-in for the box.
+
+### Fixed
+
+- **A console page that is loaded again keeps its control.** A page in
+  control holds a lease and renews it every ten seconds. A lease that
+  nobody renews lapses after thirty, and the gateway then runs its stop:
+  the lease is the dead-man of what the page drives. A page that was
+  loaded again knew nothing of the lease it had held, because the token
+  lived in the page's memory and every load made itself a new name. Its
+  card read "Held by another client" with the name the page had just had,
+  Take control was refused, and the old page's lease ran out. On the
+  simulator, in Chromium, a program that was running when the page in
+  control was loaded again was stopped by the watchdog about 31 s later
+  (`watchdog.stop`, "lease expired without renewal"). Not seen on an arm.
+
+  The tab keeps the lease now, where a browser keeps things for one tab
+  over a reload (`sessionStorage`): its name, and the token while the page
+  is in control. A page that goes says so there, and the page that comes
+  next in the tab asks the gateway once whether that lease still stands,
+  with the heartbeat the page before it would have sent next. Where it
+  stands, the page is in control again with no press, under the same name
+  and with the same lease, and its activity list says so. In the same look
+  on the simulator the program was still running 41 s after the reload,
+  and the gateway had control on record as taken once. Where the gateway
+  no longer has the lease, the page says so and takes no control by
+  itself: Take control is a person's press. Where the question got no
+  answer, the page says what follows from that, and Take control then puts
+  a new lease in the place of the old one, which stops nothing. The
+  gateway has always let a client that asks again under its own name do
+  that, and the docs say so now
+  ([a client that comes back](docs/control-and-safety.md#a-client-that-comes-back)).
+
+  What a lapse does has not changed, and nothing gives control back when a
+  page goes away: a tab that is closed, or a page that does not come back,
+  renews nothing, and the gateway stops what it drove as before. A second
+  tab has a name and a store of its own and is not in control. Neither is
+  a copy of a tab, which a browser gives a copy of what the first tab
+  keeps: without the word that its page went, nothing is taken up, and the
+  copy makes itself a name. The same holds for a tab whose page died
+  without a word ([docs](docs/console.md#a-page-that-is-loaded-again)).
+
+  For a page that is built from the console's modules: `Lease` in `api.js`
+  takes `keep`, a tab's store (`tabStore()`), and has `resume()`,
+  `leaving()` and `back()`. The page calls `leaving()` on `pagehide` and
+  `back()` on `pageshow`, as `main.js` does. Without `keep` nothing is
+  kept, and such a page is as it was. Run on the simulator only.
+
+## [0.1.1] — 2027-01-02
+
+0.1.0 and fixes for what was seen on an arm with it and with the alphas
+before it. The section of 0.1.0 names four of them under "Known" as merged
+and not yet run on an arm: a request to the controller is not held back
+for an acknowledgement, a question of the path check that got no answer
+is no finding, the gateway says when its status connection ends, and a
+start whose answer was lost says whether the program runs. Beside them:
+what an HTTP error answer of the controller held is kept, a sander is
+called stopped only when its speed reads 0, the feed of a sander on the
+network goes on after an error that is not the network's, and a field
+note on the program line.
+
+By the table in [VERSIONING.md](VERSIONING.md) nothing in this release
+is a breaking change to the API, and no setting is new, renamed or gone.
+A fix can still change what a failure answers. "Upgrading" below lists
+what does.
+
+### Run on an arm
+
+The entries below were written before this release had run on an arm.
+Each says what its change was run on then, which is the simulator, and
+what was seen on an arm before it.
+
+This release has been the gateway of one cell since 1 Jan 2027: an FR20
+on robot software 3.9.8, with an OnRobot Sander.
+
+**At the install**, with the arm at rest and no program running, five
+reads of the gateway were timed three times each just before it and just
+after it. They took 0.39 to 0.64 s with 0.1.0a29 and 0.012 to 0.052 s
+with this release, and one `POST /api/v1/programs/{name}/validate` took
+1.176 s before and 0.362 s after, with the same answer. So the first fix
+below, a request that is not held back for an acknowledgement, was seen
+at work on that arm. In the ten minutes after the install
+`controller_http_errors` read 0 in ten reads,
+`status_connection_last_loss` read `null`, and the log had no traceback.
+
+**The sander's feed came back by itself.** At the install it read `feed
+lost: timed out`: the sander's box had not answered since 31 Dec 2026. On
+2 Jan 2027 the state read `feed lost: [Errno 111] Connection refused`
+and, 5 s later, connected, stopped and at rest at 0 rpm, with no restart
+of the gateway and no command. That is the feed trying again by itself,
+which 0.1.0 did as well.
+
+**On 2 Jan 2027 one program was uploaded, loaded and started** through
+this release, and ran to its end in 1537 s with no fault. What was read
+in that run:
+
+- The start was answered `200` after 0.93 s, with `running` and
+  `seen_running` true and with neither `start_answered` nor `note`: its
+  own answer was not lost. Four starts through 0.1.0a29 on that arm had
+  been answered after 2.2 to 2.4 s. The upload and the load took about
+  0.95 s together, with taking control and giving it back for them.
+  Nothing was timed call by call in this run.
+- The sander's "on" was answered after 0.19 s and its "off" after 0.12 s,
+  both `confirmed`; with 0.1.0a29 they had been answered after 0.07 to
+  0.17 s and 0.07 to 0.12 s. That "off" read `at_rest` false at 1 rpm,
+  and two reads about 1.5 s later read 0 rpm.
+- After the run `controller_http_errors` counted 0 and
+  `status_connection_last_loss` was `null`: the controller had answered
+  no call with an HTTP error, and the status connection had not ended.
+- The global speed had been set to 100 through the gateway before the
+  run, and `GET /api/v1/robot/speed` then read `known` true and `agrees`
+  true.
+- In the gateway's own log of the half hour around the run every request
+  was answered `200`, `201` or `204`, or was a WebSocket. None was
+  answered with a `4xx` or a `5xx`, and the log has no traceback.
+
+That is one run, and the controller made no error in it. So these have
+still run on the simulator only: a start whose answer is lost, with both
+of its outcomes; a path check that gets no answer to a question; a status
+connection that ends, and the new connection at once; what is kept of an
+HTTP error answer; and a sander's feed after an error that is not the
+network's. The code of 0.1.0 had been the gateway of that cell since
+31 Dec 2026, and the section of 0.1.0 says what ran through it there.
+
+### Added
 - **What an HTTP error answer of the controller held is kept.** The
   controller's own server has answered calls with `HTTP 408 Request
   Timeout` on an FR20 on robot software 3.9.8: a program load and the read
@@ -159,12 +454,14 @@
   3.9.8 (28 Dec 2026, gateway 0.1.0a25) every call through the gateway took
   about 0.2 s, whatever it asked: one read 0.21 to 0.28 s, routes that make
   two calls about 0.4 s, routes that make three about 0.6 s, and a path
-  check of 94 targets about 22 s. Whether the option takes that time away
-  there is not known: no call has been timed on an arm with it set. The
-  simulator acknowledges at once, so no test showed the wait; its docstring
-  says so now, and the new tests have a server that acknowledges late. What
-  the gateway sends is the same, byte for byte. Only the moment at which
-  the body of a request leaves has changed.
+  check of 94 targets about 22 s. When this entry was written no call had
+  been timed on an arm with the option set. Since then five reads on that
+  arm took 0.012 to 0.052 s with it, where they had taken 0.39 to 0.64 s
+  a few minutes before ("Run on an arm" above). The simulator
+  acknowledges at once, so no test showed the wait; its docstring says so
+  now, and the new tests have a server that acknowledges late. What the
+  gateway sends is the same, byte for byte. Only the moment at which the
+  body of a request leaves has changed.
 - A question of the path check that got no answer is no longer taken for a
   finding. The check asks the controller for inverse kinematics of every
   move that goes to its pose and for forward kinematics of every joint
@@ -202,7 +499,8 @@
     reason, and a second one when frames come again, with how long the
     stream stood still. `GET /api/v1/system/health` keeps the last such
     loss as `status_connection_last_loss`
-    ([docs](docs/events-and-observability.md#when-the-status-connection-ends)).
+    ([docs](docs/events-and-observability.md#when-the-status-connection-ends)),
+    and every frame of `/ws/state` carries it as `last_loss`.
     A connection that carried no frame is no loss.
   - After a CNDE connection that had lasted two seconds, the next attempt
     is made at once. If the controller has not accepted it two seconds
@@ -271,8 +569,10 @@
 
   `at_rest` is what the sander's own feed reads and no safety function: it
   keeps nobody from the pad. How long a pad turns that is pressed on work,
-  or that ran at another speed, was not measured. The change has run on
-  the simulator only, and no sander was switched for it.
+  or that ran at another speed, was not measured. When this entry was
+  written the change had run on the simulator only, and no sander had been
+  switched for it. "Run on an arm" above has the one "off" of a real
+  sander that was read through it since.
 - The feed of a sander on the network goes on after an error that is not
   the network's, and says it. The live values of an OnRobot Sander are read
   on a thread of their own. A lost connection, a refused one and a silent
@@ -317,6 +617,133 @@
 - The hint of `fws-mcp` for a missing MCP SDK no longer says `pip install
   --pre`. 0.1.0 is a final release, and `--pre` would take the next alpha
   or release candidate in its place.
+
+### Known
+
+What was seen on an arm and is still so with this release. Each of these
+was seen on one arm, an FR20 on robot software 3.9.8.
+
+- **The controller's own server answers some calls with `HTTP 408 Request
+  Timeout`.** Six such answers are on record, of 23 to 28 Dec 2026, each
+  within seconds of a program upload or load, or during the check of a
+  program that had just been loaded. Why is not known. This release keeps
+  what the next one holds, says of a start whether the program runs, and
+  ends a path check at a question that got no answer. It does not make
+  such an answer go away, and it asks nothing a second time.
+- **The time a call takes was measured with the arm at rest.** Five reads
+  took 0.012 to 0.052 s then, where they had taken 0.39 to 0.64 s. Nothing
+  was timed call by call while a program ran. Why the controller takes
+  seconds over the two payload reads while a program runs is not known.
+  The gateway does not send them then
+  ([docs](docs/control-and-safety.md#what-is-not-asked-while-a-program-runs)),
+  and this release does not change that.
+- **A lease can lapse while the check inside a start runs.** The check
+  takes as long as its questions take: about 22 s for the 94 targets of
+  one program on 28 Dec 2026, with 0.1.0a25. The lease of the client that
+  had asked for the start lapsed meanwhile, and the gateway sent its stop,
+  as it does when a lease lapses. The gateway renews no lease by itself.
+  Such a start is answered `409` with `overtaken_by_stop` now. A client
+  keeps its lease alive while it waits for the answer to a start (`POST
+  /api/v1/control/heartbeat`; the Python client does it by itself).
+- **Why the status stream stood still after a start is not known.** It
+  did for 3.09 s in 2 of 15 starts on 28 Dec 2026. This release says such
+  a loss in the log and in health, and connects again at once. Whether
+  that controller takes a new connection at once is not known. After a
+  new status connection the speed reads "not known", as before, and has
+  to be set again.
+- **A program line of 0 is not the end of a program.** The line in the
+  status stream read 0 in the middle of running and paused programs. The
+  field note above has the count. Go by the program state.
+- **A sander's feed that is lost to the network leaves no line in the
+  log.** The sander's state says `feed lost: ...` and how the latest try
+  ended, and not when the feed went or when it came back. At one cell it
+  read `feed lost: timed out` from 31 Dec 2026 until the feed came back
+  by itself on 2 Jan 2027, and the log has neither moment
+  ([#227](https://github.com/ichbinmeraj/fairino-fws/pull/227), not in
+  this release).
+- **In the experimental sanding part, an "off" does not wait for the
+  pad.** It is answered when the box says that it took the stop, and
+  `at_rest` says whether the pad stood then. How long a pad turns that is
+  pressed on work was not measured.
+- **Robot software 4.0.3 is not in the call table**, which ends at 4.0.2.
+  FAIRINO's Python SDK 2.3.3 for it adds fourteen calls for a polishing
+  device ([#211](https://github.com/ichbinmeraj/fairino-fws/issues/211)).
+  Nothing in this release was run against a controller on 4.0.
+
+Found on the simulator since 0.1.0, and not seen on an arm. Each of
+these is so in 0.1.0 as well, and none of the fixes is in this release:
+
+- **The watchdog's stop can be lost in the second after a lease ran
+  out.** The watchdog looks about once a second. When another client is
+  given control of that domain before that look, the new lease is written
+  over the old one and no stop is sent: the program of the client that
+  went away runs on under the next client's name, and the audit trail has
+  no `watchdog.stop`. The same when the gateway is shut down cleanly in
+  that second. On the simulator, with a client that asked for control
+  ten times a second, the program still ran in 19 of 19 tries, and a
+  gateway that was told to end in that second sent no stop in 8 of 8. A
+  single request for control has to fall into that one second
+  ([#232](https://github.com/ichbinmeraj/fairino-fws/pull/232)).
+- **The watchdog's stop is run once.** A step of it that fails is not
+  sent again, and health says nothing of it: on the simulator, with a
+  controller that refused the program's stop, the program of a client
+  that had gone away still ran 40 s later. The `watchdog.stop` entry of
+  the audit trail has `ok: false` and names the step.
+- **The console's card says "Watchdog STOPPED the arm" whatever that stop
+  did.** On the simulator it said so where the controller had refused
+  the program's stop and both stops of motion, and the program ran on.
+  The `watchdog.stop` entry says what the stop did
+  ([#231](https://github.com/ichbinmeraj/fairino-fws/pull/231)).
+- **A console page that is loaded again loses its control.** The page
+  that comes back knows nothing of the lease it held, so nothing renews
+  it, and when it runs out the gateway stops what the page drove: about
+  31 s after the reload, on the simulator. Give control back before
+  loading the page again
+  ([#228](https://github.com/ichbinmeraj/fairino-fws/pull/228)).
+- **One renewal that fails ends the renewing, in the console and in the
+  Python client.** Both renew a lease at a third of its time and do not
+  try again after a renewal that fails: the lease runs out, and the
+  gateway stops what the client drove, over one answer that did not
+  come. In the Python client the next command then raises `LeaseLost`,
+  and an exception that leaves `with fws.control()` releases the lease on
+  its way out where the gateway can be reached. A release stops nothing,
+  so on the simulator the program ran on with nobody in control
+  ([#230](https://github.com/ichbinmeraj/fairino-fws/pull/230),
+  [#229](https://github.com/ichbinmeraj/fairino-fws/pull/229)).
+
+### Upgrading
+
+From 0.1.0, and from 0.1.0a29, whose code is the same: no setting
+changes. What a client can see differently:
+
+- **A start that the controller did not answer** answers `503` where it
+  answered `502`, or `200` with `start_answered` false and a `note` where
+  the program was seen running. A start that the controller refuses is
+  `502` as before. "Changed" above has every case.
+- **A path check that got no answer to a question** ends with `503`. It
+  reported the target as unreachable, which refused a start with `409`,
+  or left the line unchecked. `POST /api/v1/programs/{name}/validate`, a
+  start, a release check and a go-to answer so.
+- **`stream_error`**, in health and in the robot's status, reads
+  `ConnectionError: no data for 1 s` for a CNDE feed that went silent,
+  where it read `TimeoutError: timed out`.
+- **More in answers, and nothing less**: `controller_http_errors` and
+  `status_connection_last_loss` in `GET /api/v1/system/health`,
+  `last_loss` in a frame of `/ws/state`, the event `driver.http_error`,
+  `at_rest` in the sander's state and in the answer to its "off", and
+  `feed error: ...` as a value of the sander's `live.feed`.
+- **In the experimental sanding part**, `GET /api/v1/sanding/sander` and
+  a start of the sander were answered `500` after a message of the box's
+  feed whose fault flags are no number. They are answered now, and the
+  start is refused `503` with the reason.
+
+What the gateway sends to the controller differs in three places. A
+request leaves without waiting for an acknowledgement, with the same
+bytes as before. After a start that went out and was not answered, the
+gateway reads `GetProgramState` for 1.5 s, as it does after every start
+that was answered. And after a CNDE connection that had lasted two
+seconds has ended, it connects again at once. What it sends to a
+sander's box is the same.
 
 ## [0.1.0] — 2027-01-01
 

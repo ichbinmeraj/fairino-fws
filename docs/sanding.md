@@ -294,7 +294,8 @@ With a link set, `sander_output` and `speed_control` are not used:
   taken, and the values of the message before it stay, with their age.
   `live.fresh` is false from two seconds after the last message that was
   taken, and a start is refused from then on, with what `live.feed` says
-  as the reason.
+  as the reason. What the log, the state and the event stream keep of a
+  feed that was lost is [below](#when-the-feed-is-lost).
 - Every gateway stop, including the open stop route and the lease watchdog,
   tells the box to stop the sander at the same moment it drives the safe
   outputs. The result carries `SanderStop`: "ok" when the box took the
@@ -360,6 +361,96 @@ both ask again every second. Where the speed cannot be read, they read
 says. It is no safety function: it keeps nobody from the pad, and a box
 that reports a speed of 0 wrongly is not caught. Look at the pad before
 anyone touches it.
+
+#### When the feed is lost
+
+The sander's live values come over one connection to the box. When the
+network ends it, or the box sends nothing on it for five seconds,
+`live.feed` reads `feed lost: ...` and the gateway connects again by
+itself. That alone left no trace of when it happened: on one cell a feed
+read "lost" on the day after, and nothing said since when. So the gateway
+writes it down. The feed is lost when that happens after messages of the
+sander had come. The log has one line for it, and one more when messages
+come again:
+
+```text
+the sander's status feed is lost after 12.0 s and 120 messages: timed out in 5.0s (it is tried again by itself)
+the sander's status feed is back: it stood still for 8.11 s
+```
+
+`GET /sander` counts the losses and keeps the last one:
+
+```json
+"live": {
+  "feed": "connected",
+  "feed_losses": 1,
+  "feed_last_loss": {
+    "number": 1,
+    "at": 1798845694.419,
+    "reason": "timed out in 5.0s",
+    "lasted_s": 12.0,
+    "messages": 120,
+    "stood_still_s": 8.11
+  }
+}
+```
+
+(From the simulator, whose box was made silent for eight seconds. The
+other values of `live` are left out here.)
+
+- `feed_losses` counts from 0 since the gateway started, and from 0
+  again when the hardware profile names another box or another device on
+  it.
+- `at` is when the gateway noticed the loss, in seconds since 1970. Where
+  the box fell silent, that is five seconds after its last message.
+- `reason` is what `live.feed` said of it, in one line. While the feed is
+  lost, `live.feed` goes on to say what the latest try met, and `reason`
+  stays.
+- `lasted_s` is for how long messages had come before the loss, and
+  `messages` how many.
+- `stood_still_s` is the time from the last message before the loss to
+  the first one after it: for that long no new value came. It is `null`
+  until a message has come.
+- `feed_last_loss` is `null` while the link has lost nothing.
+
+The event stream has the two moments as `sander.feed_lost` and
+`sander.feed_back`
+([the events](events-and-observability.md#get-wsevents-edge-transitions)).
+
+What is no loss, and is not counted:
+
+- The tries to come back, however many there are. They write nothing.
+- A feed that has not come up since the gateway made its link, as with a
+  box that is switched off when the gateway starts. The log says that
+  once, and once more when the feed comes:
+
+  ```text
+  the sander's status feed has not come up: timed out in 5.0s (it is tried again by itself, and GET /api/v1/sanding/sander says how it stands in live.feed)
+  the sander's status feed is up: its first message came 9.0 s after the first try failed
+  ```
+
+  (From the simulator, whose box said nothing at first.) Neither line is
+  an event. `live.feed` says how the feed stands in the meantime.
+- A `feed error`, which has a line of its own. Where the network then has
+  no feed, that is a loss, and it is said.
+- A gateway that shuts down, which closes its link, and a link that is
+  closed because the box's address was changed.
+
+A feed that comes and goes does not fill the log. Six losses within an
+hour are written and published, each with its end. Further ones are
+counted in `feed_losses` and kept in `feed_last_loss`, and are neither
+written nor published: one line says so, and the event
+`sander.feed_unsteady`, once an hour at most. Whoever follows the events
+reads `GET /sander` after that one, because the losses and returns that
+follow it are not among them.
+
+What this does not cover. A connection that stays and carries no message
+of this sander is no loss: `live.feed` reads `connected`, and `live.fresh`
+is false. Whether a real box does that, with the sander unplugged from it
+for example, has not been observed. So whether the values are current is
+what `live.fresh` and `live.age_s` say, and never that the log has no
+line. The lines are warnings of the logger `fws.onrobot`. All of this was
+run on the simulator only.
 
 ## Force
 

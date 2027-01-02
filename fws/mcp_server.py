@@ -45,9 +45,15 @@ _PATH = re.compile(r"^/api/v1/[A-Za-z0-9_\-./{}%=&?,:+ ]*\Z")
 _MAX_TEXT = 60_000
 
 
+# What this server calls itself to the gateway, which lists who asked it
+# what (GET /api/v1/system/clients). A label and no right.
+CLIENT_NAME = "fws-mcp"
+
+
 def _client() -> FwsClient:
     return FwsClient(os.environ.get("FWS_URL", "http://127.0.0.1:8000"),
-                     api_key=os.environ.get("FWS_API_KEY") or None)
+                     api_key=os.environ.get("FWS_API_KEY") or None,
+                     name=CLIENT_NAME)
 
 
 def _q(segment: str) -> str:

@@ -23,12 +23,13 @@ The client uses `urllib`, not `requests`. It ships *inside* the gateway package,
 ## Connecting
 
 ```python
-FwsClient(url="http://localhost:8000", *, api_key=None, timeout=15.0)
+FwsClient(url="http://localhost:8000", *, api_key=None, timeout=15.0, name=None)
 ```
 
 - `url` — trailing slash is stripped for you.
 - `api_key` — sent as the `X-API-Key` header when set. The gateway binds to loopback by default and only *requires* a key when bound to a non-loopback address; pass one when you configured one.
 - `timeout` — per-request, in seconds. Default `15.0` (`DEFAULT_TIMEOUT`). File-transfer and controller-service calls override this internally with `SLOW_TIMEOUT` (120 s); you rarely touch it.
+- `name` — what this program calls itself to the gateway, sent as the `X-FWS-Client` header on every request and on the event stream. The gateway lists [who asked it what](events-and-observability.md#get-apiv1systemclients-who-is-asking) under that name. It is a label and no right: 1 to 64 of `A-Z a-z 0-9 . _ -`, beginning with a letter or a digit, and anything else raises `ValueError` here, before a request is made. Without it the program is listed as a client without a name.
 
 The instance holds one connection's worth of state: the base URL, the optional key, and — once you enter `control()` — a lease token. Use it as a context manager so the lease and heartbeat thread are always torn down:
 
@@ -50,6 +51,7 @@ None of these need a lease or a key (health and stop are never authenticated by 
 | `capabilities()` | `GET /api/v1/capabilities` | What this controller actually answers to |
 | `safety_settings()` | `GET /api/v1/safety/settings` | The controller's own safety settings, read-only: each one `reported`, `not_reported` or `could_not_read` |
 | `errors()` | `GET /api/v1/errors` | Current fault/error state |
+| `clients(window_s=60.0)` | `GET /api/v1/system/clients` | Who asked the gateway what in the last `window_s` seconds (up to 300), and what it is serving now. See [who is asking](events-and-observability.md#get-apiv1systemclients-who-is-asking) |
 | `model_urdf(visuals="primitives")` | `GET /api/v1/model/urdf` | The measured kinematic model as a URDF **string** |
 | `arms()` | `GET /api/v1/arms` | Every FR model: catalogue numbers, link lengths and how far to trust them |
 | `arm("fr10")` | `GET /api/v1/arms/fr10` | One model, with the source of every number. Not only the connected arm |
@@ -334,7 +336,7 @@ The client is a convenience for Python callers, not a requirement. The wire prot
 The REST surface under `/api/v1` is what is under contract. FWS is pre-1.0: additive changes (new routes, new optional fields) arrive in any release, and breaking changes are never silent — they are recorded in the changelog and flagged by CI, and outside the two experimental parts they wait for the next minor release. Pin the release you tested against:
 
 ```
-fairino-fws==0.1.0
+fairino-fws==0.1.1
 ```
 
 See `VERSIONING.md` for exactly which changes count as breaking, and which parts are experimental.

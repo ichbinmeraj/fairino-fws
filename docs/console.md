@@ -91,6 +91,51 @@ tooltip on Operate, and once in the activity list
 slider in the jog pad, "Jog speed", is the speed of a jog step and nothing
 else.
 
+#### A page that is loaded again
+
+Control is a [lease](control-and-safety.md#the-control-lease) that the page
+renews every ten seconds. It is the dead-man of what the page drives: a
+lease that nobody renews lapses after thirty seconds, and the gateway then
+runs its stop.
+
+A page that is loaded again keeps its control. The tab keeps the lease, in
+the browser's store for that one tab: its name, and the token while the
+page is in control. A page that goes says so there, and the page that
+comes next in the tab asks the gateway once whether that lease still
+stands. Where it does, the page is in control again with no press, under
+the same name, and the activity list says "still in control: this page was
+loaded again and kept it". The gateway has control on record as taken once.
+
+Where the gateway no longer has the lease, because it ran out or was ended
+or the gateway was restarted, the page says so and takes no control by
+itself. Where a lease ran out, the gateway has run its stop, and Take
+control is a person's press. Where the question got no answer, the page
+says that the lease runs out within thirty seconds if it still stands.
+Take control then puts a new lease in the place of the old one, which
+stops nothing ([a client that comes back](control-and-safety.md#a-client-that-comes-back)).
+
+Nothing gives control back when a page goes away. A tab that is closed, a
+page that does not come back and a browser that is shut renew nothing, and
+the gateway stops what that page drove, as before. So it is with a page
+that died without saying that it goes, in a tab that crashed: the page
+that is loaded in its place takes nothing up.
+
+A second tab of the same browser has a name and a store of its own and is
+not in control. Neither is a copy of a tab. A browser gives a tab that is
+duplicated a copy of what the first tab keeps, with the token of a page
+that is still there. The copy finds no word that this page went, so it
+makes itself a name, and its card reads "Held by another client". A
+browser that keeps nothing for a page leaves it as it was before this:
+loaded again, the page is not in control, and the lease of the page before
+it runs out.
+
+This ran on the simulator, in Chromium, and not at a cell. On the
+simulator, a program that was running when the page in control was loaded
+again was stopped by the watchdog about 31 s later with the console as it
+was, and was still running 41 s later with the console as it is. The copy
+of a tab was a page that the first page opened itself, which Chromium gives
+the same copy of what the tab keeps.
+
 ### Programs
 
 | Page | What it binds to |

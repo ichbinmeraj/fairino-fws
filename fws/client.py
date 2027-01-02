@@ -51,6 +51,10 @@ from typing import Any
 DEFAULT_TIMEOUT = 15.0
 #: Anything touching the controller's file transfer or services is slow.
 SLOW_TIMEOUT = 120.0
+#: What a client can call itself (the header X-FWS-Client). The gateway
+#: holds the same rule and counts a client whose name does not fit as
+#: unnamed (fws/clients_seen.py).
+_NAME = _re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 
 
 class FwsError(Exception):
@@ -176,13 +180,27 @@ class LeaseLost(FwsError):
 
 
 class FwsClient:
-    """One connection's worth of state: the base URL, a key, maybe a lease."""
+    """One connection's worth of state: the base URL, a key, maybe a lease.
+
+    `name` is what this program calls itself. It goes with every request
+    (the header X-FWS-Client), and `GET /api/v1/system/clients` lists each
+    client under its name, so that a site can tell its own programs from
+    anything else that asks the gateway. It is a label: the gateway allows
+    and refuses nothing for it. 1 to 64 of A-Z a-z 0-9 . _ -, beginning
+    with a letter or a digit.
+    """
 
     def __init__(self, url: str = "http://localhost:8000", *,
                  api_key: str | None = None,
-                 timeout: float = DEFAULT_TIMEOUT) -> None:
+                 timeout: float = DEFAULT_TIMEOUT,
+                 name: str | None = None) -> None:
+        if name is not None and not _NAME.match(name):
+            raise ValueError(
+                "a name (X-FWS-Client) is 1 to 64 of A-Z a-z 0-9 . _ - and "
+                f"begins with a letter or a digit: {name!r}")
         self.url = url.rstrip("/")
         self.api_key = api_key
+        self.name = name
         self.timeout = timeout
         self.token: str | None = None
         self._hb: threading.Thread | None = None
@@ -195,15 +213,22 @@ class FwsClient:
         self._lease_tries = 0
 
     # -- plumbing ----------------------------------------------------------
+    def _headers(self) -> dict[str, str]:
+        """What goes with every request: the key, and this client's name."""
+        headers = {}
+        if self.api_key:
+            headers["X-API-Key"] = self.api_key
+        if self.name:
+            headers["X-FWS-Client"] = self.name
+        return headers
+
     def request(self, method: str, path: str, body: Any = None, *,
                 timeout: float | None = None) -> Any:
-        headers = {}
+        headers = self._headers()
         data = None
         if body is not None:
             data = _json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
-        if self.api_key:
-            headers["X-API-Key"] = self.api_key
         if self.token:
             headers["X-FWS-Control-Token"] = self.token
         req = urllib.request.Request(self.url + path, data=data,
@@ -258,12 +283,21 @@ class FwsClient:
     def errors(self) -> dict:
         return self.get("/api/v1/errors")
 
+    def clients(self, window_s: float = 60.0) -> dict:
+        """Who asked the gateway what in the last `window_s` seconds (300
+        at most), and what is open now: each client by its address, the
+        label of its key and the name it gave itself, this one included.
+
+        Read "nobody else asked" only where `complete` is true: after a
+        start of the gateway an answer reaches back no further than that
+        start (`reaches_back_s`)."""
+        return self.get(f"/api/v1/system/clients?window_s={window_s:g}")
+
     def _text(self, path: str) -> str:
         """GET a document that is not JSON. Refusals carry their reason,
         like every other call."""
-        req = urllib.request.Request(
-            self.url + path,
-            headers={"X-API-Key": self.api_key} if self.api_key else {})
+        req = urllib.request.Request(self.url + path,
+                                     headers=self._headers())
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 return r.read().decode()
@@ -589,8 +623,8 @@ class FwsClient:
         path = "/api/v1/events/stream"
         if topics:
             path += "?topics=" + ",".join(topics)
-        headers = {"X-API-Key": self.api_key} if self.api_key else {}
-        req = urllib.request.Request(self.url + path, headers=headers)
+        req = urllib.request.Request(self.url + path,
+                                     headers=self._headers())
         with urllib.request.urlopen(req, timeout=timeout) as stream:
             for raw in stream:
                 line = raw.decode("utf-8", "replace").strip()
