@@ -211,22 +211,79 @@ export class Api {
   }
 }
 
+/** Under this name a tab keeps its lease (see Lease). */
+const KEPT = 'fws-control';
+
+/** A name the gateway takes for a client: 1 to 120 characters, one line. */
+function isName(v) {
+  return typeof v === 'string' && v.length > 0 && [...v].length <= 120
+    && !/[\u0000-\u001f\u007f]/.test(v);
+}
+
+/** What a tab may have kept as a token: what goes into a header as it is. */
+function isToken(v) {
+  return typeof v === 'string' && /^[A-Za-z0-9_-]{16,256}$/.test(v);
+}
+
+/**
+ * What this browser keeps for one tab, also over a reload of its page, or
+ * null where it keeps nothing for this page (a browser can refuse).
+ */
+export function tabStore() {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A held control lease, kept alive.
  *
  * onChange(state) fires with 'held' | 'lost' | 'released' so the UI can grey
  * out every commanding control the moment the lease is in doubt -- before the
  * user presses something that will fail.
+ *
+ * A page that is loaded again is still the same person at the same tab, and
+ * the lease is the dead-man of what that page drives. With `keep` (a tab's
+ * store, see tabStore) the lease outlives a reload of its page: the tab
+ * keeps its name and the token, and the page that comes next asks the
+ * gateway once whether that lease still stands (resume). Without it every
+ * load made itself a new name and knew of no token, so the old page's
+ * lease lapsed up to a TTL later and the gateway ran its stop, under a page
+ * that read "Held by another client" with the name it had just had.
+ *
+ * What a tab keeps is not only read by the page that comes next in it. A
+ * browser gives a tab that is duplicated a copy of it, with the token of a
+ * page that is still there, and it stays when a page dies without a word.
+ * So a page that goes says so there (leaving, which the page calls on
+ * pagehide), and only after that word is anything taken up. A page that
+ * finds no such word is a stranger to what it finds: it makes itself a
+ * name and asks nothing.
+ *
+ * Nothing here gives control back when a page goes away. A tab that is
+ * closed, or a page that does not come back, renews nothing, and its
+ * lease lapses as before.
  */
 export class Lease {
   // All three domains: jogging and enable need 'motion'; program
   // load/select/run checks 'program'; frame definitions and point-table
   // writes (the Teach panel) check 'config'. Holding a subset makes part of
   // the console fail with 423s that look like bugs.
-  constructor(api, { clientId = `console-${Math.random().toString(36).slice(2, 8)}`,
-                     domains = ['motion', 'program', 'config'], ttl = 30 } = {}) {
+  constructor(api, { clientId = null,
+                     domains = ['motion', 'program', 'config'], ttl = 30,
+                     keep = null } = {}) {
     this.api = api;
-    this.clientId = clientId;
+    this.keep = keep;
+    // One name for the loads of a tab that follow each other: the gateway
+    // lets a client that asks again take the place of its own lease, and
+    // it tells clients apart by this name.
+    const kept = this._kept();
+    this.clientId = clientId || (kept && kept.clientId)
+      || `console-${Math.random().toString(36).slice(2, 8)}`;
+    // The token of the page before this one, until resume() has asked.
+    this._before = kept && kept.clientId === this.clientId ? kept.token : null;
+    this._keep(this._before);
     this.domains = domains;
     this.ttl = ttl;
     this.timer = null;
@@ -246,6 +303,48 @@ export class Lease {
     }
   }
 
+  /**
+   * What the page before this one left in the tab for this gateway:
+   * { clientId, token or null }, or null. Anything on this page's origin
+   * can write there, so it is read as what it must be and is otherwise
+   * nothing.
+   */
+  _kept() {
+    if (!this.keep) return null;
+    let v;
+    try { v = JSON.parse(this.keep.getItem(KEPT)); } catch { return null; }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    // Without the word that its page went, it is a copy of what a page
+    // that is still there keeps, or what a page that died left behind.
+    if (v.left !== true) return null;
+    // A token is for the gateway that gave it and goes to no other.
+    if (v.root !== this.api.root || !isName(v.clientId)) return null;
+    if (v.token !== undefined && !isToken(v.token)) return null;
+    return { clientId: v.clientId, token: v.token || null };
+  }
+
+  /**
+   * Keep this tab's name, and `token` while the page holds its lease or
+   * has still to ask about it. `left` is the word that the page goes.
+   */
+  _keep(token, left = false) {
+    this._token = token || null;
+    if (!this.keep) return;
+    const v = { clientId: this.clientId, root: this.api.root };
+    if (token) v.token = token;
+    if (left) v.left = true;
+    try { this.keep.setItem(KEPT, JSON.stringify(v)); } catch { /* refused: nothing is kept */ }
+  }
+
+  /**
+   * The page goes (pagehide). Only with this word in what the tab keeps
+   * does the page that comes next take up this page's name and lease.
+   */
+  leaving() { this._keep(this._token, true); }
+
+  /** The page is back as it was: the browser had kept it whole (pageshow). */
+  back() { this._keep(this._token); }
+
   /** Seconds since the gateway last confirmed the lease. */
   get silentFor() {
     return this.lastOk ? (Date.now() - this.lastOk) / 1000 : 0;
@@ -253,6 +352,9 @@ export class Lease {
 
   async acquire() {
     this.gen++;
+    // A page that asks for control has no token until it is granted one:
+    // the token of a question that is still open (resume) is not its own.
+    if (!this.held) this.api.token = null;
     const lease = await this.api.post('/api/v1/control', {
       client_id: this.clientId, domains: this.domains, ttl_s: this.ttl,
     });
@@ -260,9 +362,57 @@ export class Lease {
     this.held = true;
     this.lastOk = Date.now();
     this.lastError = null;
+    this._keep(lease.token);
     this._schedule();
     this.onChange('held', lease);
     return lease;
+  }
+
+  /**
+   * Take up the lease that this tab's page held before it was loaded again.
+   *
+   * One question to the gateway, the heartbeat the old page would have sent
+   * next, with the token the tab kept. Only the gateway's word that this
+   * lease stands is control:
+   *
+   *   'held'       it stands, and this page renews it from here on
+   *   'lapsed'     the gateway no longer has it (404): it ran out, another
+   *                took its place, or the gateway was restarted
+   *   'unknown'    the question got no answer that says either
+   *   'none'       the tab kept no lease: nothing was asked
+   *   'overtaken'  control was asked for while the question was open, and
+   *                that has the last word
+   *
+   * It asks for no new lease. Where the old one has run out the gateway has
+   * run its stop, and taking control again is a person's press.
+   */
+  async resume() {
+    const token = this._before;
+    this._before = null;
+    if (!token || this.held) return 'none';
+    const gen = this.gen;
+    this.api.token = token;
+    let lease = null;
+    let status = null;
+    try {
+      lease = await this.api.post(
+        `/api/v1/control/heartbeat?ttl_s=${this.ttl}`, {},
+      );
+    } catch (e) {
+      status = e.status;
+    }
+    if (gen !== this.gen) return 'overtaken';
+    if (lease && lease.client_id === this.clientId) {
+      this.held = true;
+      this.lastOk = Date.now();
+      this.lastError = null;
+      this._schedule();
+      this.onChange('held', lease);
+      return 'held';
+    }
+    this.api.token = null;
+    this._keep(null);
+    return status === 404 ? 'lapsed' : 'unknown';
   }
 
   _schedule() {
@@ -298,6 +448,7 @@ export class Lease {
       this.lastError = e;
       clearInterval(this.timer);
       this.api.token = null;
+      this._keep(null);
       this.onChange('lost', e);
     }
   }
@@ -311,6 +462,7 @@ export class Lease {
       if (had) await this.api.del('/api/v1/control');
     } finally {
       this.api.token = null;
+      this._keep(null);
       this.onChange('released');
     }
   }
