@@ -84,6 +84,28 @@ your motion; treat the next command as unsafe until you re-acquire.
     reaps the lease and stops it. Choose the shortest TTL your network latency
     tolerates and heartbeat well inside it.
 
+### When a renewal fails
+
+A renewal can fail while the lease is still there: a packet is lost, an
+answer comes late, a proxy answers `503` while the gateway starts. The lease
+stands until the time the gateway last gave it, whatever became of one
+renewal: `expires_in_s`, in the answer to the acquire and to every
+heartbeat. So a client that holds a lease:
+
+- tries a failed renewal again, soon, for as long as the lease stands.
+  Renewing at a third of the TTL leaves room for two failures in a row.
+- takes only `404` for the gateway's word that the lease is gone. Any other
+  failure says nothing about the lease.
+- counts the lease's time from the moment it sent the request that was
+  answered, not from the moment the answer came.
+- does not release a lease that it has given up as lost. A release is a
+  goodbye, and the gateway stops nothing after one
+  ([below](#explicit-release-does-not-fire-the-watchdog)). A lease that is
+  left alone runs out, and the gateway stops what it was driving.
+
+`fws.client.FwsClient` does all four
+([Python client](python-client.md#why-the-heartbeat-matters)).
+
 ### Acquire
 
 ```bash
@@ -152,6 +174,26 @@ Both mean "you may not write this domain," but they ask for different fixes:
 `423` is the "someone else holds it" answer. An `acquire` that collides with
 an existing holder also returns `423`.
 
+### A client that comes back
+
+A lease is known by its token, and a client that still has the token has
+the lease. A client that was restarted goes on with a heartbeat: `200` says
+that the lease stands, and `404` that the gateway no longer has it. Where
+it ran out, the watchdog has run its stop. The console does this for a page
+that is loaded again ([the console](console.md#a-page-that-is-loaded-again)).
+
+A client that lost its token asks for control again under the same
+`client_id`. While its old lease still stands, the new one takes its place:
+the old token stops working, and nothing is stopped. Under another name it
+is refused with `423` until the old lease has lapsed, and that lapse runs
+the stop.
+
+A `client_id` is a name and no secret. `GET /api/v1/control` shows every
+holder's name, and whoever asks under a holder's name takes that lease
+over. The lease keeps clients from commanding against each other by
+mistake. Who may command at all is what the API key decides
+([Authentication](#authentication)).
+
 ### Explicit release does not fire the watchdog
 
 `DELETE /api/v1/control` (release) removes the lease **without** issuing a
@@ -185,6 +227,17 @@ RPC channel does not hold up the other clients: their heartbeats, their
 releases and their requests for control go on. The one request that waits for
 a stop is the one that found the lapsed lease itself (below). If one lapse
 callback fails, the watchdog still runs for every other lapsed lease.
+
+The stop routine runs once for a lapse. Its `watchdog.stop` record says what
+became of it, as the answer to a stop request does: `ok` and `failed` name
+the steps that the controller or a device did not take, and
+`outputs_confirmed` is the [readback](#output-readback) of the safe outputs.
+The record is pushed as the event `audit.watchdog.stop`
+([Events](events-and-observability.md)), so whatever watches the gateway can
+act on a stop that did not go through. Where `ok` is false, nothing has
+stopped what the client drove as far as the gateway knows, and nobody holds
+control of it. The [console](console.md#after-a-stop) shows that as a red
+card that stays.
 
 ### A request for control and a lease that ran out
 
@@ -807,7 +860,7 @@ How a field becomes `confirmed`:
   contradict a reading that is right. After a turn that settled nothing the
   controller is asked again only once the arm stands somewhere else.
 
-  The vendor's Python SDK for robot software 3.7.6 to 4.0.2 does not send
+  The vendor's Python SDK for robot software 3.7.6 to 4.0.3 does not send
   `GetJointTorques`; in the newest, the function of that name reads the
   status data. The controller answered the call on robot software 3.8.1.1,
   3.8.5.1 and 3.9.8, on site. A controller that answers with a fault is not

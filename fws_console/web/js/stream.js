@@ -9,28 +9,36 @@
 // and the robot link is not -- a distinction a plain "disconnected" dot would
 // lose, and the one that tells you where to go looking.
 
+// What this page calls itself, here on its streams. It is the name its
+// requests carry (api.js, CLIENT_NAME), written once more so that this module
+// imports nothing; a test holds the two together.
+const CLIENT_NAME = 'fws-console';
+
 const FIELDS = [
   'connected', 'frames', 'bad_checksum', 'error', 'counter', 'program_state',
   'joints', 'tcp', 'joint_torque', 'ft', 'force', 'error_main', 'error_sub',
   'limits',
 ];
 
-/** The WebSocket subprotocols that carry the API key.
+/** The WebSocket subprotocols a stream offers: what this page is called,
+ * and its API key.
  *
  * A browser cannot set a header on a WebSocket, and a key in the URL is
  * written to every access log on the way (it was found in a gateway's
  * journal that way). Subprotocols travel in a header instead: `fws.v1`,
- * which the gateway selects, and `fws.key.<key as base64url, no padding>`.
- * With no key there is nothing to offer.
+ * which the gateway selects; `fws.client.<name>`, under which the gateway
+ * lists this page among its clients (GET /api/v1/system/clients); and,
+ * where the page has a key, `fws.key.<key as base64url, no padding>`.
  */
 export function wsProtocols(key) {
-  if (!key) return [];
+  const offered = ['fws.v1', `fws.client.${CLIENT_NAME}`];
+  if (!key) return offered;
   const bytes = new TextEncoder().encode(key);
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
   const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_')
     .replace(/=+$/, '');
-  return ['fws.v1', `fws.key.${b64}`];
+  return [...offered, `fws.key.${b64}`];
 }
 
 /** Older than this, a robot frame is shown as old, not live. */

@@ -11,10 +11,10 @@ pip install fairino-fws
 ```
 
 !!! note "Pin the release you tested"
-    0.1.0 is the first release without the alpha label, so `pip` takes it without `--pre`. On a cell, pin the exact release you tested there, so that an install is reproducible and an upgrade is a decision:
+    From 0.1.0 on a release carries no alpha label, so `pip` takes the newest one without `--pre`. On a cell, pin the exact release you tested there, so that an install is reproducible and an upgrade is a decision:
 
     ```bash
-    pip install fairino-fws==0.1.0
+    pip install fairino-fws==0.1.1
     ```
 
     [Versioning & contract](versioning.md) says what a later release may change, and which two parts are experimental.
@@ -63,7 +63,7 @@ The values above are illustrative — the exact numbers depend on the simulator'
 
 ## Drive it from Python
 
-`pip install fairino-fws` ships `fws.client.FwsClient`, so you do not reimplement the control-lease handshake — acquire, heartbeat on a timer, notice a failed renewal, release. It is dependency-free (`urllib`, not `requests`) because a cell controller should not inherit a dependency tree.
+`pip install fairino-fws` ships `fws.client.FwsClient`, so you do not reimplement the control-lease handshake — acquire, heartbeat on a timer, try a failed renewal again, notice a lost lease, release. It is dependency-free (`urllib`, not `requests`) because a cell controller should not inherit a dependency tree.
 
 With `fws --simulator` still running in the other terminal, run this against it:
 
@@ -98,7 +98,7 @@ A few things that are load-bearing, not incidental:
 
 - **`direction` is `1` or `0`, never `-1`.** That is the controller's convention, not a typo.
 - **`enable()` is confirmed for you.** Enabling servo power is a stated-consequence action; the client sends the confirmation because you called the method that means it. Other consequential calls surface a `NeedsConfirm` you must answer explicitly.
-- **The lease is a dead-man's switch.** If your process dies mid-jog and stops heartbeating, the gateway's watchdog stops the motion it started. An *explicit* release (leaving the `with` block) does **not** fire the watchdog — a client that said goodbye has not disconnected. If a heartbeat ever fails, the next command raises `LeaseLost` rather than letting you keep commanding an arm the watchdog is about to stop.
+- **The lease is a dead-man's switch.** If your process dies mid-jog and stops heartbeating, the gateway's watchdog stops the motion it started. An *explicit* release (leaving the `with` block) does **not** fire the watchdog — a client that said goodbye has not disconnected. A renewal that fails is tried again while the lease stands. When the lease is lost all the same (the gateway no longer has it, or no renewal got through before its time was over), the next command raises `LeaseLost` rather than letting you keep commanding an arm the watchdog is stopping. A lease that was lost is not released on the way out of the block, so that the watchdog does stop what the block drove.
 - **`stop()` is always open** — no key, no lease, normally returns 200 (except in read-only mode, which refuses every non-GET). A client whose key is wrong must still be able to stop the arm.
 
 !!! danger "This code moves the arm on real hardware"

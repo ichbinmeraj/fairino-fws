@@ -37,6 +37,7 @@ own 8083 frame. Every message is a JSON object with the same shape:
 | `frames`, `bad_checksum` | int | frames parsed / dropped as corrupt |
 | `not_finite` | string[] | readings withheld in this frame because a number in them was NaN or an infinity; `[]` when all is well |
 | `not_finite_frames` | int | frames so far that withheld a reading; it only grows |
+| `last_loss` | object \| null | the last time a status connection that carried frames ended and nobody had asked for that: why, how long it had lasted and how long the stream stood still. The same value as `status_connection_last_loss` in `GET /api/v1/system/health`; `null` while none was lost |
 | `ts` | float \| null | the frame's own timestamp; `null` before the first frame |
 | `age_s` | float \| null | how old that frame is at send time |
 

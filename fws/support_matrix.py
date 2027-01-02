@@ -28,7 +28,7 @@ from .protocol.firmware_wire import RELEASES
 
 MATRIX_VERSION = 1
 #: When a person last checked this file against Fairino's change log.
-REVIEWED = "2026-12-16"
+REVIEWED = "2027-01-01"
 
 #: The oldest release whose controller can stop the arm by itself when the
 #: gateway's connection drops (SetRobotStopOnComDisc / GetRobotStopOnComDisc
@@ -103,16 +103,17 @@ def _at_least(v: str, floor: str) -> bool:
     return _key(v) >= _key(floor)
 
 
-# Sources: Fairino change log (CobotsManual/version_intro, read 16 Dec 2026)
-# and a diff of firmware_wire.HISTORY for the calls FWS sends. Dates are the
-# change log's. "Shape" means the XML-RPC argument list FWS sends.
+# Sources: Fairino change log (CobotsManual/version_intro, read 16 Dec 2026
+# and again 1 Jan 2027) and a diff of firmware_wire.HISTORY for the calls FWS
+# sends. Dates are the change log's; a release it does not list has none.
+# "Shape" means the XML-RPC argument list FWS sends.
 _RELEASES: tuple[Release, ...] = (
-    Release("3.7.6", None, (
+    Release("3.7.6", "2024-11-18", (
         "oldest release in the call table",)),
-    Release("3.7.8", None, (
+    Release("3.7.8", "2025-01-20", (
         "upgrade first to 3.8.2 at most, then on: Fairino allows no "
         "direct jump from 3.7.8-3.8.1 past 3.8.2",)),
-    Release("3.8.0", None),
+    Release("3.8.0", "2025-03-03"),
     Release("3.8.1", "2025-04-14", (
         "the FR20 ran build 3.8.1.1 (429-byte status frame) until 17 Dec "
         "2026, then went to 3.9.8 through 3.8.2.1",
@@ -224,7 +225,7 @@ _RELEASES: tuple[Release, ...] = (
         "WebApp moves to HTTPS; the command protocol gets a certificate; "
         "integrity check at start-up",
         "encryption covers 8080 (mutual TLS) and UDP 20007 (DTLS); the "
-        "vendor's 4.0.2 SDK still uses plain XML-RPC on 20003 and CNDE on "
+        "vendor's 4.0.3 SDK still uses plain XML-RPC on 20003 and CNDE on "
         "20005 (SDK source, Robot.py RPC.__init__). FWS reports the state: "
         "GET /system/firmware command_encryption",)),
     Release("4.0.1", "2026-10-27", (
@@ -239,6 +240,22 @@ _RELEASES: tuple[Release, ...] = (
         "wrong joint values with no error; SetLoadCoord takes a fourth "
         "value (github.com/TechMagicKK/frcobot_ros2/pull/13). FWS "
         "does not parse a status frame whose length has no known layout",)),
+    Release("4.0.3", None, (
+        "known from Fairino's SDKs only: Python 2.3.3 and C++ 2.4.3, both "
+        "of 24 Dec 2026. Fairino's change log ended at 4.0.2 when it was "
+        "read on 1 Jan 2027, so no date is given here, and what the "
+        "controller itself changes is not known",
+        "no call FWS sends changes shape. The status data the SDKs read is "
+        "that of 4.0.2: the CNDE fields and their types, the status "
+        "structure and the error codes",
+        "fourteen calls for a polishing head are new in the SDK "
+        "(SetPolishType, PolishingDeviceEnable, GetPolishingState and "
+        "eleven more); FWS sends none of them. Eight carry the names of "
+        "Lua functions in the manual's 'Grinding equipment' section, "
+        "which compiled on the FR5's 3.8.5.1, and the change log lists a "
+        "'Grinding Product Process Package Interface Function' under "
+        "4.0.2. Whether a controller before 4.0.3 answers them over "
+        "XML-RPC is not known",)),
 )
 
 MATRIX: dict[str, Release] = {r.version: r for r in _RELEASES}

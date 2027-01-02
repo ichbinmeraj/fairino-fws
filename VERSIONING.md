@@ -103,7 +103,7 @@ On a cell, pin the exact release you tested against, so that an upgrade is
 a decision and not a side effect of an install:
 
 ```
-fairino-fws==0.1.0           # exact
+fairino-fws==0.1.1           # exact
 ```
 
 A compatible-release pin takes the later releases of the 0.1 line and never

@@ -26,6 +26,13 @@ except ImportError:                     # 9.x to 12.x, as packaged by Ubuntu
     from websockets import connect as _connect  # type: ignore[no-redef]
     _HEADERS_KW = "extra_headers"
 
+# What the bridge calls itself to FWS, which lists who asked it what
+# (GET /api/v1/system/clients): the node's own name, in the header
+# X-FWS-Client on its stream and on its two reads. A label and no right; a
+# gateway older than that list takes no notice of it.
+CLIENT_NAME = "fairino_fws_bridge"
+NAME_HEADER = "X-FWS-Client"
+
 HTTP_TIMEOUT_S = 5.0
 # WEBSOCKETS.md: more than 500 ms of silence is stale. The socket is kept;
 # the node's diagnostics turn STALE from the time of the last message.
@@ -35,6 +42,7 @@ RECV_TIMEOUT_S = 2.0
 def http_get(base_url: str, path: str, api_key: str | None = None,
              timeout_s: float = HTTP_TIMEOUT_S) -> str:
     req = urllib.request.Request(base_url.rstrip("/") + path, method="GET")
+    req.add_header(NAME_HEADER, CLIENT_NAME)
     if api_key:
         req.add_header("X-API-Key", api_key)
     with urllib.request.urlopen(req, timeout=timeout_s) as r:
@@ -137,8 +145,9 @@ class StateStream:
             try:
                 kw: dict[str, Any] = {"open_timeout": HTTP_TIMEOUT_S,
                                       "max_size": 2 ** 20}
+                kw[_HEADERS_KW] = {NAME_HEADER: CLIENT_NAME}
                 if self._api_key:
-                    kw[_HEADERS_KW] = {"X-API-Key": self._api_key}
+                    kw[_HEADERS_KW]["X-API-Key"] = self._api_key
                 async with _connect(self.url, **kw) as ws:
                     self.connects += 1
                     backoff = None

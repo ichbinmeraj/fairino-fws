@@ -726,6 +726,8 @@ body[data-stream]:not([data-stream="live"]) #tbl-tcp {
   transition: stroke-dashoffset 900ms linear, stroke 300ms;
 }
 .lease-ring.lost .arc { stroke: var(--danger); }
+/* A renewal failed and is tried again: the page is still in control. */
+.lease-ring.doubt .arc { stroke: var(--warn); }
 .lease-body { flex: 1; min-width: 0; }
 .lease-body b { display: block; font-size: var(--fs-md); }
 .lease-body span { font-size: var(--fs-xs); color: var(--dim); }
@@ -1217,6 +1219,7 @@ kbd {
 
 .wb-outlog { max-height: 110px; overflow-y: auto; }
 .wb-outlog .ok { color: var(--ok); }
+.wb-outlog .warn { color: var(--warn); }
 .wb-outlog .err { color: var(--danger); }
 
 /* Teach panel: the six-field offset editors */

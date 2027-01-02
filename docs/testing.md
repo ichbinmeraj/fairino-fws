@@ -256,7 +256,7 @@ What a test reads from it and sets on it:
 | `box.running`, `box.rpm` | Whether the sander is switched on, and the speed its pad turns at now |
 | `box.set_rpm` | The speed it was last given. The feed's `target_rpm` is this one, also after a stop |
 | `box.answer_commands = False` | Every command is answered with HTTP 503 and changes nothing |
-| `box.feed_paused = True` | The feed keeps its connection and sends nothing |
+| `box.feed_paused = True` | The feed keeps its connection and sends nothing. After five seconds of that the gateway takes its feed for lost ([When the feed is lost](sanding.md#when-the-feed-is-lost)) |
 | `box.error_flags`, `box.warning` | The fault flags and the warning number in the feed |
 | `box.run_down_s = 0.8` | The pad turns on for that long after a stop: the feed says stopped at once, and its speed falls to 0 |
 | `box.close()` | The box drops off the network |

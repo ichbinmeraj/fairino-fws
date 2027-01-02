@@ -32,7 +32,7 @@ GATEWAY_SENDS: dict[str, tuple[str, ...]] = {
     "GetGripperCurPosition": ("0",),
     "GetJointSoftLimitDeg": ("1",),
     # The joint torque comparison (fws/torque_check.py). The vendor's
-    # Python SDK for robot software 3.7.6 to 4.0.2 does not send it (in
+    # Python SDK for robot software 3.7.6 to 4.0.3 does not send it (in
     # the newest, the function of that name reads the status data); the
     # controller answered it on robot software 3.8.1.1 and 3.8.5.1.
     "GetJointTorques": ("1",),
@@ -172,12 +172,12 @@ def build(get_driver: Any, get_telemetry: Any, get_capabilities: Any,
 
 #: Robot software 4.0.0 added encryption for the command protocol: mutual
 #: TLS on 8080 and DTLS on UDP 20007, with client certificates. The vendor's
-#: 4.0.2 SDK still reaches XML-RPC 20003 and CNDE 20005 in plain text, reads
+#: 4.0.3 SDK still reaches XML-RPC 20003 and CNDE 20005 in plain text, reads
 #: GetTLSEnableState over XML-RPC, and refuses to connect when its own
 #: setting disagrees (error -22). FWS uses neither 8080 nor 20007, so it is
 #: not blocked; the state is reported so a person knows what other tools
 #: on the cell need. Sources: the vendor's release notes for 4.0.0 and the
-#: source of its 4.0.2 SDK.
+#: source of its 4.0.3 SDK.
 TLS_FROM = (4, 0, 0)
 
 

@@ -91,6 +91,92 @@ tooltip on Operate, and once in the activity list
 slider in the jog pad, "Jog speed", is the speed of a jog step and nothing
 else.
 
+#### A page that is loaded again
+
+Control is a [lease](control-and-safety.md#the-control-lease) that the page
+renews every ten seconds. It is the dead-man of what the page drives: a
+lease that nobody renews lapses after thirty seconds, and the gateway then
+runs its stop.
+
+A page that is loaded again keeps its control. The tab keeps the lease, in
+the browser's store for that one tab: its name, and the token while the
+page is in control. A page that goes says so there, and the page that
+comes next in the tab asks the gateway once whether that lease still
+stands. Where it does, the page is in control again with no press, under
+the same name, and the activity list says "still in control: this page was
+loaded again and kept it". The gateway has control on record as taken once.
+
+Where the gateway no longer has the lease, because it ran out or was ended
+or the gateway was restarted, the page says so and takes no control by
+itself. Where a lease ran out, the gateway has run its stop, and Take
+control is a person's press. Where the question got no answer, the page
+says that the lease runs out within thirty seconds if it still stands.
+Take control then puts a new lease in the place of the old one, which
+stops nothing ([a client that comes back](control-and-safety.md#a-client-that-comes-back)).
+
+Nothing gives control back when a page goes away. A tab that is closed, a
+page that does not come back and a browser that is shut renew nothing, and
+the gateway stops what that page drove, as before. So it is with a page
+that died without saying that it goes, in a tab that crashed: the page
+that is loaded in its place takes nothing up.
+
+A second tab of the same browser has a name and a store of its own and is
+not in control. Neither is a copy of a tab. A browser gives a tab that is
+duplicated a copy of what the first tab keeps, with the token of a page
+that is still there. The copy finds no word that this page went, so it
+makes itself a name, and its card reads "Held by another client". A
+browser that keeps nothing for a page leaves it as it was before this:
+loaded again, the page is not in control, and the lease of the page before
+it runs out.
+
+This ran on the simulator, in Chromium, and not at a cell. On the
+simulator, a program that was running when the page in control was loaded
+again was stopped by the watchdog about 31 s later with the console as it
+was, and was still running 41 s later with the console as it is. The copy
+of a tab was a page that the first page opened itself, which Chromium gives
+the same copy of what the tab keeps.
+
+#### A renewal that fails
+
+One renewal that fails ends nothing. The lease stands for as long as the
+gateway last said, counted from the moment that renewal was sent, so the
+page tries again two seconds later, and again, for as long as the lease
+stands. The page is in control all the while, and its controls work. The
+card stays "In control" and reads "renewal failed · trying again" with the
+seconds the lease still stands, the ring changes colour, and the activity
+list has the first failure. A second failure in a row raises a card over
+the page. Once a renewal gets through, the card reads as before and the
+activity list says "control is renewed again".
+
+Control is lost in two ways, and the page says which. The gateway answers
+that it no longer has the lease: it ran out or was ended, or the gateway
+was restarted. Or no renewal succeeded for as long as the lease was last
+said to stand. Then the page does not know what became of the arm, and
+says so. A gateway that is running runs its stop when control runs out. A
+gateway that is down stops nothing. And a renewal whose answer was lost on
+the way back has renewed the lease at the gateway, so it has not run out
+yet. Either way the page takes no control by itself, and Take control is a
+person's press.
+
+A page that is not in control while the gateway still has a lease under
+its name says so on its card: "Control running out", with the seconds
+until the gateway runs its stop, by the gateway's own word. That is the
+case after a page was loaded again and its question got no answer, after
+the answers to its renewals were lost, and where what the page sent to
+give control back did not arrive. Nobody renews such a lease. Take control
+puts a new lease in the place of it, which stops nothing
+([a client that comes back](control-and-safety.md#a-client-that-comes-back)).
+
+This ran on the simulator, in Chromium, and not at a cell, with the
+gateway there all along and only the page's renewals kept from it. With
+the console as it was, the first renewal that failed ended the renewing,
+and a program that was running was stopped by the watchdog when the lease
+ran out, 30.7 s after control was taken. With the console as it is, a
+renewal that did not arrive at 10.2 s was sent again at 12.2 s, and the
+program was still running when the look ended 50 s after control was
+taken. Where no renewal arrived, the page tried eleven times in those
+thirty seconds, and the gateway ran its stop when the lease ran out.
+
 ### Programs
 
 | Page | What it binds to |
@@ -150,6 +236,94 @@ The console reaches every operation the gateway exposes.
 
 The API page is generated, not hand-written: an endpoint added to the
 gateway appears in the console without a change to the page.
+
+## After a stop
+
+The Stop button is on every page and needs no control and no key. The
+gateway answers a stop with what became of each of its steps, and the page
+reads that answer. It does not take "sent" for "stopped".
+
+| The gateway reports | The page shows |
+|---|---|
+| a step that failed (`ok` false, the names in `failed`) | a red card that stays until it is clicked: "STOP was sent, but part of it failed (StopMotion). Check the robot; use the pendant or the E-stop if it still moves." |
+| a safe output that reads away from its safe value after the stop (`outputs_confirmed` false) | the same card, with the output and what it reads: "an output is not at its safe value after it (spray gun reads 1, safe value 0)" |
+| neither, and fresh telemetry did not confirm standstill | an amber notice that says so |
+| neither, and standstill was seen | one line in the activity list |
+
+An output away from its safe value is said whatever the arm does.
+"Standstill confirmed" is true of the arm and says nothing of a tool that is
+still on. An output that could not be read back is `null` in the answer,
+which is neither safe nor unsafe, and the page says nothing of it
+([Output readback](control-and-safety.md#output-readback)).
+
+The gateway runs the same stop by itself when the control of a client that
+held motion or a program runs out
+([the disconnect watchdog](control-and-safety.md#the-disconnect-watchdog)),
+and tells every open console. What the card says goes by what that stop did
+and by what the page was reading of the arm at that moment:
+
+- **The stop went through, and the arm was at rest with no program
+  running.** A notice that goes away: "the arm was already still". A closed
+  browser tab is the usual cause.
+- **The stop went through, and the arm was moving or a program was
+  running.** A red card that stays, "Watchdog STOPPED the arm", with the
+  name of the client whose control ran out.
+- **The stop went through, and the page had no live data from the robot.**
+  A red card that stays and says that the page cannot tell whether the arm
+  was moving.
+- **Part of the stop failed, or an output still reads away from its safe
+  value.** A red card that stays in all three cases. It names what failed,
+  says what the page had read of the arm, and does not say that the arm was
+  stopped: "Control held by a-script ran out. The gateway ran its stop, but
+  part of it failed (ProgramStop, ImmStopJOG, StopMotion). The arm was
+  moving or a program was running. Check the robot; use the pendant or the
+  E-stop if it still moves." The activity list has the same.
+
+The gateway runs that stop once for a control that ran out. A card that says
+part of it failed means that, as far as the gateway knows, nothing has
+stopped what the client drove, and nobody is in control of it.
+
+### The stop of a program
+
+Programs and Develop each have a Stop beside Run. It asks the gateway for
+`POST /execution/stop`, which sends `ProgramStop` and `StopMotion` and
+drives no safe output ([Stopping](motion.md#stopping)). That route
+needs no control, so neither button is tied to it: both can be pressed on a
+page that only watches, and while another command of the page is on its
+way. With API keys configured the route needs a key, which the Stop at the
+top right does not.
+
+The route answers 200 whatever became of its two calls, with each of them
+in `results`, and the page reads them:
+
+| The gateway reports | The page shows |
+|---|---|
+| a call that failed (its result starts with `error`) | a red card that stays until it is clicked: "Program stop was sent, but part of it failed (ProgramStop, StopMotion). Check the robot; use the pendant or the E-stop if it still moves." The activity list has the same, and on Develop the output list has it too. |
+| both calls taken | "stop", in the activity list on Programs and in the output list on Develop |
+| no answer from the gateway | a red card that stays: "Program stop did not get through", with the reason, and "Use the pendant or the E-stop." |
+
+An answer that does not say what became of the calls, as a proxy in between
+could give, is an amber notice that says so. It is not taken for a stop.
+
+### What was so before
+
+Until this, the card for the gateway's own stop did not read what the stop
+had done. With a controller that refused `ProgramStop`, `ImmStopJOG` and
+`StopMotion`, on the simulator, the gateway's record named the three, the
+program ran on with nobody in control, and the card read "Watchdog STOPPED
+the arm". The page's own Stop read `ok` and `failed` and not the readback of
+the outputs: with an output that still read "on" and the arm at rest, it
+wrote "standstill confirmed by telemetry" into the activity list and showed
+no card.
+
+The two buttons that stop a program wrote "stop" for any answer. With a
+controller that refused both calls, on the simulator, Programs wrote "stop"
+into the activity list, showed no card, and the program ran on. And the
+Stop on Develop was marked as a command, so a page that was not in control
+had it greyed out: with another client's program running, a press sent
+nothing. The Stop at the top right was there all the while.
+
+None of these was seen on an arm.
 
 ## The 3D view draws the real arm, and checks itself
 

@@ -160,7 +160,7 @@ class TestDeveloperPanels:
         came back to 'Control LOST' with no reason."""
         api = (WEB / "js" / "api.js").read_text()
         assert "visibilitychange" in api, "checks the lease on waking"
-        assert "e.pageSlept = e.silentFor > this.ttl" in api
+        assert "e.pageSlept = overdue > 2000 && sent >= this.until" in api
         main = (WEB / "js" / "main.js").read_text()
         assert "info.pageSlept" in main
         assert "take control again" in main.lower()
@@ -642,17 +642,39 @@ class TestStopsAreNeverGated:
         assert "doStop(" in esc and "lease.held" not in esc
 
     def test_the_stop_answer_is_read_not_assumed(self):
+        """What the page says of the answer is made in stopsaid.js, which
+        test_what_the_console_says_after_a_stop.py runs. doStop hands it
+        the answer and shows what comes back."""
         main = (self.js / "main.js").read_text()
         i = main.index("async function doStop(")
-        body = main[i:i + 1600]
-        assert "r.failed" in body and "r.confirmed !== true" in body
-        assert "E-stop" in body
+        body = main[i:main.index("\n}\n", i)]
+        assert "afterOwnStop(label, r," in body and "E-stop" in body
+        said = (self.js / "stopsaid.js").read_text()
+        assert "r.failed" in said and "r.confirmed !== true" in said
+        assert "r.outputs_confirmed === false" in said
+        assert "E-stop" in said
 
-    def test_the_program_stop_is_not_gated_by_control(self):
+    @pytest.mark.parametrize("file, button", [
+        ("panels.js", "ex-stop"), ("workbench.js", "wb-stop")])
+    def test_the_program_stop_is_not_gated_by_control(self, file, button):
+        """Both ask POST /execution/stop, which needs no control. A button
+        marked data-cmd is off for a page that is not in control, and
+        while another command of the page is on its way."""
         import re
-        panels = (self.js / "panels.js").read_text()
-        tag = re.search(r'<button[^>]*id="ex-stop"[^>]*>', panels).group(0)
+        text = (self.js / file).read_text()
+        tag = re.search(rf'<button[^>]*id="{button}"[^>]*>', text).group(0)
         assert "data-cmd" not in tag
+
+    @pytest.mark.parametrize("file", ["panels.js", "workbench.js"])
+    def test_the_answer_to_a_program_stop_is_read_too(self, file):
+        """The route answers 200 whatever became of its calls. What the
+        page says of the answer is made in stopsaid.js."""
+        text = (self.js / file).read_text()
+        assert text.count("'/api/v1/execution/stop'") == 1
+        i = text.index("'/api/v1/execution/stop'")
+        handler = text[text.rindex(".onclick", 0, i):text.index("\n  };", i)]
+        assert "afterProgramStop(" in handler
+        assert "programStopNotThrough(" in handler
 
 
 class TestStaleFrames:
