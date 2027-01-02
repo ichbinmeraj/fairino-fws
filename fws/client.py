@@ -24,16 +24,21 @@ cell controller has missed the point. If you would rather generate one, the
 OpenAPI spec is served at /openapi.json and committed to this repo.
 
 THE LEASE IS THE PART THAT MATTERS. `control()` runs a heartbeat thread at a
-third of the TTL, so two consecutive failures still leave headroom before the
-gateway's watchdog stops the arm. If renewal fails anyway it raises on the
-next call rather than letting you keep commanding a robot you no longer hold
--- silence there would be the worst possible failure, because the arm is
-about to be stopped underneath you and nothing said so.
+third of the TTL, so two renewals in a row can fail and the next still comes
+before the gateway's watchdog stops the arm. A renewal that fails is tried
+again until the lease's time is over. When that time is over without one,
+or the gateway says that it no longer has the lease, the next call raises
+rather than letting you keep commanding a robot you no longer hold --
+silence there would be the worst possible failure, because the arm is being
+stopped underneath you and nothing said so. A lease that was lost is not
+given back on the way out of the block: it runs out, and the gateway stops
+what the block drove.
 """
 from __future__ import annotations
 
 import contextlib
 import json as _json
+import math
 import re as _re
 import threading
 import time
@@ -164,7 +169,14 @@ class StartNotice(Refused):
 
 
 class LeaseLost(FwsError):
-    """A heartbeat failed. The gateway's watchdog is about to stop the arm."""
+    """The control lease is gone: the gateway said that it no longer has it,
+    or it could not be renewed before its time was over. One renewal that
+    fails is not this, it is tried again.
+
+    Raised by the next command, which is not sent. The lease is not given
+    back, so that it runs out: a gateway that is running then stops what
+    this client drove, by its watchdog.
+    """
 
 
 class FwsClient:
@@ -194,6 +206,11 @@ class FwsClient:
         self._hb: threading.Thread | None = None
         self._hb_stop = threading.Event()
         self._lease_error: BaseException | None = None
+        #: How the lease ended: "gone" by the gateway's word, "late" when
+        #: its time was over with no renewal, and how many renewals in a
+        #: row had failed by then.
+        self._lease_ended: str | None = None
+        self._lease_tries = 0
 
     # -- plumbing ----------------------------------------------------------
     def _headers(self) -> dict[str, str]:
@@ -329,32 +346,74 @@ class FwsClient:
         An explicit release matters: a lease that merely lapses fires the
         watchdog, and the watchdog stops the arm. Saying goodbye does not.
 
+        A renewal that fails is tried again, sooner than the next one was
+        due, for as long as the lease stands. The lease is lost when the
+        gateway says that it has no such lease, or when its time is over
+        and no renewal got through. Then the next command raises
+        `LeaseLost`, and the lease is not released on the way out: a
+        release is a goodbye, after which the gateway stops nothing. Left
+        alone the lease runs out, and the gateway stops what the block
+        drove.
+
         Take every domain the block needs. Holding a subset makes half of it
         fail with 423s that look like bugs.
         """
         wanted = list(domains) or ["motion"]
+        asked = time.monotonic()
         got = self.post("/api/v1/control",
                         {"client_id": client_id, "domains": wanted,
                          "ttl_s": ttl_s})
         self.token = got["token"]
         self._lease_error = None
+        self._lease_ended = None
+        self._lease_tries = 0
         self._hb_stop.clear()
+        granted_until = _stands_until(asked, got, ttl_s)
 
         def beat():
-            # A third of the TTL: two consecutive failures still leave
-            # headroom before the watchdog fires.
+            # A third of the TTL, so that two renewals in a row can fail and
+            # the next still comes before the lease has run out.
             period = max(1.0, ttl_s / 3.0)
-            while not self._hb_stop.wait(period):
+            # How soon a renewal that failed is tried again.
+            again = max(0.5, min(period, ttl_s / 15.0))
+            until = granted_until
+            wait = period
+            failed = 0
+            while not self._hb_stop.wait(wait):
+                sent = time.monotonic()
                 try:
                     # Renew to the SAME ttl we acquired with. The heartbeat
                     # route defaults to 30 s, so without this a control(ttl_s)
                     # above ~90 s would renew to 30 s and lapse between beats
                     # (period ttl_s/3 > 30) -- and a lapsed motion lease stops
                     # the arm.
-                    self.post(f"/api/v1/control/heartbeat?ttl_s={ttl_s}")
+                    #
+                    # The answer is waited for no longer than a period, and
+                    # no longer than the lease has left: with the client's
+                    # own timeout, 15 s, one renewal that hangs outlasted a
+                    # lease of 5 s, and nothing was said until it gave up.
+                    got = self.post(
+                        f"/api/v1/control/heartbeat?ttl_s={ttl_s}",
+                        timeout=max(0.5, min(self.timeout, period,
+                                             until - sent)))
                 except BaseException as e:
-                    self._lease_error = e
-                    return
+                    failed += 1
+                    left = until - time.monotonic()
+                    # One renewal that fails ends nothing: the lease stands
+                    # for as long as the gateway last said, and the next try
+                    # may get through. Only the gateway's word that it has
+                    # no such lease ends it before that time is over.
+                    gone = isinstance(e, Refused) and e.status == 404
+                    if gone or left <= 0:
+                        self._lease_tries = failed
+                        self._lease_ended = "gone" if gone else "late"
+                        self._lease_error = e
+                        return
+                    wait = max(0.05, min(again, left))
+                    continue
+                until = _stands_until(sent, got, ttl_s)
+                failed = 0
+                wait = period
 
         self._hb = threading.Thread(target=beat, daemon=True)
         self._hb.start()
@@ -365,16 +424,42 @@ class FwsClient:
             if self._hb is not None:
                 self._hb.join(timeout=5.0)
             self._hb = None
-            with contextlib.suppress(FwsError):
-                self.delete("/api/v1/control")
+            # A lease that was given up as lost is not given back. A release
+            # is a goodbye, and the gateway stops nothing after a goodbye:
+            # `LeaseLost` leaves this block, and the release that followed
+            # left a program running with nobody in control. Left alone the
+            # lease runs out, and the gateway stops what the block drove.
+            if self._lease_error is None:
+                with contextlib.suppress(FwsError):
+                    self.delete("/api/v1/control")
             self.token = None
 
     def _check_lease(self) -> None:
-        if self._lease_error is not None:
+        e = self._lease_error
+        if e is None:
+            return
+        if self._lease_ended == "gone":
             raise LeaseLost(
-                f"the control lease stopped renewing ({self._lease_error}). "
-                f"The gateway's watchdog stops motion when a holder goes "
-                f"quiet, so do not assume this command arrived.")
+                f"the gateway no longer has this client's control lease "
+                f"({e}). It ran out or was ended, or the gateway was "
+                f"restarted. Where a lease on motion or on a program ran "
+                f"out or was broken, the gateway's watchdog ran its stop "
+                f"routine. After a restart of the gateway this client "
+                f"cannot tell whether anything was stopped. This command "
+                f"was not sent.")
+        if self._lease_ended == "late":
+            n = self._lease_tries
+            raise LeaseLost(
+                f"the control lease could not be renewed before its time "
+                f"was over: {n} renewal{'' if n == 1 else 's'} in a row "
+                f"failed, the last with: {e}. The lease is not given back, "
+                f"so a gateway that is running stops what this client "
+                f"drove when the lease runs out, by its watchdog. A gateway "
+                f"that is down stops nothing. This command was not sent.")
+        raise LeaseLost(
+            f"the control lease stopped renewing ({e}). The gateway's "
+            f"watchdog stops motion when a holder goes quiet. This command "
+            f"was not sent.")
 
     # -- commanding --------------------------------------------------------
     def enable(self, on: bool = True) -> dict:
@@ -561,8 +646,10 @@ class FwsClient:
             self._hb.join(timeout=5.0)
             self._hb = None
         if self.token:
-            with contextlib.suppress(FwsError):
-                self.delete("/api/v1/control")
+            # Nor here a lease that was given up as lost: see `control()`.
+            if self._lease_error is None:
+                with contextlib.suppress(FwsError):
+                    self.delete("/api/v1/control")
             self.token = None
 
 
@@ -580,3 +667,19 @@ def _refusal(status: int, detail: Any, path: str) -> Refused:
     if isinstance(detail, dict) and detail.get("code") == "start_notice":
         return StartNotice(status, detail, path)
     return Refused(status, detail, path)
+
+
+def _stands_until(sent: float, answer: Any, ttl_s: float) -> float:
+    """Until when a lease stands, on this process's monotonic clock.
+
+    Counted from before the request was sent. The gateway granted or
+    renewed the lease after that, so the lease stands at least this long.
+    The answer says for how long (`expires_in_s`: the time asked for, held
+    to the gateway's bounds). One that does not say is taken for the time
+    asked for.
+    """
+    left = answer.get("expires_in_s") if isinstance(answer, dict) else None
+    if (isinstance(left, bool) or not isinstance(left, (int, float))
+            or not math.isfinite(left) or left <= 0):
+        left = ttl_s
+    return sent + float(left)

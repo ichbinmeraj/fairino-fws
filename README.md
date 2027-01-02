@@ -246,9 +246,10 @@ with FwsClient("http://localhost:8000") as fws:
 
 It is dependency-free (urllib), its refusals are typed (`NeedsLease`,
 `HeldByAnother`, `NeedsConfirm`), and the lease heartbeat is handled for you —
-if it ever fails, the next command raises rather than letting you drive a
-robot the watchdog is about to stop. From any other language, the OpenAPI
-spec at `/openapi.json` generates an equivalent.
+a renewal that fails is tried again, and if the lease is lost all the same,
+the next command raises rather than letting you drive a robot the watchdog
+is stopping. From any other language, the OpenAPI spec at `/openapi.json`
+generates an equivalent.
 
 ## Testing your code against FWS
 

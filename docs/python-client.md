@@ -85,7 +85,7 @@ control(*domains, client_id="fws-client", ttl_s=30.0)
 
 - `*domains` — the domains to hold (e.g. `"motion"`, `"program"`). Defaults to `["motion"]` if you pass none.
 - `client_id` — identifies the holder in the lease record.
-- `ttl_s` — lease time-to-live. The heartbeat runs at **a third** of this, so two consecutive failed renewals still leave headroom before the gateway's watchdog fires.
+- `ttl_s` — lease time-to-live. The heartbeat runs at **a third** of this, so two consecutive failed renewals still leave headroom before the gateway's watchdog fires. A renewal that failed is tried again after a fifteenth of it, and no sooner than half a second.
 
 !!! warning "Take every domain the block needs, up front"
     Holding a subset makes the rest of the block fail with `423`s that look like bugs. If a program flow uploads and runs, hold the domains that upload *and* run require — `with fws.control("motion", "program"):` — not one of them.
@@ -94,7 +94,9 @@ control(*domains, client_id="fws-client", ttl_s=30.0)
 
 A lease that merely lapses fires the watchdog, and the watchdog stops the arm. An *explicit* release — which `control()` does in its `finally` block via `DELETE /api/v1/control` — says goodbye cleanly and does not trigger a stop. That is the difference between exiting a `with` block and having the arm stopped underneath you.
 
-The renewal runs in a daemon thread calling `POST /api/v1/control/heartbeat`. If a renewal ever fails, the client does **not** stay silent — silence there would be the worst failure, because the arm is about to be stopped and nothing said so. Instead the failure is stored, and the next lease-requiring command raises `LeaseLost`:
+The renewal runs in a daemon thread calling `POST /api/v1/control/heartbeat`. One renewal that fails ends nothing. The lease stands for as long as the gateway last said (`expires_in_s` in its answer), counted from the moment that request was sent, so the client tries again, sooner than the next renewal was due. One that gets through puts everything back as it was, and your commands are sent all the while. A renewal waits for its answer no longer than a period, and no longer than the lease has left.
+
+The lease is lost in two cases. The gateway answers a renewal with `404`, which is its word that it has no such lease: the lease ran out, an administrator broke it, another client took its place under the same name, or the gateway was restarted. Or the lease's time is over and no renewal got through. Then the client does **not** stay silent — silence there would be the worst failure, because the arm is being stopped and nothing said so. The next lease-requiring command is not sent and raises `LeaseLost`, which says which of the two it was:
 
 ```python
 from fws.client import LeaseLost
@@ -102,12 +104,17 @@ from fws.client import LeaseLost
 try:
     with fws.control("motion"):
         while running:
-            fws.jog(joint=1, direction=1)   # raises LeaseLost if renewal died
+            fws.jog(joint=1, direction=1)   # raises LeaseLost once it is lost
 except LeaseLost:
-    # the watchdog is about to stop the arm; do not assume that last
-    # command arrived. Stop commanding and re-acquire.
+    # That jog was not sent, and the lease was not given back. The error
+    # says which case it was and what the gateway does about it. Stop
+    # commanding, look at the arm, and re-acquire.
     ...
 ```
+
+A lease that was lost is **not** released on the way out of the block, nor by `close()`. A release is a goodbye, and the gateway stops nothing after a goodbye: an error that says "the watchdog stops the arm" must not switch the watchdog off as it leaves the block. Left alone, the lease runs out and the watchdog stops what the block drove. That can take as long as the lease's time, which is one more reason to keep the TTL short. A script that asks for control again under the same `client_id` before then takes the lost lease's place at once, and nothing is stopped: it is in control again. Under another name the answer is `423` until the lease has run out.
+
+What `LeaseLost` cannot promise: after a `404` from a gateway that was restarted, the client cannot tell whether anything was stopped (a clean shutdown stops what a lease on motion or on a program was driving, unless `[safety] stop_on_shutdown` is off; a crash stops nothing), and a gateway that is down stops nothing. `fws.stop()` needs no lease. Send it when in doubt, and look at the arm.
 
 `LeaseLost` is checked at the start of every lease-requiring command (`enable`, `jog`, `jog_linear`, `move`, `capture_pose`, `upload_program`, `run_program`). It is deliberately **not** checked by `stop()` — you must always be able to stop.
 
@@ -287,9 +294,9 @@ from fws.client import (
 | `OvertakenByOff` | 409 | `Refused` | An "on" for the sander was not carried out: the sander is being switched off, or has been since the request reached the gateway | Decide again whether the sander is still wanted; the client never re-sends it by itself. `.call` is `SanderStart`. `detail["stopped_again"]` is there when the "on" had gone out and the sander was switched off once more |
 | `StartNotice` | 409 | `Refused` | The program was not started: a client left a notice on its start, and this start did not name that notice as seen | Show `.notice["text"]` to whoever asked for the start. If they want it all the same, call `run_program(name, start_notice_seen=.notice["id"])`; the client never does that by itself |
 | `Refused` | other | `FwsError` | Any other refusal | Read `.detail` and act on it |
-| `LeaseLost` | — | `FwsError` | A heartbeat failed; the watchdog is about to stop the arm | Stop commanding; re-acquire |
+| `LeaseLost` | — | `FwsError` | The lease is lost: the gateway no longer has it, or no renewal got through before its time was over. The command was not sent, and the lease is left to run out | Stop commanding; read what it says; re-acquire |
 
-Every `Refused` (and its subclasses) carries `.status`, `.detail`, and `.path`. `LeaseLost` is **not** a `Refused` — it originates client-side from a failed renewal and has no HTTP status. Catch `FwsError` to catch everything, including the transport-level "could not reach" error.
+Every `Refused` (and its subclasses) carries `.status`, `.detail`, and `.path`. `LeaseLost` is **not** a `Refused` — it originates client-side, from the renewals, and has no HTTP status. Catch `FwsError` to catch everything, including the transport-level "could not reach" error.
 
 ```python
 from fws.client import FwsClient, NeedsLease, HeldByAnother, NeedsConfirm
