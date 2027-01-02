@@ -91,13 +91,15 @@ def test_the_page_is_listed_under_its_name_with_both_streams_open(
 
 def test_nothing_of_the_api_is_asked_without_the_name(page, gateway):
     """What a browser loads for a page (the files under /console) carries
-    no header a page could set. Everything the page asks of the gateway
+    no header a page could set, and neither does what a browser asks for
+    by itself: some ask for /favicon.ico, which is no route of the gateway
+    and is listed with no path. Everything the page asks of the gateway
     does."""
     told = _told(gateway)
     without = [(c["address"], a["method"], a["path"])
                for c in told["clients"] if c["name"] is None
                for a in [*c["asked"], *c["open"]]
-               if a["path"] != "/console/*"]
+               if a["path"] not in (None, "/console/*")]
     assert without == []
     # And the files were counted, so the list above was not empty for
     # want of looking.
