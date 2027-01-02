@@ -6,7 +6,7 @@ the arm — and being able to reconstruct what the arm was doing when something
 went wrong. FWS pushes those changes instead of making you diff snapshots, and
 keeps enough history to answer "what happened just before?"
 
-Five surfaces cover this, each aimed at a different consumer:
+These surfaces cover this, each aimed at a different consumer:
 
 | Surface | Route | What it is |
 |---|---|---|
@@ -16,6 +16,7 @@ Five surfaces cover this, each aimed at a different consumer:
 | Audit trail | `GET /api/v1/events` | who commanded what, in memory and optionally on disk |
 | Flight recorder | `GET /api/v1/recordings` | rolling telemetry buffer, dumped on fault |
 | Metrics | `GET /api/v1/metrics` | Prometheus exposition |
+| Clients | `GET /api/v1/system/clients` | who asked the gateway what in the last seconds, and what is open now |
 
 The same state, faults and events can be published to an MQTT broker, for a
 PLC, a historian or a fleet dashboard: see [MQTT](mqtt.md). It is off by
@@ -670,6 +671,198 @@ Some of these are worth alerting on:
     `tests/test_eventbus.py`) rather than by this page. If the payloads here ever
     disagree with what the socket sends, trust the socket and file it as a docs
     bug.
+
+## `GET /api/v1/system/clients` — who is asking
+
+One gateway has several clients: a console page, a site's own program, an
+HMI, the ROS 2 bridge, an assistant behind the MCP server, a script somebody
+left running. A client that is about to start something may have to know
+that nobody else is asking. This read says which clients asked which routes
+in the last seconds, and what the gateway is serving at this moment:
+
+```bash
+curl -H 'X-FWS-Client: cell-runner' \
+  'http://localhost:8000/api/v1/system/clients?window_s=60'
+```
+
+```json
+{
+  "window_s": 60.0,
+  "kept_s": 300.0,
+  "reaches_back_s": 60.0,
+  "complete": true,
+  "not_counted": 0,
+  "names_not_taken": 0,
+  "unnamed": 1,
+  "asked_by": {"address": "127.0.0.1", "name": "cell-runner", "key": null},
+  "clients": [
+    {"address": "127.0.0.1", "name": null, "key": null,
+     "requests": 1, "last_age_s": 1.207,
+     "asked": [
+       {"method": "GET", "path": "/api/v1/system/health", "query": {},
+        "count": 1, "last_age_s": 1.207, "last_status": 200}],
+     "open": []},
+    {"address": "127.0.0.1", "name": "cell-runner", "key": null,
+     "requests": 4, "last_age_s": 0.001,
+     "asked": [
+       {"method": "GET", "path": "/api/v1/handguide", "query": {"detail": false},
+        "count": 1, "last_age_s": 1.215, "last_status": 200},
+       {"method": "GET", "path": "/api/v1/state", "query": {},
+        "count": 2, "last_age_s": 1.217, "last_status": 200},
+       {"method": "GET", "path": "/api/v1/system/clients", "query": {"window_s": null},
+        "count": 1, "last_age_s": 0.001, "last_status": null}],
+     "open": [
+       {"method": "GET", "path": "/api/v1/system/clients", "query": {"window_s": null},
+        "age_s": 0.001, "this": true}]},
+    {"address": "127.0.0.1", "name": "line-hmi", "key": null,
+     "requests": 1, "last_age_s": 1.21,
+     "asked": [
+       {"method": "WEBSOCKET", "path": "/ws/state", "query": {},
+        "count": 1, "last_age_s": 1.21, "last_status": 101}],
+     "open": [
+       {"method": "WEBSOCKET", "path": "/ws/state", "query": {},
+        "age_s": 1.21, "this": false}]}
+  ]
+}
+```
+
+That answer is from the simulator: a program that calls itself
+`cell-runner` read the state twice and one more route and then asked this,
+an HMI holds the state stream, and something without a name read health.
+
+### What a client is known by
+
+- `address`: the address the web server gives the request. That is the
+  machine the connection came from. Where the connection came from the
+  gateway's own computer and the request carries `X-Forwarded-For`, it is
+  the address that header says: the server takes it at its word there
+  (uvicorn's default, `FORWARDED_ALLOW_IPS`). So a proxy on the gateway's
+  computer is seen through, a proxy on another machine is the address of
+  everything behind it, and a program on the gateway's computer can be
+  listed under any address.
+- `name`: what the client calls itself, in the header `X-FWS-Client`. A
+  page in a browser, which cannot set a header on a WebSocket, offers the
+  subprotocol `fws.client.<name>` beside `fws.v1`. A name is 1 to 64 of
+  `A-Z a-z 0-9 . _ -` and begins with a letter or a digit. One that does
+  not fit is not taken: the client is listed without a name, and
+  `names_not_taken` counts its requests.
+- `key`: the label of the API key the request came with, where
+  [keys](#authentication) are set. Never the key.
+
+The same address with another name, or another key, is another client in
+the list. `unnamed` says how many of them gave no name.
+
+!!! warning "A name is a label and no right"
+    Nothing is allowed or refused for a name, and any client can give any
+    name. A rule that is built on this list holds where it asks for what
+    it wants to see ("everything that asked has a name I know, and no page
+    is open") and does not hold where it asks for what it does not want
+    to see ("nobody called X"): a client that says nothing is found by the
+    first and not by the second. What a client may do is a matter of its
+    [key and its role](control-and-safety.md#authentication), not of its
+    name.
+
+These name themselves:
+
+| Client | Name |
+|---|---|
+| The [console](console.md) | `fws-console` |
+| The [MCP server](mcp.md) | `fws-mcp` |
+| The [ROS 2 bridge](ros2.md) | `fairino_fws_bridge` |
+| The [Python client](python-client.md) | the `name=` it is given, and none without |
+
+A program of your own sends the header:
+
+```python
+from fws.client import FwsClient
+
+fws = FwsClient("http://localhost:8000", name="cell-runner")
+told = fws.clients(window_s=60)
+# Nobody but this program asked in the last minute, as far as the gateway
+# can say: an answer that is not complete says nothing about "nobody".
+alone = told["complete"] and all(
+    c["name"] == "cell-runner" for c in told["clients"])
+```
+
+### What is counted
+
+Every HTTP request and every WebSocket that reaches the gateway, whatever
+it was answered. Of each:
+
+- `method`, with `WEBSOCKET` for a stream.
+- `path`: the route as the API description writes it,
+  `/api/v1/programs/{name}/validate`, and never the path that was asked,
+  so that no program name and nothing a client typed is in the list. A
+  file of a mounted page reads as the mount, `/console/*`. It is `null`
+  where the gateway has no route for the path, and for a request it
+  refused before it looked for one: 401 for its key, 403 on a
+  [read-only](control-and-safety.md#read-only-mode) gateway. `last_status`
+  says which.
+- `query`: the names the route declares, with a value only where it is
+  `true` or `false`. Any other value reads `null`, which says that one was
+  given and not what it was. A name the route does not declare is left
+  out. `GET /api/v1/handguide?detail=false` and the same read without the
+  switch are two entries: with it the gateway answers from what it has,
+  without it the controller is asked.
+- `count`, `last_age_s` and `last_status`: how often in the window, how
+  long ago the last one arrived, and the status of the latest one that was
+  answered. The status is `null` where none has been answered yet, and 101
+  for a stream that was accepted.
+
+`open` is everything the gateway is serving now, the oldest first: a
+stream for as long as it is connected, a request until its answer is
+complete. It does not depend on the window. A stream that was opened hours
+ago is in it, and `this` marks the request that is asking. An open console
+page holds `/ws/state` and `/ws/events`.
+
+A client that has its whole answer and asks again at once does not find
+its last request in `open`: a request leaves the list when the end of its
+answer is handed to the web server, which is before the client has it. A
+stream that a client closed stays in the list until the gateway has
+noticed, which takes a moment.
+
+Nothing else is kept: no body, no header but the name, and no value of a
+query but `true` and `false`.
+
+### How far back an answer reaches
+
+The gateway keeps the last 300 s, and 20 000 requests at most. `window_s`
+is 60 where it is not given and can be up to 300. More is refused with 422
+and not cut to 300: a program that asked for ten minutes and was answered
+for five would not know.
+
+`complete` says whether the answer holds the whole window, and
+`reaches_back_s` how far back it does reach. An answer is not complete
+
+- after a start, until the gateway has run for as long as the window. It
+  starts with nothing: what was asked before a restart is not in it;
+- when more requests arrived than are kept, so that some of the window had
+  to go for room;
+- when the gateway could not note a request. That is a fault of its own,
+  which it counts in `not_counted`. The request was answered all the same.
+
+"Nobody asked" can only be read from a complete answer. A program that
+decides on this list treats `complete: false` as not known.
+
+### What it does not say, and what it costs
+
+- It says who asked the gateway. Who asked the controller another way is
+  not in it: the teach pendant, the controller's own web page, a program
+  that talks to the controller and not to the gateway.
+- A page that lost its connection holds no stream until it is back. The
+  list says what is open, not what is on a screen.
+- It counts what reaches the gateway's own routes. A layer that a mounted
+  page puts in front of them can answer first, as the console does when it
+  sends a browser from `/` to `/console/`; that answer is not counted.
+- Noting a request added about 0.02 ms to it on the machine this was
+  measured on, a build machine and not a cell's computer. A request waits
+  for nothing in it but a lock that is held for one copy of the notes while
+  an answer like the one above is put together: 0.07 ms at the median and
+  0.2 ms at the longest of 30, with all 20 000 kept. The
+  [stop](control-and-safety.md#its-place-in-the-queue) passes through it
+  like every other request, and is counted like one.
+
+This ran on the simulator and in a real browser. It has not run at a cell.
 
 ## `GET /api/v1/system/support-bundle` — one zip for a bug report
 

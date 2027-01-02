@@ -72,7 +72,9 @@ also sent as the server's instructions) and `fws://openapi` (the full API).
 No tool jogs, moves, enables, loads, runs, stops, switches an output, resets a
 fault or changes configuration. The server talks only to the gateway's HTTP
 API, so authentication, [read-only mode](control-and-safety.md) and the audit
-trail apply unchanged. Its only write is a program draft, which cannot run
+trail apply unchanged. Its requests carry the name `fws-mcp`
+(`X-FWS-Client`), under which the gateway lists
+[what an assistant asked](events-and-observability.md#get-apiv1systemclients-who-is-asking). Its only write is a program draft, which cannot run
 until a person approves and deploys it. A test fails if any tool sends a
 request outside that list.
 
