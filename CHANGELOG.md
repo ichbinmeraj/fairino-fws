@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.1.1] — 2027-01-01
+## [0.1.1] — 2027-01-02
 
 0.1.0 and fixes for what was seen on an arm with it and with the alphas
 before it. The section of 0.1.0 names four of them under "Known" as merged
@@ -22,11 +22,41 @@ what does.
 
 ### Run on an arm
 
-None of the changes in this section had run on an arm when it was
-written. Each entry says what it was run on, which is the simulator, and
-what was seen on an arm before it. The code of 0.1.0 has been the gateway
-of one cell, an FR20 on robot software 3.9.8, since 31 Dec 2026, and the
-section of 0.1.0 says what ran through it there.
+The entries below were written before this release had run on an arm.
+Each says what its change was run on then, which is the simulator, and
+what was seen on an arm before it.
+
+This release has been the gateway of one cell since 1 Jan 2027: an FR20
+on robot software 3.9.8, with an OnRobot Sander. On 2 Jan 2027 one
+program was uploaded, loaded and started through it, and ran to its end
+in 1537 s with no fault. What was read in that run:
+
+- The start was answered `200` after 0.93 s, with `running` and
+  `seen_running` true and with neither `start_answered` nor `note`: its
+  own answer was not lost. Starts through 0.1.0a29 on that arm had been
+  answered after 2.2 to 2.4 s. The upload and the load took about 0.95 s
+  together, with taking control and giving it back for them. No single
+  call to the controller was timed.
+- The sander's "on" was answered after 0.19 s and its "off" after 0.12 s,
+  both `confirmed`. That "off" read `at_rest` false at 1 rpm, and two
+  reads about 1.5 s later read 0 rpm.
+- After the run `controller_http_errors` counted 0 and
+  `status_connection_last_loss` was `null`: the controller had answered
+  no call with an HTTP error, and the status connection had not ended.
+- The global speed had been set to 100 through the gateway before the
+  run, and `GET /api/v1/robot/speed` then read `known` true and `agrees`
+  true.
+- In the gateway's own log of the half hour around the run every request
+  was answered `200`, `201` or `204`, or was a WebSocket. None was
+  answered with a `4xx` or a `5xx`, and the log has no traceback.
+
+That is one run, and the controller made no error in it. So these have
+still run on the simulator only: a start whose answer is lost, with both
+of its outcomes; a path check that gets no answer to a question; a status
+connection that ends, and the new connection at once; what is kept of an
+HTTP error answer; and a sander's feed after an error that is not the
+network's. The code of 0.1.0 had been the gateway of that cell since
+31 Dec 2026, and the section of 0.1.0 says what ran through it there.
 
 ### Added
 - **What an HTTP error answer of the controller held is kept.** The
@@ -134,12 +164,15 @@ section of 0.1.0 says what ran through it there.
   3.9.8 (28 Dec 2026, gateway 0.1.0a25) every call through the gateway took
   about 0.2 s, whatever it asked: one read 0.21 to 0.28 s, routes that make
   two calls about 0.4 s, routes that make three about 0.6 s, and a path
-  check of 94 targets about 22 s. Whether the option takes that time away
-  there is not known: no call has been timed on an arm with it set. The
-  simulator acknowledges at once, so no test showed the wait; its docstring
-  says so now, and the new tests have a server that acknowledges late. What
-  the gateway sends is the same, byte for byte. Only the moment at which
-  the body of a request leaves has changed.
+  check of 94 targets about 22 s. No single call has been timed on an arm
+  with the option set. A program start on that arm was answered after
+  0.93 s with it (2 Jan 2027), where starts through 0.1.0a29 had been
+  answered after 2.2 to 2.4 s; whether the option is what made that
+  difference was not measured. The simulator acknowledges at once, so no
+  test showed the wait; its docstring says so now, and the new tests have
+  a server that acknowledges late. What the gateway sends is the same,
+  byte for byte. Only the moment at which the body of a request leaves has
+  changed.
 - A question of the path check that got no answer is no longer taken for a
   finding. The check asks the controller for inverse kinematics of every
   move that goes to its pose and for forward kinematics of every joint
@@ -247,8 +280,10 @@ section of 0.1.0 says what ran through it there.
 
   `at_rest` is what the sander's own feed reads and no safety function: it
   keeps nobody from the pad. How long a pad turns that is pressed on work,
-  or that ran at another speed, was not measured. The change has run on
-  the simulator only, and no sander was switched for it.
+  or that ran at another speed, was not measured. When this entry was
+  written the change had run on the simulator only, and no sander had been
+  switched for it. "Run on an arm" above has the one "off" of a real
+  sander that was read through it since.
 - The feed of a sander on the network goes on after an error that is not
   the network's, and says it. The live values of an OnRobot Sander are read
   on a thread of their own. A lost connection, a refused one and a silent
@@ -306,9 +341,11 @@ was seen on one arm, an FR20 on robot software 3.9.8.
   what the next one holds, says of a start whether the program runs, and
   ends a path check at a question that got no answer. It does not make
   such an answer go away, and it asks nothing a second time.
-- **Whether a call to the controller still takes about 0.2 s is not
-  known.** What this release removes is a cause that was found in the
-  gateway. No call has been timed on an arm without it.
+- **Whether a single call to the controller still takes about 0.2 s is
+  not known.** What this release removes is a cause that was found in the
+  gateway. With it a program start on that arm was answered after 0.93 s,
+  where starts had been answered after 2.2 to 2.4 s. No single call has
+  been timed on an arm without that cause.
 - **A lease can lapse while the check inside a start runs.** The check
   takes as long as its questions take: about 22 s for the 94 targets of
   one program on 28 Dec 2026, with 0.1.0a25. The lease of the client that
@@ -334,6 +371,47 @@ was seen on one arm, an FR20 on robot software 3.9.8.
   FAIRINO's Python SDK 2.3.3 for it adds fourteen calls for a polishing
   device ([#211](https://github.com/ichbinmeraj/fairino-fws/issues/211)).
   Nothing in this release was run against a controller on 4.0.
+
+Found on the simulator since 0.1.0, and not seen on an arm. Each of
+these is so in 0.1.0 as well, and none of the fixes is in this release:
+
+- **The watchdog's stop can be lost in the second after a lease ran
+  out.** The watchdog looks about once a second. When another client is
+  given control of that domain before that look, the new lease is written
+  over the old one and no stop is sent: the program of the client that
+  went away runs on under the next client's name, and the audit trail has
+  no `watchdog.stop`. The same when the gateway is shut down cleanly in
+  that second. On the simulator, with a client that asked for control
+  ten times a second, the program still ran in 19 of 19 tries, and a
+  gateway that was told to end in that second sent no stop in 8 of 8. A
+  single request for control has to fall into that one second
+  ([#232](https://github.com/ichbinmeraj/fairino-fws/pull/232)).
+- **The watchdog's stop is run once.** A step of it that fails is not
+  sent again, and health says nothing of it: on the simulator, with a
+  controller that refused the program's stop, the program of a client
+  that had gone away still ran 40 s later. The `watchdog.stop` entry of
+  the audit trail has `ok: false` and names the step.
+- **The console's card says "Watchdog STOPPED the arm" whatever that stop
+  did.** On the simulator it said so where the controller had refused
+  the program's stop and both stops of motion, and the program ran on.
+  The `watchdog.stop` entry says what the stop did
+  ([#231](https://github.com/ichbinmeraj/fairino-fws/pull/231)).
+- **A console page that is loaded again loses its control.** The page
+  that comes back knows nothing of the lease it held, so nothing renews
+  it, and when it runs out the gateway stops what the page drove: about
+  31 s after the reload, on the simulator. Give control back before
+  loading the page again
+  ([#228](https://github.com/ichbinmeraj/fairino-fws/pull/228)).
+- **One renewal that fails ends the renewing, in the console and in the
+  Python client.** Both renew a lease at a third of its time and do not
+  try again after a renewal that fails: the lease runs out, and the
+  gateway stops what the client drove, over one answer that did not
+  come. In the Python client the next command then raises `LeaseLost`,
+  and an exception that leaves `with fws.control()` releases the lease on
+  its way out where the gateway can be reached. A release stops nothing,
+  so on the simulator the program ran on with nobody in control
+  ([#230](https://github.com/ichbinmeraj/fairino-fws/pull/230),
+  [#229](https://github.com/ichbinmeraj/fairino-fws/pull/229)).
 
 ### Upgrading
 
