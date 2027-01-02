@@ -384,7 +384,7 @@ FWS is pre-1.0, but the API surface does not change silently.
     is a decision:
 
     ```
-    fairino-fws==0.1.0
+    fairino-fws==0.1.1
     ```
 
     A compatible-release pin (`fairino-fws~=0.1.0`) takes the later releases
