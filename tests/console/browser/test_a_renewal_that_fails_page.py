@@ -251,9 +251,24 @@ def hold(page):
     of thousands of years ahead and ran everything that was due until
     then once: a page in control sent a renewal at that moment, long
     after its lease's time. So the step is held to what it is meant to
-    be."""
-    before = page.evaluate("() => Date.now()")
-    page.clock.pause_at(before / 1000 + 0.05)
+    be.
+
+    The moment to stop at has to lie ahead of the page's clock when the
+    call gets there, and on a busy machine 50 ms between the read and the
+    call were not always enough ("Cannot fast-forward to the past"). So a
+    moment that has passed is tried again with more room."""
+    for room_s in (0.05, 0.2, 0.5):
+        before = page.evaluate("() => Date.now()")
+        try:
+            page.clock.pause_at(before / 1000 + room_s)
+        except pw.Error as e:
+            if "to the past" not in str(e):
+                raise
+            continue
+        break
+    else:
+        before = page.evaluate("() => Date.now()")
+        page.clock.pause_at(before / 1000 + 1.0)
     moved = page.evaluate("() => Date.now()") - before
     assert 0 <= moved <= 1000, moved
 
