@@ -150,7 +150,12 @@ class TestTheCommand:
     def test_no_other_line_of_the_check_changed(self, capsys):
         """The limits at the end, `ask_payload_during_program` before them,
         and the rest as it was: an installer compares the lines of
-        `fws --check` before and after an update."""
+        `fws --check` before and after an update.
+
+        `access_log` came in after `mqtt` when a site could choose which
+        requests get a line in the log
+        (tests/test_what_the_request_log_keeps.py). Every other line is
+        where it was."""
         assert cli.main(["--check"]) == 0
         lines = capsys.readouterr().out.splitlines()
         keys = [line.split()[0] for line in lines[1:]]
@@ -158,6 +163,7 @@ class TestTheCommand:
         assert keys == ["robot", "telemetry", "bind", "loopback_only",
                         "read_only", "auth", "full_access", "movel",
                         "passthrough", "controller_services", "mqtt",
+                        "access_log",
                         "ask_payload_during_program", "limits"], keys
         for line in lines[1:]:
             assert "{" not in line, f"a table printed as it is: {line}"

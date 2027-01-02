@@ -41,6 +41,47 @@
   3.8.0, which the table did not have, and `GET /system/support` gives
   `reviewed` as 2027-01-01.
 
+- **A setting for which requests get a line in the log:
+  `server.access_log`.** The web server writes a line for every request
+  it answers. Programs and pages read the gateway all the time: one
+  console page left open on Operate while it held control caused 36
+  request lines in 30 seconds on the simulator, all of them reads and
+  lease keep-alives that went well, which is about 100,000 lines a day. A
+  journal has a size, and these lines fill it. On an FR20 cell the journal
+  reached back less than ten hours when it was read on 1 Jan 2027, by the
+  site's notes because of the request lines. Whether the gateway had
+  written anything the evening before, when a device's feed was lost,
+  could not be read there any more.
+
+  `all`, which is what a gateway does unless told: every request, as
+  before. `changes`: a request that can change something (every method
+  but GET, HEAD and OPTIONS) and a request that was refused or failed
+  (every answer from 400 up); the keep-alive of a control lease gets none
+  while it goes well. `off`: none. The lines of a start, the gateway's
+  own lines (a status connection that ended, why a request was refused or
+  failed, the watchdog's stop) and the server's line for a WebSocket that
+  opens are written whichever it is. With `changes` the same page caused
+  no request line in those 30 seconds, with the simulator's controller
+  there and with it taken away, and none in a walk through all 21 pages.
+  The same walk with the controller away caused four: the reads that were
+  answered `503`.
+  ([The log](docs/reference-and-deployment.md#the-log))
+
+  `all` stays the default because the lines are read by programs too. At
+  that cell a program of the site's own reads them, to see whether
+  anything else is asking the gateway. With no line for a read it would
+  find nothing and take that for quiet. A site sets `changes` once it
+  knows that no program of its own reads these lines.
+
+  **On an update** nothing changes in what is written. `fws --check` and
+  the lines of a start have one more line, `access_log`, after `mqtt`.
+  `fws --print-config` has one more setting under `server`, and
+  `GET /api/v1/system/health` has `config.access_log`. The lines of a
+  start go out before the server takes over: where the output is a pipe
+  they stood in a buffer until a request line flushed it, and with
+  `changes` or `off` that line may not come. No route, answer or status
+  changes. Run on the simulator only.
+
 ## [0.1.1] — 2027-01-02
 
 0.1.0 and fixes for what was seen on an arm with it and with the alphas
