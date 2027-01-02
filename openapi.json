@@ -15807,6 +15807,49 @@
         "summary": "State"
       }
     },
+    "/api/v1/system/clients": {
+      "get": {
+        "description": "Who asked the gateway what, and what is open now.\n\nFor a client that has to know that nobody else is asking before it\nstarts something. It asks the controller nothing.\n\n`clients` has one entry for each address, name and key label that\nasked in the window or has something open:\n\n- `name` is what the client called itself in the header\n  `X-FWS-Client`, or on a WebSocket from a browser in the subprotocol\n  `fws.client.<name>`: 1 to 64 of A-Z a-z 0-9 . _ -, beginning with a\n  letter or a digit. null is a client that gave none; `unnamed` counts\n  those. A name is a label: nothing is allowed or refused for it.\n- `key` is the label of the API key it sent, which the gateway checked\n  itself. null without one.\n- `asked`: for each method and route, how often (`count`), how long ago\n  the last time (`last_age_s`) and the status of the latest of them\n  that was answered (`last_status`). `path` is the route as this\n  description writes it, never the path that was asked: `/console/*`\n  stands for every file under a mount. It is null for a path that has\n  no route, and for a request that was refused for its key (401) or by\n  a read-only gateway (403), which happens before a route is looked\n  for. `query` holds the query parameters the route declares, with a\n  value only where it was `true` or `false`; every other value reads\n  null and a name the route does not declare is left out.\n- `open`: what is being served now, whenever it began, the oldest\n  first: every WebSocket (`method` reads `WEBSOCKET`) and every\n  request that is not answered yet, an event stream included. `this`\n  marks the request that asked for this answer.\n\n`reaches_back_s` is how far back the answer really reaches, and\n`complete` whether that is the whole window. It is not after a start\nof the gateway, and not where a request could not be kept\n(`not_counted`, or more requests than the gateway keeps). Read \"nobody\nasked\" only from a complete answer.",
+        "operationId": "clients_api_v1_system_clients_get",
+        "parameters": [
+          {
+            "description": "How many seconds back to count, at most 300: that is as long as requests are kept. A longer window is refused and not cut short.",
+            "in": "query",
+            "name": "window_s",
+            "required": false,
+            "schema": {
+              "default": 60.0,
+              "description": "How many seconds back to count, at most 300: that is as long as requests are kept. A longer window is refused and not cut short.",
+              "exclusiveMinimum": 0,
+              "maximum": 300.0,
+              "title": "Window S",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clients"
+      }
+    },
     "/api/v1/system/firmware": {
       "get": {
         "description": "Which robot software the controller runs and how far FWS knows it.\n\n`level` is one of verified, documented, between, newer, older,\nunknown. `calls` lists every wire call the gateway sends with the\nshape this firmware expects; a row that does not fit is a call the\ngateway refuses to send here. `frame` says whether the 8083 status\nframe has the length this firmware should send. `refresh=true`\nreads the version from the controller again.",

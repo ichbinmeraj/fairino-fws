@@ -52,7 +52,7 @@ class TestTheDocumentedFields:
         frame = _first_frame(fake)
         for field in ("connected", "joints", "tcp", "force", "joint_torque",
                       "program_state", "error_main", "error_sub", "limits",
-                      "frames", "bad_checksum", "ts", "age_s"):
+                      "frames", "bad_checksum", "last_loss", "ts", "age_s"):
             assert field in frame, f"WEBSOCKETS.md lists {field}; frame lacks it"
 
     def test_joints_tcp_force_are_six_long(self, fake):

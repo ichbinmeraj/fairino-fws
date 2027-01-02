@@ -219,11 +219,19 @@ class SanderStartBody(FiniteModel):
 
 def build(get_driver, get_telemetry, get_settings, get_store,
           get_control, audit, make_link=OnRobotSander,
-          get_poses=None, get_signals=None) -> APIRouter:
+          get_poses=None, get_signals=None, publish=None) -> APIRouter:
     """`get_signals` gives the named-signal layer that a stop drives
     (signals.SignalIO), as safe_stop is given it. Without it only [safety]
     safe_outputs is looked at for what a stop does to the sander's
-    output."""
+    output.
+
+    `publish(kind, **fields)` is the gateway's event bus. The link of a
+    sander on the network tells it when its feed is lost and when it is
+    back (fws/onrobot.py).
+
+    The router that is returned has `close_link()`, for the gateway's
+    shutdown: the link and the thread of its feed end with the run that
+    made them."""
     router = APIRouter()
     link_box: dict[str, Any] = {}
     link_lock = threading.Lock()
@@ -1024,9 +1032,23 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             if cfg is None:
                 return None
             if cur is None:
-                cur = make_link(cfg.host, cfg.port, cfg.device_id)
+                cur = make_link(cfg.host, cfg.port, cfg.device_id,
+                                on_event=publish)
                 link_box.update(link=cur, key=key)
             return cur
+
+    def _close_link() -> None:
+        """Close the link there is and forget it, so that the next use
+        makes one. A feed that ends because its link was closed is no
+        loss, and a link that stayed would go on reading for a gateway
+        that has shut down: what its box then does would be written to
+        the log, and onto the event bus, of whatever runs next in this
+        process."""
+        with link_lock:
+            cur = link_box.get("link")
+            link_box.clear()
+        if cur is not None:
+            cur.close()
 
     def _stop_sander_on_stop() -> str | None:
         """Runs on its own thread at the start of every gateway stop.
@@ -1813,4 +1835,5 @@ def build(get_driver, get_telemetry, get_settings, get_store,
             })
 
     router.include_router(api)
+    router.close_link = _close_link          # for the gateway's shutdown
     return router
