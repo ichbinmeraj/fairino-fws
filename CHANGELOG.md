@@ -27,19 +27,39 @@ Each says what its change was run on then, which is the simulator, and
 what was seen on an arm before it.
 
 This release has been the gateway of one cell since 1 Jan 2027: an FR20
-on robot software 3.9.8, with an OnRobot Sander. On 2 Jan 2027 one
-program was uploaded, loaded and started through it, and ran to its end
-in 1537 s with no fault. What was read in that run:
+on robot software 3.9.8, with an OnRobot Sander.
+
+**At the install**, with the arm at rest and no program running, five
+reads of the gateway were timed three times each just before it and just
+after it. They took 0.39 to 0.64 s with 0.1.0a29 and 0.012 to 0.052 s
+with this release, and one `POST /api/v1/programs/{name}/validate` took
+1.176 s before and 0.362 s after, with the same answer. So the first fix
+below, a request that is not held back for an acknowledgement, was seen
+at work on that arm. In the ten minutes after the install
+`controller_http_errors` read 0 in ten reads,
+`status_connection_last_loss` read `null`, and the log had no traceback.
+
+**The sander's feed came back by itself.** At the install it read `feed
+lost: timed out`: the sander's box had not answered since 31 Dec 2026. On
+2 Jan 2027 the state read `feed lost: [Errno 111] Connection refused`
+and, 5 s later, connected, stopped and at rest at 0 rpm, with no restart
+of the gateway and no command. That is the feed trying again by itself,
+which 0.1.0 did as well.
+
+**On 2 Jan 2027 one program was uploaded, loaded and started** through
+this release, and ran to its end in 1537 s with no fault. What was read
+in that run:
 
 - The start was answered `200` after 0.93 s, with `running` and
   `seen_running` true and with neither `start_answered` nor `note`: its
-  own answer was not lost. Starts through 0.1.0a29 on that arm had been
-  answered after 2.2 to 2.4 s. The upload and the load took about 0.95 s
-  together, with taking control and giving it back for them. No single
-  call to the controller was timed.
+  own answer was not lost. Four starts through 0.1.0a29 on that arm had
+  been answered after 2.2 to 2.4 s. The upload and the load took about
+  0.95 s together, with taking control and giving it back for them.
+  Nothing was timed call by call in this run.
 - The sander's "on" was answered after 0.19 s and its "off" after 0.12 s,
-  both `confirmed`. That "off" read `at_rest` false at 1 rpm, and two
-  reads about 1.5 s later read 0 rpm.
+  both `confirmed`; with 0.1.0a29 they had been answered after 0.07 to
+  0.17 s and 0.07 to 0.12 s. That "off" read `at_rest` false at 1 rpm,
+  and two reads about 1.5 s later read 0 rpm.
 - After the run `controller_http_errors` counted 0 and
   `status_connection_last_loss` was `null`: the controller had answered
   no call with an HTTP error, and the status connection had not ended.
@@ -164,15 +184,14 @@ network's. The code of 0.1.0 had been the gateway of that cell since
   3.9.8 (28 Dec 2026, gateway 0.1.0a25) every call through the gateway took
   about 0.2 s, whatever it asked: one read 0.21 to 0.28 s, routes that make
   two calls about 0.4 s, routes that make three about 0.6 s, and a path
-  check of 94 targets about 22 s. No single call has been timed on an arm
-  with the option set. A program start on that arm was answered after
-  0.93 s with it (2 Jan 2027), where starts through 0.1.0a29 had been
-  answered after 2.2 to 2.4 s; whether the option is what made that
-  difference was not measured. The simulator acknowledges at once, so no
-  test showed the wait; its docstring says so now, and the new tests have
-  a server that acknowledges late. What the gateway sends is the same,
-  byte for byte. Only the moment at which the body of a request leaves has
-  changed.
+  check of 94 targets about 22 s. When this entry was written no call had
+  been timed on an arm with the option set. Since then five reads on that
+  arm took 0.012 to 0.052 s with it, where they had taken 0.39 to 0.64 s
+  a few minutes before ("Run on an arm" above). The simulator
+  acknowledges at once, so no test showed the wait; its docstring says so
+  now, and the new tests have a server that acknowledges late. What the
+  gateway sends is the same, byte for byte. Only the moment at which the
+  body of a request leaves has changed.
 - A question of the path check that got no answer is no longer taken for a
   finding. The check asks the controller for inverse kinematics of every
   move that goes to its pose and for forward kinematics of every joint
@@ -341,11 +360,13 @@ was seen on one arm, an FR20 on robot software 3.9.8.
   what the next one holds, says of a start whether the program runs, and
   ends a path check at a question that got no answer. It does not make
   such an answer go away, and it asks nothing a second time.
-- **Whether a single call to the controller still takes about 0.2 s is
-  not known.** What this release removes is a cause that was found in the
-  gateway. With it a program start on that arm was answered after 0.93 s,
-  where starts had been answered after 2.2 to 2.4 s. No single call has
-  been timed on an arm without that cause.
+- **The time a call takes was measured with the arm at rest.** Five reads
+  took 0.012 to 0.052 s then, where they had taken 0.39 to 0.64 s. Nothing
+  was timed call by call while a program ran. Why the controller takes
+  seconds over the two payload reads while a program runs is not known.
+  The gateway does not send them then
+  ([docs](docs/control-and-safety.md#what-is-not-asked-while-a-program-runs)),
+  and this release does not change that.
 - **A lease can lapse while the check inside a start runs.** The check
   takes as long as its questions take: about 22 s for the 94 targets of
   one program on 28 Dec 2026, with 0.1.0a25. The lease of the client that
@@ -363,6 +384,13 @@ was seen on one arm, an FR20 on robot software 3.9.8.
 - **A program line of 0 is not the end of a program.** The line in the
   status stream read 0 in the middle of running and paused programs. The
   field note above has the count. Go by the program state.
+- **A sander's feed that is lost to the network leaves no line in the
+  log.** The sander's state says `feed lost: ...` and how the latest try
+  ended, and not when the feed went or when it came back. At one cell it
+  read `feed lost: timed out` from 31 Dec 2026 until the feed came back
+  by itself on 2 Jan 2027, and the log has neither moment
+  ([#227](https://github.com/ichbinmeraj/fairino-fws/pull/227), not in
+  this release).
 - **In the experimental sanding part, an "off" does not wait for the
   pad.** It is answered when the box says that it took the stop, and
   `at_rest` says whether the pad stood then. How long a pad turns that is
