@@ -12,9 +12,13 @@
 // controller's own compiler verdict. Check = save + validate. Run keeps the
 // gateway's confirm flow. All commanding buttons carry data-cmd and are
 // gated by the control lease like every other command in the console.
+// Stop is not one of them: the gateway's program stop needs no control, so
+// the button is there for a page that is not in control, and while another
+// command of the page is on its way.
 
 import { ApiError } from './api.js';
 import { runLoaded, showNotice, startedLine } from './startnotice.js';
+import { afterProgramStop, programStopNotThrough } from './stopsaid.js';
 import { confirmGateway, dialog } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
@@ -84,7 +88,7 @@ export async function develop(root, api, log, toast) {
                   title="Make this the controller's loaded program">Load</button>
           <button class="btn btn-sm btn-primary" id="wb-run" data-cmd="1">
             <svg viewBox="0 0 17 17"><use href="#i-run"/></svg>Run</button>
-          <button class="btn btn-sm btn-danger" id="wb-stop" data-cmd="1">
+          <button class="btn btn-sm btn-danger" id="wb-stop">
             <svg viewBox="0 0 17 17"><use href="#i-stop"/></svg>Stop</button>
         </h2>
         <div class="wb-edwrap" id="wb-edwrap" hidden>
@@ -364,12 +368,23 @@ export async function develop(root, api, log, toast) {
       }
     } catch (e) { say(`run: ${e.message}`, 'err'); }
   };
+  // The answer is read, not assumed: the route answers 200 whatever became
+  // of its two calls. A stop that the controller did not take, or that got
+  // no answer, is a card that stays, and a line in the activity list as
+  // well as here (stopsaid.js has the words).
   $('#wb-stop').onclick = async () => {
+    let said;
     try {
-      await api.post('/api/v1/execution/stop', {});
-      say('stop', 'ok');
-      pollExec();
-    } catch (e) { say(`stop: ${e.message}`, 'err'); }
+      said = afterProgramStop(await api.post('/api/v1/execution/stop', {}));
+    } catch (e) {
+      said = programStopNotThrough(e.message);
+    }
+    say(said.msg, said.kind);
+    if (said.toast) {
+      if (toast) toast(said.msg, said.kind, said.sticky);
+      if (log) log(said.msg, said.kind);
+    }
+    pollExec();
   };
 
   // --- live state ---------------------------------------------------------

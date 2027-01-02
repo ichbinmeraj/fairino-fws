@@ -18,6 +18,13 @@ was read in neither place: with an output that still read "on" after the
 stop, the page's own STOP wrote "standstill confirmed by telemetry" and
 nothing else.
 
+A third place is the stop of a program: the Stop of the Programs page and
+the one of the Develop workbench, which both ask POST /execution/stop. That
+route sends ProgramStop and StopMotion and answers 200 with what became of
+each (`results`). Both buttons wrote "stop" for any answer. Seen on the
+simulator the same day, with a controller that refused both calls: "stop"
+in the activity list, no card, and the program ran on.
+
 The words are made in stopsaid.js, which node runs here. What the page
 shows with them is in tests/console/browser/
 test_a_stop_that_fell_short_page.py.
@@ -317,3 +324,100 @@ class TestThePagesOwnStop:
 
     def test_an_answer_with_nothing_in_it_confirms_nothing(self, tmp_path):
         assert own(tmp_path, {})["kind"] == "warn"
+
+
+# ------------------------------------------------------ the stop of a program
+#: What POST /execution/stop answers: its two calls and what they waited
+#: for. It has no `ok` and no `failed` of its own.
+LINK = {"waited_s": 0.0, "behind": None, "ended": False, "took_s": 0.01}
+PROGRAM_STOPPED = {"stop_requested": True, "link": LINK,
+                   "results": {"ProgramStop": "ok", "StopMotion": "ok"}}
+#: The answer of the look above.
+PROGRAM_REFUSED = {"stop_requested": True, "link": LINK, "results": {
+    "ProgramStop": "error: ProgramStop: fault -1: ProgramStop refused",
+    "StopMotion": "error: StopMotion: fault -1: StopMotion refused"}}
+UNTOLD = {
+    "msg": "Program stop was sent. The gateway's answer does not say what "
+           "came of it, so check the robot.",
+    "kind": "warn", "toast": True, "sticky": False}
+
+
+def program_stop(tmp_path, *answers):
+    return call(tmp_path, "afterProgramStop", *[[a] for a in answers])
+
+
+class TestTheStopOfAProgram:
+    def test_one_that_went_through_is_the_line_it_was(self, tmp_path):
+        assert program_stop(tmp_path, PROGRAM_STOPPED) == [{
+            "msg": "stop", "kind": "ok", "toast": False, "sticky": False}]
+
+    def test_calls_that_the_controller_refused_are_a_card_that_stays(
+            self, tmp_path):
+        assert program_stop(tmp_path, PROGRAM_REFUSED) == [{
+            "msg": "Program stop was sent, but part of it failed "
+                   "(ProgramStop, StopMotion). " + CHECK,
+            "kind": "err", "toast": True, "sticky": True}]
+
+    def test_one_call_that_failed_is_named_alone(self, tmp_path):
+        [said] = program_stop(tmp_path, {**PROGRAM_STOPPED, "results": {
+            "ProgramStop": "ok",
+            "StopMotion": "error: the controller did not answer"}})
+        assert said["msg"] == ("Program stop was sent, but part of it "
+                               "failed (StopMotion). " + CHECK)
+        assert (said["kind"], said["sticky"]) == ("err", True)
+
+    def test_what_failed_is_read_by_the_gateways_own_rule(self, tmp_path):
+        """fws/stopping.py counts a step as failed when its result starts
+        with "error" or has "FAILED" in it. "not running" is what its stop
+        routine says of a program step that it did not have to send."""
+        failed, idle, rows = program_stop(
+            tmp_path,
+            {"results": {"ProgramStop": "ok",
+                         "runners": "1 aborted, 1 FAILED to abort"}},
+            {"results": {"ProgramStop": "not running", "StopMotion": "ok"}},
+            # A result that is no text is no failure by that rule, and
+            # breaks nothing: the stop routine has lists among its results.
+            {"results": {"safe_outputs": [], "ProgramStop": "ok",
+                         "StopMotion": None}})
+        assert failed["msg"].startswith(
+            "Program stop was sent, but part of it failed (runners). ")
+        through = {"msg": "stop", "kind": "ok", "toast": False,
+                   "sticky": False}
+        assert idle == through
+        assert rows == through
+
+    def test_a_gateway_that_names_what_failed_is_believed(self, tmp_path):
+        """The answer has no `ok` and no `failed` now. One that has them
+        says it itself, as the answer to POST /motion/stop does."""
+        named, bare, fine = program_stop(
+            tmp_path,
+            {"ok": False, "failed": ["ProgramStop"],
+             "results": {"ProgramStop": "refused", "StopMotion": "ok"}},
+            {"ok": False},
+            {"ok": True, "failed": []})
+        assert named["msg"] == ("Program stop was sent, but part of it "
+                                "failed (ProgramStop). " + CHECK)
+        assert bare["msg"] == ("Program stop was sent, but part of it "
+                               "failed. " + CHECK)
+        assert (bare["kind"], bare["sticky"]) == ("err", True)
+        assert fine["msg"] == "stop"
+
+    @pytest.mark.parametrize("answer", [
+        None, {}, {"stop_requested": True}, {"results": {}},
+        {"results": "ok"}, {"results": ["ok"]}, {"results": None}, "ok", 7])
+    def test_an_answer_that_does_not_say_what_came_of_it_is_no_stop(
+            self, tmp_path, answer):
+        """The route answers 200 whatever became of its calls, so an answer
+        alone is not a stop. What cannot be read is said, and breaks
+        nothing."""
+        assert program_stop(tmp_path, answer) == [UNTOLD]
+
+    def test_one_that_did_not_get_through_is_a_card_that_stays(
+            self, tmp_path):
+        [said] = call(tmp_path, "programStopNotThrough",
+                      ["cannot reach gateway: Failed to fetch"])
+        assert said == {
+            "msg": "Program stop did not get through: cannot reach "
+                   "gateway: Failed to fetch. Use the pendant or the "
+                   "E-stop.",
+            "kind": "err", "toast": True, "sticky": True}

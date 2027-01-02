@@ -197,14 +197,47 @@ The gateway runs that stop once for a control that ran out. A card that says
 part of it failed means that, as far as the gateway knows, nothing has
 stopped what the client drove, and nobody is in control of it.
 
+### The stop of a program
+
+Programs and Develop each have a Stop beside Run. It asks the gateway for
+`POST /execution/stop`, which sends `ProgramStop` and `StopMotion` and
+drives no safe output ([Stopping](motion.md#stopping)). That route
+needs no control, so neither button is tied to it: both can be pressed on a
+page that only watches, and while another command of the page is on its
+way. With API keys configured the route needs a key, which the Stop at the
+top right does not.
+
+The route answers 200 whatever became of its two calls, with each of them
+in `results`, and the page reads them:
+
+| The gateway reports | The page shows |
+|---|---|
+| a call that failed (its result starts with `error`) | a red card that stays until it is clicked: "Program stop was sent, but part of it failed (ProgramStop, StopMotion). Check the robot; use the pendant or the E-stop if it still moves." The activity list has the same, and on Develop the output list has it too. |
+| both calls taken | "stop", in the activity list on Programs and in the output list on Develop |
+| no answer from the gateway | a red card that stays: "Program stop did not get through", with the reason, and "Use the pendant or the E-stop." |
+
+An answer that does not say what became of the calls, as a proxy in between
+could give, is an amber notice that says so. It is not taken for a stop.
+
+### What was so before
+
 Until this, the card for the gateway's own stop did not read what the stop
 had done. With a controller that refused `ProgramStop`, `ImmStopJOG` and
 `StopMotion`, on the simulator, the gateway's record named the three, the
 program ran on with nobody in control, and the card read "Watchdog STOPPED
-the arm". And the page's own Stop read `ok` and `failed` and not the
-readback of the outputs: with an output that still read "on" and the arm at
-rest, it wrote "standstill confirmed by telemetry" into the activity list
-and showed no card. Neither was seen on an arm.
+the arm". The page's own Stop read `ok` and `failed` and not the readback of
+the outputs: with an output that still read "on" and the arm at rest, it
+wrote "standstill confirmed by telemetry" into the activity list and showed
+no card.
+
+The two buttons that stop a program wrote "stop" for any answer. With a
+controller that refused both calls, on the simulator, Programs wrote "stop"
+into the activity list, showed no card, and the program ran on. And the
+Stop on Develop was marked as a command, so a page that was not in control
+had it greyed out: with another client's program running, a press sent
+nothing. The Stop at the top right was there all the while.
+
+None of these was seen on an arm.
 
 ## The 3D view draws the real arm, and checks itself
 

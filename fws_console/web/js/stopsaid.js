@@ -1,10 +1,11 @@
 // What the console says after a stop.
 //
-// Two places tell a person at the console about a stop: the answer to the
-// page's own STOP, and the card for a stop that the gateway ran by itself
-// because a client's control ran out (the event audit.watchdog.stop). The
-// words for both are made here, from what the gateway reported, so that
-// they can be run without a page.
+// Three places tell a person at the console about a stop: the answer to
+// the page's own STOP, the card for a stop that the gateway ran by itself
+// because a client's control ran out (the event audit.watchdog.stop), and
+// the answer to the stop of a program (the Stop of the Programs page and
+// of the Develop workbench). The words for all of them are made here, from
+// what the gateway reported, so that they can be run without a page.
 //
 // The gateway reports the same with both (fws/stopping.py):
 //
@@ -22,6 +23,12 @@
 // calls (the simulator, 2 Jan 2027) the record named the three, the
 // program ran on with nobody in control, and the card said that the arm
 // was stopped. outputs_confirmed was read in neither place.
+//
+// The stop of a program (POST /execution/stop) sends ProgramStop and
+// StopMotion and answers 200 with what became of each, in `results`. Both
+// buttons wrote "stop" for any answer: with a controller that refused both
+// calls (the simulator, the same day) the activity list read "stop", there
+// was no card, and the program ran on.
 //
 // A gateway from before a field says nothing of it, and nothing is made
 // of what is not there. None of this is a safety function: the stop is a
@@ -165,5 +172,58 @@ export function afterWatchdogStop(e, saw) {
   return {
     msg: `Watchdog STOPPED the arm — ${who} stopped renewing its lease`,
     kind: 'err', sticky: true, line,
+  };
+}
+
+/** The steps that failed, read from `results` by the gateway's own rule
+ * (fws/stopping.py): a result that starts with "error" or has "FAILED" in
+ * it. Its "not running", for a program step that it did not have to send,
+ * is neither. */
+function failedIn(results) {
+  return Object.entries(results)
+    .filter(([, said]) => typeof said === 'string'
+      && (said.startsWith('error') || said.includes('FAILED')))
+    .map(([step]) => step);
+}
+
+/**
+ * What to show after the stop of a program, from the answer to
+ * POST /execution/stop.
+ *
+ * That answer has the two calls in `results` and no ok or failed of its
+ * own; one that has them is believed. The route answers 200 whatever
+ * became of its calls, so an answer alone is not a stop: one that does
+ * not say what came of them is said as that.
+ */
+export function afterProgramStop(r) {
+  const answer = r && typeof r === 'object' ? r : {};
+  const results = answer.results && typeof answer.results === 'object'
+    && !Array.isArray(answer.results) ? answer.results : {};
+  const named = stepsThatFailed(answer);
+  const failed = named.length ? named : failedIn(results);
+  if (answer.ok === false || failed.length) {
+    return {
+      msg: `Program stop was sent, but part of it failed${
+        failed.length ? ` (${failed.join(', ')})` : ''}. ${CHECK}`,
+      kind: 'err', toast: true, sticky: true,
+    };
+  }
+  if (answer.ok !== true && !Object.keys(results).length) {
+    return {
+      msg: "Program stop was sent. The gateway's answer does not say what "
+        + 'came of it, so check the robot.',
+      kind: 'warn', toast: true, sticky: false,
+    };
+  }
+  return { msg: 'stop', kind: 'ok', toast: false, sticky: false };
+}
+
+/** What to show when the stop of a program was not answered by the
+ * gateway at all: nothing says that the controller ever had it. */
+export function programStopNotThrough(message) {
+  return {
+    msg: `Program stop did not get through: ${message}. `
+      + 'Use the pendant or the E-stop.',
+    kind: 'err', toast: true, sticky: true,
   };
 }

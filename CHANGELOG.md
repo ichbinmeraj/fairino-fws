@@ -122,12 +122,32 @@
   activity list and showed no card. An output that could not be read back
   is neither safe nor unsafe, and nothing is said of it.
 
+  The two buttons that stop a program, on Programs and on Develop, read
+  their answer as well. `POST /execution/stop` answers 200 whatever became
+  of its `ProgramStop` and `StopMotion`, with each in `results`, and both
+  buttons wrote "stop" for any answer. Seen on the simulator with a
+  controller that refused both calls: "stop" in the activity list, no
+  card, and the program ran on. A call that failed is now a red card that
+  stays: "Program stop was sent, but part of it failed (ProgramStop,
+  StopMotion). Check the robot; use the pendant or the E-stop if it still
+  moves." A program stop that got no answer from the gateway is one too;
+  it was a notice that passes on Programs, and on Develop a line in the
+  output list and nothing else.
+
   What the gateway does has not changed: it runs that stop once for a
-  control that ran out, and its record and its event said all of this
-  before. A stop that went through reads as it did. The words are in a
-  module of their own, `stopsaid.js`, which the tests run without a page
-  ([the console](docs/console.md#after-a-stop)). Run on the simulator only;
-  neither fault was seen on an arm.
+  control that ran out, and its records, its event and its answers said
+  all of this before. A stop that went through reads as it did. The words
+  are in a module of their own, `stopsaid.js`, which the tests run without
+  a page ([the console](docs/console.md#after-a-stop)). Run on the
+  simulator only; none of these faults was seen on an arm.
+- **The Stop on the console's Develop page needs no control.** The button
+  beside Run in the workbench asks for `POST /execution/stop`, which needs
+  no control, as the Stop on Programs does. It was marked as a command of
+  the page all the same, so it was greyed out on a page that was not in
+  control and while another command of the page was on its way. Seen on
+  the simulator: with another client's program running, a press on a page
+  that only watched sent nothing. The Stop at the top right was there all
+  the while. The mark is gone, and a test holds both buttons to it.
 - A request to the controller is not held back for an acknowledgement.
   `http.client` writes a request in two parts, the header and then the
   body, and a socket without `TCP_NODELAY` keeps the second until the peer
