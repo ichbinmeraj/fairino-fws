@@ -25,6 +25,10 @@ default and publish only.
 The audit trail and the fault edges are also kept across restarts, as an alarm
 history and a command history: see [History & backups](history-and-backups.md).
 
+The gateway's log is not one of these: it is text for a person, in the
+journal of the gateway's computer. What stands in it, and which requests get
+a line there, is under [The log](reference-and-deployment.md#the-log).
+
 !!! danger "None of this is a safety function"
     FWS is not a safety device. No stream, event, dump, or metric is an
     emergency stop, and nothing here is safety-rated. The only emergency stop is
@@ -85,6 +89,7 @@ own 8083 frame (~10 Hz). Every message is a JSON object with the same shape:
 | `frames`, `bad_checksum` | int | frames parsed / dropped as corrupt |
 | `not_finite` | string[] | readings withheld in this frame because a number in them was NaN or an infinity; `[]` when all is well |
 | `not_finite_frames` | int | frames so far that withheld a reading; it only grows |
+| `last_loss` | object \| null | the last time a status connection that carried frames ended and nobody had asked for that: why, how long it had lasted and how long the stream stood still. The same value as `status_connection_last_loss` in `GET /api/v1/system/health` ([below](#when-the-status-connection-ends)); `null` while none was lost |
 | `ts` | float \| null | the frame's own timestamp; `null` before the first frame |
 | `age_s` | float \| null | how old that frame is at send time |
 
@@ -313,9 +318,13 @@ CNDE status connection 2 carries frames again: the stream stood still for 1.04 s
 - The whole value is `null` while no connection has been lost since the
   gateway started.
 
-A connection that carried no frame is no loss, and is in neither place:
-port 8083 takes a second connection and sends it nothing while another
-client is on the port. A gateway that is stopped loses nothing either.
+Every frame of `/ws/state` carries the same value as `last_loss`, so a
+recording of the stream says by itself when it stood still, and why.
+
+A connection that carried no frame is no loss, and is in none of these
+places: port 8083 takes a second connection and sends it nothing while
+another client is on the port. A gateway that is stopped loses nothing
+either.
 
 Both log lines are warnings, with the source in front, `CNDE` or `8083`.
 The loggers are `fws.cnde` and `fws.telemetry`.

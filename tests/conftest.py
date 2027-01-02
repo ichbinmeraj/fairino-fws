@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import typing
 
 import pytest
 
@@ -344,6 +345,15 @@ def _ended_by_itself(proc, log: pathlib.Path) -> str:
             + _tail(log.read_text("utf-8", errors="replace")))
 
 
+class _Address(str):
+    """Where a started gateway answers, as text: `f"{url}/api/v1/state"`.
+
+    `said()` is everything its process has written so far, for a test of
+    what a gateway writes to its log."""
+
+    said: typing.Callable[[], str]
+
+
 @contextlib.contextmanager
 def _started(command, folder):
     with tempfile.TemporaryDirectory(prefix="fws-test-gateway-") as kept:
@@ -357,8 +367,11 @@ def _started(command, folder):
             try:
                 up, said = _came_up(proc, log, port)
                 if up:
+                    url = _Address(f"http://127.0.0.1:{port}")
+                    url.said = lambda log=log: log.read_text(
+                        "utf-8", errors="replace")
                     try:
-                        yield f"http://127.0.0.1:{port}"
+                        yield url
                     except Exception as inside:
                         # A failure in there is the test's own, unless the
                         # gateway is gone: then that is what to read first.
@@ -393,7 +406,8 @@ def start_gateway():
 
     `with start_gateway(command, folder) as url:` runs `command --port N` in
     `folder` until the block ends, and yields the address once that process
-    says it is running on it. A port another program took first is not
+    says it is running on it. `url.said()` is what the process has written
+    up to then. A port another program took first is not
     handed out: the gateway is started again on another one. A gateway
     that does not come up, or ends while the block runs, fails the test
     with what it said.

@@ -28,7 +28,7 @@ curl -s localhost:8000/api/v1/system/profile | jq .support   # the short form
 | 3.8.5.1 | FR5 | verified | no |
 | 3.8.1.1 | FR20, until 17 Dec 2026 | verified | no |
 | 3.9.8 | FR20, since 17 Dec 2026 | upgrade target, measured in part (see its row below) | yes |
-| 3.7.6 – 4.0.2 (others) | — | documented | from 3.9.4 |
+| 3.7.6 – 4.0.3 (others) | — | documented | from 3.9.4 |
 
 ## Every release
 
@@ -42,9 +42,10 @@ from Fairino's SDKs and change log.
 <!-- firmware-table:begin (tools/gen_firmware_table.py) -->
 | Robot software | Released | Status | Comms-loss stop | What it changes for FWS |
 |---|---|---|---|---|
+| 4.0.3 | not dated | documented | yes | Known from Fairino's SDKs only: Python 2.3.3 and C++ 2.4.3, both of 24 Dec 2026. Fairino's change log ended at 4.0.2 when it was read on 1 Jan 2027, so no date is given here, and what the controller itself changes is not known.<br>No call FWS sends changes shape. The status data the SDKs read is that of 4.0.2: the CNDE fields and their types, the status structure and the error codes.<br>Fourteen calls for a polishing head are new in the SDK (SetPolishType, PolishingDeviceEnable, GetPolishingState and eleven more); FWS sends none of them. Eight carry the names of Lua functions in the manual's 'Grinding equipment' section, which compiled on the FR5's 3.8.5.1, and the change log lists a 'Grinding Product Process Package Interface Function' under 4.0.2. Whether a controller before 4.0.3 answers them over XML-RPC is not known. |
 | 4.0.2 | 2026-11-27 | documented | yes | Factory reset needs the safety password; backup import can skip safety parameters.<br>WeaveSetPara 16 and DataPackageUpgrade 2 arguments.<br>Reported by another site, not measured here: the ROS driver's state stream on 8081 changed layout and a 3.8.4-era reader got wrong joint values with no error; SetLoadCoord takes a fourth value (github.com/TechMagicKK/frcobot_ros2/pull/13). FWS does not parse a status frame whose length has no known layout. |
 | 4.0.1 | 2026-10-27 | documented | yes | Configurable safety-stop pause/resume; backup upload and factory restore over port 8082. |
-| 4.0.0 | 2026-09-23 | documented | yes | WebApp moves to HTTPS; the command protocol gets a certificate; integrity check at start-up.<br>Encryption covers 8080 (mutual TLS) and UDP 20007 (DTLS); the vendor's 4.0.2 SDK still uses plain XML-RPC on 20003 and CNDE on 20005 (SDK source, Robot.py RPC.__init__). FWS reports the state: GET /system/firmware command_encryption. |
+| 4.0.0 | 2026-09-23 | documented | yes | WebApp moves to HTTPS; the command protocol gets a certificate; integrity check at start-up.<br>Encryption covers 8080 (mutual TLS) and UDP 20007 (DTLS); the vendor's 4.0.3 SDK still uses plain XML-RPC on 20003 and CNDE on 20005 (SDK source, Robot.py RPC.__init__). FWS reports the state: GET /system/firmware command_encryption. |
 | 3.9.9 | 2026-09-01 | documented | yes | Safety configuration needs a password and produces a PDF report.<br>FT_FindSurface 8, FT_SpiralSearch 6, FT_LinInsertion 7 arguments. |
 | 3.9.8 | 2026-07-27 | upgrade target | yes | Tool/work frame and payload set and get over the SDK and 8080.<br>Lua files over 50 MB can be uploaded.<br>GetLuaList dropped; GetLuaListPrepare / GetLuaNameWithID appear (all stay refused: they wedged the RPC channel).<br>Upgrade target: newest 3.9 build on the distributor's download list.<br>Closes the 8083 status stream when the client half-closes its send side (measured on the FR20, 17 Dec 2026); FWS no longer half-closes.<br>657-byte status frame measured on the FR20 (data length 650).<br>The upgrade reset the tool table: slots read zero by number while the active tool kept its offset, and inverse kinematics used the slot (FR20, 17 Dec 2026). FWS refuses sanding generation while they disagree: GET /frames/tool-table.<br>F/T settings moved to /root/robot/dynamic.config, reinstalled with defaults: the sensor comes back inactive and reads exactly 0. FWS reports that as 'off', not as no contact.<br>Neither user.config's tool table nor dynamic.config is in the vendor backup archive: record tool slots and the F/T zero before an upgrade.<br>CNDE (TCP 20005) measured on the FR20, 17 Dec 2026: all 33 FWS fields accepted; joints within 0.0007 deg and TCP within 0.01 mm of the 8083 frame; program state present. Set robot.telemetry_source auto on this release.<br>The upload check runs the script against stub functions: a script that uses a return value can be rejected although it is valid (in the check GetActualTCPPose returns a single 1). Measured on the FR20, 17 Dec 2026.<br>Lua argument counts that compile and ran on the FR20: MoveL 30, MoveJ 29, FT_Control 24, FT_Guard 26, FT_FindSurface 7 (8 is refused as a wrong argument count).<br>The status frame cuts the loaded program's name at 20 characters: FWS reports it as loaded_program_truncated.<br>The command channel is typed: one whole number sent as an integer in a list of doubles is answered with fault -501, 'Value of type INT supplied where type DOUBLE was expected' (GetForwardKin once and GetInverseKinRef three times, on the FR20, 23 Dec 2026); the integer type argument of GetInverseKinRef is accepted as an integer. POST /invoke sends a list in the type FAIRINO's SDK sends it, however the caller wrote its numbers.<br>Joint torque in the status data is not N·m at the joint: compared with the arm's own weight on the FR20 (recordings of 18 and 19 Dec 2026), one unit stood for about 140 N·m on joints 2 and 3, and over CNDE the same six numbers arrive as motor current and as driver torque (23 Dec 2026). GetJointTorques answers that same number. FWS shows it without a unit until a person has compared it with a known torque: docs/joint-torque.md.<br>Run on the FR20, 17 to 22 Dec 2026: 48 program starts through FWS, one of them a program FWS generated (a go-to that ended within 0.02 mm). One stop of a moving program was timed (program stopped after 0.07 s, standstill after 0.27 s, from a 10 Hz log, before the CNDE source); a repeat at full rate is still owed, so this release is not marked verified. |
 | 3.9.7 | 2026-06-25 | documented | yes | Lua file input takes a name only, not a path: FWS loads by name from here (documented, to be confirmed on the first arm).<br>MoveL is sent only as a flat list of 31, 33 or 34 values; MoveC only as [58].<br>Lua print(); gripper drop detection stops motion. |
@@ -63,9 +64,9 @@ from Fairino's SDKs and change log.
 | 3.8.3 | 2025-06-27 | documented | no | ServoJ shape becomes 8. |
 | 3.8.2 | 2025-05-29 | documented | no | MoveL shape becomes 12 or 13. |
 | 3.8.1 | 2025-04-14 | **verified** (FR20, build 3.8.1.1) | no | The FR20 ran build 3.8.1.1 (429-byte status frame) until 17 Dec 2026, then went to 3.9.8 through 3.8.2.1.<br>Upgrade first to 3.8.2 at most (Fairino, 'How to update Fairino Robot Software'); the FR20 did 3.8.1.1 -> 3.8.2.1 -> 3.9.8.<br>SDK can download logs and the all-data-source backup. |
-| 3.8.0 | not dated | documented | no | Nothing FWS depends on. |
-| 3.7.8 | not dated | documented | no | Upgrade first to 3.8.2 at most, then on: Fairino allows no direct jump from 3.7.8-3.8.1 past 3.8.2. |
-| 3.7.6 | not dated | documented | no | Oldest release in the call table. |
+| 3.8.0 | 2025-03-03 | documented | no | Nothing FWS depends on. |
+| 3.7.8 | 2025-01-20 | documented | no | Upgrade first to 3.8.2 at most, then on: Fairino allows no direct jump from 3.7.8-3.8.1 past 3.8.2. |
+| 3.7.6 | 2024-11-18 | documented | no | Oldest release in the call table. |
 <!-- firmware-table:end -->
 
 The table is generated from `fws/support_matrix.py` with
@@ -151,7 +152,7 @@ the compiler's answer from its log, and add the rows to `LUA_CALLS` in
 
 ## Robot software 4.0 and command encryption
 
-Robot software 4.0.0 can encrypt the command protocol. It uses mutual TLS on port 8080 and DTLS on UDP port 20007, both with client certificates. The vendor's 4.0.2 SDK still reaches XML-RPC on 20003 and CNDE on 20005 in plain text. It reads `GetTLSEnableState` and refuses to connect when its own setting disagrees, with error -22.
+Robot software 4.0.0 can encrypt the command protocol. It uses mutual TLS on port 8080 and DTLS on UDP port 20007, both with client certificates. The vendor's 4.0.3 SDK still reaches XML-RPC on 20003 and CNDE on 20005 in plain text. It reads `GetTLSEnableState` and refuses to connect when its own setting disagrees, with error -22.
 
 FWS uses neither 8080 nor 20007, so encryption does not block it. `GET /api/v1/system/firmware` reports the state under `command_encryption`. On 4.0 and later it holds `applies` and `enabled`. Older releases are never asked. A failed read is reported in the response and does not fail the request.
 
@@ -203,10 +204,16 @@ and no error.
    opens an issue labelled `fairino-release` with the call shapes that
    changed, calls FWS sends listed first.
 2. Regenerate the call table: `python -I tools/gen_firmware_wire.py <sdk>
-   > fws/protocol/firmware_wire.py`.
+   > fws/protocol/firmware_wire.py`. The table of list element types reads
+   the same tags: `python -I tools/gen_wire_elements.py <sdk>
+   > fws/protocol/wire_elements.py`.
 3. The test suite then fails until `fws/support_matrix.py` has an entry for
    the new release. Write what it changes for FWS and decide whether it
-   moves the upgrade target.
+   moves the upgrade target. An SDK can be out before the change log
+   lists its release: the SDK for 4.0.3 is of 24 Dec 2026, and the change
+   log did not have 4.0.3 on 1 Jan 2027. Such an entry has no date and
+   says only what the SDK shows, and the watch reports the change log's
+   entry once it is there.
 4. When an arm runs a new build, add it to `firmware.SITE_VERIFIED` only
    after the status frame, the Lua shapes FWS generates and a stop have been
    checked on that arm.

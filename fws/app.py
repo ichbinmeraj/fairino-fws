@@ -37,6 +37,7 @@ from . import (
     frames,
     logsafe,
     lua_api,
+    request_log,
     stopping,
     torque_check,
 )
@@ -287,6 +288,12 @@ async def _lifespan(_: FastAPI):
     threading.Thread(target=_describe_api, daemon=True,
                      name=api_description.AT_START).start()
     lag_task = asyncio.create_task(_watch_event_loop())
+    # Which requests get a line in the log, from here to the end of this
+    # run: every one, unless the site has set server.access_log to leave
+    # out the reads that went well, or all of them (fws/request_log.py).
+    # The last thing of the start, so that a start that fails leaves no
+    # filter on the process's logger.
+    kept = request_log.install(settings.server.access_log)
     try:
         yield
     finally:
@@ -304,6 +311,9 @@ async def _lifespan(_: FastAPI):
         control.close()
         reader.close()
         evidence.drop_pending()
+        # After everything above, the stop included: its lines are written
+        # as this run's were.
+        request_log.leave(kept)
 
 
 class JsonAnswer(JSONResponse):
@@ -1383,7 +1393,7 @@ def _torque_check_once() -> str:
     try:
         # The argument is the one the call answered with on site (robot
         # software 3.8.1.1, 3.8.5.1 and 3.9.8). The vendor's Python SDK for
-        # robot software 3.7.6 to 4.0.2 sends no such call.
+        # robot software 3.7.6 to 4.0.3 sends no such call.
         answer = driver._ok(driver._call("GetJointTorques", 1,
                                          lock_wait_s=0,
                                          timeout_s=BACKGROUND_TIMEOUT_S),
